@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/turn-summary.schema.json",
+  "x-contract-version": "2.7.0",
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string"
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "endedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "kind": {
+      "type": "string",
+      "description": "chat | proactive | heartbeat | nightly | …"
+    },
+    "lane": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "laneName": {
+      "type": "string",
+      "description": "Readable lane: \"discord #general\", \"discord DM with Morgan\"."
+    },
+    "person": {
+      "description": "Turn author or subject (PersonId).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "outcome": {
+      "type": "string",
+      "description": "replied | no_reply | llm_error | step_limit | time_limit | crashed | running | …"
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "fallback": {
+      "type": "boolean"
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "latencyMs": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "inputTokens": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "outputTokens": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "cachedTokens": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "costUsd": {
+      "type": "number"
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "question": {
+      "description": "The message(s) answered, first 300 characters.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "reply": {
+      "description": "Yuki's delivered reply, first 300 characters.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "replyMessageId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "replyPlatformMessageId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "hasTrace": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "runId",
+    "startedAt",
+    "endedAt",
+    "kind",
+    "lane",
+    "laneName",
+    "person",
+    "outcome",
+    "models",
+    "fallback",
+    "tools",
+    "latencyMs",
+    "inputTokens",
+    "outputTokens",
+    "cachedTokens",
+    "costUsd",
+    "error",
+    "question",
+    "reply",
+    "replyMessageId",
+    "replyPlatformMessageId",
+    "hasTrace"
+  ],
+  "additionalProperties": false,
+  "title": "TurnSummary"
+}

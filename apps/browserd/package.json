@@ -1,0 +1,30 @@
+{
+  "name": "@yuki/browserd",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Headless browser service for web_fetch (runs as yuki-browser).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@yuki/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@yuki/agent": "workspace:*",
+    "@yuki/kernel": "workspace:*",
+    "playwright-core": "1.66.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "ws": "8.23.2"
+  }
+}

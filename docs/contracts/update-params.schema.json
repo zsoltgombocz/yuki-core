@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/update-params.schema.json",
+  "x-contract-version": "2.7.0",
+  "type": "object",
+  "properties": {
+    "tag": {
+      "type": "string",
+      "pattern": "^v\\d+\\.\\d+\\.\\d+$"
+    }
+  },
+  "required": [
+    "tag"
+  ],
+  "additionalProperties": false,
+  "title": "UpdateParams"
+}

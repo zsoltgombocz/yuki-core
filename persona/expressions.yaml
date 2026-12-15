@@ -1,0 +1,47 @@
+# Example expressions shipped with yuki-core: kaomoji and emoji per mood.
+# One entry per mood (packages/persona/src/mood.ts). probability: chance (0–1) that a
+# reply with this mood carries one of its expressions. Code picks them (README, Persona).
+
+moods:
+  happy:
+    probability: 0.35
+    expressions: ['(＾▽＾)', '(◕‿◕)', '♪(´▽｀)', '😊', '✨']
+  funny:
+    probability: 0.3
+    expressions: ['(≧▽≦)', '(*≧▽≦)ﾉ', 'wwww', '😂', '💀']
+  playful:
+    probability: 0.35
+    expressions: ['(｡•̀ᴗ-)✧', '(ゝ∀･)', '~☆', '😜', '🎶']
+  joking:
+    probability: 0.25
+    expressions: ['(¬‿¬)', '( ͡° ͜ʖ ͡°)', '(・ω<)', '😏', '🤭']
+  excited:
+    probability: 0.45
+    expressions: ['(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧', '٩(◕‿◕)۶', '(☆▽☆)', '!!', '🤩', '🎉']
+  teasing:
+    probability: 0.3
+    expressions: ['(￢‿￢ )', '( ˘▽˘)っ', '(•ω•)', '😼', '😛']
+  curious:
+    probability: 0.25
+    expressions: ['(・・?)', '(｡・ω・｡)?', '( •́ ̯•̀ )?', '🤔', '👀']
+  thinking:
+    probability: 0.2
+    expressions: ['( ˘･з･)', '(￣～￣;)', '(¬_¬ )', '🤔', '💭']
+  shy:
+    probability: 0.35
+    expressions: ['(⁄ ⁄•⁄ω⁄•⁄ ⁄)', '(〃▽〃)', '(//▽//)', '👉👈', '🙈']
+  pout:
+    probability: 0.4
+    expressions: ['(｀ε´)', '(￣ヘ￣)', '(・へ・)', 'hmph', '😤']
+  sad:
+    probability: 0.3
+    expressions: ['(╥﹏╥)', '(｡•́︿•̀｡)', '(っ˘̩╭╮˘̩)っ', '🥺', '😢']
+  panic:
+    probability: 0.4
+    expressions: ['(ﾟДﾟ;)', '(°ロ°)', 'Σ(°△°|||)', '😱', '💦']
+  sleepy:
+    probability: 0.35
+    expressions: ['(－_－) zzZ', '(￣o￣) zzZ', '(*´ο`*)', '😴', '💤']
+  calm:
+    probability: 0.15
+    expressions: ['(˘ω˘)', '( ´ ▽ ` )', '(´･ᴗ･`)', '🍵', '🌙']

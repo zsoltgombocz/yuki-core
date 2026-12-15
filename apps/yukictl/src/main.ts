@@ -1,0 +1,587 @@
+/** Process entry point of yukictl. */
+import { spawnSync } from 'node:child_process';
+import { chownSync, existsSync, readlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { createLaneNamer } from '@yuki/context';
+import { createNullLogger, createSystemClock, err, loadConfig, type Config } from '@yuki/kernel';
+import { createPersonRepository, createTraceStore, openDatabase } from '@yuki/memory';
+import { formatRunLine, parseSince, readRunLog } from './logs.js';
+import { formatTrace, resolveTraceRun } from './trace.js';
+import { voicelabCommand } from './voicelab/cli.js';
+import { resolveConfigPath } from './config-path.js';
+import { backupPurge, backupRun, backupStatus } from './backup.js';
+import { exportCommand } from './export.js';
+import {
+  realWebSystem,
+  type WebSource,
+  WEB_PATHS,
+  WEB_USER,
+  webDisable,
+  webEnable,
+  writeSetupToken,
+} from './web.js';
+import {
+  ADMIN_AUDIT_LOG,
+  INSTALLER,
+  processAdminRequests,
+  UPDATE_UNIT,
+  type UpdateSystem,
+} from './admin.js';
+import { fetchReleases, readCoreVersion, readReleaseRepo } from './releases.js';
+import {
+  downloadWebRelease,
+  findGithubToken,
+  GITHUB_TOKEN_FILE,
+  readWebPin,
+} from './web-release.js';
+import { fileURLToPath } from 'node:url';
+import { mergesCommand } from './merges.js';
+import { proposalsCommand } from './proposals.js';
+import { selfCommand } from './self.js';
+import { formatDoctor, realSystem, runDoctor } from './doctor.js';
+import { personaSync } from './persona-sync.js';
+import { createInterface } from 'node:readline/promises';
+
+const USAGE = `Config: --config <file>, else $YUKI_CONFIG, else /etc/yuki/config.yaml, else config/local.yaml.
+
+usage:
+  yukictl logs [--lane <name|id>] [--since <HH:MM|30m|2h|1d|ISO>] [--limit <n>] [--config <file>]
+      One line per agent run: time, lane, kind, outcome, model, tools (! = failed), latency, cost.
+  yukictl trace <run-id | message-id | discord-message-id> [--full] [--config <file>]
+  yukictl trace --last [--lane <name|id>] [--full] [--config <file>]
+      The debug trace of one run, layer by layer (owner only; private content included).
+  yukictl voicelab [--only <ids>] [--variant <ids>] [--samples <n>] [--situations <dir>] [--variants <file>] [--yes] [--config <file>]
+      Compare voice variants on test situations (apps/yukictl/voicelab). Shows the cost estimate;
+      --yes calls the models and stores the outputs in {data_dir}/voicelab/<timestamp>/.
+      --samples n: n replies per situation × variant (default 1). Never touches the live database.
+  yukictl voicelab report <run> [--html] [--config <file>]
+      Blind side-by-side report of a run (labels shuffled per situation) and key.json to unblind.
+  yukictl voicelab rate <run> [--config <file>]
+      Write the run's rankings.yaml template (order labels best first, optional note and edit).
+  yukictl voicelab export <run> [--config <file>]
+      Training data from the rankings: {data_dir}/finetune/<run>/sft.jsonl and dpo.jsonl.
+      Only models in finetune.export_models are exported; Anthropic models never are.
+  yukictl backup status [--config <file>]
+      Last backup, snapshot ids, check and restore-test results per restic target.
+  yukictl backup run [--config <file>]
+      Run the daily backup now (DB copy, export, restic to every target).
+  yukictl doctor [--quiet] [--json] [--config <file>]
+      Check the installation (run as root): permissions, sandbox isolation, egress rules,
+      services, secrets. Green/red per line; exits non-zero when a check fails.
+  yukictl merges list | apply <id…> | reject <id…> [--config <file>]
+      Near-duplicate merges proposed by the weekly consolidation (merge_mode: propose).
+  yukictl proposals list | show <id> | apply <id> | reject <id…> [--config <file>]
+      Yuki's proposed persona changes. Never applied automatically; apply shows the diff first.
+  yukictl persona check <path> [--config <file>]
+  yukictl persona sync <path> [--yes] [--config <file>]
+      Install the persona files of a checkout (<path>/persona, or <path> itself) into the
+      persona directory: validated like the daemon loads them, shown as a diff, installed
+      after a yes (run as root on the server). With the web platform, edit the persona there;
+      sync is for restoring a backup (<restore dir>/export) or a server without the web.
+  yukictl export [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--traces] [--out <file>] [--config <file>]
+      A day (default today) or a range of local days as one gzip JSON file: activity log, runs,
+      logs, outreach decisions, messages, memories, costs (and traces with --traces). Private
+      content: the file is written 0600. The same document as GET /api/v1/export.
+  yukictl web enable [--from <yuki-web-vX.Y.Z-linux-x64.tar.gz>] | disable | setup | reset-password
+      The web platform (root, on the server). enable installs it next to yuki-core (own uid,
+      unit, web.enabled, API token): the yuki-web release pinned by this core, downloaded and
+      checksum-verified (private repositories: a token in /etc/yuki/github-token, or gh auth
+      login as root or as your user), or --from a tarball offline; setup and reset-password print a one-time link (30 min)
+      to set the password and TOTP.
+  yukictl admin process-requests [--config <file>]
+      Run the web platform's pending admin requests (persona apply and rollback): re-validated,
+      history saved, installed, daemon restarted. Started by yuki-admin.path and .timer as root;
+      locally, run it yourself after applying in the web.
+  yukictl self [--config <file>]
+      What Yuki has learned about herself (memory kind self), newest first.
+  yukictl backup purge <memory_id> [--config <file>]
+      How to remove a memory from older snapshots (run on the homelab; see README.md, Backups).`;
+
+function main(): number | Promise<number> {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      config: { type: 'string' },
+      lane: { type: 'string' },
+      since: { type: 'string' },
+      limit: { type: 'string', default: '200' },
+      help: { type: 'boolean', short: 'h' },
+      last: { type: 'boolean' },
+      full: { type: 'boolean' },
+      quiet: { type: 'boolean' },
+      json: { type: 'boolean' },
+      yes: { type: 'boolean' },
+      html: { type: 'boolean' },
+      only: { type: 'string' },
+      variant: { type: 'string' },
+      samples: { type: 'string', default: '1' },
+      situations: { type: 'string', default: 'apps/yukictl/voicelab' },
+      variants: { type: 'string', default: 'apps/yukictl/voicelab/variants.yaml' },
+      from: { type: 'string' },
+      to: { type: 'string' },
+      traces: { type: 'boolean' },
+      out: { type: 'string' },
+    },
+  });
+  const cmd = positionals[0];
+  if (
+    values.help === true ||
+    (cmd !== 'logs' &&
+      cmd !== 'trace' &&
+      cmd !== 'voicelab' &&
+      cmd !== 'backup' &&
+      cmd !== 'merges' &&
+      cmd !== 'proposals' &&
+      cmd !== 'paths' &&
+      cmd !== 'self' &&
+      cmd !== 'persona' &&
+      cmd !== 'export' &&
+      cmd !== 'web' &&
+      cmd !== 'admin' &&
+      cmd !== 'doctor')
+  ) {
+    console.log(USAGE);
+    return cmd === undefined || values.help === true ? 0 : 2;
+  }
+  const file = resolveConfigPath(values.config, process.env, process.cwd());
+  const loaded = loadConfig(file, { env: process.env });
+  if (!loaded.ok) {
+    console.error(`config error in ${file}:\n${JSON.stringify(loaded.error, null, 2)}`);
+    return 2;
+  }
+  const { config, deprecations } = loaded.value;
+  const clock = createSystemClock();
+  if (cmd === 'voicelab')
+    return voicelabCommand(
+      {
+        positionals: positionals.slice(1),
+        yes: values.yes === true,
+        html: values.html === true,
+        ...(values.only !== undefined ? { only: values.only } : {}),
+        ...(values.variant !== undefined ? { variant: values.variant } : {}),
+        samples: values.samples,
+        situationsDir: values.situations,
+        variantsFile: values.variants,
+      },
+      {
+        config,
+        clock,
+        logger: createNullLogger(),
+        out: (line) => {
+          console.log(line);
+        },
+        env: process.env,
+      },
+    );
+  const since = parseSince(values.since, clock.now(), config.timezone);
+  if (!since.ok) {
+    console.error(since.error);
+    return 2;
+  }
+  if (cmd === 'trace') return trace(config, positionals[1], values);
+  if (cmd === 'web') {
+    const sub = positionals[1];
+    const sys = realWebSystem((c, a) => {
+      const r = spawnSync(c, a, { encoding: 'utf8', timeout: 120_000 });
+      return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
+    });
+    const io = {
+      out: (l: string) => {
+        console.log(l);
+      },
+      err: (l: string) => {
+        console.error(l);
+      },
+    };
+    if (process.getuid?.() !== 0) {
+      console.error('yukictl web: run it as root on the server: sudo yukictl web …');
+      return 1;
+    }
+    const deps = {
+      paths: { ...WEB_PATHS, dataDir: config.web.data_dir, adminDir: config.web.admin_dir },
+      sys,
+      clock,
+      ...io,
+    };
+    if (sub === 'enable') {
+      let source: WebSource;
+      if (values.from !== undefined) source = { from: values.from };
+      else {
+        // The yuki-web release pinned in this core's package.json.
+        const pin = readWebPin(fileURLToPath(new URL('../../../package.json', import.meta.url)));
+        if (!pin.ok) {
+          console.error(pin.error);
+          return 1;
+        }
+        const found = findGithubToken({
+          tokenFile: GITHUB_TOKEN_FILE,
+          sudoUser: process.env.SUDO_USER,
+          run: (c, a) => {
+            const r = spawnSync(c, a, { encoding: 'utf8', timeout: 20_000 });
+            return { code: r.status ?? -1, stdout: r.stdout };
+          },
+        });
+        if (found.source === 'unsafe_file') {
+          console.error(found.message);
+          return 1;
+        }
+        // Where the token came from, never the token itself.
+        console.log(
+          found.source === 'none'
+            ? 'no GitHub token: downloading anonymously (public repositories only)'
+            : `GitHub token from ${found.source === 'file' ? GITHUB_TOKEN_FILE : found.source === 'gh_root' ? "root's gh login" : `${process.env.SUDO_USER ?? 'the sudo user'}'s gh login`}`,
+        );
+        source = {
+          pin: pin.value,
+          download: (dir) =>
+            downloadWebRelease({
+              pin: pin.value,
+              dir,
+              token: found.token,
+              fetchFn: fetch,
+              tokenHint: `put a token with read access in ${GITHUB_TOKEN_FILE} (root:root 0600), or run \`gh auth login\` as root or as your user`,
+            }),
+        };
+      }
+      return webEnable(config, source, deps).then((r) => {
+        if (!r.ok) console.error(r.error.message);
+        return r.ok ? 0 : 1;
+      });
+    }
+    if (sub === 'disable') {
+      const r = webDisable(deps);
+      if (!r.ok) console.error(r.error.message);
+      return r.ok ? 0 : 1;
+    }
+    if (sub === 'setup' || sub === 'reset-password') {
+      const r = writeSetupToken(config, sub === 'setup' ? 'setup' : 'reset', deps);
+      if (!r.ok) {
+        console.error(r.error.message);
+        return 1;
+      }
+      console.log(
+        sub === 'setup'
+          ? 'Open this link once, within 30 minutes, to set your password and TOTP:'
+          : 'Open this link once, within 30 minutes: it replaces the password and TOTP and ends every session:',
+      );
+      console.log(r.value);
+      console.log(
+        '(Reach the address through your VPN, reverse proxy or SSH tunnel: README.md, Web platform.)',
+      );
+      return 0;
+    }
+    console.error(
+      'usage: sudo yukictl web enable [--from <tarball>] | disable | setup | reset-password',
+    );
+    return 2;
+  }
+  if (cmd === 'admin') {
+    if (positionals[1] !== 'process-requests') {
+      console.error('usage: sudo yukictl admin process-requests');
+      return 2;
+    }
+    const isRoot = process.getuid?.() === 0;
+    const run = (c: string, a: readonly string[]): number =>
+      spawnSync(c, a, { encoding: 'utf8', timeout: 120_000 }).status ?? -1;
+    const pkgFile = fileURLToPath(new URL('../../../package.json', import.meta.url));
+    // Updates from the web run only as root on an installed server.
+    const updates: UpdateSystem | undefined =
+      isRoot && existsSync(INSTALLER)
+        ? {
+            installed: () => {
+              const core = readCoreVersion(pkgFile) ?? '0.0.0';
+              let web: string | null = null;
+              try {
+                web = readlinkSync('/opt/yuki-web/current');
+              } catch {
+                web = null;
+              }
+              return { core, web };
+            },
+            fetchReleases: (installed) => {
+              const repo = readReleaseRepo(pkgFile);
+              if (repo === undefined)
+                return Promise.resolve(err(`${pkgFile} names no releaseRepo`));
+              const found = findGithubToken({
+                tokenFile: GITHUB_TOKEN_FILE,
+                sudoUser: undefined,
+                run: (c, a) => {
+                  const x = spawnSync(c, a, { encoding: 'utf8', timeout: 20_000 });
+                  return { code: x.status ?? -1, stdout: x.stdout };
+                },
+              });
+              return fetchReleases({
+                repo,
+                token: found.token,
+                fetchFn: fetch,
+                installed,
+                now: clock.now(),
+              });
+            },
+            running: () => run('systemctl', ['is-active', '--quiet', UPDATE_UNIT]) === 0,
+            start: (tag, resultFile) =>
+              run('systemd-run', [
+                `--unit=${UPDATE_UNIT}`,
+                '--collect',
+                '--quiet',
+                '--setenv=HOME=/root',
+                INSTALLER,
+                '--update',
+                '--version',
+                tag,
+                '--result',
+                resultFile,
+              ]) === 0,
+          }
+        : undefined;
+    return processAdminRequests({
+      paths: {
+        dataDir: config.web.data_dir,
+        adminDir: config.web.admin_dir,
+        personaDir: config.paths.persona_dir,
+        auditLog: isRoot ? ADMIN_AUDIT_LOG : join(config.web.admin_dir, 'admin-audit.log'),
+      },
+      sys: {
+        requestsOwnerUid: () => {
+          if (!isRoot) return process.getuid?.();
+          const u = spawnSync('id', ['-u', WEB_USER], { encoding: 'utf8' });
+          return u.status === 0 ? Number(u.stdout.trim()) : undefined;
+        },
+        ownAsRoot: (path) => {
+          if (isRoot) chownSync(path, 0, 0);
+        },
+        restartDaemon: () => isRoot && run('systemctl', ['restart', 'yuki-core']) === 0,
+        ...(updates ? { updates } : {}),
+      },
+      clock,
+      out: (l) => {
+        console.log(l);
+      },
+    }).then((r) => {
+      if (!r.ok) {
+        console.error(r.error.message);
+        return 1;
+      }
+      if (r.value.skipped !== undefined && r.value.skipped !== 'no_db')
+        console.log(`skipped: ${r.value.skipped}`);
+      return 0;
+    });
+  }
+  if (cmd === 'export')
+    return exportCommand(
+      config,
+      {
+        ...(values.from !== undefined ? { from: values.from } : {}),
+        ...(values.to !== undefined ? { to: values.to } : {}),
+        traces: values.traces === true,
+        ...(values.out !== undefined ? { out: values.out } : {}),
+      },
+      {
+        clock,
+        cwd: process.cwd(),
+        out: (l) => {
+          console.log(l);
+        },
+        err: (l) => {
+          console.error(l);
+        },
+      },
+    );
+  if (cmd === 'doctor') {
+    const results = [
+      ...runDoctor(config, realSystem),
+      ...deprecations.map((d) => ({
+        name: 'config uses current key names',
+        ok: true,
+        warn: true,
+        detail: `${d}: rename it in ${file}`,
+      })),
+    ];
+    // --json: one object for scripts (the update path's result).
+    if (values.json === true) {
+      console.log(
+        JSON.stringify({
+          passed: results.filter((r) => r.ok).length,
+          failed: results.filter((r) => !r.ok).map((r) => r.name),
+        }),
+      );
+      return results.every((r) => r.ok) ? 0 : 1;
+    }
+    for (const l of formatDoctor(results, process.stdout.isTTY, values.quiet === true))
+      console.log(l);
+    return results.every((r) => r.ok) ? 0 : 1;
+  }
+  if (cmd === 'paths') {
+    // Used by the server wrapper (as root, config only): `yukictl paths persona_dir`.
+    const key = positionals[1];
+    // The admin plane's ports for the egress rules.
+    if (key === 'admin_ports') {
+      console.log(`${String(config.observability.api.port)}, ${String(config.web.port)}`);
+      return 0;
+    }
+    const value =
+      key === 'persona_dir' ||
+      key === 'sessions_dir' ||
+      key === 'data_dir' ||
+      key === 'workspace_dir'
+        ? config.paths[key]
+        : undefined;
+    if (value === undefined) {
+      console.error(
+        'usage: yukictl paths persona_dir | sessions_dir | data_dir | workspace_dir | admin_ports',
+      );
+      return 2;
+    }
+    console.log(value);
+    return 0;
+  }
+  if (cmd === 'proposals')
+    return proposalsCommand(config, positionals.slice(1), (l) => {
+      console.log(l);
+    });
+  if (cmd === 'persona') {
+    const [sub, path] = positionals.slice(1);
+    if ((sub !== 'sync' && sub !== 'check') || path === undefined) {
+      console.log(USAGE);
+      return 2;
+    }
+    const isRoot = process.getuid?.() === 0;
+    return personaSync(
+      path,
+      config.paths.persona_dir,
+      { yes: values.yes === true, checkOnly: sub === 'check' },
+      {
+        out: (l) => {
+          console.log(l);
+        },
+        confirm: async (question) => {
+          if (!process.stdin.isTTY) return false;
+          const rl = createInterface({ input: process.stdin, output: process.stdout });
+          try {
+            return /^y(es)?$/i.test((await rl.question(`${question} [y/N] `)).trim());
+          } finally {
+            rl.close();
+          }
+        },
+        // The persona is root-owned on the server (README, Paths).
+        ...(isRoot ? { owner: { uid: 0, gid: 0 } } : {}),
+      },
+    );
+  }
+  if (cmd === 'self')
+    return selfCommand(config, (l) => {
+      console.log(l);
+    });
+  if (cmd === 'merges')
+    return mergesCommand(config, positionals.slice(1), (l) => {
+      console.log(l);
+    });
+  if (cmd === 'backup') {
+    const out = (l: string): void => {
+      console.log(l);
+    };
+    const sub = positionals[1];
+    if (sub === 'status') return backupStatus(config, out);
+    if (sub === 'run') return backupRun(config, process.env, out);
+    if (sub === 'purge') return backupPurge(config, positionals[2], out);
+    console.error('usage: yukictl backup status | run | purge <memory_id>');
+    return 2;
+  }
+  const limit = Number(values.limit);
+  if (!Number.isInteger(limit) || limit <= 0) {
+    console.error('--limit must be a positive integer');
+    return 2;
+  }
+  const db = openDatabase(join(config.paths.data_dir, 'yuki.db'));
+  try {
+    const persons = createPersonRepository(db, { clock });
+    const laneName = createLaneNamer({
+      channelNames: new Map(
+        config.discord.channels.flatMap((c) =>
+          c.name !== undefined ? [[c.id, c.name] as const] : [],
+        ),
+      ),
+      personName: (id) => persons.get(id)?.displayName,
+    });
+    const roles: Record<string, string> = Object.fromEntries(
+      Object.entries(config.llm.roles).map(([role, r]) => [role, r.model]),
+    );
+    const lines = readRunLog(db, {
+      since: since.value,
+      ...(values.lane !== undefined ? { lane: values.lane } : {}),
+      limit,
+      laneName,
+      primaryModel: (role) => roles[role],
+    });
+    for (const l of lines) console.log(formatRunLine(l, config.timezone));
+    if (lines.length === 0) console.log('(no runs)');
+    return 0;
+  } finally {
+    db.close();
+  }
+}
+
+function trace(
+  config: Config,
+  id: string | undefined,
+  values: { lane?: string | undefined; last?: boolean | undefined; full?: boolean | undefined },
+): number {
+  if (id === undefined && values.last !== true) {
+    console.error(USAGE);
+    return 2;
+  }
+  const clock = createSystemClock();
+  const db = openDatabase(join(config.paths.data_dir, 'yuki.db'));
+  try {
+    const persons = createPersonRepository(db, { clock });
+    const laneName = createLaneNamer({
+      channelNames: new Map(
+        config.discord.channels.flatMap((c) =>
+          c.name !== undefined ? [[c.id, c.name] as const] : [],
+        ),
+      ),
+      personName: (pid) => persons.get(pid)?.displayName,
+    });
+    const runId = resolveTraceRun(
+      db,
+      id !== undefined
+        ? { id }
+        : { last: true, laneName, ...(values.lane !== undefined ? { lane: values.lane } : {}) },
+    );
+    if (runId === undefined) {
+      console.error('no such run or message');
+      return 1;
+    }
+    const store = createTraceStore({
+      dir: join(config.paths.data_dir, 'traces'),
+      retentionDays: config.debug.trace_retention_days,
+      clock,
+      logger: createNullLogger(),
+    });
+    // yukictl is the local operator path: it reads every trace.
+    const t = store.read(runId, { kind: 'operator' });
+    if (!t) {
+      console.error(
+        `run ${runId} has no trace (traces off, older than ${String(config.debug.trace_retention_days)} days, or not an agent run)`,
+      );
+      return 1;
+    }
+    console.log(formatTrace(t, { tz: config.timezone, full: values.full === true, laneName }));
+    return 0;
+  } finally {
+    db.close();
+  }
+}
+
+void Promise.resolve()
+  .then(main)
+  .then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (e: unknown) => {
+      console.error(e instanceof Error ? e.message : String(e));
+      process.exitCode = 1;
+    },
+  );

@@ -1,0 +1,15 @@
+# Loads the egress rules for yuki-sh and yuki-browser at boot,
+# before those services start. Touches only the table inet yuki_egress.
+[Unit]
+Description=Yuki egress rules (nftables table inet yuki_egress)
+After=network-pre.target
+Before=yuki-shd.service yuki-browserd.service yuki-core.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/yuki-egress.nft
+ExecStop=/usr/sbin/nft delete table inet yuki_egress
+
+[Install]
+WantedBy=multi-user.target

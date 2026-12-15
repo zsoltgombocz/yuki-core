@@ -1,0 +1,79 @@
+# yuki-core observability contracts (v1)
+
+This folder is everything a separate viewer app needs to talk to a yuki-core daemon. The `*.schema.json` files and `openapi.json` are **generated** from the zod schemas in `packages/observability/src/contracts.ts` (`pnpm contracts`); do not edit them by hand.
+
+Contract version: **2.7.0** (also in every schema as `x-contract-version`, in `GET /api/v1/status` as `contractVersion`, and in the `X-Yuki-Contract` response header). Breaking changes bump the major version and are listed in `CHANGELOG.md`; additions bump the minor version, so clients should ignore unknown fields.
+
+## Files
+
+| File                                      | What it describes                                                                        |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `openapi.json`                            | OpenAPI 3.1: every endpoint, parameter and response. Generate the client from this.      |
+| `turn-summary.schema.json`                | One agent run as a list row (`GET /turns` items).                                        |
+| `run-detail.schema.json`                  | `GET /runs/{id}`: summary, taint, model calls, tool calls, messages, links.              |
+| `trace.schema.json`                       | `GET /runs/{id}/trace`: the full run trace (`schemaVersion` is the trace's own version). |
+| `message-run.schema.json`                 | `GET /messages/{id}/run`.                                                                |
+| `log-event.schema.json`                   | `GET /logs` items and every SSE `data:` of `GET /logs/stream`.                           |
+| `activity-log-entry.schema.json`          | `GET /activity-log` items.                                                               |
+| `cost-summary.schema.json`                | `GET /costs`.                                                                            |
+| `reminder.schema.json`, `job.schema.json` | `GET /reminders`, `GET /jobs` items.                                                     |
+| `status.schema.json`                      | `GET /status`.                                                                           |
+| `error.schema.json`                       | Every non-2xx body: `{ "error": { "code", "message", "issues"? } }`.                     |
+| `export.schema.json`                      | The JSON document inside the gzip download of `GET /export`.                             |
+| `admin-request.schema.json`               | One row of the web platform's admin request DB (`params` parsed), as root re-reads it.   |
+| `persona-apply-params.schema.json`        | `params` of a `persona_apply` request.                                                   |
+| `persona-rollback-params.schema.json`     | `params` of a `persona_rollback` request.                                                |
+| `admin-result.schema.json`                | Root's result of one admin request (`<admin_dir>/results/<id>.json`).                    |
+| `persona-history.schema.json`             | `<admin_dir>/persona-history/index.json`: saved persona versions, newest first.          |
+| `persona.schema.json`                     | `GET /persona`: the live persona files with hashes, for the web editor.                  |
+| `update-params.schema.json`               | `params` of an `update` request (`{ tag }`).                                             |
+| `releases.schema.json`                    | `<admin_dir>/releases.json`: the core releases root fetched itself.                      |
+
+## Connecting
+
+- **Address:** `http://127.0.0.1:8787` by default (config `observability.api.host`/`port`; any single IP address of the host, never a wildcard). The API is plain HTTP with a bearer token and assumes no network setup: keep it on loopback and call it from a server-side component on the same host (as yuki-web does), or reach it through a VPN, a TLS reverse proxy or an SSH tunnel. A browser app on another origin must be listed in `observability.api.cors_origins`.
+- **Auth:** every request sends `Authorization: Bearer <token>` (the owner's token from `/etc/yuki/env`, `YUKI_API_TOKEN`). Never put the token in a URL or in browser storage. 401 means missing or wrong.
+- **Read-only:** only `GET` (and `HEAD`). 405 for anything else.
+- **Limits:** 429 with `Retry-After` when rate limited; lists are capped by `max_page_size` and by `max_response_bytes` (a capped list still returns a `nextCursor`); 413 for one object that is too large; 503 when the log store is off or too many streams are open.
+
+## Conventions
+
+- JSON bodies use **camelCase**; query parameters use **snake_case** (`run_id`, `after_id`).
+- Times are ISO 8601 UTC (`2026-12-12T10:05:00.000Z`). Cost days (`/costs`) are local days in the daemon's timezone.
+- Lists are **newest first** (reminders: soonest due first; jobs: by name) and return `{ "items": [...], "nextCursor": "…" | null }`. Pass `cursor=<nextCursor>` with the same filters for the next page. Cursors are opaque.
+- Filters: `since` (inclusive), `until` (exclusive), `lane` or `channel` (lane id like `discord:ch:123`, a channel name `general`/`#general`, or a DM name `DM with Morgan`), `person` (`discord:…` or a display name), `outcome` (turns), `level` (minimum; logs), `module`, `run_id`, `event_id`, `category` (activity log), `status` (reminders), `role`/`model` (costs), `q` (case-insensitive text), `limit` (default 50). An unknown or repeated parameter or a bad value → 400 with `issues`.
+- Ids: run ids are ULID-like strings; `GET /messages/{id}/run` takes a **Discord message id** (or an internal message id). Yuki's message resolves to the run that wrote it; a user's message resolves to the run that answered it.
+
+## Live log tail
+
+`GET /api/v1/logs/stream?level=warn&module=runner` returns `text/event-stream`:
+
+```
+: connected
+
+id: 1042
+event: log
+data: {"id":1042,"time":"…","level":"warn","module":"runner","lane":"discord:ch:1","runId":"01…","eventId":null,"msg":"…","fields":{…}}
+
+: ping
+```
+
+A `: ping` comment arrives every 15 s. To resume after a disconnect, send `Last-Event-ID: <last id>` (or `after_id=`); events after it are replayed first. Use a fetch-based SSE client (for example `@microsoft/fetch-event-source`), because the browser's `EventSource` cannot send the Authorization header.
+
+## What the viewer shows
+
+1. **Turns:** `GET /turns` with date range, lane, person, outcome and `q`. Rows show time, lane name, person, outcome, models (`fallback` flag), tools (failed ones marked), latency, cost, and the question and reply previews.
+2. **Turn view:** `GET /runs/{id}` plus `GET /runs/{id}/trace` (when `run.hasTrace`):
+   - `trace.turn`: why the orchestrator ran it (`reason`, aggregated events, priority, wait);
+   - `trace.context.layers`: per layer `tokens`, included `items` (id and kind) and `dropped` (trimmed by the budget);
+   - `trace.llm[]`: each `request` exactly as sent and the raw `response` (mood tag, tool calls, model, fallback, tokens, cost, latency) or `error`;
+   - `trace.tools[]`: arguments and results (`truncated` when capped);
+   - `trace.rationale`: show its `label`; it is the model's own explanation, not verified;
+   - `trace.repetition`, `trace.guard`, `trace.delivery`: guard decisions and the final text and delivery status;
+   - log lines: `GET /logs?run_id=…`; activity log lines: `GET /activity-log?run_id=…` (`run.links` has both).
+3. **Live logs:** the SSE stream with level and module filters.
+4. **Costs:** `GET /costs?since=…`, grouped by `day` and `role`; `budget` holds today's spend and limit.
+5. **Jobs and reminders:** `GET /jobs`, `GET /reminders?status=pending`.
+6. **Deep links:** `/runs/{runId}` and `/messages/{discordMessageId}` (resolve through `GET /messages/{id}/run`). Activity log lines in Discord link to `{viewer_base_url}/runs/{runId}` when the daemon has `observability.viewer_base_url`.
+
+Private content (DMs, private traces) is served to the owner token. The viewer is a single-user, owner-only tool: do not add sharing, do not cache responses on shared storage, and keep it reachable only through a private path you control (VPN, TLS proxy with authentication, SSH tunnel).

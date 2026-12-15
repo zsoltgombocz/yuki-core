@@ -1,0 +1,738 @@
+import {
+  toError,
+  type ChannelId,
+  type Clock,
+  type Logger,
+  type Mode,
+  type PersonId,
+} from '@yuki/kernel';
+import type { FrontSource, YukiEvent } from '@yuki/events';
+import { dataBlock, type ClosingVerdict, type ContextBuilder, type TurnInput } from '@yuki/context';
+import { RATIONALE_INSTRUCTION, type Agent, type ClosingClassifier } from '@yuki/agent';
+import type { CallOrigin, LlmMessage } from '@yuki/llm';
+import {
+  canSee,
+  createTaint,
+  joinTaint,
+  privateTo,
+  type DayEventRepository,
+  type RunTrace,
+  type TraceStore,
+  type MessageRepository,
+  type SessionRepository,
+} from '@yuki/memory';
+import { replySimilarity, type Delivered, type TextSink, type YukiOutput } from '@yuki/outputs';
+import type { Turn, TurnOutcome, TurnRunner } from '@yuki/orchestrator';
+import type { Perception } from '@yuki/perception';
+import type { ExpressionStage } from './expressions.js';
+
+/** Runner notices for the activity log. */
+export type RunnerNotice =
+  | { type: 'reply_held'; runId: string; lane: ChannelId; reason: string }
+  | { type: 'run_failed'; lane: ChannelId; error: string };
+
+/** The one line sent when the budget stops replies. */
+export const BUDGET_APOLOGY =
+  "(i'm out of budget for today, so i'm going quiet until tomorrow. sorry!)";
+
+/** Dependencies of {@link createTurnRunner}. */
+export type TurnRunnerDeps = {
+  ownerId: PersonId;
+  clock: Clock;
+  logger: Logger;
+  sessions: Pick<SessionRepository, 'current'>;
+  messages: Pick<
+    MessageRepository,
+    'append' | 'setPlatformMessageId' | 'idForEvent' | 'listChannel'
+  >;
+  builder: ContextBuilder;
+  agent: Agent;
+  perception: Perception;
+  sink: TextSink;
+  mode: () => Mode;
+  notify: (n: RunnerNotice) => void;
+  /** Notable events for the Today layer. */
+  dayEvents?: Pick<DayEventRepository, 'record'>;
+  /**
+   * The context limit of the chat role's primary model (`max_context − max_output − 10%`),
+   * undefined when its window is not configured.
+   */
+  contextLimit?: () => number | undefined;
+  /** A reply went out: the per-reply activity log line (run id, lane, length). */
+  onReply?: (r: { runId: string; lane: string; chars: number }) => void;
+  /** Owner-only run traces. */
+  traces?: Pick<TraceStore, 'amend'>;
+  /** `debug.rationale`: ask the chat model for a private rationale (trace only). */
+  rationale?: boolean;
+  /** Regenerate once when a reply is more similar than this to the previous one (1 disables). */
+  repetitionThreshold?: number;
+  /** Human lane name for event lines, e.g. `discord #general`. */
+  laneLabel?: (lane: ChannelId) => string;
+  /** Code-chosen expressions; absent: replies go out as written. */
+  expressions?: ExpressionStage;
+  /**
+   * The closing classifier for DM message turns: started with the turn, in
+   * parallel with perception; past `timeoutMs`, below `minConfidence` or on an error the
+   * turn counts as not leaving. Absent: every turn counts as not leaving.
+   */
+  closing?: {
+    classifier: ClosingClassifier;
+    minConfidence: number;
+    timeoutMs: number;
+    /**
+     * The person is leaving to do something ("shower and GTA"), or said what they will do at a
+     * stated time ("coffee in an hour"): keep it as a thread, with the clock time code computed.
+     */
+    recordActivity?: (a: {
+      person: { id: PersonId; name: string };
+      activity: string;
+      leaving: boolean;
+      /** When they said it (their newest message). */
+      saidAt: Date;
+      /** When it starts, from their stated time; absent when they gave none. */
+      startsAt?: Date;
+      visibility: Turn['visibility'];
+      eventId: string | undefined;
+    }) => void;
+  };
+};
+
+/** The closing classifier's result on one turn, as the trace keeps it. */
+type ClosingTrace = NonNullable<RunTrace['closing']>;
+
+type MessageEvent = Extract<YukiEvent, { kind: 'message' }>;
+
+/** Dependencies of {@link createDeliveryRecorder}. */
+export type DeliveryRecorderDeps = Pick<
+  TurnRunnerDeps,
+  'messages' | 'dayEvents' | 'laneLabel' | 'logger' | 'onReply'
+>;
+
+/**
+ * Stores a delivered reply as a Yuki message (with its platform id) and notes
+ * delivered proactive messages in Today. Used right after delivery, and by
+ * the outbox for replies delivered late.
+ */
+export function createDeliveryRecorder(
+  deps: DeliveryRecorderDeps,
+): (out: YukiOutput, delivered: Delivered) => void {
+  const laneText = deps.laneLabel ?? ((lane: ChannelId) => lane);
+  return (out, delivered) => {
+    const rec = out.record;
+    if (!rec) return;
+    const { id } = deps.messages.append({
+      sessionId: rec.sessionId,
+      role: 'yuki',
+      channel: out.channel,
+      text: out.text,
+      visibility: rec.label,
+      eventIds: rec.eventIds,
+      ...(out.runId !== '' ? { runId: out.runId } : {}),
+      ...(out.mood !== undefined ? { mood: out.mood } : {}),
+      ...(out.expression !== undefined ? { expression: out.expression } : {}),
+    });
+    const first = delivered.platformMessageIds[0];
+    if (first !== undefined) deps.messages.setPlatformMessageId(id, first);
+    // The per-reply line carries the run id, so `yukictl trace <run id>` finds the trace.
+    deps.logger.info(
+      { run_id: out.runId, lane: out.channel, message_id: id, chars: out.text.length },
+      'reply delivered',
+    );
+    deps.onReply?.({ runId: out.runId, lane: out.channel, chars: out.text.length });
+    const p = rec.proactive;
+    if (p) {
+      const requested = p.origin === 'requested';
+      deps.dayEvents?.record({
+        kind: requested ? 'reminder_fired' : 'proactive_sent',
+        channel: out.channel,
+        personId: p.personId,
+        text: requested
+          ? `reminder for ${p.personName} delivered in ${laneText(out.channel)}`
+          : `wrote first to ${p.personName} in ${laneText(out.channel)}`,
+        visibility: rec.label,
+      });
+    }
+  };
+}
+
+/**
+ * Runs a turn: store the input, perceive attachments, build the
+ * context, run the agent, deliver the reply through the (guarded) sink and
+ * store it. The orchestrator decides when; this decides nothing.
+ */
+export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
+  const laneText = deps.laneLabel ?? ((lane: ChannelId) => lane);
+  const recordDelivered = createDeliveryRecorder(deps);
+  const trace = (runId: string, patch: Parameters<TraceStore['amend']>[1]): void => {
+    if (runId !== '') deps.traces?.amend(runId, patch);
+  };
+  const ownerOnly = privateTo(deps.ownerId);
+  /** Notify the activity log; held and failed deliveries also go to Today, owner-only. */
+  const notify = (n: RunnerNotice): void => {
+    deps.notify(n);
+    if (n.type === 'reply_held')
+      deps.dayEvents?.record({
+        kind: 'delivery_held',
+        channel: n.lane,
+        personId: null,
+        text: `a reply in ${laneText(n.lane)} was held (${n.reason})`,
+        visibility: ownerOnly,
+      });
+    else
+      deps.dayEvents?.record({
+        kind: 'run_failed',
+        channel: n.lane,
+        personId: null,
+        text: `a reply in ${laneText(n.lane)} failed`,
+        visibility: ownerOnly,
+      });
+  };
+  /**
+   * Classify whether the person is leaving. Never rejects: a timeout or an
+   * error is a not-leaving result with its status, so the reply is never held up long.
+   */
+  const classifyClosing = async (
+    turn: Turn,
+    audience: Turn['visibility'],
+    signal: AbortSignal,
+  ): Promise<{ verdict: ClosingVerdict; trace: ClosingTrace }> => {
+    const cfg = deps.closing;
+    const person = turn.person;
+    if (!cfg || !person)
+      return { verdict: { leaving: false }, trace: { status: 'off', leaving: false } };
+    const lines = deps.messages.listChannel(turn.lane, audience, { limit: 6 }).map((m) => ({
+      from: m.role === 'yuki' ? ('yuki' as const) : ('person' as const),
+      text: m.text,
+    }));
+    const ctrl = new AbortController();
+    const onAbort = () => {
+      ctrl.abort();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    const started = deps.clock.nowMs();
+    let timer: ReturnType<Clock['setTimeout']> | undefined;
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = deps.clock.setTimeout(() => {
+        resolve('timeout');
+      }, cfg.timeoutMs);
+    });
+    try {
+      const r = await Promise.race([
+        cfg.classifier.classify({ name: person.name, lines }, ctrl.signal),
+        timeout,
+      ]);
+      const latencyMs = deps.clock.nowMs() - started;
+      if (r === 'timeout') {
+        ctrl.abort();
+        return {
+          verdict: { leaving: false },
+          trace: { status: 'timeout', leaving: false, latencyMs },
+        };
+      }
+      if (!r.ok)
+        return {
+          verdict: { leaving: false },
+          trace: { status: 'error', leaving: false, latencyMs, error: r.error.code },
+        };
+      const leaving = r.value.leaving && r.value.confidence >= cfg.minConfidence;
+      const activity = r.value.activity?.trim() ? r.value.activity.trim().slice(0, 200) : null;
+      const inMinutes = activity !== null ? r.value.inMinutes : null;
+      const last = turn.events.at(-1);
+      const saidAt = last ? new Date(last.ts) : deps.clock.now();
+      // A time they stated becomes a clock time here, by code ("in an hour").
+      if (activity !== null && (leaving || inMinutes !== null))
+        cfg.recordActivity?.({
+          person,
+          activity,
+          leaving,
+          saidAt,
+          ...(inMinutes !== null
+            ? { startsAt: new Date(saidAt.getTime() + inMinutes * 60_000) }
+            : {}),
+          visibility: turn.visibility,
+          eventId: last?.id,
+        });
+      return {
+        verdict: { leaving, ...(leaving && activity !== null ? { activity } : {}) },
+        trace: {
+          status: 'ok',
+          leaving,
+          confidence: r.value.confidence,
+          activity,
+          ...(inMinutes !== null ? { inMinutes } : {}),
+          latencyMs,
+        },
+      };
+    } finally {
+      if (timer !== undefined) deps.clock.clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    }
+  };
+
+  const storeIncoming = (turn: Turn, sessionId: string): string[] => {
+    const ids: string[] = [];
+    for (const e of turn.events) {
+      if (e.kind !== 'message') continue;
+      const existing = deps.messages.idForEvent(e.id); // replay after a restart
+      if (existing !== undefined) {
+        ids.push(existing);
+        continue;
+      }
+      const m: MessageEvent = e;
+      const notes = m.meta.attachmentNotes ?? [];
+      const text = [m.text ?? '', ...m.attachments.map(() => '[image]'), ...notes]
+        .filter((t) => t !== '')
+        .join(' ');
+      ids.push(
+        deps.messages.append({
+          sessionId,
+          role: 'user',
+          personId: m.person.id,
+          channel: m.channel,
+          text,
+          visibility: m.visibility,
+          eventIds: [m.id],
+          ...(m.meta.platformMessageId !== undefined
+            ? { platformMessageId: m.meta.platformMessageId }
+            : {}),
+        }).id,
+      );
+    }
+    return ids;
+  };
+
+  const deliver = async (
+    turn: Turn,
+    runId: string,
+    text: string,
+    audience: Turn['visibility'],
+    label: Turn['visibility'],
+    sessionId: string,
+    mood?: Parameters<TextSink['deliver']>[0]['mood'],
+    expression?: string,
+  ): Promise<boolean> => {
+    const lastEvent = turn.events.at(-1);
+    const out: YukiOutput = {
+      runId,
+      channel: turn.lane,
+      audience,
+      text,
+      ...(mood !== undefined ? { mood } : {}),
+      ...(expression !== undefined ? { expression } : {}),
+      ...(turn.kind === 'message' && lastEvent ? { replyToEventId: lastEvent.id } : {}),
+      record: {
+        sessionId,
+        label,
+        eventIds: turn.eventIds,
+        ...(turn.kind === 'proactive' && turn.person && turn.proactive
+          ? {
+              proactive: {
+                origin: turn.proactive.origin,
+                personId: turn.person.id,
+                personName: turn.person.name,
+              },
+            }
+          : {}),
+      },
+    };
+    const r = await deps.sink.deliver(out);
+    const at = deps.clock.now().toISOString();
+    const guarded = !r.ok && (r.error.code === 'held_by_guard' || r.error.code === 'no_guard');
+    const guard = {
+      decision: guarded
+        ? ('held' as const)
+        : audience.kind === 'public'
+          ? ('passed' as const)
+          : ('not_public' as const),
+      ...(!r.ok && guarded ? { reason: r.error.message } : {}),
+    };
+    if (!r.ok) {
+      trace(runId, {
+        guard,
+        delivery: {
+          status: guarded ? 'held' : 'failed',
+          text,
+          reason: `${r.error.code}: ${r.error.message}`,
+          at,
+        },
+      });
+      notify({ type: 'reply_held', runId, lane: turn.lane, reason: r.error.code });
+      deps.logger.warn({ run_id: runId, code: r.error.code }, 'reply not delivered');
+      return false;
+    }
+    // A queued reply is stored by the outbox's onDelivered once it is out.
+    if (r.value.queued === true) {
+      trace(runId, { guard, delivery: { status: 'queued', text, at } });
+      deps.logger.info({ run_id: runId, lane: turn.lane }, 'reply queued in the outbox');
+      return true;
+    }
+    trace(runId, {
+      guard,
+      delivery: { status: 'delivered', text, platformMessageIds: r.value.platformMessageIds, at },
+    });
+    recordDelivered(out, r.value);
+    return true;
+  };
+
+  const turnInput = async (
+    turn: Turn,
+    audience: Turn['visibility'],
+    taint: ReturnType<typeof createTaint>,
+    signal: AbortSignal,
+  ): Promise<TurnInput | undefined> => {
+    const person = turn.person;
+    switch (turn.kind) {
+      case 'message': {
+        if (!person) return undefined;
+        const attachments = await deps.perception.prepare({
+          events: turn.events,
+          audience,
+          taint,
+          signal,
+        });
+        const last = turn.events.at(-1);
+        return {
+          kind: 'message',
+          speaker: person,
+          text: turn.text,
+          at: last ? new Date(last.ts) : deps.clock.now(),
+          ...(attachments.length > 0 ? { attachments } : {}),
+        };
+      }
+      case 'proactive': {
+        const p = turn.proactive;
+        if (!person || !p) return undefined;
+        return {
+          kind: 'proactive',
+          person,
+          origin: p.origin,
+          reasons: p.reasons,
+          ...(p.drafts.length > 0 ? { drafts: p.drafts } : {}),
+          ...(p.late ? { late: true } : {}),
+          ...(p.outreach && p.outreach.length > 0 ? { outreach: p.outreach } : {}),
+        };
+      }
+      case 'enrichment':
+        return {
+          kind: 'job',
+          job: 'enrichment',
+          instruction:
+            'You finished looking something up for this conversation. If it adds something, continue naturally; ' +
+            `otherwise write nothing.\n${dataBlock('tool', { kind: 'enrichment' }, turn.enrichment?.summary ?? turn.text)}`,
+          ...(person ? { person } : {}),
+        };
+    }
+  };
+
+  return {
+    async run(turn, signal) {
+      const session = deps.sessions.current(turn.lane);
+      const stored = storeIncoming(turn, session.id);
+
+      if (!turn.respond) {
+        if (turn.budgetApology === true) {
+          await deliver(turn, '', BUDGET_APOLOGY, turn.visibility, turn.visibility, session.id);
+        }
+        return { status: 'context_only' };
+      }
+
+      // A proactive turn is written for its recipient only.
+      const audience =
+        turn.kind === 'proactive' && turn.person ? privateTo(turn.person.id) : turn.visibility;
+      const taint = createTaint(turn.kind === 'proactive' ? turn.visibility : audience);
+      const stopTyping = deps.sink.typing(turn.lane);
+      try {
+        // Leaving or not: DM message turns only, started now so it runs alongside perception.
+        const closingCheck =
+          turn.kind === 'message' && turn.source === 'discord_dm'
+            ? classifyClosing(turn, audience, signal)
+            : undefined;
+        const input = await turnInput(turn, audience, taint, signal);
+        if (!input) return { status: 'failed', error: 'turn without a person' };
+        const closing = closingCheck ? await closingCheck : undefined;
+        // Built for the model that will be called; the client rebuilds for a smaller fallback.
+        const modelLimit = deps.contextLimit?.();
+        const buildInput = {
+          audience,
+          taint,
+          lane: turn.lane,
+          sessionId: session.id,
+          front: frontOf(turn.source),
+          mode: deps.mode(),
+          foreground: true,
+          turn: input,
+          excludeMessageIds: stored,
+          ...(audience.kind === 'public' && turn.person ? { participants: [turn.person] } : {}),
+          ...(closing ? { closing: closing.verdict } : {}),
+        };
+        const buildFor = (limit: number | undefined) =>
+          deps.builder.build({
+            ...buildInput,
+            ...(limit !== undefined ? { maxTotalTokens: limit } : {}),
+          });
+        const built = buildFor(modelLimit);
+        if (!built.ok) return { status: 'failed', error: built.error.message };
+        const contextTrace = {
+          layers: built.value.layers,
+          totalTokens: built.value.tokens.total,
+          limitTokens: built.value.limitTokens,
+          overBudget: built.value.overBudget,
+        };
+        const turnTrace = describeTurn(turn, deps.clock.nowMs());
+        // debug.rationale: ask for a private rationale; the agent splits it off into the trace.
+        const finish = (m: LlmMessage[]): LlmMessage[] =>
+          deps.rationale === true ? withRationaleInstruction(m) : m;
+        const messages0 = finish(built.value.messages);
+        const rebuildContext = (limit: number): LlmMessage[] => {
+          const b = buildFor(limit);
+          return b.ok ? finish(b.value.messages) : messages0;
+        };
+
+        const person = turn.person;
+        const origin: CallOrigin =
+          person?.id === deps.ownerId && turn.source === 'discord_dm' ? 'owner_dm' : 'chat';
+        const runAgent = (
+          purpose: string,
+          messages: LlmMessage[],
+          rebuild: (limit: number) => LlmMessage[] = rebuildContext,
+        ) =>
+          deps.agent.run({
+            kind: turn.kind === 'proactive' ? 'proactive' : 'chat',
+            role: 'chat',
+            origin,
+            purpose,
+            messages,
+            contextLimit: built.value.limitTokens,
+            rebuildContext: rebuild,
+            context: {
+              audience,
+              taint,
+              lane: turn.lane,
+              ...(turn.kind === 'message' && person ? { turnAuthor: person } : {}),
+              ...(person ? { subject: person } : {}),
+            },
+            signal,
+          });
+        let result = await runAgent(turn.kind === 'message' ? 'reply' : turn.kind, messages0);
+        trace(result.runId, {
+          turn: turnTrace,
+          context: contextTrace,
+          ...(closing ? { closing: closing.trace } : {}),
+        });
+
+        // Repetition guard: a near-copy of the previous reply in the lane is regenerated once.
+        const threshold = deps.repetitionThreshold ?? 1;
+        const draft = result.outcome === 'replied' ? result.reply : undefined;
+        const previous =
+          draft && threshold < 1
+            ? deps.messages.listChannel(turn.lane, audience, { limit: 1, roles: ['yuki'] })[0]
+            : undefined;
+        if (draft && previous) {
+          const similarity = replySimilarity(draft.text, previous.text);
+          const rounded = Math.round(similarity * 1000) / 1000;
+          if (similarity <= threshold)
+            trace(result.runId, {
+              repetition: { similarity: rounded, threshold, regenerated: false },
+            });
+          if (similarity > threshold) {
+            deps.logger.info(
+              {
+                run_id: result.runId,
+                lane: turn.lane,
+                similarity: Math.round(similarity * 100) / 100,
+              },
+              'reply repeats the previous one; regenerating once',
+            );
+            const first = result;
+            const note: LlmMessage[] = [
+              { role: 'assistant', content: draft.text },
+              {
+                role: 'user',
+                content:
+                  '[system check] This draft is almost the same as your previous reply in this conversation. ' +
+                  'Answer again in different words. Write only the new reply.',
+              },
+            ];
+            const retry = await runAgent('reply_rephrase', [...messages0, ...note], (limit) => [
+              ...rebuildContext(limit),
+              ...note,
+            ]);
+            const replaced = retry.outcome === 'replied' && retry.reply !== undefined;
+            trace(first.runId, {
+              repetition: {
+                similarity: rounded,
+                threshold,
+                regenerated: true,
+                rephraseRunId: retry.runId,
+              },
+              ...(replaced
+                ? {
+                    delivery: {
+                      status: 'not_sent' as const,
+                      text: draft.text,
+                      reason: 'replaced by the rephrase',
+                      at: deps.clock.now().toISOString(),
+                    },
+                  }
+                : {}),
+            });
+            trace(retry.runId, {
+              turn: turnTrace,
+              context: contextTrace,
+              repetition: {
+                similarity: rounded,
+                threshold,
+                regenerated: true,
+                rephraseOf: first.runId,
+              },
+            });
+            if (replaced) result = retry;
+            else
+              deps.logger.warn(
+                { run_id: retry.runId, outcome: retry.outcome },
+                'rephrase failed; sending the first draft',
+              );
+          }
+        }
+        // Superseded by a newer message of the same person: nothing is sent.
+        if (signal.aborted) {
+          trace(result.runId, {
+            delivery: {
+              status: 'not_sent',
+              reason: 'superseded',
+              at: deps.clock.now().toISOString(),
+            },
+          });
+          return { status: 'aborted' };
+        }
+        if (result.outcome !== 'replied' || !result.reply) {
+          trace(result.runId, {
+            delivery: {
+              status: 'not_sent',
+              reason: result.error ?? result.outcome,
+              at: deps.clock.now().toISOString(),
+            },
+          });
+          if (result.outcome === 'no_reply') return { status: 'no_reply' };
+          notify({
+            type: 'run_failed',
+            lane: turn.lane,
+            error: result.error ?? result.outcome,
+          });
+          return { status: 'failed', error: result.error ?? result.outcome };
+        }
+
+        // The reply carries the run's taint: it may only go where that taint may flow.
+        const label = taint.current();
+        if (!label.ok || !canSee(label.value, audience)) {
+          trace(result.runId, {
+            guard: {
+              decision: 'held',
+              reason: 'taint: the run read content this audience may not see',
+            },
+            delivery: {
+              status: 'held',
+              text: result.reply.text,
+              reason: 'taint',
+              at: deps.clock.now().toISOString(),
+            },
+          });
+          notify({
+            type: 'reply_held',
+            runId: result.runId,
+            lane: turn.lane,
+            reason: 'taint',
+          });
+          return { status: 'no_reply' };
+        }
+        const stricter = joinTaint(audience, label.value);
+        // Expressions are added by code.
+        const expressed = deps.expressions?.apply({
+          lane: turn.lane,
+          text: result.reply.text,
+          mood: result.reply.mood,
+        });
+        if (expressed) trace(result.runId, { expression: expressed.trace });
+        // From here on a newer message no longer supersedes this turn.
+        turn.delivering = true;
+        const sent = await deliver(
+          turn,
+          result.runId,
+          expressed?.text ?? result.reply.text,
+          audience,
+          stricter.ok ? stricter.value : audience,
+          session.id,
+          result.reply.mood,
+          expressed?.expression,
+        );
+        if (sent && expressed)
+          deps.expressions?.announce({
+            runId: result.runId,
+            lane: turn.lane,
+            visibility: stricter.ok ? stricter.value : audience,
+            reply: expressed,
+          });
+        return { status: sent ? 'replied' : 'no_reply' } satisfies TurnOutcome;
+      } catch (e) {
+        const error = toError(e).message;
+        deps.logger.error({ err: toError(e), lane: turn.lane }, 'turn crashed');
+        notify({ type: 'run_failed', lane: turn.lane, error });
+        return { status: 'failed', error };
+      } finally {
+        stopTyping();
+      }
+    },
+  };
+}
+
+function frontOf(source: FrontSource): FrontSource {
+  return source === 'internal' ? 'discord_dm' : source;
+}
+
+/** Why the orchestrator ran this turn, for the trace. */
+function describeTurn(turn: Turn, nowMs: number): NonNullable<RunTrace['turn']> {
+  const reason =
+    turn.kind === 'proactive'
+      ? `proactive (${turn.proactive?.origin ?? '?'}): approved by the proactive rules`
+      : turn.kind === 'enrichment'
+        ? 'enrichment: a sub-task finished'
+        : turn.source === 'discord_dm'
+          ? 'DM: always answered'
+          : turn.addressed
+            ? 'channel: addressed (mention, reply to Yuki, or require_mention: false)'
+            : 'channel: not addressed';
+  return {
+    id: turn.id,
+    kind: turn.kind,
+    source: turn.source,
+    addressed: turn.addressed,
+    priority: turn.basePriority,
+    events: turn.eventIds.length,
+    waitedMs: Math.max(0, nowMs - turn.tsMs),
+    reason,
+    ...(turn.person ? { person: turn.person.id } : {}),
+    ...(turn.proactive
+      ? {
+          proactive: {
+            origin: turn.proactive.origin,
+            reasons: turn.proactive.reasons,
+            late: turn.proactive.late,
+          },
+        }
+      : {}),
+  };
+}
+
+/** Append the rationale instruction to the system message, after the cached core. */
+function withRationaleInstruction(messages: LlmMessage[]): LlmMessage[] {
+  const [first, ...rest] = messages;
+  if (first?.role !== 'system') return messages;
+  const content =
+    typeof first.content === 'string'
+      ? [{ type: 'text' as const, text: first.content }]
+      : first.content;
+  return [
+    { role: 'system', content: [...content, { type: 'text', text: RATIONALE_INSTRUCTION }] },
+    ...rest,
+  ];
+}

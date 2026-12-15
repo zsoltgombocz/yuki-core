@@ -1,0 +1,27 @@
+# yuki-core: the daemon. Installed by deploy/install.sh (README.md).
+# Do not weaken the hardening options.
+[Unit]
+Description=Yuki core daemon
+After=network-online.target yuki-shd.service yuki-browserd.service
+Wants=network-online.target yuki-shd.service yuki-browserd.service
+
+[Service]
+Type=simple
+User=yuki
+Group=yuki
+EnvironmentFile=/etc/yuki/env
+Environment=NODE_ENV=production
+WorkingDirectory=/var/lib/yuki
+ExecStart=/usr/bin/node /opt/yuki-core/apps/daemon/dist/main.js --config /etc/yuki/config.yaml
+RuntimeDirectory=yuki
+RuntimeDirectoryMode=0750
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/yuki /srv/yuki-workspace /run/yuki
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

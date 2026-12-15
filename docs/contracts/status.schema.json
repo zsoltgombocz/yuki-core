@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/status.schema.json",
+  "x-contract-version": "2.7.0",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "type": "string"
+    },
+    "version": {
+      "description": "The yuki-core release (package version).",
+      "type": "string"
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "uptimeSeconds": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "mode": {
+      "type": "string"
+    },
+    "lanes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "lane": {
+            "type": "string"
+          },
+          "laneName": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "queued": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "lane",
+          "laneName",
+          "state",
+          "queued"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "queued": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "running": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "pendingProactive": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "outboxPending": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string"
+        },
+        "spentUsd": {
+          "type": "number"
+        },
+        "dailyUsd": {
+          "type": "number"
+        },
+        "level": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "day",
+        "spentUsd",
+        "dailyUsd",
+        "level"
+      ],
+      "additionalProperties": false
+    },
+    "logStore": {
+      "type": "boolean"
+    },
+    "traces": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "contractVersion",
+    "startedAt",
+    "uptimeSeconds",
+    "mode",
+    "lanes",
+    "queued",
+    "running",
+    "pendingProactive",
+    "outboxPending",
+    "budget",
+    "logStore",
+    "traces"
+  ],
+  "additionalProperties": false,
+  "title": "Status"
+}

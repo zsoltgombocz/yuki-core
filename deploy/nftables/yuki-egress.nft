@@ -1,0 +1,55 @@
+#!/usr/sbin/nft -f
+# Egress rules for the runner and browser uids: neither may reach
+# private, loopback, link-local, CGNAT (Tailscale) or ULA addresses. This is
+# the second line behind the in-process SSRF checks.
+# The admin plane: no Yuki uid (the daemon, the runner, the browser)
+# may connect to the read-only API or the web platform on any local address.
+# The port set is rendered from observability.api.port and web.port by the
+# installer and by `yukictl web enable`.
+# Installed by deploy/install.sh as /etc/nftables.d/yuki-egress.nft and loaded
+# by yuki-egress.service. Only this table is touched: never `flush ruleset`, so
+# other rules on the host (ufw, Docker, other services) stay as they are.
+# Re-loading is idempotent: the table is created empty, deleted, then defined.
+table inet yuki_egress {}
+delete table inet yuki_egress
+
+
+table inet yuki_egress {
+  set uids {
+    type uid
+    elements = { "yuki-sh", "yuki-browser" }
+  }
+
+  set admin_uids {
+    type uid
+    elements = { "yuki", "yuki-sh", "yuki-browser" }
+  }
+
+  set admin_ports {
+    type inet_service
+    elements = { 8787, 8790 } # admin-ports
+  }
+
+  set blocked_v4 {
+    type ipv4_addr
+    flags interval
+    elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10,
+                 127.0.0.0/8, 169.254.0.0/16, 0.0.0.0/8 }
+  }
+
+  set blocked_v6 {
+    type ipv6_addr
+    flags interval
+    elements = { ::1/128, fc00::/7, fe80::/10 }
+  }
+
+  chain output {
+    type filter hook output priority 0; policy accept;
+    # Yuki never reaches the API or the web platform, whatever local address she tries.
+    meta skuid @admin_uids fib daddr type local tcp dport @admin_ports reject with tcp reset
+    # Name resolution through the local stub resolver (systemd-resolved) stays allowed.
+    meta skuid @uids ip daddr 127.0.0.53 meta l4proto { udp, tcp } th dport 53 accept
+    meta skuid @uids ip daddr @blocked_v4 reject with icmp type admin-prohibited
+    meta skuid @uids ip6 daddr @blocked_v6 reject with icmpv6 type admin-prohibited
+  }
+}

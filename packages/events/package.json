@@ -1,0 +1,24 @@
+{
+  "name": "@yuki/events",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Event types and the write-ahead EventBus.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@yuki/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@yuki/kernel": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

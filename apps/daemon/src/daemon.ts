@@ -1,0 +1,942 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  containsSecret,
+  createIdGenerator,
+  createSystemClock,
+  formatHhMm,
+  ok,
+  type Clock,
+  type Config,
+  toError,
+  type Logger,
+  type LogTee,
+  type PersonId,
+  type Secrets,
+} from '@yuki/kernel';
+import { createEventBus, createEventFactory, type EventBus } from '@yuki/events';
+import {
+  createAttachmentRepository,
+  createRunAttachmentRepository,
+  createMergeProposalRepository,
+  integrityCheck,
+  createFeedbackRepository,
+  createJobRepository,
+  createLlmCallRepository,
+  createMemoryRepository,
+  createMessageRepository,
+  createPersonRepository,
+  createPrivateTextSource,
+  createProposalRepository,
+  createSharePoolRepository,
+  createReminderRepository,
+  createRunRepository,
+  createOutboxRepository,
+  createTraceStore,
+  createSegmentRepository,
+  createTaint,
+  privateTo,
+  createSessionRepository,
+  createDayEventRepository,
+  createSqliteEventStore,
+  createToolCallRepository,
+  migrate,
+  openDatabase,
+  type Db,
+  type LogStore,
+  createLogStore,
+  createNaploRepository,
+} from '@yuki/memory';
+import {
+  contextLimitOf,
+  createBudgetGuard,
+  createFakeLlm,
+  createLlmClient,
+  createOpenRouterBackend,
+  type ModelBackend,
+  moodModeOf,
+} from '@yuki/llm';
+import {
+  createContextBuilder,
+  createDmAwarenessSource,
+  createLaneNamer,
+  type LaneNamer,
+} from '@yuki/context';
+import { createFactExtractor, createSegmenter, type Segmenter } from '@yuki/slowloop';
+import { loadExpressions, loadPersona } from '@yuki/persona';
+import {
+  createAgent,
+  createBraveSearch,
+  createBrowserClient,
+  createBuiltinTools,
+  createShellClient,
+  createUserToolCatalog,
+  TOOL_INSTRUCTIONS,
+  createLlmPromiseChecker,
+  createLlmClosingClassifier,
+  createLlmMoodClassifier,
+  createReminderService,
+  createTavilySearch,
+  createToolRegistry,
+  createWebFetcher,
+  noSearch,
+  type WebSearchProvider,
+} from '@yuki/agent';
+import { createOrchestrator, type Orchestrator } from '@yuki/orchestrator';
+import { createPerception } from '@yuki/perception';
+import { createGuardedSink, createNgramGuard, createOutbox, type TextSink } from '@yuki/outputs';
+import {
+  createDiscordAdapter,
+  createDiscordJsGateway,
+  type DiscordGateway,
+  type FrontAdapter,
+} from '@yuki/adapters-discord';
+import { createObservabilityApi, primaryModelOf, type Status } from '@yuki/observability';
+import {
+  createNaploPublisher,
+  createNaploSummaries,
+  activityLogEntryOf,
+  type ActivityLogPublisher,
+} from '@yuki/activity-log';
+import { createAdminResultsReader } from './admin-results.js';
+import { startFeedbackRecorder } from './feedback.js';
+import { createDeliveryRecorder, createTurnRunner } from './runner.js';
+import { createExpressionStage } from './expressions.js';
+import { createSlowLoop } from './slow-loop.js';
+import { createBackupJobs, createRestic } from '@yuki/slowloop';
+
+/** Tool guidance appended to the core layer (moved to `@yuki/agent`, re-exported). */
+export { TOOL_INSTRUCTIONS };
+
+/** Every activity log-worthy notice; routed to the log until the activity log exists. */
+export type DaemonNotice = { type: string } & Record<string, unknown>;
+
+/** Options of {@link createDaemon}. Injected parts are for tests. */
+export type DaemonOptions = {
+  config: Config;
+  secrets: Secrets;
+  logger: Logger;
+  clock?: Clock;
+  /** Database file (default `{data_dir}/yuki.db`); `:memory:` in tests. */
+  dbFile?: string;
+  backend?: ModelBackend;
+  gateway?: DiscordGateway;
+  search?: WebSearchProvider;
+  notify?: (n: DaemonNotice) => void;
+  /** The process logger's tee; the daemon stores every line in the log store. */
+  logTee?: LogTee;
+  /** Start the slow loop scheduler (default true; tests turn it off). */
+  slowLoop?: boolean;
+  /** Randomness of the expression choice; tests pin it. */
+  random?: () => number;
+};
+
+/** A composed daemon. */
+export type Daemon = {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  readonly db: Db;
+  readonly bus: EventBus;
+  readonly orchestrator: Orchestrator;
+  readonly sink: TextSink;
+  /** Closes and summarizes lane segments. */
+  readonly segmenter: Segmenter;
+  /** Live status, as `GET /api/v1/status` serves it. */
+  status(): Omit<Status, 'contractVersion'>;
+  /** Where the observability API listens, once started. */
+  readonly apiAddress: { host: string; port: number } | undefined;
+};
+
+/** Discord DM lane of a person (`discord:<id>` → `discord:dm:<id>`). */
+export function dmLaneFor(person: PersonId): string | undefined {
+  const m = /^discord:(\d+)$/.exec(person);
+  return m?.[1] !== undefined ? `discord:dm:${m[1]}` : undefined;
+}
+
+/** A sink that only logs (Discord disabled, e.g. `pnpm dev`). */
+function logSink(logger: Logger): TextSink {
+  return {
+    kind: 'text',
+    typing: () => () => undefined,
+    deliver(out) {
+      logger.info(
+        { channel: out.channel, run_id: out.runId, chars: out.text.length },
+        'reply (log sink)',
+      );
+      return Promise.resolve(ok({ platformMessageIds: [] }));
+    },
+  };
+}
+
+/** Compose the daemon: the only place that wires modules together. */
+export function createDaemon(opts: DaemonOptions): Daemon {
+  const { config, secrets, logger } = opts;
+  /** A module's logger: every line carries `module`. */
+  const log = (module: string): Logger => logger.child({ module });
+  const clock = opts.clock ?? createSystemClock();
+  const ids = createIdGenerator({ clock });
+  const tz = config.timezone;
+  const forward =
+    opts.notify ??
+    ((n: DaemonNotice) => {
+      logger.info({ activity_log: n }, `activity log: ${n.type}`);
+    });
+  /** Set once the database is open: every notice is also stored as an activity log entry. */
+  let recordNaplo: (n: DaemonNotice) => void = () => undefined;
+  const notify = (n: DaemonNotice): void => {
+    recordNaplo(n);
+    forward(n);
+  };
+
+  mkdirSync(config.paths.data_dir, { recursive: true });
+  const db = openDatabase(opts.dbFile ?? join(config.paths.data_dir, 'yuki.db'));
+  const migrated = migrate(db, { clock });
+  if (!migrated.ok) throw new Error(`migration failed: ${migrated.error.message}`);
+
+  // Queryable log store in its own file, never backed up.
+  const logListeners = new Set<() => void>();
+  let logDb: Db | undefined;
+  let logStore: LogStore | undefined;
+  let detachLogs: (() => void) | undefined;
+  if (config.observability.log_store && opts.logTee) {
+    mkdirSync(join(config.paths.data_dir, 'logs'), { recursive: true, mode: 0o700 });
+    logDb = openDatabase(join(config.paths.data_dir, 'logs', 'logs.db'));
+    const store = createLogStore(logDb, { clock });
+    logStore = store;
+    detachLogs = opts.logTee.attach((line) => {
+      store.appendLine(line);
+      for (const l of logListeners) l();
+    });
+  }
+
+  // memory
+  const memories = createMemoryRepository(db, { clock, ids });
+  const persons = createPersonRepository(db, { clock });
+  const sessions = createSessionRepository(db, { clock, ids, timezone: tz });
+  const messages = createMessageRepository(db, { clock, ids });
+  const segments = createSegmentRepository(db, { clock, ids, messages, memories });
+  const dayEvents = createDayEventRepository(db, { clock, ids });
+  const channelNames = new Map(
+    config.discord.channels.flatMap((c) => (c.name !== undefined ? [[c.id, c.name] as const] : [])),
+  );
+  /** Lane names for the context. */
+  const laneName: LaneNamer = createLaneNamer({
+    channelNames,
+    personName: (id) => persons.get(id)?.displayName,
+  });
+  const nameOf = (id: PersonId | null): string =>
+    id === null ? 'someone' : (persons.get(id)?.displayName ?? 'someone');
+  const reminders = createReminderRepository(db, { clock, ids });
+  const runs = createRunRepository(db, { clock, ids });
+  const toolCalls = createToolCallRepository(db, { clock, ids });
+  const calls = createLlmCallRepository(db, { clock, ids });
+  const attachments = createAttachmentRepository(db, { clock });
+  const runAttachments = createRunAttachmentRepository(db, { clock, ids });
+  const feedback = createFeedbackRepository(db, { clock, ids });
+  const jobs = createJobRepository(db, { clock });
+  persons.ensure(config.owner.person_id, config.owner.display_name);
+
+  // events
+  const bus = createEventBus({ store: createSqliteEventStore(db), logger: log('events') });
+  const events = createEventFactory({ clock, ids, timezone: tz });
+
+  // LLM
+  const backend =
+    opts.backend ??
+    (config.llm.provider === 'fake'
+      ? createFakeLlm()
+      : createOpenRouterBackend({
+          apiKey: secrets.llmApiKey ?? '',
+          baseUrl: config.llm.base_url,
+          clock,
+        }));
+  const budget = createBudgetGuard({
+    config: { timezone: tz, llm: config.llm },
+    calls,
+    clock,
+    notify,
+  });
+  const llm = createLlmClient({
+    backend,
+    config: config.llm,
+    budget,
+    calls,
+    clock,
+    logger: log('llm'),
+    notify,
+  });
+
+  // persona and context
+  const persona = loadPersona(config.paths.persona_dir);
+  if (!persona.ok) throw new Error(persona.error.message);
+  // Expression pools: no file, or expressions.enabled false, means replies go out as written.
+  const pools = loadExpressions(config.paths.persona_dir);
+  if (!pools.ok) throw new Error(pools.error.message);
+  const expressionPools = config.expressions.enabled ? pools.value : undefined;
+
+  // agent and tools
+  const ws = config.tools.web_search;
+  const wsKey =
+    secrets.webSearchApiKey !== undefined && secrets.webSearchApiKey !== ''
+      ? secrets.webSearchApiKey
+      : undefined;
+  if (opts.search === undefined && ws.provider !== 'none' && wsKey === undefined)
+    logger.warn(
+      { provider: ws.provider, env: ws.api_key_env },
+      'web search key not set: web_search is unavailable until it is',
+    );
+  const search =
+    opts.search ??
+    (ws.provider === 'tavily' && wsKey !== undefined
+      ? createTavilySearch({ apiKey: wsKey })
+      : ws.provider === 'brave' && wsKey !== undefined
+        ? createBraveSearch({ apiKey: wsKey })
+        : noSearch);
+  const wf = config.tools.web_fetch;
+  const fetcher = createWebFetcher({
+    maxBytes: wf.max_bytes,
+    maxPdfBytes: wf.max_pdf_bytes,
+    maxPdfPages: wf.max_pdf_pages,
+  });
+  const reminderService = createReminderService({
+    reminders,
+    publisher: bus,
+    events,
+    clock,
+    logger: log('reminders'),
+    notify,
+  });
+  // Shell runner and user tools: the daemon only talks to yuki-shd.
+  const shell = createShellClient({ socketPath: config.tools.shell.socket, clock, ids });
+  const userTools = createUserToolCatalog({
+    workspaceDir: config.paths.workspace_dir,
+    limits: { maxTimeoutMs: config.tools.shell.timeout_ms },
+    builtinNames: () => registry.names(),
+    jobs,
+    notify,
+  });
+  const sharePool = createSharePoolRepository(db, { clock, ids });
+  const tools = createBuiltinTools({
+    config,
+    memories,
+    persons,
+    reminders,
+    sharePool: {
+      add: (item) => sharePool.add(item),
+      days: config.slowloop.outreach.share_pool_days,
+    },
+    proposals: createProposalRepository(db, { clock, ids }),
+    publisher: bus,
+    events,
+    search,
+    fetcher,
+    renderer: createBrowserClient({
+      socketPath: config.tools.browser.socket,
+      timeoutMs: config.tools.browser.page_timeout_ms,
+      ids,
+      clock,
+    }),
+    screenshots: {
+      // Stored with the run's taint and described once; the caption only reaches this run.
+      async store(png, ctx) {
+        const t = ctx.taint.current();
+        const visibility = t.ok ? t.value : ctx.audience;
+        const sha256 = createHash('sha256').update(png).digest('hex');
+        const dir = join(config.paths.data_dir, 'attachments', 'screenshots');
+        mkdirSync(dir, { recursive: true });
+        const storagePath = join(dir, `${sha256}.png`);
+        if (!existsSync(storagePath)) writeFileSync(storagePath, png, { mode: 0o600 });
+        const rec = runAttachments.record({
+          runId: ctx.runId,
+          kind: 'screenshot',
+          mime: 'image/png',
+          bytes: png.length,
+          sha256,
+          storagePath,
+          visibility,
+          retentionDays: config.perception.retention_days,
+        });
+        const caption = await perception.describe(png, 'image/png', {
+          runId: ctx.runId,
+          signal: ctx.signal,
+        });
+        if (caption !== undefined)
+          runAttachments.setCaption(rec.id, caption, config.llm.roles.vision.model);
+        return caption !== undefined ? { caption } : {};
+      },
+    },
+    shell,
+    userTools,
+    conversations: { messages, sessions, laneName, nameOf },
+    notesDir: join(config.paths.workspace_dir, 'notes'),
+    onReminderCreated: () => {
+      reminderService.refresh();
+    },
+    notify,
+    logger: log('tools'),
+  });
+  const registry = createToolRegistry({ tools, toolCalls });
+  userTools.reload();
+  // Tool schemas are sent with every call; they count toward the core layer.
+  const toolSchemas = JSON.stringify(registry.definitions('chat'));
+  logger.info(
+    { chars: toolSchemas.length, tools: registry.definitions('chat').length },
+    'tool schemas',
+  );
+  const builder = createContextBuilder({
+    config,
+    persona: persona.value,
+    toolInstructions: TOOL_INSTRUCTIONS,
+    toolSchemas,
+    // A post_classify chat model gets no mood-tag instruction.
+    moodTags: moodModeOf(config.llm.capabilities, config.llm.roles.chat.model) === 'inline',
+    noExpressions: expressionPools !== undefined,
+    memories,
+    messages,
+    sessions,
+    persons,
+    segments,
+    dayEvents,
+    laneName,
+    clock,
+    awareness: createDmAwarenessSource({ messages, dmChannelFor: dmLaneFor }),
+  });
+  const traces = config.debug.traces
+    ? createTraceStore({
+        dir: join(config.paths.data_dir, 'traces'),
+        retentionDays: config.debug.trace_retention_days,
+        clock,
+        logger: log('traces'),
+      })
+    : undefined;
+  const ceilings = config.context.run_ceiling_tokens;
+  const agent = createAgent({
+    llm,
+    registry,
+    limits: {
+      chat: { maxRunTokens: ceilings.chat },
+      proactive: { maxRunTokens: ceilings.chat },
+      slow: { maxRunTokens: ceilings.background },
+    },
+    runs,
+    clock,
+    logger: log('agent'),
+    notify,
+    promiseChecker: createLlmPromiseChecker(llm),
+    mood: {
+      classifier: createLlmMoodClassifier(llm),
+      modeOf: (model) => moodModeOf(config.llm.capabilities, model),
+    },
+    ...(traces ? { traces } : {}),
+  });
+
+  // outputs: every public output passes the n-gram guard
+  const guard = config.output_guard.ngram
+    ? createNgramGuard({
+        source: createPrivateTextSource(db),
+        clock,
+        windowDays: config.output_guard.window_days,
+      })
+    : undefined;
+  let adapter: FrontAdapter | undefined;
+  let gateway: DiscordGateway | undefined;
+  if (config.discord.enabled) {
+    gateway =
+      opts.gateway ??
+      createDiscordJsGateway({ token: secrets.discordToken ?? '', logger: log('discord') });
+    adapter = createDiscordAdapter({
+      config,
+      gateway,
+      persons,
+      attachments,
+      events,
+      clock,
+      ids,
+      logger: log('discord'),
+      guard,
+      notify,
+      onTyping: (lane, person) => {
+        orchestratorRef.current?.typing(lane, person);
+      },
+    });
+  }
+  const laneLabel = (lane: string): string => {
+    const l = laneName(lane);
+    return `${l.platform} ${l.name}`;
+  };
+  const activityLog = createNaploRepository(db, { clock });
+  const viewerBaseUrl = config.observability.viewer_base_url;
+  let publisher: ActivityLogPublisher | undefined;
+  const toNaplo = (n: DaemonNotice): void => {
+    try {
+      const e = activityLogEntryOf(n, {
+        laneLabel,
+        ...(viewerBaseUrl !== null ? { viewerBaseUrl } : {}),
+      });
+      activityLog.append(e);
+      if (e.category === 'alert') publisher?.alertSoon();
+    } catch (e) {
+      logger.warn({ err: toError(e), type: n.type }, 'activity log entry not stored');
+    }
+  };
+  recordNaplo = toNaplo;
+  /** The per-reply activity log line carries the run id and, with a viewer, its link. */
+  const onReply = (r: { runId: string; lane: string; chars: number }): void => {
+    toNaplo({ type: 'reply_sent', ...r });
+  };
+  const recordLate = createDeliveryRecorder({
+    messages,
+    dayEvents,
+    laneLabel,
+    logger: log('runner'),
+    onReply,
+  });
+  // Guard first (held outputs never queue), then the outbox around the platform sink.
+  const outboxStore = createOutboxRepository(db, { clock, ids });
+  const outbox = createOutbox({
+    inner: adapter ? adapter.sink() : logSink(logger),
+    store: outboxStore,
+    clock,
+    logger: log('outbox'),
+    notify,
+    onDelivered: (out, delivered) => {
+      recordLate(out, delivered);
+      traces?.amend(out.runId, {
+        delivery: {
+          status: 'delivered',
+          text: out.text,
+          platformMessageIds: delivered.platformMessageIds,
+          reason: 'delivered late by the outbox',
+          at: clock.now().toISOString(),
+        },
+      });
+    },
+    onFailed: (out, error) => {
+      traces?.amend(out.runId, {
+        delivery: {
+          status: 'failed',
+          text: out.text,
+          reason: error,
+          at: clock.now().toISOString(),
+        },
+      });
+      dayEvents.record({
+        kind: 'delivery_held',
+        channel: out.channel,
+        personId: null,
+        text: `a reply in ${laneLabel(out.channel)} could not be delivered`,
+        visibility: privateTo(config.owner.person_id),
+      });
+    },
+  });
+  const sink = createGuardedSink(outbox, { guard, notify });
+
+  const perception = createPerception({ config, llm, attachments, logger: log('perception') });
+  /** The runner asks the orchestrator for the mode; both are created here. */
+  const orchestratorRef: { current?: Orchestrator } = {};
+  const runner = createTurnRunner({
+    ownerId: config.owner.person_id,
+    clock,
+    logger: log('runner'),
+    sessions,
+    messages,
+    builder,
+    agent,
+    perception,
+    sink,
+    mode: () => orchestratorRef.current?.mode() ?? config.orchestrator.default_mode,
+    notify,
+    dayEvents,
+    repetitionThreshold: config.output_guard.repetition_threshold,
+    ...(traces ? { traces } : {}),
+    rationale: config.debug.rationale,
+    contextLimit: () => contextLimitOf(config.llm.capabilities[config.llm.roles.chat.model]),
+    laneLabel,
+    onReply,
+    ...(config.context.closing.enabled
+      ? {
+          closing: {
+            classifier: createLlmClosingClassifier(llm),
+            minConfidence: config.context.closing.min_confidence,
+            timeoutMs: config.context.closing.timeout_ms,
+            // A closing with an activity ("shower and GTA"), or an activity with a stated time
+            // ("coffee in an hour"), becomes a short-lived thread with clock times from code.
+            recordActivity: ({
+              person,
+              activity,
+              leaving,
+              saidAt,
+              startsAt,
+              visibility,
+              eventId,
+            }) => {
+              if (containsSecret(activity)) return;
+              const now = clock.now();
+              const open = memories.list(visibility, {
+                kinds: ['thread'],
+                personId: person.id,
+                statuses: ['open'],
+                validAt: now.toISOString(),
+                limit: 20,
+              });
+              const key = activity.toLowerCase();
+              if (open.some((m) => m.content.toLowerCase().includes(key))) return;
+              const w = memories.write(
+                {
+                  kind: 'thread',
+                  personId: person.id,
+                  content: leaving
+                    ? `${person.name} left the chat at ${formatHhMm(saidAt, config.timezone)} for: ${activity}${startsAt ? ` (from about ${formatHhMm(startsAt, config.timezone)})` : ''}`
+                    : `${person.name} said at ${formatHhMm(saidAt, config.timezone)}: ${activity}${startsAt ? `, around ${formatHhMm(startsAt, config.timezone)}` : ''}`,
+                  validUntil: new Date(
+                    now.getTime() + config.context.closing.activity_thread_days * 86_400_000,
+                  ).toISOString(),
+                  ...(eventId !== undefined
+                    ? { sourceRefs: [{ type: 'event', id: eventId }] }
+                    : {}),
+                },
+                createTaint(visibility),
+              );
+              if (!w.ok) log('runner').warn({ code: w.error.code }, 'activity thread not stored');
+            },
+          },
+        }
+      : {}),
+    ...(expressionPools
+      ? {
+          expressions: createExpressionStage({
+            pools: expressionPools,
+            position: config.expressions.position,
+            noRepeatLast: config.expressions.no_repeat_last,
+            messages,
+            bus,
+            events,
+            random: opts.random ?? Math.random,
+            logger: log('expressions'),
+          }),
+        }
+      : {}),
+  });
+  const segmenter = createSegmenter({
+    config,
+    segments,
+    memories,
+    llm,
+    clock,
+    logger: log('segmenter'),
+    laneName,
+    nameOf,
+    notify,
+    ...(config.context.segments.extract_facts
+      ? {
+          facts: createFactExtractor({
+            timezone: tz,
+            segments,
+            memories,
+            llm,
+            logger: log('facts'),
+            nameOf,
+          }),
+        }
+      : {}),
+  });
+  const ms = (iso: string | undefined): number | undefined =>
+    iso === undefined ? undefined : Date.parse(iso);
+  // Backups: restic reads only the target secrets it is configured with.
+  const backupCfg = config.slowloop.backup;
+  const backupJobs = createBackupJobs({
+    db,
+    dataDir: config.paths.data_dir,
+    workspaceDir: config.paths.workspace_dir,
+    personaDir: config.paths.persona_dir,
+    ...(config.web.enabled
+      ? { personaHistoryDir: join(config.web.admin_dir, 'persona-history') }
+      : {}),
+    timezone: tz,
+    keepLocalDb: backupCfg.keep_local_db,
+    includeAttachments: backupCfg.include_attachments,
+    targets: backupCfg.targets,
+    readDataSubset: backupCfg.check.read_data_subset,
+    restic: createRestic({
+      cacheDir: join(config.paths.data_dir, 'restic-cache'),
+      env: process.env,
+      clock,
+    }),
+    integrityCheck,
+    jobs,
+    clock,
+    logger: log('backup'),
+    notify,
+  });
+  // The slow loop: heartbeat, nightly, weekly and the backups on a cron scheduler.
+  const slowLoop = createSlowLoop({
+    sharePool,
+    extraJobs: [
+      { name: 'backup', cron: backupCfg.cron, missed: 'catch_up_12h', run: backupJobs.backup },
+      { name: 'backup_check', cron: backupCfg.check.cron, missed: 'skip', run: backupJobs.check },
+      {
+        name: 'restore_test',
+        cron: backupCfg.restore_test.cron,
+        missed: 'skip',
+        run: backupJobs.restoreTest,
+      },
+    ],
+    config,
+    builder,
+    agent,
+    memories,
+    persons,
+    messages,
+    sessions,
+    segments,
+    jobs,
+    proposals: createMergeProposalRepository(db, { clock, ids }),
+    activityLog,
+    bus,
+    events,
+    mode: () => orchestratorRef.current?.mode() ?? config.orchestrator.default_mode,
+    laneLabel,
+    nameOf,
+    dmLaneFor,
+    clock,
+    logger: log('slowloop'),
+    notify,
+  });
+  const orch = createOrchestrator({
+    config,
+    bus,
+    runner,
+    slowLoop,
+    clock,
+    ids,
+    logger: log('orchestrator'),
+    persons,
+    memories,
+    state: jobs,
+    dmLaneFor: (p) => dmLaneFor(p) ?? `internal:dm:${p}`,
+    activity: {
+      lastActivity: (lane) => {
+        const a = messages.activitySummary(lane);
+        return { lastUserMs: ms(a.lastUserAt), lastYukiMs: ms(a.lastYukiAt) };
+      },
+    },
+    reply: (channel, text) => {
+      void sink
+        .deliver({
+          runId: '',
+          channel,
+          audience: { kind: 'private', audience: [config.owner.person_id] },
+          text,
+        })
+        .then((r) => {
+          if (!r.ok) logger.warn({ code: r.error.code }, 'command reply not delivered');
+        });
+    },
+    notify,
+    repliesStopped: () => {
+      const s = budget.status();
+      return s.level === 'exceeded' && config.llm.budget.on_exceeded === 'stop';
+    },
+    budgetReport: () => {
+      const s = budget.status();
+      const roles = Object.entries(s.byRole)
+        .map(([r, usd]) => `${r} $${usd.toFixed(2)}`)
+        .join(', ');
+      return `today: $${s.spentUsd.toFixed(2)} of $${s.dailyUsd.toFixed(2)}${roles ? ` (${roles})` : ''}`;
+    },
+  });
+  orchestratorRef.current = orch;
+  let stopFeedback: (() => void) | undefined;
+  /** Trace retention: at start, then every 6 hours. */
+  let pruneTimer: ReturnType<typeof clock.setTimeout> | undefined;
+  /** Retention of traces, log events and activity log entries: at start, then every 6 hours. */
+  const startPruning = (): void => {
+    const days = config.observability.log_retention_days;
+    const n = traces?.prune() ?? 0;
+    const logs = logStore?.prune(days) ?? 0;
+    const lines = activityLog.prune(days);
+    for (const path of runAttachments.pruneExpired()) rmSync(path, { force: true });
+    if (n + logs + lines > 0) {
+      logger.info(
+        { trace_days: n, log_events: logs, activity_log_entries: lines },
+        'old observability data deleted',
+      );
+      notify({ type: 'job_run', job: 'prune', pruned: n + logs + lines });
+    }
+    pruneTimer = clock.setTimeout(startPruning, 6 * 3_600_000);
+  };
+
+  /** Root's admin request results into the activity log: at start, then every minute. */
+  const adminResults = config.web.enabled
+    ? createAdminResultsReader({
+        dir: join(config.web.admin_dir, 'results'),
+        cursor: () => activityLog.cursor('admin_results'),
+        setCursor: (ms) => {
+          activityLog.setCursor('admin_results', ms);
+        },
+        notice: (n) => {
+          toNaplo(n);
+        },
+      })
+    : undefined;
+  let adminTimer: ReturnType<typeof clock.setTimeout> | undefined;
+  const pollAdminResults = (): void => {
+    try {
+      adminResults?.poll();
+    } catch (e) {
+      logger.warn({ err: toError(e) }, 'admin results not read');
+    }
+    adminTimer = clock.setTimeout(pollAdminResults, 60_000);
+  };
+
+  const startedAt = clock.now().toISOString();
+  // The release this daemon runs (the root package.json), for the web's status.
+  const coreVersion = ((): string | undefined => {
+    try {
+      const pkg = JSON.parse(
+        readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'),
+      ) as { version?: unknown };
+      return typeof pkg.version === 'string' ? pkg.version : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
+  const status = (): Omit<Status, 'contractVersion'> => {
+    const o = orch.status();
+    const b = budget.status();
+    return {
+      ...(coreVersion !== undefined ? { version: coreVersion } : {}),
+      startedAt,
+      uptimeSeconds: Math.floor((clock.nowMs() - Date.parse(startedAt)) / 1000),
+      mode: o.mode,
+      lanes: o.lanes.map((l) => ({
+        lane: l.lane,
+        laneName: laneLabel(l.lane),
+        state: l.state,
+        queued: l.queued,
+      })),
+      queued: o.queued,
+      running: o.running,
+      pendingProactive: o.pendingProactive,
+      outboxPending: outboxStore.pending().length,
+      budget: { day: b.day, spentUsd: b.spentUsd, dailyUsd: b.dailyUsd, level: b.level },
+      logStore: logStore !== undefined,
+      traces: traces !== undefined,
+    };
+  };
+  const apiConfig = config.observability.api;
+  // The web platform needs the API: web.enabled turns it on too.
+  const api =
+    apiConfig.enabled || config.web.enabled
+      ? createObservabilityApi({
+          config: apiConfig,
+          token: secrets.apiToken ?? '',
+          clock,
+          logger: log('api'),
+          query: {
+            db,
+            laneName,
+            primaryModel: (role) => primaryModelOf(config, role),
+            hasTrace: (runId) => traces?.exists(runId) ?? false,
+            timezone: tz,
+          },
+          ...(traces ? { traces } : {}),
+          ...(logStore ? { logs: logStore } : {}),
+          subscribeLogs: (l) => {
+            logListeners.add(l);
+            return () => logListeners.delete(l);
+          },
+          activityLog,
+          status,
+          personaDir: config.paths.persona_dir,
+        })
+      : undefined;
+  let apiAddress: { host: string; port: number } | undefined;
+
+  return {
+    get apiAddress() {
+      return apiAddress;
+    },
+    status,
+    db,
+    bus,
+    segmenter,
+    orchestrator: orch,
+    sink,
+    async start() {
+      orch.start();
+      stopFeedback = startFeedbackRecorder({
+        bus,
+        ownerId: config.owner.person_id,
+        messages,
+        feedback,
+        logger: log('feedback'),
+      });
+      const replayed = await bus.replay();
+      reminderService.start();
+      segmenter.start(60_000);
+      outbox.start();
+      startPruning();
+      if (adminResults) pollAdminResults();
+      // Missed nightly/weekly runs are made up in the background, not before Discord connects.
+      if (opts.slowLoop !== false)
+        void slowLoop.start().catch((e: unknown) => {
+          logger.error({ err: toError(e) }, 'slow loop failed to start');
+        });
+      if (adapter) await adapter.start(bus);
+      if (gateway) {
+        const g = gateway;
+        const summaries = createNaploSummaries({
+          clock,
+          timezone: tz,
+          toolCounts: (since) => toolCalls.countsSince(since),
+          spendSince: (ms) => calls.spendSince(ms),
+          costEveryMs: config.activity_log.cost_every_minutes * 60_000,
+        });
+        publisher = createNaploPublisher({
+          repo: activityLog,
+          send: async (channelId, text) => {
+            await g.send({ kind: 'channel', channelId }, text);
+          },
+          clock,
+          logger: log('activity-log'),
+          timezone: tz,
+          logChannelId: config.discord.log_channel_id,
+          ...(config.discord.alerts_channel_id !== undefined
+            ? { alertsChannelId: config.discord.alerts_channel_id }
+            : {}),
+          flushIntervalMs: config.activity_log.flush_interval_seconds * 1000,
+          maxChars: config.activity_log.max_message_chars,
+          beforeFlush: () => {
+            for (const e of summaries.collect()) activityLog.append(e);
+          },
+        });
+        publisher.start();
+      }
+      if (api) apiAddress = await api.start();
+      logger.info(
+        { replayed, discord: adapter !== undefined, provider: config.llm.provider },
+        'Yuki-core started',
+      );
+    },
+    async stop() {
+      if (api) await api.stop();
+      await publisher?.stop();
+      if (adapter) await adapter.stop();
+      reminderService.stop();
+      slowLoop.stop();
+      segmenter.stop();
+      outbox.stop();
+      if (pruneTimer !== undefined) clock.clearTimeout(pruneTimer);
+      if (adminTimer !== undefined) clock.clearTimeout(adminTimer);
+      orch.stop();
+      stopFeedback?.();
+      await bus.drain();
+      logger.info('Yuki-core stopped');
+      detachLogs?.();
+      logDb?.close();
+      db.close();
+    },
+  };
+}

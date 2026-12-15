@@ -1,0 +1,35 @@
+# yuki-browserd: the headless browser service of web_fetch.
+# Installed by the setup script. Settings come from the command line
+# because yuki-browser cannot read /etc/yuki/config.yaml; keep them in step
+# with tools.browser in the config.
+[Unit]
+Description=Yuki browser service (headless Chromium for web_fetch)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=yuki-browser
+Group=yukibr
+# Playwright's Chromium, installed read-only by the deploy script.
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/yuki-core/ms-playwright
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /opt/yuki-core/apps/browserd/dist/main.js \
+  --socket /run/yuki-browserd/browserd.sock \
+  --page-timeout-ms 30000 \
+  --max-page-bytes 10000000 \
+  --restart-after-pages 50
+RuntimeDirectory=yuki-browserd
+RuntimeDirectoryMode=0750
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/run/yuki-browserd
+MemoryMax=1500M
+TasksMax=512
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

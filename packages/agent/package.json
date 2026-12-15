@@ -1,0 +1,30 @@
+{
+  "name": "@yuki/agent",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Agent loop, tool registry and built-in tools.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@yuki/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@yuki/context": "workspace:*",
+    "@yuki/events": "workspace:*",
+    "@yuki/kernel": "workspace:*",
+    "@yuki/llm": "workspace:*",
+    "@yuki/memory": "workspace:*",
+    "@yuki/persona": "workspace:*",
+    "unpdf": "^3.0.0",
+    "zod": "^4.6.7"
+  }
+}

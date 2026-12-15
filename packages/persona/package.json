@@ -1,0 +1,25 @@
+{
+  "name": "@yuki/persona",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Persona file loading and output parsing (mood tags).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@yuki/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@yuki/kernel": "workspace:*",
+    "zod": "^4.6.7",
+    "yaml": "^2.9.1"
+  }
+}

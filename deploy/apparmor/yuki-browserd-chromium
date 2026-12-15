@@ -1,0 +1,12 @@
+# Lets Playwright's headless Chromium (yuki-browserd) create user namespaces
+# for its own sandbox on Ubuntu 24.04+, where unprivileged user namespaces are
+# restricted by AppArmor (kernel.apparmor_restrict_unprivileged_userns=1).
+# The profile is unconfined apart from that permission; Chromium keeps its
+# sandbox (never run it with --no-sandbox). Installed by deploy/install.sh.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile yuki-browserd-chromium /opt/yuki-core/ms-playwright/**/chrome-headless-shell flags=(unconfined) {
+  userns,
+  include if exists <local/yuki-browserd-chromium>
+}

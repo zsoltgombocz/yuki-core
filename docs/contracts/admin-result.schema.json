@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/admin-result.schema.json",
+  "x-contract-version": "2.7.0",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "action": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "applied",
+        "refused",
+        "failed",
+        "expired",
+        "running"
+      ],
+      "description": "`running`: an update in progress; the final result replaces it."
+    },
+    "code": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "stale",
+        "invalid_persona",
+        "invalid_request",
+        "unknown_action",
+        "not_owner",
+        "expired",
+        "unknown_history",
+        "install_failed",
+        "not_supported",
+        "unknown_tag",
+        "not_newer",
+        "not_installable",
+        "busy",
+        "update_failed",
+        "rolled_back"
+      ]
+    },
+    "message": {
+      "type": "string"
+    },
+    "processedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "historyId": {
+      "description": "The version saved before the change: the one to roll back to.",
+      "type": "string",
+      "pattern": "^\\d{8}T\\d{6}Z-[0-9a-f]{6}$"
+    },
+    "changed": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.(?:md|ya?ml)$"
+      }
+    },
+    "removed": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.(?:md|ya?ml)$"
+      }
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "restarted": {
+      "type": "boolean"
+    },
+    "from": {
+      "description": "update: the release before.",
+      "type": "string"
+    },
+    "to": {
+      "description": "update: the release asked for.",
+      "type": "string"
+    },
+    "steps": {
+      "description": "update: the installer steps that ran.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "doctor": {
+      "description": "update: the doctor run after installing (before any rollback).",
+      "type": "object",
+      "properties": {
+        "passed": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "passed",
+        "failed"
+      ],
+      "additionalProperties": false
+    },
+    "rolledBack": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "action",
+    "status",
+    "code",
+    "message",
+    "processedAt"
+  ],
+  "additionalProperties": false,
+  "title": "AdminResult"
+}

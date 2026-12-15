@@ -1,0 +1,534 @@
+# Yuki-core configuration. Production path: /etc/yuki/config.yaml.
+# Secrets are never written here: *_env keys name environment variables that
+# systemd loads from /etc/yuki/env. Relative paths resolve against this file's directory.
+
+# IANA time zone for every "local" notion: days, quiet hours, cron, reminders.
+timezone: Europe/Budapest
+
+# The only person whose instructions Yuki follows.
+owner:
+  # Canonical person id, "<platform>:<platform user id>".
+  person_id: 'discord:1000000000000000001'
+  # Name shown in contexts and the activity log.
+  display_name: Morgan
+
+# Logging.
+log:
+  # pino level: trace | debug | info | warn | error | fatal | silent.
+  level: info
+
+# Discord text front.
+discord:
+  # Set false to run without Discord (e.g. local development).
+  enabled: true
+  # Environment variable holding the bot token.
+  token_env: DISCORD_BOT_TOKEN
+  # Discord user ids allowed to DM Yuki (the owner is always allowed); others are ignored and logged.
+  allowed_users: ['1000000000000000001']
+  # Guild channels Yuki listens to.
+  channels:
+    # Channel id.
+    - id: '1000000000000000011'
+      # Optional name shown in Yuki's context (Today, Recall); default: the id.
+      name: general
+      # public | private (private needs an audience of person ids).
+      visibility: public
+      # Respond only when mentioned or replied to.
+      require_mention: true
+    # A private guild channel.
+    - id: '1000000000000000012'
+      # Private channels must list who may see their content.
+      visibility: private
+      # Person ids of everyone in the channel.
+      audience: ['discord:1000000000000000001']
+      # Answer every message in this channel.
+      require_mention: false
+  # Discord channel where the activity log is posted.
+  log_channel_id: '1000000000000000020'
+  # Optional channel for errors and budget alerts.
+  alerts_channel_id: '1000000000000000021'
+
+# LLM layer.
+llm:
+  # openrouter | fake (scripted, for development and tests).
+  provider: openrouter
+  # Environment variable holding the provider API key.
+  api_key_env: OPENROUTER_API_KEY
+  # OpenAI-compatible base URL.
+  base_url: https://openrouter.ai/api/v1
+  # Per-attempt request timeout in milliseconds.
+  request_timeout_ms: 60000
+  # Model roles with fallback chains.
+  # Each role: model, fallback chain and sampling. Sampling goes to every model of the
+  # chain; null = not sent. Providers ignore what they do not support; recent Claude
+  # models reject top_p together with temperature, so leave top_p null for them.
+  roles:
+    # Every reply a person reads.
+    chat:
+      # The model that writes replies. Gemma 4 31B won voicelab (2026-12-13) and is the
+      # self-host target (24 GB GPU, quantized); it can be fine-tuned.
+      model: google/gemma-4-31b-it
+      # Tried in order when it fails.
+      fallback: [anthropic/claude-haiku-5.5]
+      # Sampling temperature (default 0.95).
+      temperature: 0.95
+      # Nucleus sampling (null = not sent).
+      top_p: null
+      # Penalty for tokens already present (null = not sent).
+      presence_penalty: null
+      # Penalty by token frequency (null = not sent).
+      frequency_penalty: null
+      # Minimum token probability relative to the top one (open models; null = not sent).
+      min_p: null
+      # Repetition penalty (open models; null = not sent).
+      repetition_penalty: null
+    # Heartbeat, nightly consolidation, person-thread updates (default temperature 0.7).
+    background:
+      {
+        model: anthropic/claude-haiku-5.5,
+        fallback: [deepseek/deepseek-v4.1-flash-1017],
+        temperature: 0.7,
+        top_p: null,
+        presence_penalty: null,
+        frequency_penalty: null,
+        min_p: null,
+        repetition_penalty: null,
+      }
+    # Translation, classification, summarizing (default temperature 0.2).
+    utility:
+      {
+        model: deepseek/deepseek-v4.1-flash-1017,
+        fallback: [anthropic/claude-haiku-5.5],
+        temperature: 0.2,
+        top_p: null,
+        presence_penalty: null,
+        frequency_penalty: null,
+        min_p: null,
+        repetition_penalty: null,
+      }
+    # Describes images for chat models that cannot see.
+    vision:
+      {
+        model: anthropic/claude-haiku-5.5,
+        fallback: [],
+        temperature: 0.2,
+        top_p: null,
+        presence_penalty: null,
+        frequency_penalty: null,
+        min_p: null,
+        repetition_penalty: null,
+      }
+  # Per-model capabilities. Take the numbers from the provider's model page.
+  capabilities:
+    # images: the model accepts image input. max_context_tokens / max_output_tokens: its window;
+    # the context is clamped to max_context − max_output − 10%. reasoning: required = the model
+    # cannot run with reasoning off; a role effort below min_effort (or none) is raised to it.
+    # Verify on the model page.
+    anthropic/claude-sonnet-5.5:
+      {
+        images: true,
+        max_context_tokens: 200000,
+        max_output_tokens: 32000,
+        reasoning: { required: true, min_effort: low },
+      }
+    # Haiku-class models see images too.
+    anthropic/claude-haiku-5.5:
+      { images: true, max_context_tokens: 200000, max_output_tokens: 16000 }
+    # A comparison chat model. sampling: per-model overrides of the role's values (temperature,
+    # top_p, min_p, repetition_penalty). mood_mode: inline (the model writes [mood: x]) or
+    # post_classify (no tag instruction; the utility model labels the finished reply).
+    # provider: OpenRouter routing; allow_fallbacks false = only these providers;
+    # quantizations = only endpoints serving these (avoid fp4 for the voice).
+    qwen/qwen3.8-27b:
+      {
+        images: false,
+        max_context_tokens: 128000,
+        max_output_tokens: 8192,
+        sampling: { temperature: 0.7 },
+        mood_mode: post_classify,
+        provider:
+          {
+            order: [deepinfra, parasail],
+            allow_fallbacks: false,
+            quantizations: [fp8, bf16, fp16],
+          },
+      }
+    # The chat model (voicelab "gemma-tuned"): an open model with image input, temperature 0.8,
+    # mood classified afterwards, pinned to tool-capable full-precision-ish endpoints (fp8/bf16).
+    google/gemma-4-31b-it:
+      {
+        images: true,
+        max_context_tokens: 262144,
+        max_output_tokens: 16384,
+        sampling: { temperature: 0.8 },
+        mood_mode: post_classify,
+        provider:
+          {
+            order: [parasail, deepinfra, makora],
+            allow_fallbacks: false,
+            quantizations: [fp8, bf16],
+          },
+      }
+    # Text-only model: images are captioned by the vision role first.
+    deepseek/deepseek-v4.1-flash-1017:
+      { images: false, max_context_tokens: 128000, max_output_tokens: 8192 }
+  # Reasoning effort per role: none | low | medium | high.
+  reasoning: { chat: none, background: low, utility: none, vision: none }
+  # USD per million tokens, used when the provider does not report cost.
+  prices:
+    # USD per million tokens for one model. A fallback only: used when the provider
+    # does not report the cost of a call. Add cached_input_per_mtok only if it is
+    # listed on the provider's model page.
+    anthropic/claude-haiku-5.5: { input_per_mtok: 0.10, output_per_mtok: 0.50 }
+    # Comparison chat model.
+    qwen/qwen3.8-27b: { input_per_mtok: 0.035, output_per_mtok: 1.5 }
+    # The chat model.
+    google/gemma-4-31b-it:
+      { input_per_mtok: 0.09, output_per_mtok: 0.34, cached_input_per_mtok: 0.05 }
+  # Daily budget guard.
+  budget:
+    # Hard daily limit in USD (local day).
+    daily_usd: 2.50
+    # Fraction of the limit that triggers an activity log warning and slow-loop throttling.
+    soft_ratio: 0.8
+    # downgrade | pause_slow_loop | stop.
+    on_exceeded: downgrade
+
+# Attention.
+orchestrator:
+  # Messages from one person in one channel within this sliding window form one turn.
+  aggregation_window_ms: 4000
+  # While the same person is typing (Discord TYPING_START), keep the aggregation open this long after each signal.
+  typing_hold_ms: 10000
+  # Typing extends an aggregation to at most this long after its latest message.
+  typing_max_ms: 20000
+  # A burst of messages spans at most this long from its first message.
+  burst_max_ms: 60000
+  # A new message from the same person aborts their running turn if no reply went out yet, and the
+  # messages are answered together (one reply to a burst).
+  supersede: true
+  # A lane closes after this many idle minutes.
+  lane_idle_close_minutes: 600
+  # Self-initiated messages are not sent inside this window after lane activity.
+  conversation_active_minutes: 15
+  # Self-initiated messages are deferred to the end of this window; replies are unaffected.
+  quiet_hours: { start: '00:00', end: '06:00' }
+  # Minimum minutes between two self-initiated messages to one person.
+  proactive_min_gap_minutes: 60
+  # Lanes that may run at the same time.
+  max_concurrent_lanes: 3
+  # Mode at startup: private | stream | quiet.
+  default_mode: private
+  # Turn expiry per source in seconds; null = never expires.
+  ttl_seconds:
+    # Direct messages never expire.
+    discord_dm: null
+    # Public channel message that mentions Yuki.
+    discord_channel_mention: 1800
+    # Public channel message without a mention.
+    discord_channel: 300
+    # Twitch chat (later).
+    twitch_chat: 60
+    # Twitch chat addressed to Yuki (later).
+    twitch_chat_addressed: 180
+    # Voice utterance (later).
+    voice_utterance: 10
+    # Enrichment follow-ups.
+    enrichment: 120
+
+# Context builder.
+context:
+  # Token budgets per layer and role; total caps the whole input (tool schemas count as core).
+  budgets_tokens:
+    # Replies and proactive messages.
+    chat: { now: 600, person: 1500, today: 1500, recall: 2500, history_min: 4000, total: 40000 }
+    # Slow-loop runs (heartbeat, nightly, weekly).
+    background:
+      { now: 600, person: 1500, today: 1500, recall: 2500, history_min: 4000, total: 64000 }
+  # Cumulative input ceiling of one agent run; older tool results are summarized above it.
+  run_ceiling_tokens: { chat: 48000, background: 96000 }
+  # Maximum history turns considered.
+  history_max_turns: 60
+  # Inner state block (mood, what is on her mind, the speaker, voice reminder) before the turn.
+  inner_state: true
+  # Closing classifier: a utility-model call per DM message decides whether the person is leaving
+  # (short reply, no new topic); otherwise she never winds the conversation down herself.
+  closing:
+    enabled: true
+    # Below this confidence the turn counts as not leaving.
+    min_confidence: 0.7
+    # The reply never waits longer than this for the classifier; then: not leaving.
+    timeout_ms: 2500
+    # Days a "leaving for: shower and GTA" thread stays open for a follow-up.
+    activity_thread_days: 1
+  # Style examples from persona/style-examples.md.
+  style_examples:
+    # dynamic: a few per turn that fit it, after the cache breakpoint; all: the whole file in the core.
+    mode: dynamic
+    # Examples per turn in dynamic mode (3-5).
+    count: 4
+  # Recall score multipliers per memory kind, plus segments and messages.
+  kind_weights:
+    {
+      episode: 1.0,
+      note: 1.0,
+      journal: 1.0,
+      person_fact: 1.5,
+      thread: 1.2,
+      lesson: 1.5,
+      segment: 1.2,
+      message: 0.8,
+    }
+  # Segment closing and summaries.
+  segments:
+    # Close a segment this many minutes after its first message.
+    max_minutes: 15
+    # Close the oldest this many messages as one segment.
+    max_messages: 80
+    # Close after this many minutes of silence in the lane.
+    silence_minutes: 10
+    # Smaller segments stay verbatim (no summary call).
+    min_messages_to_summarize: 8
+    # Extract durable facts about the speakers of every closed segment, of any size
+    # (one background call per segment in which someone spoke), so memory does not
+    # depend on the chat model calling remember.
+    extract_facts: true
+
+# Owner-only debugging.
+debug:
+  # Write a trace of every agent run (context layers, model requests and replies, tools, decisions) under {data_dir}/traces.
+  traces: true
+  # Delete traces older than this many days.
+  trace_retention_days: 14
+  # The chat model adds a short private rationale, stored only in the trace (costs a few output tokens).
+  rationale: false
+
+# Fine-tune data from voicelab rankings.
+finetune:
+  # Models whose replies may be exported as training data; everything else is skipped.
+  # Anthropic models are refused (comparison only, never training data).
+  export_models: [qwen/qwen3.8-27b, google/gemma-4-31b-it]
+
+# Log store, activity log entries and the read-only observability API.
+observability:
+  # Persist structured log events to {data_dir}/logs/logs.db (never backed up).
+  log_store: true
+  # Delete log events and activity log entries older than this many days.
+  log_retention_days: 14
+  # Base URL of the web platform or another viewer (e.g. https://yuki.example.net); activity log lines then carry a deep link. null: none.
+  viewer_base_url: null
+  # The read-only HTTP API for the viewer and scripts (owner token only).
+  api:
+    # Serve the read-only API (owner token only). web.enabled turns it on too.
+    enabled: false
+    # One IP address of this host; never 0.0.0.0. Keep loopback and expose it through a VPN,
+    # a TLS reverse proxy or an SSH tunnel (README.md, Web platform).
+    host: 127.0.0.1
+    # TCP port.
+    port: 8787
+    # Environment variable holding the bearer token (at least 32 characters), set in /etc/yuki/env.
+    token_env: YUKI_API_TOKEN
+    # Requests per minute per client address (unauthenticated ones count too).
+    rate_limit_per_minute: 120
+    # Largest page a list endpoint returns.
+    max_page_size: 200
+    # Largest response body; lists shrink to fit, a single object above it gets 413.
+    max_response_bytes: 4000000
+    # Concurrent live log streams.
+    max_streams: 4
+    # Browser origins allowed by CORS, if the viewer calls the API from the browser.
+    cors_origins: []
+    # Longest export range (GET /api/v1/export, yukictl export) in local days.
+    export_max_days: 31
+    # Largest export document before compression; larger ranges get 413.
+    export_max_bytes: 200000000
+
+# The web platform yuki-web: logs, search, export and persona editing in the browser. Install it
+# with `sudo yukictl web enable`; it talks to the read-only API on loopback, and root applies its
+# persona edits (yuki-admin.path / .timer run `yukictl admin process-requests`).
+web:
+  enabled: false
+  # One IP address of this host; loopback by default. Expose it yourself (VPN, TLS proxy, SSH tunnel).
+  bind: 127.0.0.1
+  # TCP port of the web platform.
+  port: 8790
+  # yuki-web's own data dir (its accounts and the admin request DB); root only checks and copies requests.db.
+  data_dir: /var/lib/yuki-web
+  # Root-owned results and persona history of the web's admin requests (readable by yuki-web).
+  admin_dir: /var/lib/yuki-admin
+
+# Kaomoji and emoji are added by code from persona/expressions.yaml, not written by the model.
+# Without that file this does nothing.
+expressions:
+  enabled: true
+  # end | start of the message
+  position: end
+  # An expression used in this many recent messages to the same person or channel is not reused.
+  no_repeat_last: 6
+
+# Output guard. A public channel cannot be configured without the n-gram check.
+output_guard:
+  # Hold public outputs that repeat 6 tokens of private memories or messages.
+  ngram: true
+  # How many days of private messages the check covers.
+  window_days: 30
+  # A reply more similar than this (0-1, normalized) to Yuki's previous reply in the lane is regenerated once; 1 disables.
+  repetition_threshold: 0.8
+
+# Slow loop. Cron expressions have 5 fields and use the local time zone.
+slowloop:
+  # Hourly heartbeat gate.
+  heartbeat:
+    # When the heartbeat runs.
+    cron: '13 8-21 * * *'
+    # Chance to roam the web.
+    roam_probability: 0.45
+    # Minimum hours between roams when enforced.
+    roam_min_gap_hours: 2.5
+    # Enforce roam_min_gap_hours.
+    enforce_roam_gap: false
+    # Chance of inner time when not roaming.
+    inner_probability: 0.55
+    # Hours since the last DM message before Yuki is offered to write to a person first.
+    # Every heartbeat decides whether to reach out; this only keeps her from writing right after a talk.
+    initiative_min_hours: 2
+    # Weights of the inner-time activities (0 disables one); these are the defaults.
+    activity_weights:
+      # Think over the day and herself.
+      reflect: 3
+      # Review one person's threads; may add a curiosity.
+      people_threads: 2
+      # Check her own voice against the style examples.
+      voice_check: 0.5
+      # Find a link between two of her notes.
+      connect_two_notes: 1
+      # Write about her own day.
+      my_day: 1
+      # Follow a question of her own.
+      own_question: 1
+      # Write or make something.
+      creative: 1
+  # Outreach: roaming fills a per-person share pool; code picks the kind of each
+  # outreach (follow_up / check_in / ask_opinion / share).
+  outreach:
+    # Share pool items expire after this many days.
+    share_pool_days: 3
+    # Shares are at most this share of the last share_window outreaches to a person (and never two in a row).
+    share_max_ratio: 0.25
+    # How many recent outreaches to a person the share ratio counts.
+    share_window: 4
+    # From this many hours of silence the heartbeat leans towards a check-in (still her call; twice this leans harder).
+    checkin_after_hours: 6
+  # Nightly reflection.
+  nightly: { cron: '30 3 * * *' }
+  # Weekly consolidation.
+  weekly:
+    # When it runs.
+    cron: '50 23 * * 0'
+    # Near-duplicate merges: propose (you approve with yukictl merges) or apply.
+    merge_mode: propose
+  # Daily backup.
+  backup:
+    # When the backup runs.
+    cron: '17 4 * * *'
+    # Local SQLite backups kept in {data_dir}/backups.
+    keep_local_db: 14
+    # Include attachment binaries in the export (metadata and captions always).
+    include_attachments: false
+    # restic repositories; every target gets every snapshot.
+    targets:
+      # Homelab rest-server over Tailscale, started with --append-only.
+      - name: homelab
+        # restic repository URL.
+        repository: 'rest:https://homelab.tailnet.example:8000/yuki/'
+        # Env var with the restic password (keep a copy offline).
+        password_env: RESTIC_PASSWORD
+        # Env var with the rest-server user:password.
+        credentials_env: RESTIC_REST_CREDENTIALS
+    # Weekly integrity check per target.
+    check:
+      # When the check runs.
+      cron: '40 4 * * 0'
+      # Share of pack data read and verified.
+      read_data_subset: '5%'
+    # Monthly restore test.
+    restore_test:
+      # When the restore test runs.
+      cron: '10 5 1 * *'
+
+# Attachments.
+perception:
+  # Largest image stored, in bytes.
+  max_image_bytes: 8000000
+  # Accepted image types (gif: first frame).
+  allowed_mime: [image/png, image/jpeg, image/webp, image/gif]
+  # Images considered per turn.
+  max_images_per_turn: 4
+  # Days before image binaries are deleted (captions remain).
+  retention_days: 90
+
+# Tools.
+tools:
+  # Web search.
+  web_search:
+    # tavily | brave | none.
+    provider: tavily
+    # Environment variable holding the search API key.
+    api_key_env: WEB_SEARCH_API_KEY
+    # Results per search.
+    max_results: 8
+  # Web page fetching.
+  web_fetch:
+    # Largest response read, in bytes.
+    max_bytes: 2000000
+    # Request timeout.
+    timeout_ms: 15000
+    # Cap on the text returned to the model per call (longer texts are read in parts).
+    max_tokens_returned: 6000
+    # Largest PDF read, in bytes (arXiv papers are often several MB).
+    max_pdf_bytes: 20000000
+    # Pages of a PDF that are read.
+    max_pdf_pages: 60
+    # Browser tier for JavaScript pages: auto | always | never.
+    render: auto
+    # auto: a plain-HTTP main text shorter than this is rendered with the browser.
+    min_text_chars: 500
+  # The isolated browser service yuki-browserd.
+  browser:
+    # Unix socket of the service.
+    socket: /run/yuki-browserd/browserd.sock
+    # Time limit of one page.
+    page_timeout_ms: 30000
+    # Largest total of responses one page may load, in bytes.
+    max_page_bytes: 10000000
+    # The browser restarts after this many pages.
+    restart_after_pages: 50
+  # Shell runner client.
+  shell:
+    # Unix socket of yuki-shd.
+    socket: /run/yuki-shd/shd.sock
+    # Command timeout.
+    timeout_ms: 120000
+    # Output cap per command.
+    max_output_bytes: 200000
+
+# Filesystem locations.
+paths:
+  # Database, attachments, backups.
+  data_dir: /var/lib/yuki
+  # Yuki's workspace: notes and user tools.
+  workspace_dir: /srv/yuki-workspace
+  # Owner-authored persona files: root:root, read-only to yuki, outside the code tree.
+  # Edit with sudoedit, then restart yuki-core; no release needed. Seeded once by install.sh.
+  persona_dir: /etc/yuki/persona
+  # Owner-only live-session presets (*.yaml, docs/architecture.md), kept like the persona.
+  sessions_dir: /etc/yuki/sessions
+
+# Activity log.
+activity_log:
+  # Batch interval for activity log messages.
+  flush_interval_seconds: 300
+  # Maximum characters per activity log message (Discord limit is 2000).
+  max_message_chars: 1900
+  # At most one cost line per this many minutes, only when the spend changed.
+  cost_every_minutes: 60

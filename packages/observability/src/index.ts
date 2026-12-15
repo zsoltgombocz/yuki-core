@@ -1,0 +1,17 @@
+/**
+ * @packageDocumentation
+ * Observability: data contracts (zod → JSON Schema and OpenAPI), the read
+ * queries shared by `yukictl` and the API, and the read-only API.
+ */
+
+/** Name of this package. */
+export const PACKAGE_NAME = '@yuki/observability' as const;
+
+export * from './contracts.js';
+export * from './cursor.js';
+export * from './queries.js';
+export * from './routes.js';
+export * from './server.js';
+export * from './openapi.js';
+export * from './export.js';
+export * from './persona-files.js';

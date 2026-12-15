@@ -1,0 +1,690 @@
+import { z } from 'zod';
+import { visibilitySchema } from '@yuki/events';
+import { LOG_LEVELS, ACTIVITY_LOG_CATEGORIES, runTraceSchema } from '@yuki/memory';
+
+/**
+ * Version of the observability data contracts. A breaking change
+ * (a field removed, renamed or retyped, a value set narrowed) bumps the major
+ * version and is listed in CHANGELOG.md; additions bump the minor version.
+ */
+export const CONTRACT_VERSION = '2.7.0';
+
+const iso = z.iso.datetime({ offset: true });
+const levelEnum = z.enum(
+  Object.keys(LOG_LEVELS) as [keyof typeof LOG_LEVELS, ...(keyof typeof LOG_LEVELS)[]],
+);
+
+/** An error response. */
+export const errorBodySchema = z
+  .strictObject({
+    error: z.strictObject({
+      code: z.enum([
+        'bad_request',
+        'unauthorized',
+        'not_found',
+        'method_not_allowed',
+        'too_large',
+        'rate_limited',
+        'unavailable',
+        'internal',
+      ]),
+      message: z.string(),
+      issues: z.array(z.strictObject({ path: z.string(), message: z.string() })).optional(),
+    }),
+  })
+  .meta({ title: 'Error', description: 'Every non-2xx response.' });
+
+/** A structured log event from the log store. */
+export const logEventSchema = z
+  .strictObject({
+    id: z.number().int().positive().meta({ description: 'Monotonic id; the SSE event id.' }),
+    time: iso,
+    level: levelEnum,
+    module: z.string().nullable(),
+    lane: z.string().nullable(),
+    runId: z.string().nullable(),
+    eventId: z.string().nullable(),
+    msg: z.string(),
+    fields: z.record(z.string(), z.unknown()).meta({
+      description: 'Every other field of the pino line (snake_case keys), secrets redacted.',
+    }),
+  })
+  .meta({ title: 'LogEvent' });
+
+/** One agent run as `yukictl logs` shows it, as data. */
+export const turnSummarySchema = z
+  .strictObject({
+    runId: z.string(),
+    startedAt: iso,
+    endedAt: iso.nullable(),
+    kind: z.string().meta({ description: 'chat | proactive | heartbeat | nightly | …' }),
+    lane: z.string().nullable(),
+    laneName: z
+      .string()
+      .meta({ description: 'Readable lane: "discord #general", "discord DM with Morgan".' }),
+    person: z.string().nullable().meta({ description: 'Turn author or subject (PersonId).' }),
+    outcome: z.string().meta({
+      description:
+        'replied | no_reply | llm_error | step_limit | time_limit | crashed | running | …',
+    }),
+    models: z.array(z.string()),
+    fallback: z.boolean(),
+    tools: z.array(z.strictObject({ name: z.string(), ok: z.boolean() })),
+    latencyMs: z.number().int().nullable(),
+    inputTokens: z.number().int(),
+    outputTokens: z.number().int(),
+    cachedTokens: z.number().int(),
+    costUsd: z.number(),
+    error: z.string().nullable(),
+    question: z
+      .string()
+      .nullable()
+      .meta({ description: 'The message(s) answered, first 300 characters.' }),
+    reply: z
+      .string()
+      .nullable()
+      .meta({ description: "Yuki's delivered reply, first 300 characters." }),
+    replyMessageId: z.string().nullable(),
+    replyPlatformMessageId: z.string().nullable(),
+    hasTrace: z.boolean(),
+  })
+  .meta({ title: 'TurnSummary' });
+
+/** A run with its recorded calls and messages. */
+export const runDetailSchema = z
+  .strictObject({
+    run: turnSummarySchema,
+    visibility: visibilitySchema.meta({ description: "The run's final taint." }),
+    llmCalls: z.array(
+      z.strictObject({
+        id: z.string(),
+        time: iso,
+        role: z.string(),
+        model: z.string(),
+        purpose: z.string(),
+        attempt: z.number().int(),
+        inputTokens: z.number().int(),
+        cachedTokens: z.number().int(),
+        outputTokens: z.number().int(),
+        costUsd: z.number(),
+        latencyMs: z.number().int(),
+        outcome: z.string(),
+        error: z.string().nullable(),
+      }),
+    ),
+    toolCalls: z.array(
+      z.strictObject({
+        id: z.string(),
+        time: iso,
+        tool: z.string(),
+        arguments: z.string().meta({ description: 'JSON, secrets redacted.' }),
+        resultSummary: z.string().nullable(),
+        ok: z.boolean(),
+        durationMs: z.number().int(),
+      }),
+    ),
+    messages: z.array(
+      z.strictObject({
+        id: z.string(),
+        time: iso,
+        role: z.enum(['user', 'yuki']),
+        personId: z.string().nullable(),
+        channel: z.string(),
+        text: z.string(),
+        platformMessageId: z.string().nullable(),
+      }),
+    ),
+    links: z.strictObject({
+      trace: z.string().nullable(),
+      logs: z.string(),
+      activity_log: z.string(),
+    }),
+  })
+  .meta({ title: 'RunDetail' });
+
+/** A run trace; `schemaVersion` is the trace's own version. */
+export const traceSchema = runTraceSchema.meta({ title: 'RunTrace' });
+
+/** Which run a Discord message belongs to. */
+export const messageRunSchema = z
+  .strictObject({ messageId: z.string(), runId: z.string() })
+  .meta({ title: 'MessageRun' });
+
+/** One activity log line. */
+export const activityLogEntrySchema = z
+  .strictObject({
+    id: z.number().int().positive(),
+    time: iso,
+    category: z.enum(ACTIVITY_LOG_CATEGORIES),
+    type: z.string(),
+    lane: z.string().nullable(),
+    runId: z.string().nullable(),
+    text: z.string(),
+    link: z
+      .string()
+      .nullable()
+      .meta({ description: 'Viewer deep link (observability.viewer_base_url).' }),
+  })
+  .meta({ title: 'ActivityLogEntry' });
+
+/** Model spend of one local day, role and model. */
+export const costRowSchema = z
+  .strictObject({
+    day: z.string().meta({ description: 'Local day YYYY-MM-DD (config timezone).' }),
+    role: z.string(),
+    model: z.string(),
+    calls: z.number().int(),
+    failedCalls: z.number().int(),
+    inputTokens: z.number().int(),
+    cachedTokens: z.number().int(),
+    outputTokens: z.number().int(),
+    costUsd: z.number(),
+  })
+  .meta({ title: 'CostRow' });
+
+/** Cost summary for a range. */
+export const costSummarySchema = z
+  .strictObject({
+    items: z.array(costRowSchema),
+    nextCursor: z.string().nullable(),
+    totals: z.strictObject({ calls: z.number().int(), costUsd: z.number() }),
+    budget: z.strictObject({
+      day: z.string(),
+      spentUsd: z.number(),
+      dailyUsd: z.number(),
+      level: z.string(),
+    }),
+  })
+  .meta({ title: 'CostSummary' });
+
+/** A reminder. */
+export const reminderSchema = z
+  .strictObject({
+    id: z.string(),
+    dueAt: iso,
+    note: z.string(),
+    origin: z.enum(['self', 'requested']),
+    requestedBy: z.string().nullable(),
+    personId: z.string().nullable(),
+    channel: z.string().nullable(),
+    visibility: visibilitySchema,
+    status: z.enum(['pending', 'delivered', 'cancelled', 'failed']),
+    createdRunId: z.string().nullable(),
+    deliveredAt: iso.nullable(),
+    error: z.string().nullable(),
+  })
+  .meta({ title: 'Reminder' });
+
+/** A background job's last run. */
+export const jobSchema = z
+  .strictObject({
+    name: z.string(),
+    lastRunAt: iso.nullable(),
+    lastOutcome: z.string().nullable(),
+    state: z.record(z.string(), z.unknown()),
+  })
+  .meta({ title: 'Job' });
+
+/** Live daemon status. */
+export const statusSchema = z
+  .strictObject({
+    contractVersion: z.string(),
+    version: z
+      .string()
+      .optional()
+      .meta({ description: 'The yuki-core release (package version).' }),
+    startedAt: iso,
+    uptimeSeconds: z.number().int(),
+    mode: z.string(),
+    lanes: z.array(
+      z.strictObject({
+        lane: z.string(),
+        laneName: z.string(),
+        state: z.string(),
+        queued: z.number().int(),
+      }),
+    ),
+    queued: z.number().int(),
+    running: z.number().int(),
+    pendingProactive: z.number().int(),
+    outboxPending: z.number().int(),
+    budget: z.strictObject({
+      day: z.string(),
+      spentUsd: z.number(),
+      dailyUsd: z.number(),
+      level: z.string(),
+    }),
+    logStore: z.boolean(),
+    traces: z.boolean(),
+  })
+  .meta({ title: 'Status' });
+
+/** A cursor page of items. */
+export function pageSchema<T extends z.ZodType>(item: T, title: string) {
+  return z
+    .strictObject({
+      items: z.array(item),
+      nextCursor: z
+        .string()
+        .nullable()
+        .meta({ description: 'Pass as `cursor` for the next (older) page; null at the end.' }),
+    })
+    .meta({ title });
+}
+
+export const turnPageSchema = pageSchema(turnSummarySchema, 'TurnPage');
+export const logPageSchema = pageSchema(logEventSchema, 'LogPage');
+export const activityLogPageSchema = pageSchema(activityLogEntrySchema, 'ActivityLogPage');
+export const reminderPageSchema = pageSchema(reminderSchema, 'ReminderPage');
+export const jobPageSchema = pageSchema(jobSchema, 'JobPage');
+
+// ── query parameters (snake_case, all optional, unknown ones rejected) ──
+
+const common = {
+  since: iso.optional().meta({ description: 'Inclusive lower bound (ISO 8601 with offset).' }),
+  until: iso.optional().meta({ description: 'Exclusive upper bound.' }),
+  q: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .meta({ description: 'Case-insensitive substring search.' }),
+  cursor: z.string().max(200).optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(1000)
+    .optional()
+    .meta({ description: 'Page size (capped by observability.api.max_page_size; default 50).' }),
+};
+const lane = {
+  lane: z.string().min(1).max(100).optional().meta({
+    description:
+      'Lane id (discord:ch:…), channel name (general, #general) or DM name (DM with Morgan).',
+  }),
+  channel: z.string().min(1).max(100).optional().meta({ description: 'Alias of lane.' }),
+};
+const person = {
+  person: z
+    .string()
+    .min(1)
+    .max(100)
+    .optional()
+    .meta({ description: 'PersonId (discord:…) or display name.' }),
+};
+const token = z.string().regex(/^[a-z_]{1,40}$/);
+
+export const turnsQuerySchema = z.strictObject({
+  ...common,
+  ...lane,
+  ...person,
+  outcome: token.optional(),
+  kind: token.optional(),
+});
+export const logsQuerySchema = z.strictObject({
+  ...common,
+  ...lane,
+  level: levelEnum.optional().meta({ description: 'Minimum level.' }),
+  module: z
+    .string()
+    .regex(/^[a-z0-9_-]{1,40}$/)
+    .optional(),
+  run_id: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .optional(),
+  event_id: z
+    .string()
+    .regex(/^[A-Za-z0-9_:-]{1,100}$/)
+    .optional(),
+});
+export const logStreamQuerySchema = logsQuerySchema
+  .omit({ cursor: true, limit: true, until: true })
+  .extend({
+    after_id: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .meta({ description: 'Resume after this log id (or send Last-Event-ID).' }),
+  });
+export const activityLogQuerySchema = z.strictObject({
+  ...common,
+  ...lane,
+  category: z.enum(ACTIVITY_LOG_CATEGORIES).optional(),
+  run_id: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .optional(),
+});
+export const costsQuerySchema = z.strictObject({
+  ...common,
+  role: token.optional(),
+  model: z.string().min(1).max(100).optional(),
+});
+export const remindersQuerySchema = z.strictObject({
+  ...common,
+  ...lane,
+  ...person,
+  status: z.enum(['pending', 'delivered', 'cancelled', 'failed']).optional(),
+});
+export const jobsQuerySchema = z.strictObject({ ...common, outcome: token.optional() });
+export const emptyQuerySchema = z.strictObject({});
+
+// ── export ──
+
+const localDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a local day YYYY-MM-DD');
+
+/** Query of `GET /export`. */
+export const exportQuerySchema = z.strictObject({
+  from: localDay.meta({ description: 'First local day (config timezone), inclusive.' }),
+  to: localDay
+    .optional()
+    .meta({ description: 'Last local day, inclusive (default: from). At most export_max_days.' }),
+  traces: z
+    .enum(['true', 'false'])
+    .optional()
+    .meta({ description: 'Include run traces (private content, large). Default false.' }),
+});
+
+/** One stored message in an export. */
+export const exportMessageSchema = z
+  .strictObject({
+    id: z.string(),
+    ts: iso,
+    lane: z.string(),
+    laneName: z.string(),
+    role: z.enum(['user', 'yuki']),
+    personId: z.string().nullable(),
+    text: z.string(),
+    visibility: visibilitySchema,
+    runId: z.string().nullable(),
+  })
+  .meta({ title: 'ExportMessage' });
+
+/** One memory entry (not deleted) in an export. */
+export const exportMemorySchema = z
+  .strictObject({
+    id: z.string(),
+    kind: z.string(),
+    personId: z.string().nullable(),
+    title: z.string().nullable(),
+    section: z.string().nullable(),
+    content: z.string(),
+    status: z.string(),
+    visibility: visibilitySchema,
+    createdAt: iso,
+    updatedAt: iso,
+    validUntil: iso.nullable(),
+  })
+  .meta({ title: 'ExportMemory' });
+
+/** One heartbeat outreach decision as the heartbeat recorded it. */
+export const outreachDecisionSchema = z
+  .looseObject({
+    hour: z.string().meta({ description: 'Local gate hour YYYY-MM-DDTHH.' }),
+    runId: z.string(),
+    decision: z.string(),
+    reason: z.string().optional(),
+  })
+  .meta({ title: 'OutreachDecision' });
+
+/** The export document (`yuki-export-<from>_<to>.json.gz`). */
+export const exportDocumentSchema = z
+  .strictObject({
+    exportVersion: z.literal(1),
+    contractVersion: z.string(),
+    timezone: z.string(),
+    from: localDay,
+    to: localDay,
+    generatedAt: iso,
+    activityLog: z.array(activityLogEntrySchema),
+    turns: z.array(turnSummarySchema).meta({ description: 'Every run in the range, all kinds.' }),
+    runs: z.array(runDetailSchema),
+    logs: z.array(logEventSchema),
+    outreachDecisions: z.array(outreachDecisionSchema),
+    messages: z.array(exportMessageSchema),
+    memories: z
+      .array(exportMemorySchema)
+      .meta({ description: 'Entries created or changed in the range.' }),
+    costs: z.array(costRowSchema),
+    traces: z.array(traceSchema).optional().meta({ description: 'Only with traces=true.' }),
+  })
+  .meta({ title: 'Export' });
+
+/** A persona file name: top level, Markdown or YAML. */
+export const PERSONA_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(?:md|ya?ml)$/;
+/** Largest persona file accepted, in bytes (UTF-8). */
+export const PERSONA_MAX_FILE_BYTES = 256 * 1024;
+/** Largest `params` of an admin request, in bytes (UTF-8 JSON). */
+export const ADMIN_MAX_PARAMS_BYTES = 2 * 1024 * 1024;
+/** Admin request ids: lowercase UUID v4 (they name result files). */
+export const ADMIN_REQUEST_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** Persona history version ids, e.g. `20261215T143005Z-1a2b3c`. */
+export const PERSONA_HISTORY_ID = /^\d{8}T\d{6}Z-[0-9a-f]{6}$/;
+
+const personaFileName = z.string().regex(PERSONA_FILE_NAME);
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+const personaBase = z
+  .record(personaFileName, sha256Hex)
+  .meta({ description: 'SHA-256 of every live persona file the edit started from.' });
+
+/** `persona_apply` params: changed or new files in full, and the live set they were edited against. */
+export const personaApplyParamsSchema = z
+  .strictObject({
+    files: z
+      .array(
+        z.strictObject({
+          name: personaFileName,
+          content: z
+            .string()
+            .refine((t) => Buffer.byteLength(t, 'utf8') <= PERSONA_MAX_FILE_BYTES, {
+              error: `larger than ${String(PERSONA_MAX_FILE_BYTES)} bytes`,
+            }),
+        }),
+      )
+      .min(1)
+      .max(20),
+    base: personaBase,
+    note: z.string().max(200).optional(),
+  })
+  .meta({ title: 'PersonaApplyParams' });
+
+/** `persona_rollback` params: the history version to restore and the live set it was chosen against. */
+export const personaRollbackParamsSchema = z
+  .strictObject({
+    historyId: z.string().regex(PERSONA_HISTORY_ID),
+    base: personaBase,
+  })
+  .meta({ title: 'PersonaRollbackParams' });
+
+/** Admin request actions. */
+export const adminActionSchema = z.enum([
+  'persona_apply',
+  'persona_rollback',
+  'update',
+  'refresh_releases',
+]);
+
+/** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
+export const adminRequestSchema = z
+  .strictObject({
+    id: z.string().regex(ADMIN_REQUEST_ID),
+    action: adminActionSchema,
+    params: z.unknown().meta({ description: 'JSON; the schema depends on the action.' }),
+    requested_by: z.literal('owner'),
+    created_at: iso,
+    status: z.literal('pending'),
+  })
+  .meta({ title: 'AdminRequest' });
+
+/** Result codes of an admin request. */
+export const adminResultCodeSchema = z.enum([
+  'ok',
+  'stale',
+  'invalid_persona',
+  'invalid_request',
+  'unknown_action',
+  'not_owner',
+  'expired',
+  'unknown_history',
+  'install_failed',
+  'not_supported',
+  'unknown_tag',
+  'not_newer',
+  'not_installable',
+  'busy',
+  'update_failed',
+  'rolled_back',
+]);
+
+/** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
+export const adminResultSchema = z
+  .strictObject({
+    id: z.string().regex(ADMIN_REQUEST_ID),
+    action: z.string(),
+    status: z
+      .enum(['applied', 'refused', 'failed', 'expired', 'running'])
+      .meta({ description: '`running`: an update in progress; the final result replaces it.' }),
+    code: adminResultCodeSchema,
+    message: z.string(),
+    processedAt: iso,
+    historyId: z
+      .string()
+      .regex(PERSONA_HISTORY_ID)
+      .optional()
+      .meta({ description: 'The version saved before the change: the one to roll back to.' }),
+    changed: z.array(personaFileName).optional(),
+    removed: z.array(personaFileName).optional(),
+    problems: z.array(z.string()).optional(),
+    restarted: z.boolean().optional(),
+    from: z.string().optional().meta({ description: 'update: the release before.' }),
+    to: z.string().optional().meta({ description: 'update: the release asked for.' }),
+    steps: z
+      .array(z.strictObject({ name: z.string(), ok: z.boolean() }))
+      .optional()
+      .meta({ description: 'update: the installer steps that ran.' }),
+    doctor: z
+      .strictObject({ passed: z.number().int(), failed: z.array(z.string()) })
+      .optional()
+      .meta({ description: 'update: the doctor run after installing (before any rollback).' }),
+    rolledBack: z.boolean().optional(),
+  })
+  .meta({ title: 'AdminResult' });
+
+/** A core release tag, `v1.2.3`. */
+export const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
+
+/** `update` params: the release to install, from root's own list. */
+export const updateParamsSchema = z
+  .strictObject({ tag: z.string().regex(RELEASE_TAG) })
+  .meta({ title: 'UpdateParams' });
+
+/** `<admin_dir>/releases.json`: the core releases root fetched itself. */
+export const releasesSchema = z
+  .strictObject({
+    fetchedAt: iso,
+    installed: z.strictObject({ core: z.string(), web: z.string().nullable() }),
+    releases: z.array(
+      z.strictObject({
+        tag: z.string().regex(RELEASE_TAG),
+        version: z.string(),
+        publishedAt: iso,
+        notes: z.string().meta({ description: 'Markdown release notes (render sanitized).' }),
+        web: z.string().nullable().meta({ description: 'The yuki-web version it pins.' }),
+        installable: z.boolean(),
+      }),
+    ),
+    error: z.string().optional(),
+  })
+  .meta({ title: 'Releases' });
+
+/** `<admin_dir>/persona-history/index.json`: saved persona versions, newest first (last 50). */
+export const personaHistorySchema = z
+  .strictObject({
+    versions: z.array(
+      z.strictObject({
+        id: z.string().regex(PERSONA_HISTORY_ID),
+        createdAt: iso,
+        requestId: z.string().regex(ADMIN_REQUEST_ID),
+        action: z.string(),
+        files: z.array(
+          z.strictObject({ name: personaFileName, sha256: sha256Hex, bytes: z.number().int() }),
+        ),
+      }),
+    ),
+  })
+  .meta({ title: 'PersonaHistory' });
+
+/** The live persona for the web platform's editor (`GET /api/v1/persona`). */
+export const livePersonaSchema = z
+  .strictObject({
+    files: z
+      .array(
+        z.strictObject({
+          name: personaFileName,
+          content: z.string(),
+          sha256: sha256Hex,
+          bytes: z.number().int(),
+        }),
+      )
+      .meta({ description: 'Editable files: regular, at most 256 KiB, UTF-8; by name.' }),
+    base: personaBase.meta({
+      description:
+        'SHA-256 of every live regular persona file, including ones too large to edit: the set an apply or rollback request is checked against.',
+    }),
+    skipped: z.array(
+      z.strictObject({
+        name: z.string(),
+        reason: z.enum(['symlink', 'not_regular', 'too_large', 'not_utf8']),
+      }),
+    ),
+  })
+  .meta({ title: 'LivePersona' });
+
+/** Every contract published under docs/contracts (file stem → schema). */
+export const CONTRACTS = {
+  'log-event': logEventSchema,
+  'turn-summary': turnSummarySchema,
+  'run-detail': runDetailSchema,
+  trace: traceSchema,
+  'message-run': messageRunSchema,
+  'activity-log-entry': activityLogEntrySchema,
+  'cost-summary': costSummarySchema,
+  reminder: reminderSchema,
+  job: jobSchema,
+  status: statusSchema,
+  error: errorBodySchema,
+  export: exportDocumentSchema,
+  'admin-request': adminRequestSchema,
+  'persona-apply-params': personaApplyParamsSchema,
+  'persona-rollback-params': personaRollbackParamsSchema,
+  'admin-result': adminResultSchema,
+  'persona-history': personaHistorySchema,
+  persona: livePersonaSchema,
+  'update-params': updateParamsSchema,
+  releases: releasesSchema,
+} as const;
+
+export type TurnSummary = z.infer<typeof turnSummarySchema>;
+export type RunDetail = z.infer<typeof runDetailSchema>;
+export type LogEvent = z.infer<typeof logEventSchema>;
+export type ActivityLogEntryContract = z.infer<typeof activityLogEntrySchema>;
+export type CostRow = z.infer<typeof costRowSchema>;
+export type CostSummary = z.infer<typeof costSummarySchema>;
+export type Reminder = z.infer<typeof reminderSchema>;
+export type Job = z.infer<typeof jobSchema>;
+export type Status = z.infer<typeof statusSchema>;
+export type ErrorBody = z.infer<typeof errorBodySchema>;
+export type ExportDocument = z.infer<typeof exportDocumentSchema>;
+export type PersonaApplyParams = z.infer<typeof personaApplyParamsSchema>;
+export type PersonaRollbackParams = z.infer<typeof personaRollbackParamsSchema>;
+export type AdminRequest = z.infer<typeof adminRequestSchema>;
+export type AdminResult = z.infer<typeof adminResultSchema>;
+export type AdminResultCode = z.infer<typeof adminResultCodeSchema>;
+export type PersonaHistory = z.infer<typeof personaHistorySchema>;
+export type LivePersona = z.infer<typeof livePersonaSchema>;
+export type UpdateParams = z.infer<typeof updateParamsSchema>;
+export type Releases = z.infer<typeof releasesSchema>;

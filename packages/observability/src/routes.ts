@@ -1,0 +1,161 @@
+import { z } from 'zod';
+import {
+  costSummarySchema,
+  costsQuerySchema,
+  exportDocumentSchema,
+  livePersonaSchema,
+  exportQuerySchema,
+  emptyQuerySchema,
+  jobPageSchema,
+  jobsQuerySchema,
+  logPageSchema,
+  logStreamQuerySchema,
+  logsQuerySchema,
+  messageRunSchema,
+  activityLogPageSchema,
+  activityLogQuerySchema,
+  reminderPageSchema,
+  remindersQuerySchema,
+  runDetailSchema,
+  statusSchema,
+  traceSchema,
+  turnPageSchema,
+  turnsQuerySchema,
+  logEventSchema,
+} from './contracts.js';
+
+/** A run id path parameter. */
+export const runIdParam = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+/** A Discord message id (snowflake) or an internal message id. */
+export const messageIdParam = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+
+/** One read-only endpoint. The server and the OpenAPI document both come from this table. */
+export type RouteDef = {
+  id: string;
+  path: string;
+  summary: string;
+  description?: string;
+  params?: Record<string, z.ZodType>;
+  query: z.ZodType;
+  /** JSON response, `sse` for the live tail, or `download` for a gzip JSON file. */
+  response: z.ZodType | { sse: z.ZodType } | { download: z.ZodType };
+  notFound?: boolean;
+};
+
+export const ROUTES = [
+  {
+    id: 'listTurns',
+    path: '/api/v1/turns',
+    summary: 'Turns (chat and proactive runs), newest first',
+    description:
+      'Filter `kind` to list other runs (heartbeat, nightly, …). `q` searches the question, the reply and the error.',
+    query: turnsQuerySchema,
+    response: turnPageSchema,
+  },
+  {
+    id: 'getRun',
+    path: '/api/v1/runs/{id}',
+    summary: 'One run with its model calls, tool calls and messages',
+    params: { id: runIdParam },
+    query: emptyQuerySchema,
+    response: runDetailSchema,
+    notFound: true,
+  },
+  {
+    id: 'getRunTrace',
+    path: '/api/v1/runs/{id}/trace',
+    summary: 'The run trace, layer by layer',
+    description:
+      'Private content included: the owner token sees everything, like `yukictl trace`. 404 when traces are off or the trace has expired.',
+    params: { id: runIdParam },
+    query: emptyQuerySchema,
+    response: traceSchema,
+    notFound: true,
+  },
+  {
+    id: 'getMessageRun',
+    path: '/api/v1/messages/{id}/run',
+    summary: 'The run behind a message',
+    description:
+      "`id` is a Discord message id (or an internal message id). Yuki's message → the run that wrote it; a user message → the run that answered it.",
+    params: { id: messageIdParam },
+    query: emptyQuerySchema,
+    response: messageRunSchema,
+    notFound: true,
+  },
+  {
+    id: 'listLogs',
+    path: '/api/v1/logs',
+    summary: 'Structured log events, newest first',
+    description: 'Use `run_id` for the log lines of one run.',
+    query: logsQuerySchema,
+    response: logPageSchema,
+  },
+  {
+    id: 'streamLogs',
+    path: '/api/v1/logs/stream',
+    summary: 'Live log tail (Server-Sent Events)',
+    description:
+      'Each event: `id: <log id>`, `event: log`, `data: <LogEvent JSON>`. A `: ping` comment every 15 s. Resume with `after_id` or the `Last-Event-ID` header. The bearer token goes in the Authorization header, so use a fetch-based SSE client (EventSource cannot send headers); never put the token in the URL.',
+    query: logStreamQuerySchema,
+    response: { sse: logEventSchema },
+  },
+  {
+    id: 'listNaplo',
+    path: '/api/v1/activity-log',
+    summary: 'Activity log lines, newest first',
+    query: activityLogQuerySchema,
+    response: activityLogPageSchema,
+  },
+  {
+    id: 'getCosts',
+    path: '/api/v1/costs',
+    summary: 'Model spend per local day, role and model',
+    description: 'Default range: the last 30 days.',
+    query: costsQuerySchema,
+    response: costSummarySchema,
+  },
+  {
+    id: 'listReminders',
+    path: '/api/v1/reminders',
+    summary: 'Reminders by due time',
+    description: '`since`/`until` filter the due time.',
+    query: remindersQuerySchema,
+    response: reminderPageSchema,
+  },
+  {
+    id: 'listJobs',
+    path: '/api/v1/jobs',
+    summary: 'Background jobs and their last run',
+    description: '`since`/`until` filter the last run time.',
+    query: jobsQuerySchema,
+    response: jobPageSchema,
+  },
+  {
+    id: 'getExport',
+    path: '/api/v1/export',
+    summary: 'Export a day or a date range as a gzip JSON download',
+    description:
+      'Local days, inclusive, at most `export_max_days`. Private content included (the owner token sees everything); traces only with `traces=true`. 413 when the document would exceed `export_max_bytes`. Not paged.',
+    query: exportQuerySchema,
+    response: { download: exportDocumentSchema },
+  },
+  {
+    id: 'getPersona',
+    path: '/api/v1/persona',
+    summary: 'The live persona files with their hashes (for the web editor)',
+    description:
+      'Read by the daemon, so the web needs no access to the persona dir. Writes go through admin requests, never through this API. 503 when the persona dir cannot be read.',
+    query: emptyQuerySchema,
+    response: livePersonaSchema,
+  },
+  {
+    id: 'getStatus',
+    path: '/api/v1/status',
+    summary: 'Live daemon status',
+    query: emptyQuerySchema,
+    response: statusSchema,
+  },
+] as const satisfies readonly RouteDef[];
+
+export type RouteId = (typeof ROUTES)[number]['id'];

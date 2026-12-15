@@ -1,0 +1,57 @@
+# Local development: no Discord, scripted FakeLlm, data under ./.data.
+timezone: Europe/Budapest
+owner:
+  person_id: 'discord:1000000000000000001'
+  display_name: Morgan
+log:
+  level: debug
+discord:
+  enabled: false
+  token_env: DISCORD_BOT_TOKEN
+  allowed_users: ['1000000000000000001']
+  channels: []
+  log_channel_id: '1000000000000000020'
+llm:
+  provider: fake
+  api_key_env: OPENROUTER_API_KEY
+  base_url: https://openrouter.ai/api/v1
+  roles:
+    chat: { model: fake/chat, fallback: [fake/chat-fallback] }
+    background: { model: fake/background }
+    utility: { model: fake/utility }
+    vision: { model: fake/vision }
+  capabilities:
+    fake/chat: { images: true }
+  budget:
+    daily_usd: 1.0
+orchestrator: {}
+context:
+  budgets_tokens:
+    chat: { now: 600, person: 1500, today: 1500, recall: 2500, history_min: 4000, total: 40000 }
+    background:
+      { now: 600, person: 1500, today: 1500, recall: 2500, history_min: 4000, total: 64000 }
+  run_ceiling_tokens: { chat: 48000, background: 96000 }
+slowloop:
+  heartbeat:
+    cron: '13 8-21 * * *'
+    roam_probability: 0.45
+    roam_min_gap_hours: 2.5
+    inner_probability: 0.55
+    initiative_min_hours: 2
+  nightly: { cron: '30 3 * * *' }
+  weekly: { cron: '50 23 * * 0' }
+  backup: { cron: '17 4 * * *', targets: [] } # local DB backup only; restic targets in production
+perception:
+  max_image_bytes: 8000000
+  allowed_mime: [image/png, image/jpeg, image/webp, image/gif]
+  max_images_per_turn: 4
+  retention_days: 90
+tools:
+  web_search: { provider: none, api_key_env: WEB_SEARCH_API_KEY }
+  web_fetch: { max_bytes: 2000000, timeout_ms: 15000, max_tokens_returned: 6000 }
+  shell: { socket: ../.data/shd.sock, timeout_ms: 120000, max_output_bytes: 200000 }
+paths:
+  data_dir: ../.data
+  workspace_dir: ../.data/workspace
+  persona_dir: ../persona
+activity_log: {}

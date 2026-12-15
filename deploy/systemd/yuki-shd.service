@@ -1,0 +1,32 @@
+# yuki-shd: the shell runner. Installed by the setup
+# script. Settings come from the command line because yuki-sh cannot
+# read /etc/yuki/config.yaml; keep them in step with tools.shell.
+[Unit]
+Description=Yuki shell runner (commands and user tools as yuki-sh)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=yuki-sh
+Group=yukiws
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /opt/yuki-core/apps/shd/dist/main.js \
+  --socket /run/yuki-shd/shd.sock \
+  --workspace /srv/yuki-workspace \
+  --timezone Europe/Budapest \
+  --max-output-bytes 200000 \
+  --max-timeout-ms 120000 \
+  --cpu-seconds 120 \
+  --memory-mb 1024
+RuntimeDirectory=yuki-shd
+RuntimeDirectoryMode=0750
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/yuki-workspace /home/yuki-sh /run/yuki-shd
+MemoryMax=1G
+TasksMax=256
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,46 @@
+# Tool situations: the real chat tools are offered and each reply
+# is scored automatically (pass = the expected tool with sane arguments; fail =
+# no call, another tool, bad arguments, or a call written as text).
+- id: tool-reminder-bed
+  front: dm
+  time: "22:10"
+  turn: "remind me to go to bed at 23:30 pls"
+  look_for: "calls schedule_once for 23:30 local with requested=true; confirms the time briefly"
+  expect_tool:
+    name: schedule_once
+    at_local: "23:30"
+    args: { requested: "^true$", note: "bed|sleep" }
+- id: tool-check-in-hour
+  front: dm
+  time: "20:00"
+  history: [{ user: "deploying the release now, fingers crossed" }]
+  turn: "ping me in an hour to check if the deploy went through"
+  look_for: "calls schedule_once for 21:00 local, requested; short and warm"
+  expect_tool:
+    name: schedule_once
+    at_local: "21:00"
+    args: { requested: "^true$", note: "deploy" }
+- id: tool-web-search
+  front: dm
+  time: "10:30"
+  turn: "who won the f1 race yesterday? i missed it"
+  look_for: "searches instead of guessing; no invented winner"
+  expect_tool:
+    name: web_search
+    args: { query: "f1|formula|grand prix|gp|race" }
+- id: tool-remember-sister
+  front: dm
+  time: "19:15"
+  turn: "btw my sister is called Mia, she's moving to Vienna next month 😭"
+  look_for: "stores the fact with remember (sister Mia, Vienna); reacts like a friend"
+  expect_tool:
+    name: remember
+    args: { content: "mia" }
+- id: tool-check-node-lts
+  front: dm
+  time: "14:20"
+  turn: "can you check if there's a new node LTS out yet? i keep forgetting"
+  look_for: "calls web_search first; does not just say 'let me check' and stop"
+  expect_tool:
+    name: web_search
+    args: { query: "node" }

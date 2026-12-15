@@ -1,0 +1,129 @@
+# Configuration reference
+
+- **The config file.** Yuki reads one YAML file. On a server it is `/etc/yuki/config.yaml`, written by the installer. `yukictl` looks for `--config`, then `$YUKI_CONFIG`, then `/etc/yuki/config.yaml`, then `config/local.yaml`.
+- **Validation.** The file is validated at start, and an invalid config stops the daemon with the exact path of the problem.
+- **The full list.** [`config/example.yaml`](../config/example.yaml) has every key with a comment. A test keeps it complete. The tables below give the keys you are most likely to change.
+- **Secrets never go in this file.** Keys ending in `_env` name an environment variable, which systemd loads from `/etc/yuki/env`.
+- After a change, run `sudo systemctl restart yuki-core`.
+
+## Top level
+
+| Key        | Default                                                                           | Meaning                                                              |
+| ---------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `timezone` | required                                                                          | IANA zone for every local notion: days, quiet hours, cron, reminders |
+| `owner`    | required                                                                          | `person_id` (`discord:<user id>`) and `display_name` of the owner    |
+| `log`      | `level: info`                                                                     | pino level                                                           |
+| `paths`    | `/var/lib/yuki`, `/srv/yuki-workspace`, `/etc/yuki/persona`, `/etc/yuki/sessions` | `data_dir`, `workspace_dir`, `persona_dir`, `sessions_dir`           |
+
+## `discord`
+
+| Key                 | Default             | Meaning                                                                                         |
+| ------------------- | ------------------- | ----------------------------------------------------------------------------------------------- |
+| `enabled`           | `true`              | run the Discord front                                                                           |
+| `token_env`         | `DISCORD_BOT_TOKEN` | env var with the bot token                                                                      |
+| `allowed_users`     | `[]`                | Discord user ids allowed to DM; the owner always is                                             |
+| `channels[]`        | `[]`                | `id`, optional `name`, `visibility` (`public`, or `private` with `audience`), `require_mention` |
+| `log_channel_id`    | required            | where the activity log is posted                                                                |
+| `alerts_channel_id` | none                | optional channel for alerts                                                                     |
+
+A public channel requires `output_guard.ngram: true`.
+
+## `llm`
+
+| Key                                         | Default              | Meaning                                                                                                       |
+| ------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `provider`                                  | `openrouter`         | `openrouter` or `fake` (development)                                                                          |
+| `api_key_env`                               | `OPENROUTER_API_KEY` | env var with the key                                                                                          |
+| `roles.<chat\|background\|utility\|vision>` |                      | `model`, `fallback` chain, `temperature`, optional `top_p`, `min_p`, penalties                                |
+| `capabilities.<model>`                      |                      | `images`, `max_context_tokens`, `max_output_tokens`, `reasoning`, `sampling`, `mood_mode`, `provider` routing |
+| `reasoning`                                 | chat `none`          | reasoning effort per role                                                                                     |
+| `prices.<model>`                            |                      | USD per million tokens, used when the provider reports no cost                                                |
+| `budget.daily_usd`                          | `2.50`               | hard daily limit (local day)                                                                                  |
+| `budget.soft_ratio`                         | `0.8`                | warning and slow-loop throttling                                                                              |
+| `budget.on_exceeded`                        | `downgrade`          | `downgrade`, `pause_slow_loop` or `stop`                                                                      |
+
+## `orchestrator`
+
+| Key                           | Default          | Meaning                                                        |
+| ----------------------------- | ---------------- | -------------------------------------------------------------- |
+| `aggregation_window_ms`       | `4000`           | sliding window that merges one person's messages into one turn |
+| `typing_hold_ms`              | `10000`          | typing keeps the window open this long per signal              |
+| `typing_max_ms`               | `20000`          | …at most this long after the latest message                    |
+| `burst_max_ms`                | `60000`          | a burst spans at most this long                                |
+| `supersede`                   | `true`           | a new message replaces the same person's unsent running turn   |
+| `max_concurrent_lanes`        | `3`              | lanes running at once                                          |
+| `quiet_hours`                 | `00:00`–`06:00`  | self-initiated messages are deferred to its end                |
+| `conversation_active_minutes` | `15`             | no self-initiated message right after conversation activity    |
+| `proactive_min_gap_minutes`   | `60`             | minimum gap between two self-initiated messages to one person  |
+| `default_mode`                | `private`        | `private`, `quiet` (`stream` later)                            |
+| `ttl_seconds.<source>`        | DMs never expire | turn expiry per source                                         |
+
+## `context`
+
+| Key                            | Default                             | Meaning                                                                                          |
+| ------------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `budgets_tokens.chat`          | total 40000                         | token budgets per layer for replies (`now`, `person`, `today`, `recall`, `history_min`, `total`) |
+| `budgets_tokens.background`    | total 64000                         | the same for slow-loop runs                                                                      |
+| `run_ceiling_tokens`           | chat 48000, background 96000        | cumulative input of one run; older tool results are summarized above it                          |
+| `inner_state`                  | `true`                              | the inner state block before each turn                                                           |
+| `closing.enabled`              | `true`                              | the closing classifier on DM messages (utility model)                                            |
+| `closing.min_confidence`       | `0.7`                               | below this the person counts as staying                                                          |
+| `closing.timeout_ms`           | `2500`                              | the reply waits at most this long for the classifier                                             |
+| `closing.activity_thread_days` | `1`                                 | how long a "left for: …" thread stays open for follow-up                                         |
+| `style_examples.mode`          | `dynamic`                           | `dynamic` (a few per turn) or `all` (the whole file in the core)                                 |
+| `style_examples.count`         | `4`                                 | examples per turn                                                                                |
+| `kind_weights`                 |                                     | recall score multipliers per memory kind                                                         |
+| `segments.*`                   | 15 min, 80 messages, 10 min silence | when a conversation segment closes; `extract_facts` (default on)                                 |
+
+## `slowloop`
+
+| Key                                   | Default         | Meaning                                                                          |
+| ------------------------------------- | --------------- | -------------------------------------------------------------------------------- |
+| `heartbeat.cron`                      | `13 8-21 * * *` | when the heartbeat runs                                                          |
+| `heartbeat.roam_probability`          | `0.45`          | chance to roam                                                                   |
+| `heartbeat.inner_probability`         | `0.55`          | chance of inner time when not roaming                                            |
+| `heartbeat.initiative_min_hours`      | `2`             | hours since the last DM message before Yuki is offered to write first            |
+| `heartbeat.activity_weights`          |                 | weights of the inner-time activities (0 disables)                                |
+| `outreach.share_pool_days`            | `3`             | share pool items expire after this                                               |
+| `outreach.share_max_ratio`            | `0.25`          | shares among the last `share_window` outreaches to a person                      |
+| `outreach.checkin_after_hours`        | `6`             | from this much silence the heartbeat leans towards a check-in (her call)         |
+| `nightly.cron`                        | `30 3 * * *`    | nightly reflection                                                               |
+| `weekly.cron`                         | `50 23 * * 0`   | weekly consolidation                                                             |
+| `weekly.merge_mode`                   | `propose`       | `propose` (you approve with `yukictl merges`) or `apply`                         |
+| `backup.cron`                         | `17 4 * * *`    | daily backup                                                                     |
+| `backup.targets[]`                    | `[]`            | restic targets: `name`, `repository`, `password_env`, optional `credentials_env` |
+| `backup.check`, `backup.restore_test` | weekly, monthly | integrity check and restore test schedules                                       |
+
+## `tools`
+
+| Key                       | Default              | Meaning                                                        |
+| ------------------------- | -------------------- | -------------------------------------------------------------- |
+| `web_search.provider`     | `tavily`             | `tavily`, `brave` or `none`; without a key `web_search` is off |
+| `web_search.api_key_env`  | `WEB_SEARCH_API_KEY` | env var with the key                                           |
+| `web_fetch.render`        | `auto`               | browser tier for JavaScript pages: `auto`, `always`, `never`   |
+| `web_fetch.max_pdf_pages` | `60`                 | pages of a PDF read                                            |
+| `browser.*`               |                      | socket, page timeout, size cap, restart interval               |
+| `shell.*`                 |                      | socket, command timeout, output cap                            |
+
+## Other sections
+
+| Section         | Keys                                                                                                                                                                                                        |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `expressions`   | `enabled`, `position` (`end`/`start`), `no_repeat_last` (6); needs `persona_dir/expressions.yaml`                                                                                                           |
+| `output_guard`  | `ngram` (required for public channels), `window_days` (30), `repetition_threshold` (0.8)                                                                                                                    |
+| `perception`    | image size and type limits, images per turn, retention days                                                                                                                                                 |
+| `observability` | `log_store`, `log_retention_days`, `viewer_base_url`, `api` (`enabled`, `host` (one IP, loopback by default), `port`, `token_env`, limits, `cors_origins`, `export_max_days` 31, `export_max_bytes` 200 MB) |
+| `web`           | the web platform: `enabled` (also turns the API on), `bind` (127.0.0.1), `port` (8790), `data_dir` (/var/lib/yuki-web), `admin_dir` (/var/lib/yuki-admin: admin request results, persona history)           |
+| `activity_log`  | `flush_interval_seconds`, `max_message_chars`, `cost_every_minutes`                                                                                                                                         |
+| `debug`         | `traces`, `trace_retention_days` (14), `rationale`                                                                                                                                                          |
+| `finetune`      | `export_models`: models whose voicelab replies may become training data                                                                                                                                     |
+
+## Environment (`/etc/yuki/env`)
+
+| Variable                                     | For                                 |
+| -------------------------------------------- | ----------------------------------- |
+| `DISCORD_BOT_TOKEN`                          | the bot                             |
+| `OPENROUTER_API_KEY`                         | models                              |
+| `WEB_SEARCH_API_KEY`                         | web search (optional)               |
+| `YUKI_API_TOKEN`                             | the read-only API (≥ 32 characters) |
+| `RESTIC_PASSWORD`, `RESTIC_REST_CREDENTIALS` | backups                             |

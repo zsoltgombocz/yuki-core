@@ -1,0 +1,84 @@
+#!/bin/sh
+# yukictl on the server (installed as /usr/local/bin/yukictl). Run it with sudo:
+# it switches to the right user itself, so nobody needs a shell as yuki.
+#   sudo yukictl <command>     see: sudo yukictl --help
+#   sudo yukictl update        back up, install the latest release, restart, check
+#   sudo yukictl uninstall     back up, then remove Yuki (data kept; --purge removes it)
+#   sudo yukictl persona sync <dir>   install persona files (validated, diff, asks); with the web, edit there
+#   sudo yukictl web enable --from <tarball> | setup   the web platform
+set -e
+APP=/opt/yuki-core
+CLI="$APP/apps/yukictl/dist/main.js"
+if [ "$(id -u)" -ne 0 ]; then
+  echo "yukictl: run it with sudo: sudo yukictl $*" >&2
+  exit 1
+fi
+case "${1:-}" in
+  update)
+    shift
+    exec "$APP/deploy/install.sh" --update "$@"
+    ;;
+  uninstall)
+    shift
+    exec "$APP/deploy/uninstall.sh" "$@"
+    ;;
+  paths)
+    # Reads only the config (root-owned); prints a path.
+    exec /usr/bin/node "$CLI" "$@"
+    ;;
+  proposals)
+    if [ "${2:-}" != apply ]; then
+      cd /var/lib/yuki
+      exec runuser -u yuki -- /usr/bin/node "$CLI" "$@"
+    fi
+    # Apply one of Yuki's persona proposals: never automatic. yuki renders the new
+    # file; root shows you the exact diff of what it will install and asks first.
+    id=${3:-}
+    case "$id" in "" | *[!A-Za-z0-9]*) echo "usage: sudo yukictl proposals apply <id>" >&2; exit 2 ;; esac
+    cd /var/lib/yuki
+    target=$(runuser -u yuki -- /usr/bin/node "$CLI" proposals render "$id") || { echo "$target" >&2; exit 1; }
+    case "$target" in character | lore | rules | voice | style-examples) ;; *) echo "yukictl: unexpected target" >&2; exit 1 ;; esac
+    persona=$(/usr/bin/node "$CLI" paths persona_dir)
+    file="$persona/$target.md"
+    new=$(mktemp)
+    # A root-owned copy: what you review is exactly what gets installed.
+    cp "/var/lib/yuki/proposals/$id.new" "$new"
+    rm -f "/var/lib/yuki/proposals/$id.new"
+    if [ -f "$file" ]; then old="$file"; else old=/dev/null; fi
+    diff -u --label "$file" --label "$file (proposal $id)" "$old" "$new" || true
+    printf 'Apply this to %s? [y/N] ' "$file"
+    read -r answer </dev/tty || answer=n
+    if [ "$answer" = y ] || [ "$answer" = Y ]; then
+      install -o root -g root -m 0644 "$new" "$file"
+      rm -f "$new"
+      runuser -u yuki -- /usr/bin/node "$CLI" proposals mark-applied "$id"
+      echo "Restart Yuki to load it: sudo systemctl restart yuki-core"
+    else
+      rm -f "$new"
+      echo "Not applied (the proposal stays open)."
+    fi
+    exit 0
+    ;;
+  persona)
+    # Installs owner-chosen persona files root-owned (README, Persona); reads the
+    # source once, validates, shows the diff and asks before installing.
+    exec /usr/bin/node "$CLI" "$@"
+    ;;
+  web)
+    # The web platform (README, Web platform): installs it, writes its setup token. Root.
+    exec /usr/bin/node "$CLI" "$@"
+    ;;
+  doctor)
+    # Checks the host as root and tests as each Yuki user itself.
+    exec /usr/bin/node "$CLI" "$@"
+    ;;
+  backup | voicelab)
+    # These need secrets (restic, the LLM key): as yuki, with the env file, like the daemon.
+    exec systemd-run --quiet --uid=yuki --gid=yuki -p EnvironmentFile=/etc/yuki/env \
+      -p WorkingDirectory=/var/lib/yuki --pipe --wait --collect /usr/bin/node "$CLI" "$@"
+    ;;
+  *)
+    cd /var/lib/yuki
+    exec runuser -u yuki -- /usr/bin/node "$CLI" "$@"
+    ;;
+esac

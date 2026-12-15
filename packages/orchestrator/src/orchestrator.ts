@@ -1,0 +1,942 @@
+import { z } from 'zod';
+import {
+  localDayKey,
+  startOfNextLocalDay,
+  toError,
+  type ChannelId,
+  type Clock,
+  type Config,
+  type EventId,
+  type IdGenerator,
+  type Logger,
+  type Mode,
+  type PersonId,
+  type TimerHandle,
+} from '@yuki/kernel';
+import type { Disposition, EventBus, EventStatus, YukiEvent } from '@yuki/events';
+import {
+  createTaint,
+  effectiveOutreach,
+  type MemoryRepository,
+  type PersonRepository,
+} from '@yuki/memory';
+import {
+  isCommandText,
+  parseCommandText,
+  parseOwnerCommand,
+  type OwnerCommand,
+} from './commands.js';
+import { decideSelfInitiated, type ProactiveRule } from './proactive.js';
+import { inQuietHours, nextQuietEnd, parseQuietHours } from './quiet-hours.js';
+import {
+  basePriority,
+  priorityAt,
+  ttlMs,
+  type Turn,
+  type TurnOutcome,
+  type TurnRunner,
+} from './turn.js';
+
+/** Lane state. */
+export type LaneState = 'idle' | 'running' | 'waiting';
+
+/** Decisions and events for the activity log. */
+export type OrchestratorNotice =
+  | { type: 'ignored_not_allowed'; eventId: EventId; person: string }
+  | { type: 'expired'; lane: ChannelId; eventIds: EventId[]; expiredToday: number }
+  | {
+      type: 'proactive_decision';
+      person: PersonId;
+      eventId: EventId;
+      origin: 'self' | 'requested';
+      rule: ProactiveRule;
+      outcome: 'approved' | 'deferred' | 'rescheduled' | 'rejected' | 'curiosity';
+      /** A heartbeat initiative: the activity log shows marked → request → decision. */
+      initiative?: boolean;
+      detail?: string;
+      retryAt?: string;
+    }
+  | { type: 'enrichment_dropped'; eventId: EventId; reason: string }
+  | { type: 'mode_changed'; from: Mode; to: Mode; via: 'discord' | 'cli' }
+  | { type: 'owner_command'; command: string; via: 'discord' | 'cli'; ok: boolean }
+  | { type: 'forgotten'; via: 'discord' | 'cli'; ids: string[] }
+  | { type: 'turn_failed'; lane: ChannelId; error: string }
+  | { type: 'lane_closed'; lane: ChannelId };
+
+/** Content-free lane activity from storage (survives restarts). */
+export interface LaneActivitySource {
+  lastActivity(lane: ChannelId): { lastUserMs: number | undefined; lastYukiMs: number | undefined };
+}
+
+/** Snapshot for `!status` and `yukictl status`. */
+export type OrchestratorStatus = {
+  mode: Mode;
+  lanes: { lane: ChannelId; state: LaneState; queued: number }[];
+  queued: number;
+  running: number;
+  pendingProactive: number;
+  expiredToday: number;
+};
+
+/** Dependencies of {@link createOrchestrator}. */
+export type OrchestratorDeps = {
+  config: Pick<Config, 'timezone' | 'owner' | 'orchestrator'> & {
+    discord: Pick<Config['discord'], 'allowed_users'>;
+  };
+  bus: Pick<EventBus, 'subscribe' | 'settle'>;
+  runner: TurnRunner;
+  clock: Clock;
+  ids: IdGenerator;
+  logger: Logger;
+  persons: Pick<PersonRepository, 'get'>;
+  memories: Pick<MemoryRepository, 'write' | 'purge'>;
+  /** Persistent orchestrator state (mode, proactive history): the `jobs` table. */
+  state: {
+    get(name: string): { state: unknown } | undefined;
+    saveState(name: string, state: unknown): void;
+  };
+  /** DM lane of a person, e.g. `discord:dm:<id>`. */
+  dmLaneFor: (person: PersonId) => ChannelId;
+  /** Stored activity (messages table); merged with what the orchestrator saw itself. */
+  activity?: LaneActivitySource;
+  /** Direct system replies (owner commands); never goes through the model. */
+  reply: (channel: ChannelId, text: string) => void;
+  notify: (n: OrchestratorNotice) => void;
+  /** Budget `on_exceeded: stop` is in effect. */
+  repliesStopped?: () => boolean;
+  /** Slow-loop control and reports for owner commands. */
+  slowLoop?: { pause(): void; resume(): void; paused(): boolean };
+  budgetReport?: () => string;
+};
+
+/** The orchestrator. */
+export interface Orchestrator {
+  /** Subscribe to the bus. Call before `bus.replay()`. */
+  start(): void;
+  /** Stop timers and abort running turns. */
+  stop(): void;
+  /** Execute an owner command (yukictl path); returns the reply text. */
+  command(cmd: OwnerCommand, via: 'discord' | 'cli'): string;
+  status(): OrchestratorStatus;
+  mode(): Mode;
+  /**
+   * A typing signal (Discord TYPING_START): while the same person is typing in
+   * the lane, their open aggregation stays open, up to `typing_max_ms` from its
+   * first message. Without an open aggregation it does nothing.
+   */
+  typing(lane: ChannelId, person: PersonId): void;
+}
+
+const STATE_KEY = 'orchestrator';
+const stateSchema = z.object({
+  mode: z.enum(['private', 'stream', 'quiet']).optional(),
+  lastSelf: z.record(z.string(), z.number()).default({}),
+  approvals: z.record(z.string(), z.object({ day: z.string(), count: z.number() })).default({}),
+});
+type PersistentState = z.infer<typeof stateSchema>;
+
+type Lane = {
+  id: ChannelId;
+  queue: Turn[];
+  running: Turn | undefined;
+  abort: AbortController | undefined;
+  /** Turns started in this lane (for enrichment "moved on"). */
+  started: number;
+  lastUserMs: number | undefined;
+  lastYukiMs: number | undefined;
+  lastTouchMs: number;
+};
+
+type Aggregation = {
+  events: Extract<YukiEvent, { kind: 'message' }>[];
+  timer: TimerHandle;
+  /** When the first message arrived (clock ms). */
+  startMs: number;
+  /** When the latest message arrived (clock ms); the typing cap counts from it. */
+  lastMs: number;
+  /** When the timer fires (clock ms). */
+  dueMs: number;
+};
+
+type PendingProactive = {
+  event: Extract<YukiEvent, { kind: 'proactive_request' }>;
+  /** Deferred by quiet hours at least once: rule 3/4 rejections re-schedule it. */
+  deferred: boolean;
+  /** The deferral was logged. */
+  deferralLogged: boolean;
+};
+
+const MAX_ENRICHMENT_LAG = 3;
+
+/** Create the {@link Orchestrator}. */
+export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
+  const { config, clock, logger } = deps;
+  const tz = config.timezone;
+  const oc = config.orchestrator;
+  const quiet = parseQuietHours(oc.quiet_hours);
+  const owner = config.owner.person_id;
+  const allowed = new Set([owner, ...config.discord.allowed_users.map((id) => `discord:${id}`)]);
+
+  const loaded = stateSchema.safeParse(deps.state.get(STATE_KEY)?.state ?? {});
+  const persistent: PersistentState = loaded.success
+    ? loaded.data
+    : { lastSelf: {}, approvals: {} };
+  let mode: Mode = persistent.mode ?? oc.default_mode;
+
+  const lanes = new Map<ChannelId, Lane>();
+  const aggregations = new Map<string, Aggregation>();
+  const pending = new Map<PersonId, PendingProactive[]>();
+  const pendingTimers = new Map<PersonId, TimerHandle>();
+  const expiryTimers = new Set<TimerHandle>();
+  const turnOfEvent = new Map<EventId, { lane: ChannelId; seq: number; tsMs: number }>();
+  const apologies = new Set<string>();
+  let expired = { day: '', count: 0 };
+  let unsubscribe: (() => void) | undefined;
+  let stopped = false;
+
+  const save = (): void => {
+    deps.state.saveState(STATE_KEY, { ...persistent, mode });
+  };
+  const today = (): string => localDayKey(clock.now(), tz);
+  const settle = (ids: readonly EventId[], status: EventStatus, reason?: string): void => {
+    for (const id of ids) deps.bus.settle(id, status, reason);
+  };
+
+  const lane = (id: ChannelId): Lane => {
+    let l = lanes.get(id);
+    if (!l) {
+      l = {
+        id,
+        queue: [],
+        running: undefined,
+        abort: undefined,
+        started: 0,
+        lastUserMs: undefined,
+        lastYukiMs: undefined,
+        lastTouchMs: clock.nowMs(),
+      };
+      lanes.set(id, l);
+    }
+    return l;
+  };
+  const laneState = (l: Lane): LaneState =>
+    l.running ? 'running' : l.queue.length > 0 ? 'waiting' : 'idle';
+
+  /** Last user and Yuki message times in a lane: own observations merged with storage. */
+  const activityOf = (id: ChannelId): { user: number | undefined; yuki: number | undefined } => {
+    const l = lanes.get(id);
+    const stored = deps.activity?.lastActivity(id);
+    const max = (a: number | undefined, b: number | undefined): number | undefined =>
+      a === undefined ? b : b === undefined ? a : Math.max(a, b);
+    return {
+      user: max(l?.lastUserMs, stored?.lastUserMs),
+      yuki: max(l?.lastYukiMs, stored?.lastYukiMs),
+    };
+  };
+
+  // ---------------------------------------------------------------- intake
+
+  const handle = (event: YukiEvent): Disposition | undefined => {
+    switch (event.kind) {
+      case 'message':
+        return intakeMessage(event);
+      case 'proactive_request':
+        return intakeProactive(event);
+      case 'enrichment_ready':
+        return intakeEnrichment(event);
+      case 'owner_command': {
+        if (event.meta.via === 'discord' && event.person?.id !== owner) {
+          deps.notify({
+            type: 'ignored_not_allowed',
+            eventId: event.id,
+            person: event.person?.id ?? 'unknown',
+          });
+          return { status: 'ignored_not_allowed', reason: 'owner commands are owner-only' };
+        }
+        const parsed = parseOwnerCommand(event.meta.name, event.meta.args);
+        const text = 'error' in parsed ? parsed.error : runCommand(parsed, event.meta.via);
+        deps.reply(event.channel, text);
+        return { status: 'done' };
+      }
+      case 'reaction':
+      case 'presence':
+      case 'system':
+      case 'expression_chosen':
+        return { status: 'done' };
+    }
+  };
+
+  const intakeMessage = (event: Extract<YukiEvent, { kind: 'message' }>): Disposition => {
+    const isDm = event.source === 'discord_dm';
+    if (isDm && !allowed.has(event.person.id)) {
+      deps.notify({ type: 'ignored_not_allowed', eventId: event.id, person: event.person.id });
+      logger.info(
+        { event_id: event.id, person: event.person.id },
+        'DM from a person who is not allowed',
+      );
+      return { status: 'ignored_not_allowed', reason: 'not in discord.allowed_users' };
+    }
+    if (isDm && event.person.id === owner && isCommandText(event.text ?? '')) {
+      // Owner commands bypass the queue and never reach the model.
+      const parsed = parseCommandText(event.text ?? '');
+      const text = 'error' in parsed ? parsed.error : runCommand(parsed, 'discord');
+      deps.reply(event.channel, text);
+      return { status: 'done', reason: 'owner_command' };
+    }
+    const tsMs = Date.parse(event.ts);
+    const l = lane(event.channel);
+    l.lastUserMs = Math.max(l.lastUserMs ?? 0, tsMs);
+    l.lastTouchMs = clock.nowMs();
+    supersede(l, event.person.id);
+
+    // Aggregation: same person, same channel, sliding window.
+    const key = `${event.channel}\u0000${event.person.id}`;
+    const agg = aggregations.get(key);
+    if (agg) {
+      agg.events.push(event);
+      agg.lastMs = clock.nowMs();
+      // A new message restarts the window, but never shortens a typing hold.
+      armAggregation(key, agg, Math.max(agg.dueMs, clock.nowMs() + oc.aggregation_window_ms));
+    } else {
+      const nowMs = clock.nowMs();
+      const fresh: Aggregation = {
+        events: [event],
+        startMs: nowMs,
+        lastMs: nowMs,
+        dueMs: nowMs + oc.aggregation_window_ms,
+        timer: clock.setTimeout(() => {
+          closeAggregation(key);
+        }, oc.aggregation_window_ms),
+      };
+      aggregations.set(key, fresh);
+    }
+    return { status: 'deferred' };
+  };
+
+  const armAggregation = (key: string, agg: Aggregation, dueMs: number): void => {
+    clock.clearTimeout(agg.timer);
+    agg.dueMs = dueMs;
+    agg.timer = clock.setTimeout(
+      () => {
+        closeAggregation(key);
+      },
+      Math.max(0, dueMs - clock.nowMs()),
+    );
+  };
+
+  /**
+   * A burst that outlived its first turn: a new message from the
+   * person whose message turn is running in this lane aborts that turn, unless
+   * it already started delivering or the burst is older than `burst_max_ms`.
+   * The aborted turn goes back to the head of the lane (see finishTurn) and the
+   * new messages join it, so the burst gets one reply.
+   */
+  const supersede = (l: Lane, person: PersonId): void => {
+    const t = l.running;
+    if (
+      !oc.supersede ||
+      t?.kind !== 'message' ||
+      t.person?.id !== person ||
+      t.delivering === true ||
+      t.superseded === true ||
+      clock.nowMs() - t.tsMs > oc.burst_max_ms
+    )
+      return;
+    t.superseded = true;
+    l.abort?.abort(new Error('superseded by a newer message'));
+    logger.info({ lane: l.id, turn: t.id }, 'turn superseded by a newer message');
+  };
+
+  const typing = (lane: ChannelId, person: PersonId): void => {
+    const key = `${lane}\u0000${person}`;
+    const agg = aggregations.get(key);
+    if (!agg) return;
+    // The hold counts from the latest message; the whole burst is capped from its first.
+    const due = Math.min(
+      agg.lastMs + oc.typing_max_ms,
+      agg.startMs + oc.burst_max_ms,
+      clock.nowMs() + oc.typing_hold_ms,
+    );
+    if (due <= agg.dueMs) return;
+    armAggregation(key, agg, due);
+    logger.debug({ lane, person, hold_ms: due - clock.nowMs() }, 'aggregation held while typing');
+  };
+
+  const closeAggregation = (key: string): void => {
+    const agg = aggregations.get(key);
+    aggregations.delete(key);
+    const first = agg?.events[0];
+    if (!agg || !first) return;
+    const tsMs = Date.parse(first.ts);
+    const addressed = agg.events.some((e) => e.addressed);
+    const expiresAtMs = ((): number | null => {
+      const t = ttlMs(oc.ttl_seconds, first.source, addressed);
+      return t === null ? null : tsMs + t;
+    })();
+    const turn: Turn = {
+      id: deps.ids(),
+      kind: 'message',
+      lane: first.channel,
+      source: first.source,
+      person: first.person,
+      addressed,
+      visibility: first.visibility,
+      text: agg.events
+        .map((e) => e.text ?? '')
+        .filter((t) => t !== '')
+        .join('\n'),
+      attachments: agg.events.flatMap((e) => e.attachments),
+      eventIds: agg.events.map((e) => e.id),
+      events: agg.events,
+      tsMs,
+      expiresAtMs,
+      basePriority: basePriority(first.source, addressed),
+      // v1: unaddressed public messages are stored as context only.
+      respond: first.source === 'discord_dm' || addressed,
+    };
+    enqueue(turn);
+  };
+
+  /** Put a turn in its lane; a waiting message turn of the same person absorbs it. */
+  const enqueue = (turn: Turn): void => {
+    const l = lane(turn.lane);
+    // The latest waiting message turn of the same person (a superseded turn may sit at the head).
+    const tail =
+      turn.kind === 'message'
+        ? l.queue.findLast((t) => t.kind === 'message' && t.person?.id === turn.person?.id)
+        : undefined;
+    if (tail) {
+      tail.text = [tail.text, turn.text].filter((t) => t !== '').join('\n');
+      tail.attachments.push(...turn.attachments);
+      tail.eventIds.push(...turn.eventIds);
+      tail.events.push(...turn.events);
+      tail.addressed ||= turn.addressed;
+      tail.respond ||= turn.respond;
+      tail.basePriority = Math.max(tail.basePriority, turn.basePriority);
+      // The merged turn lives as long as its newest part.
+      tail.expiresAtMs =
+        tail.expiresAtMs === null || turn.expiresAtMs === null
+          ? null
+          : Math.max(tail.expiresAtMs, turn.expiresAtMs);
+    } else {
+      l.queue.push(turn);
+    }
+    if (turn.expiresAtMs !== null) {
+      const h = clock.setTimeout(
+        () => {
+          expiryTimers.delete(h);
+          pump();
+        },
+        Math.max(0, turn.expiresAtMs - clock.nowMs()),
+      );
+      expiryTimers.add(h);
+    }
+    pump();
+  };
+
+  // ------------------------------------------------------------- proactive
+
+  const intakeProactive = (
+    event: Extract<YukiEvent, { kind: 'proactive_request' }>,
+  ): Disposition => {
+    const m = event.meta;
+    if (m.origin === 'requested') {
+      if (m.requested_by !== m.person) {
+        decision(
+          event,
+          'requested_by_mismatch',
+          'rejected',
+          `requested_by ${m.requested_by ?? '-'} is not the recipient`,
+        );
+        return { status: 'dropped', reason: 'requested_by_mismatch' };
+      }
+      decision(event, 'approved_requested', 'approved');
+      enqueueProactive(m.person, [event], 'requested');
+      return { status: 'deferred' };
+    }
+    const tsMs = Date.parse(event.ts);
+    const list = pending.get(m.person) ?? [];
+    // A request created during quiet hours (also when replayed after a restart) counts as deferred.
+    list.push({ event, deferred: inQuietHours(quiet, new Date(tsMs), tz), deferralLogged: false });
+    pending.set(m.person, list);
+    evaluatePerson(m.person);
+    return { status: 'deferred' };
+  };
+
+  const decision = (
+    event: Extract<YukiEvent, { kind: 'proactive_request' }>,
+    rule: ProactiveRule,
+    outcome: Extract<OrchestratorNotice, { type: 'proactive_decision' }>['outcome'],
+    detail?: string,
+    retryAtMs?: number,
+  ): void => {
+    const n: OrchestratorNotice = {
+      type: 'proactive_decision',
+      person: event.meta.person,
+      eventId: event.id,
+      origin: event.meta.origin,
+      rule,
+      outcome,
+      ...(event.meta.initiative === true ? { initiative: true } : {}),
+      ...(detail !== undefined ? { detail } : {}),
+      ...(retryAtMs !== undefined && Number.isFinite(retryAtMs)
+        ? { retryAt: new Date(retryAtMs).toISOString() }
+        : {}),
+    };
+    logger.info(n, 'proactive decision');
+    deps.notify(n);
+  };
+
+  const schedulePerson = (person: PersonId, atMs: number): void => {
+    const old = pendingTimers.get(person);
+    if (old !== undefined) clock.clearTimeout(old);
+    pendingTimers.set(
+      person,
+      clock.setTimeout(
+        () => {
+          pendingTimers.delete(person);
+          evaluatePerson(person);
+        },
+        Math.max(0, atMs - clock.nowMs()),
+      ),
+    );
+  };
+
+  /** Evaluate all pending self-initiated requests for one person. */
+  const evaluatePerson = (person: PersonId): void => {
+    const list = pending.get(person);
+    if (!list || list.length === 0 || stopped) return;
+    const now = clock.now();
+    const nowMs = now.getTime();
+    const dm = deps.dmLaneFor(person);
+    const act = activityOf(dm);
+
+    // Opted out of self-initiated messages: dropped at once, never deferred.
+    if (effectiveOutreach(deps.persons.get(person)?.settings, person, owner) === 'disabled') {
+      pending.delete(person);
+      for (const p of list) {
+        decision(
+          p.event,
+          'outreach_disabled',
+          'rejected',
+          'person does not want self-initiated messages',
+        );
+        settle([p.event.id], 'dropped', 'outreach_disabled');
+      }
+      return;
+    }
+
+    if (inQuietHours(quiet, now, tz)) {
+      const end = nextQuietEnd(quiet, now, tz).getTime();
+      for (const p of list) {
+        if (!p.deferralLogged) decision(p.event, 'quiet_hours', 'deferred', 'quiet hours', end);
+        p.deferred = true;
+        p.deferralLogged = true;
+      }
+      schedulePerson(person, end);
+      return;
+    }
+
+    // Deferred requests after a conversation in the meantime become a curiosity (rule 1).
+    const keep: PendingProactive[] = [];
+    for (const p of list) {
+      const since = Date.parse(p.event.ts);
+      const talked =
+        act.user !== undefined && act.yuki !== undefined && act.user > since && act.yuki > since;
+      if (p.deferred && talked) {
+        const w = deps.memories.write(
+          {
+            kind: 'curiosity',
+            personId: person,
+            content: p.event.meta.reason,
+            sourceRefs: [{ type: 'event', id: p.event.id }],
+          },
+          createTaint(p.event.visibility),
+        );
+        decision(
+          p.event,
+          'became_curiosity',
+          'curiosity',
+          w.ok ? `curiosity ${w.value.id}` : w.error.message,
+        );
+        settle([p.event.id], 'done', 'became_curiosity');
+      } else {
+        keep.push(p);
+      }
+    }
+    if (keep.length === 0) {
+      pending.delete(person);
+      return;
+    }
+
+    const settings = deps.persons.get(person)?.settings;
+    const day = today();
+    const approvals = persistent.approvals[person];
+    const lastActivity =
+      act.user === undefined
+        ? act.yuki
+        : act.yuki === undefined
+          ? act.user
+          : Math.max(act.user, act.yuki);
+    const d = decideSelfInitiated({
+      nowMs,
+      inQuietHours: false,
+      quietMode: mode === 'quiet',
+      lastLaneActivityMs: lastActivity,
+      lastSelfMs: persistent.lastSelf[person],
+      outreach: effectiveOutreach(settings, person, owner),
+      approvalsToday: approvals?.day === day ? approvals.count : 0,
+      conversationActiveMs: oc.conversation_active_minutes * 60_000,
+      minGapMs: oc.proactive_min_gap_minutes * 60_000,
+      quietEndMs: nextQuietEnd(quiet, now, tz).getTime(),
+      nextDayMs: startOfNextLocalDay(now, tz).getTime(),
+    });
+
+    if (d.decision === 'approve') {
+      pending.delete(person);
+      for (const p of keep) decision(p.event, 'approved', 'approved');
+      persistent.lastSelf[person] = nowMs;
+      persistent.approvals[person] = {
+        day,
+        count: (approvals?.day === day ? approvals.count : 0) + 1,
+      };
+      save();
+      enqueueProactive(
+        person,
+        keep.map((p) => p.event),
+        'self',
+      );
+      return;
+    }
+    if (d.decision === 'defer') return; // not reached: quiet hours handled above
+
+    const reschedulable = d.rule === 'conversation_active' || d.rule === 'min_gap';
+    const retained: PendingProactive[] = [];
+    for (const p of keep) {
+      if (p.deferred && reschedulable) {
+        decision(p.event, d.rule, 'rescheduled', d.detail, d.retryAtMs);
+        retained.push(p);
+      } else {
+        decision(p.event, d.rule, 'rejected', d.detail);
+        settle([p.event.id], 'dropped', d.rule);
+      }
+    }
+    if (retained.length > 0) {
+      pending.set(person, retained);
+      schedulePerson(person, d.retryAtMs);
+    } else {
+      pending.delete(person);
+    }
+  };
+
+  const enqueueProactive = (
+    person: PersonId,
+    events: Extract<YukiEvent, { kind: 'proactive_request' }>[],
+    origin: 'self' | 'requested',
+  ): void => {
+    const first = events[0];
+    if (!first) return;
+    const rec = deps.persons.get(person);
+    const requestedBy = first.meta.requested_by;
+    enqueue({
+      id: deps.ids(),
+      kind: 'proactive',
+      lane: deps.dmLaneFor(person),
+      source: 'internal',
+      person: { id: person, name: rec?.displayName ?? person },
+      addressed: false,
+      visibility: first.visibility,
+      text: events.map((e) => e.meta.reason).join('\n'),
+      attachments: [],
+      eventIds: events.map((e) => e.id),
+      events,
+      tsMs: clock.nowMs(),
+      expiresAtMs: null,
+      basePriority: basePriority('internal', false),
+      respond: true,
+      proactive: {
+        origin,
+        reasons: events.map((e) => e.meta.reason),
+        drafts: events.flatMap((e) => (e.meta.draft !== undefined ? [e.meta.draft] : [])),
+        ...(requestedBy !== undefined ? { requestedBy } : {}),
+        reminderIds: events.flatMap((e) =>
+          e.meta.reminder_id !== undefined ? [e.meta.reminder_id] : [],
+        ),
+        late: events.some((e) => e.meta.late === true),
+        outreach: events.flatMap((e) => (e.meta.outreach !== undefined ? [e.meta.outreach] : [])),
+      },
+    });
+  };
+
+  // ------------------------------------------------------------ enrichment
+
+  const intakeEnrichment = (
+    event: Extract<YukiEvent, { kind: 'enrichment_ready' }>,
+  ): Disposition => {
+    const origin = turnOfEvent.get(event.causation);
+    const ttl = oc.ttl_seconds.enrichment;
+    const drop = (reason: string): Disposition => {
+      deps.notify({ type: 'enrichment_dropped', eventId: event.id, reason });
+      logger.info({ event_id: event.id, reason }, 'enrichment dropped');
+      return { status: 'expired', reason };
+    };
+    if (!origin) return drop('unknown causation');
+    if (ttl !== null && clock.nowMs() > origin.tsMs + ttl * 1000) return drop('ttl passed');
+    const l = lane(origin.lane);
+    if (l.started - origin.seq > MAX_ENRICHMENT_LAG) return drop('lane moved on');
+    enqueue({
+      id: deps.ids(),
+      kind: 'enrichment',
+      lane: origin.lane,
+      source: 'internal',
+      addressed: false,
+      visibility: event.visibility,
+      text: event.meta.summary,
+      attachments: [],
+      eventIds: [event.id],
+      events: [event],
+      tsMs: origin.tsMs,
+      expiresAtMs: ttl === null ? null : origin.tsMs + ttl * 1000,
+      basePriority: basePriority('internal', false),
+      respond: true,
+      enrichment: { causation: event.causation, summary: event.meta.summary },
+    });
+    return { status: 'deferred' };
+  };
+
+  // ------------------------------------------------------------- scheduler
+
+  /** Quiet mode: only the owner's DM work proceeds; everything else waits. */
+  const mayStart = (turn: Turn): boolean => {
+    // A message turn waits while the same person is still writing in that lane.
+    if (
+      turn.kind === 'message' &&
+      turn.person &&
+      aggregations.has(`${turn.lane}\u0000${turn.person.id}`)
+    )
+      return false;
+    if (mode !== 'quiet') return true;
+    return turn.person?.id === owner && (turn.source === 'discord_dm' || turn.kind !== 'message');
+  };
+
+  const dropExpired = (nowMs: number): void => {
+    for (const l of lanes.values()) {
+      const live: Turn[] = [];
+      for (const t of l.queue) {
+        if (t.expiresAtMs !== null && nowMs >= t.expiresAtMs) {
+          const day = today();
+          expired = { day, count: (expired.day === day ? expired.count : 0) + 1 };
+          settle(t.eventIds, 'expired');
+          deps.notify({
+            type: 'expired',
+            lane: l.id,
+            eventIds: t.eventIds,
+            expiredToday: expired.count,
+          });
+          logger.info({ lane: l.id, events: t.eventIds.length }, 'turn expired');
+        } else {
+          live.push(t);
+        }
+      }
+      l.queue = live;
+    }
+  };
+
+  const closeIdleLanes = (nowMs: number): void => {
+    const idleMs = oc.lane_idle_close_minutes * 60_000;
+    for (const l of lanes.values()) {
+      if (!l.running && l.queue.length === 0 && nowMs - l.lastTouchMs >= idleMs) {
+        lanes.delete(l.id);
+        deps.notify({ type: 'lane_closed', lane: l.id });
+      }
+    }
+  };
+
+  const pump = (): void => {
+    if (stopped) return;
+    const nowMs = clock.nowMs();
+    dropExpired(nowMs);
+    closeIdleLanes(nowMs);
+    let running = [...lanes.values()].filter((l) => l.running).length;
+    while (running < oc.max_concurrent_lanes) {
+      let best: { l: Lane; p: number } | undefined;
+      for (const l of lanes.values()) {
+        const head = l.queue[0];
+        if (l.running || !head || !mayStart(head)) continue;
+        const p = priorityAt(head, nowMs);
+        if (!best || p > best.p) best = { l, p };
+      }
+      if (!best) break;
+      startTurn(best.l);
+      running++;
+    }
+  };
+
+  const startTurn = (l: Lane): void => {
+    const turn = l.queue.shift();
+    if (!turn) return;
+    l.started++;
+    for (const id of turn.eventIds)
+      turnOfEvent.set(id, { lane: l.id, seq: l.started, tsMs: turn.tsMs });
+    pruneTurnIndex();
+    if (turn.respond && deps.repliesStopped?.() === true) {
+      const key = `${today()}|${l.id}`;
+      turn.respond = false;
+      if (!apologies.has(key)) {
+        apologies.add(key);
+        turn.budgetApology = true;
+      }
+    }
+    const ac = new AbortController();
+    l.running = turn;
+    l.abort = ac;
+    l.lastTouchMs = clock.nowMs();
+    logger.info(
+      {
+        lane: l.id,
+        turn: turn.id,
+        kind: turn.kind,
+        events: turn.eventIds.length,
+        respond: turn.respond,
+      },
+      'turn started',
+    );
+    deps.runner
+      .run(turn, ac.signal)
+      .catch((e: unknown): TurnOutcome => ({ status: 'failed', error: toError(e).message }))
+      .then((outcome) => {
+        finishTurn(l, turn, outcome);
+      })
+      .catch((e: unknown) => {
+        logger.error({ err: toError(e), lane: l.id }, 'finishing a turn failed');
+      });
+  };
+
+  const finishTurn = (l: Lane, turn: Turn, outcome: TurnOutcome): void => {
+    l.running = undefined;
+    l.abort = undefined;
+    l.lastTouchMs = clock.nowMs();
+    if (turn.superseded === true && outcome.status !== 'replied') {
+      // Back to the head of the lane; the newer messages join it when their aggregation closes.
+      turn.superseded = false;
+      turn.delivering = false;
+      l.queue.unshift(turn);
+      logger.info({ lane: l.id, turn: turn.id }, 'superseded turn waits for the rest of the burst');
+      pump();
+      return;
+    }
+    if (outcome.status === 'replied') l.lastYukiMs = clock.nowMs();
+    if (outcome.status === 'aborted') {
+      // Shutdown: the run was cut off; not a failure worth an alert.
+      settle(turn.eventIds, 'failed', 'aborted');
+    } else if (outcome.status === 'failed') {
+      settle(turn.eventIds, 'failed', outcome.error);
+      deps.notify({ type: 'turn_failed', lane: l.id, error: outcome.error ?? 'unknown' });
+    } else {
+      settle(turn.eventIds, 'done', outcome.status);
+    }
+    logger.info({ lane: l.id, turn: turn.id, outcome: outcome.status }, 'turn finished');
+    pump();
+  };
+
+  const pruneTurnIndex = (): void => {
+    const ttl = (oc.ttl_seconds.enrichment ?? 3600) * 1000;
+    if (turnOfEvent.size < 500) return;
+    const cutoff = clock.nowMs() - 2 * ttl;
+    for (const [id, v] of turnOfEvent) if (v.tsMs < cutoff) turnOfEvent.delete(id);
+  };
+
+  // -------------------------------------------------------------- commands
+
+  const status = (): OrchestratorStatus => {
+    const ls = [...lanes.values()].map((l) => ({
+      lane: l.id,
+      state: laneState(l),
+      queued: l.queue.length,
+    }));
+    return {
+      mode,
+      lanes: ls,
+      queued: ls.reduce((n, l) => n + l.queued, 0),
+      running: ls.filter((l) => l.state === 'running').length,
+      pendingProactive: [...pending.values()].reduce((n, l) => n + l.length, 0),
+      expiredToday: expired.day === today() ? expired.count : 0,
+    };
+  };
+
+  const runCommand = (cmd: OwnerCommand, via: 'discord' | 'cli'): string => {
+    let text: string;
+    let okFlag = true;
+    switch (cmd.name) {
+      case 'mode': {
+        const from = mode;
+        mode = cmd.mode;
+        save();
+        if (from !== mode) deps.notify({ type: 'mode_changed', from, to: mode, via });
+        text = `mode: ${mode}`;
+        pump();
+        break;
+      }
+      case 'status': {
+        const s = status();
+        const laneText =
+          s.lanes.length === 0
+            ? 'none'
+            : s.lanes.map((l) => `${l.lane} ${l.state} (${String(l.queued)})`).join(', ');
+        text =
+          `mode: ${s.mode} · lanes: ${laneText} · queued: ${String(s.queued)} · ` +
+          `pending proactive: ${String(s.pendingProactive)} · expired today: ${String(s.expiredToday)}` +
+          (deps.slowLoop ? ` · slow loop: ${deps.slowLoop.paused() ? 'paused' : 'running'}` : '') +
+          (deps.budgetReport ? `\n${deps.budgetReport()}` : '');
+        break;
+      }
+      case 'pause':
+      case 'resume':
+        if (deps.slowLoop) {
+          if (cmd.name === 'pause') deps.slowLoop.pause();
+          else deps.slowLoop.resume();
+          text = `slow loop ${cmd.name === 'pause' ? 'paused' : 'resumed'}`;
+        } else {
+          text = 'slow loop is not running';
+          okFlag = false;
+        }
+        break;
+      case 'budget':
+        text = deps.budgetReport ? deps.budgetReport() : 'no budget data';
+        break;
+      case 'forget': {
+        // Same as the forget tool for the owner: purged for good, ids only in the activity log.
+        const purged = deps.memories.purge([cmd.memoryId]);
+        okFlag = purged.length > 0;
+        if (okFlag) deps.notify({ type: 'forgotten', via, ids: purged });
+        text = okFlag ? `forgot ${cmd.memoryId} for good` : `no memory ${cmd.memoryId}`;
+        break;
+      }
+    }
+    deps.notify({ type: 'owner_command', command: cmd.name, via, ok: okFlag });
+    logger.info({ command: cmd.name, via, ok: okFlag }, 'owner command');
+    return text;
+  };
+
+  return {
+    start() {
+      stopped = false;
+      unsubscribe = deps.bus.subscribe('orchestrator', (event) => handle(event), { replay: true });
+    },
+    stop() {
+      stopped = true;
+      unsubscribe?.();
+      for (const a of aggregations.values()) clock.clearTimeout(a.timer);
+      for (const t of pendingTimers.values()) clock.clearTimeout(t);
+      for (const t of expiryTimers) clock.clearTimeout(t);
+      aggregations.clear();
+      pendingTimers.clear();
+      expiryTimers.clear();
+      for (const l of lanes.values()) l.abort?.abort(new Error('shutdown'));
+    },
+    command: runCommand,
+    status,
+    mode: () => mode,
+    typing,
+  };
+}

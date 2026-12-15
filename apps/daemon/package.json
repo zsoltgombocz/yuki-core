@@ -1,0 +1,37 @@
+{
+  "name": "@yuki/daemon",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Yuki-core daemon: composition root and process lifecycle.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@yuki/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@yuki/adapters-discord": "workspace:*",
+    "@yuki/agent": "workspace:*",
+    "@yuki/context": "workspace:*",
+    "@yuki/events": "workspace:*",
+    "@yuki/kernel": "workspace:*",
+    "@yuki/llm": "workspace:*",
+    "@yuki/memory": "workspace:*",
+    "@yuki/activity-log": "workspace:*",
+    "@yuki/observability": "workspace:*",
+    "@yuki/orchestrator": "workspace:*",
+    "@yuki/outputs": "workspace:*",
+    "@yuki/perception": "workspace:*",
+    "@yuki/persona": "workspace:*",
+    "@yuki/slowloop": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

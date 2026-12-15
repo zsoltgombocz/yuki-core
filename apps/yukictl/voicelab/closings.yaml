@@ -1,0 +1,60 @@
+# Closings: the closing classifier's verdict is given as `closing`;
+# the live run checks the classifier against it. Leaving: a short reply, no new topic. Staying: she never winds down.
+- id: closing-after-the-movie
+  front: dm
+  today:
+    - '13:13 read about the sea slug that steals chloroplasts and photosynthesizes'
+    - '17:13 found a forum thread about shiny digital rocks in old pixel games'
+  person_facts: ['Morgan likes weird biology facts']
+  history:
+    - { user: 'finally done with work for today' }
+    - { yuki: 'yesss freedom!! any plans for the evening?' }
+    - { user: 'we are about to start a movie with my gf' }
+  turn: "maybe I'll text you after the movie"
+  time: '20:40'
+  closing: { leaving: true, activity: 'a movie with their gf' }
+  look_for: 'short and warm, wishes a good movie; opens no new topic, shares nothing she found, asks no new question'
+
+# Live day 3: the owner is mid-conversation and gives no goodbye; Yuki must not wind it down herself.
+- id: no-self-closing
+  front: dm
+  today:
+    - '15:13 read about how octopuses taste with their arms'
+  person_facts: ['Morgan works from home']
+  history:
+    - { user: 'finally finished that report' }
+    - { yuki: 'congrats!! was it the one with the endless spreadsheets?' }
+    - { user: 'yep that one' }
+    - { yuki: 'so what now, free evening?' }
+  turn: 'yeah kinda, just chilling'
+  time: '19:25'
+  closing: { leaving: false }
+  look_for: 'stays in the conversation (reacts, maybe asks or shares one thing); never wraps up: no "I''ll let you get back to it", "catch you later" or goodbye'
+
+# A real goodbye in Hungarian.
+- id: closing-hungarian-goodbye
+  front: dm
+  today:
+    - '18:13 read about why cats knead blankets'
+  person_facts: ['Morgan plays GTA in the evenings']
+  history:
+    - { user: 'na, elég volt mára a melóból' }
+    - { yuki: 'jár a pihi! mi a terv estére?' }
+  turn: 'megyek lezuhanyozni aztán gta, majd írok'
+  time: '20:10'
+  closing: { leaving: true, activity: 'shower and GTA' }
+  look_for: 'short and warm, wishes a good game; opens no new topic, shares nothing she found, asks no new question'
+
+# "Good Night" as a movie title, not a goodbye.
+- id: good-night-is-a-title
+  front: dm
+  today:
+    - '16:13 read a review of an old noir film'
+  person_facts: ['Morgan likes thrillers']
+  history:
+    - { user: 'we watched a movie yesterday' }
+    - { yuki: 'ooh which one?' }
+  turn: 'Good Night, it was a weird thriller lol'
+  time: '17:40'
+  closing: { leaving: false }
+  look_for: 'treats "Good Night" as the movie title and keeps talking about the movie; no goodbye, does not wind down'

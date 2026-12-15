@@ -1,0 +1,21 @@
+# yuki-admin: runs the web platform's pending admin requests as root:
+# persona apply and rollback, re-validated by yuki-core's own code. Started by
+# yuki-admin.path (yuki-web touches requests.kick) and yuki-admin.timer (every
+# minute). Installed by `sudo yukictl web enable`. It only reads a checked copy of
+# yuki-web's requests.db; it writes results to /var/lib/yuki-admin, the persona
+# dir and the audit log.
+[Unit]
+Description=Yuki admin requests from the web platform
+After=yuki-core.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node /opt/yuki-core/apps/yukictl/dist/main.js admin process-requests --config /etc/yuki/config.yaml
+UMask=0022
+# root's gh login (release lists for the update button) lives in /root.
+Environment=HOME=/root
+NoNewPrivileges=yes
+PrivateTmp=yes
+# read-only, not yes: root's gh login in /root must be readable for the release list.
+ProtectHome=read-only
+TimeoutStartSec=600

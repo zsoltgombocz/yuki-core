@@ -1,0 +1,76 @@
+name: Release
+
+# A pushed tag v* builds and tests the release on GitHub's Ubuntu runner and
+# attaches a ready-to-install tree (linux-x64, Node from .nvmrc) to the GitHub
+# release. `sudo ./install.sh` downloads the latest one by default, so a server
+# never runs pnpm install (README.md). The tree carries its
+# tag in .yuki-core-version.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  artifact:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # The tag, package.json and CHANGELOG.md must agree; the release notes are
+      # the version's changelog section.
+      - name: Check the version and extract the release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          ver="${TAG#v}"
+          pkg=$(node -p "require('./package.json').version")
+          [ "$pkg" = "$ver" ] || { echo "tag $TAG does not match package.json version $pkg"; exit 1; }
+          awk -v v="$ver" 'index($0, "## [" v "]") == 1 {f=1; next} f && /^## / {exit} f' CHANGELOG.md > /tmp/release-notes.md
+          grep -q '[^[:space:]]' /tmp/release-notes.md || { echo "CHANGELOG.md has no section for $ver"; exit 1; }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @yuki/browserd exec playwright-core install --with-deps chromium-headless-shell
+      # build first: the installer test runs deploy/configure.mjs against dist/
+      - run: pnpm build
+      - run: pnpm check
+      - name: Pack the built tree
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          printf '%s\n' "$TAG" > .yuki-core-version
+          name="yuki-core-${TAG}-linux-x64"
+          # Stage a copy instead of tar --transform: transform would also rewrite the
+          # relative symlinks of pnpm's node_modules and break them.
+          mkdir -p /tmp/stage
+          rsync -a --exclude .git --exclude .data --exclude .env --exclude config/local.yaml ./ "/tmp/stage/${name}/"
+          tar -C /tmp/stage -czf "/tmp/${name}.tar.gz" "${name}"
+          (cd /tmp && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
+      - name: Check the packed tree runs
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="yuki-core-${TAG}-linux-x64"
+          mkdir -p /tmp/check && tar -C /tmp/check -xzf "/tmp/${name}.tar.gz"
+          cd "/tmp/check/${name}"
+          test -z "$(find . -xtype l -not -path './.git/*' | head -n 1)" || { echo "broken symlinks:"; find . -xtype l | head; exit 1; }
+          apps/browserd/node_modules/.bin/playwright-core --version
+          node apps/yukictl/dist/main.js --help >/dev/null
+          node -e "import('./apps/daemon/dist/daemon.js').then(() => console.log('daemon imports ok'))"
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="yuki-core-${TAG}-linux-x64"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file /tmp/release-notes.md
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file /tmp/release-notes.md
+          fi
+          gh release upload "$TAG" "/tmp/${name}.tar.gz" "/tmp/${name}.tar.gz.sha256" --clobber

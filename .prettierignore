@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+.data
+**/__snapshots__
+persona
+docs/contracts/*.json
+
+# Owner-written voicelab inputs keep their own layout
+apps/yukictl/voicelab/*.yaml
+
+# Local development notes
+.dev

@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/cost-summary.schema.json",
+  "x-contract-version": "2.7.0",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "description": "Local day YYYY-MM-DD (config timezone)."
+          },
+          "role": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "calls": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "failedCalls": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "inputTokens": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "cachedTokens": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "outputTokens": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "costUsd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "day",
+          "role",
+          "model",
+          "calls",
+          "failedCalls",
+          "inputTokens",
+          "cachedTokens",
+          "outputTokens",
+          "costUsd"
+        ],
+        "additionalProperties": false,
+        "title": "CostRow"
+      }
+    },
+    "nextCursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "totals": {
+      "type": "object",
+      "properties": {
+        "calls": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "costUsd": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "calls",
+        "costUsd"
+      ],
+      "additionalProperties": false
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string"
+        },
+        "spentUsd": {
+          "type": "number"
+        },
+        "dailyUsd": {
+          "type": "number"
+        },
+        "level": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "day",
+        "spentUsd",
+        "dailyUsd",
+        "level"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "items",
+    "nextCursor",
+    "totals",
+    "budget"
+  ],
+  "additionalProperties": false,
+  "title": "CostSummary"
+}

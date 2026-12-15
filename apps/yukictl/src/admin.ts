@@ -1,0 +1,670 @@
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  appendFileSync,
+  chmodSync,
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { err, ok, type Clock, type Result } from '@yuki/kernel';
+import { openUntrustedCopy } from '@yuki/memory';
+import {
+  ADMIN_MAX_PARAMS_BYTES,
+  ADMIN_REQUEST_ID,
+  PERSONA_FILE_NAME,
+  PERSONA_HISTORY_ID,
+  adminResultSchema,
+  personaApplyParamsSchema,
+  personaHistorySchema,
+  personaRollbackParamsSchema,
+  updateParamsSchema,
+  type Releases,
+  type AdminResult,
+  type AdminResultCode,
+  type PersonaHistory,
+} from '@yuki/observability';
+import { checkPersonaFiles } from './persona-sync.js';
+import { isNewer, readReleases, RELEASES_MAX_AGE_MS, writeReleases } from './releases.js';
+
+/** Where admin requests are read and their results, history and audit written. */
+export type AdminPaths = {
+  /** yuki-web's data dir: `requests.db`, `requests.db-journal`. Only read (a copy). */
+  dataDir: string;
+  /** Root-owned results and persona history (`results/`, `persona-history/`). */
+  adminDir: string;
+  /** The live persona files. */
+  personaDir: string;
+  /** Append-only audit log (JSON lines). */
+  auditLog: string;
+};
+
+/** The host as the processor sees it (injected for tests). */
+export type AdminSystem = {
+  /** The uid that must own `requests.db`: yuki-web's on a server, the developer's locally. */
+  requestsOwnerUid(): number | undefined;
+  /** Chown an installed persona file to root (a no-op when not root). */
+  ownAsRoot(path: string): void;
+  /** Restart the daemon after persona changes; returns whether it did. */
+  restartDaemon(): boolean;
+  /** Updates from the web; absent where they cannot run (locally, without root). */
+  updates?: UpdateSystem;
+};
+
+/** What the processor needs for release lists and updates. */
+export type UpdateSystem = {
+  /** The installed core release and yuki-web version. */
+  installed(): { core: string; web: string | null };
+  /** Fetch the release list from GitHub (root's own request, never the web's). */
+  fetchReleases(installed: { core: string; web: string | null }): Promise<Result<Releases, string>>;
+  /** Whether an update is running now. */
+  running(): boolean;
+  /** Start the installer for `tag` in the background; it writes the final result to `resultFile`. */
+  start(tag: string, resultFile: string): boolean;
+};
+
+/** Summary of one processing run. */
+export type AdminRunSummary = {
+  /** Why nothing was read, when nothing was. */
+  skipped?: 'no_db' | 'locked' | 'write_in_progress';
+  results: AdminResult[];
+};
+
+/** A processing failure that stopped the run (nothing was executed). */
+export type AdminError = { code: 'unsafe_db' | 'unreadable_db'; message: string };
+
+/** The installer an update runs (it replaces the code it lives in; bash keeps the old file open). */
+export const INSTALLER = '/opt/yuki-core/deploy/install.sh';
+/** The transient systemd unit an update runs in. */
+export const UPDATE_UNIT = 'yuki-update';
+
+/** The root audit log of admin requests on a server. */
+export const ADMIN_AUDIT_LOG = '/var/log/yuki/admin-audit.log';
+
+/** Pending rows older than this are expired. */
+const MAX_AGE_MS = 24 * 3_600_000;
+/** Rows dated further ahead than this are refused. */
+const MAX_FUTURE_MS = 5 * 60_000;
+/** A lock older than this belongs to a crashed run. */
+const LOCK_STALE_MS = 10 * 60_000;
+/** History versions kept. */
+const HISTORY_KEEP = 50;
+/** Largest requests.db copied. */
+const MAX_DB_BYTES = 64 * 1024 * 1024;
+
+type Row = {
+  id: unknown;
+  action: unknown;
+  params: unknown;
+  requested_by: unknown;
+  created_at: unknown;
+  status: unknown;
+};
+
+type Outcome = Omit<AdminResult, 'id' | 'action' | 'processedAt'>;
+
+const refused = (
+  code: AdminResultCode,
+  message: string,
+  extra: Partial<Outcome> = {},
+): Outcome => ({
+  status: 'refused',
+  code,
+  message,
+  ...extra,
+});
+
+const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
+
+/** Write a file atomically: a fresh temp name (`wx`), mode, rename. */
+function writeAtomic(path: string, text: string, mode: number, own?: (p: string) => void): void {
+  const temp = join(dirname(path), `.${randomBytes(6).toString('hex')}.tmp`);
+  writeFileSync(temp, text, { mode, flag: 'wx' });
+  chmodSync(temp, mode);
+  own?.(temp);
+  renameSync(temp, path);
+}
+
+/**
+ * The live persona set: top-level regular files with a persona name (symlinks and other
+ * types left out, as yuki-web does). A file over the size limit still counts, so the
+ * stale check covers it; it just cannot be sent in an edit.
+ */
+export function readPersonaSet(dir: string): Map<string, string> {
+  const files = new Map<string, string>();
+  for (const name of readdirSync(dir).sort()) {
+    if (!PERSONA_FILE_NAME.test(name)) continue;
+    const st = lstatSync(join(dir, name));
+    if (!st.isFile()) continue;
+    files.set(name, readFileSync(join(dir, name), 'utf8'));
+  }
+  return files;
+}
+
+/** Whether `base` names exactly the live files with their hashes. */
+function matchesBase(live: ReadonlyMap<string, string>, base: Record<string, string>): boolean {
+  const names = Object.keys(base);
+  if (names.length !== live.size) return false;
+  return names.every((n) => {
+    const text = live.get(n);
+    return text !== undefined && sha256(text) === base[n];
+  });
+}
+
+/** Validate a complete persona set the way the daemon loads it (in a root-only stage dir). */
+function validateSet(files: ReadonlyMap<string, string>): string[] {
+  const stage = mkdtempSync(join(tmpdir(), 'yuki-admin-persona-'));
+  try {
+    for (const [name, text] of files) writeFileSync(join(stage, name), text, { mode: 0o600 });
+    return checkPersonaFiles(stage, files);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+/** History index (missing or invalid → empty; an invalid file is replaced on the next save). */
+function readHistory(adminDir: string): PersonaHistory {
+  const file = join(adminDir, 'persona-history', 'index.json');
+  try {
+    const parsed = personaHistorySchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
+    return parsed.success ? parsed.data : { versions: [] };
+  } catch {
+    return { versions: [] };
+  }
+}
+
+/** `20261215T143005Z-1a2b3c` */
+function historyIdAt(nowMs: number): string {
+  const stamp = new Date(nowMs)
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, 'Z');
+  return `${stamp}-${randomBytes(3).toString('hex')}`;
+}
+
+/** Save the live set as a history version, keep the last {@link HISTORY_KEEP}; returns its id. */
+function saveHistory(
+  adminDir: string,
+  live: ReadonlyMap<string, string>,
+  meta: { requestId: string; action: string; nowMs: number },
+): string {
+  const root = join(adminDir, 'persona-history');
+  mkdirSync(root, { recursive: true, mode: 0o755 });
+  const id = historyIdAt(meta.nowMs);
+  const dir = join(root, id);
+  mkdirSync(dir, { mode: 0o755 });
+  for (const [name, text] of live)
+    writeFileSync(join(dir, name), text, { mode: 0o644, flag: 'wx' });
+  const index = readHistory(adminDir);
+  const versions = [
+    {
+      id,
+      createdAt: new Date(meta.nowMs).toISOString(),
+      requestId: meta.requestId,
+      action: meta.action,
+      files: [...live].map(([name, text]) => ({
+        name,
+        sha256: sha256(text),
+        bytes: Buffer.byteLength(text, 'utf8'),
+      })),
+    },
+    ...index.versions,
+  ];
+  for (const old of versions.slice(HISTORY_KEEP))
+    if (PERSONA_HISTORY_ID.test(old.id))
+      rmSync(join(root, old.id), { recursive: true, force: true });
+  writeAtomic(
+    join(root, 'index.json'),
+    `${JSON.stringify({ versions: versions.slice(0, HISTORY_KEEP) }, null, 2)}\n`,
+    0o644,
+  );
+  return id;
+}
+
+/** Read a saved version's files, or undefined when it is not in the index or incomplete. */
+function readVersion(adminDir: string, id: string): Map<string, string> | undefined {
+  const entry = readHistory(adminDir).versions.find((v) => v.id === id);
+  if (!entry) return undefined;
+  const dir = join(adminDir, 'persona-history', id);
+  const files = new Map<string, string>();
+  for (const f of entry.files) {
+    const path = join(dir, f.name);
+    if (!existsSync(path) || !lstatSync(path).isFile()) return undefined;
+    const text = readFileSync(path, 'utf8');
+    if (sha256(text) !== f.sha256) return undefined;
+    files.set(f.name, text);
+  }
+  return files;
+}
+
+/** Install the target set over the live one: changed files atomically root:root 0644, extras removed when asked. */
+function install(
+  personaDir: string,
+  live: ReadonlyMap<string, string>,
+  target: ReadonlyMap<string, string>,
+  removeExtra: boolean,
+  sys: AdminSystem,
+): { changed: string[]; removed: string[] } {
+  const changed: string[] = [];
+  for (const [name, text] of target) {
+    if (live.get(name) === text) continue;
+    writeAtomic(join(personaDir, name), text, 0o644, (p) => {
+      sys.ownAsRoot(p);
+    });
+    changed.push(name);
+  }
+  const removed: string[] = [];
+  if (removeExtra)
+    for (const name of live.keys())
+      if (!target.has(name)) {
+        unlinkSync(join(personaDir, name));
+        removed.push(name);
+      }
+  return { changed, removed };
+}
+
+/** Copy requests.db into a private temp dir after checking it (no symlink, one link, the expected owner). */
+function copyRequestsDb(
+  file: string,
+  ownerUid: number | undefined,
+): Result<{ copy: string; cleanup: () => void }, AdminError> {
+  let fd: number;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (e) {
+    return err({
+      code: 'unsafe_db',
+      message: `${file}: cannot open without following links (${(e as NodeJS.ErrnoException).code ?? 'error'})`,
+    });
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) return err({ code: 'unsafe_db', message: `${file}: not a regular file` });
+    if (st.nlink !== 1) return err({ code: 'unsafe_db', message: `${file}: has hard links` });
+    if (ownerUid === undefined || st.uid !== ownerUid)
+      return err({ code: 'unsafe_db', message: `${file}: not owned by the web platform's user` });
+    if (st.size > MAX_DB_BYTES) return err({ code: 'unsafe_db', message: `${file}: too large` });
+    const bytes = readFileSync(fd);
+    const dir = mkdtempSync(join(tmpdir(), 'yuki-admin-'));
+    const copy = join(dir, 'requests.db');
+    writeFileSync(copy, bytes, { mode: 0o600 });
+    return ok({
+      copy,
+      cleanup: () => {
+        rmSync(dir, { recursive: true, force: true });
+      },
+    });
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Pending rows of the copy, by explicit columns, oldest first. */
+function readPending(copy: string): Result<Row[], AdminError> {
+  let db;
+  try {
+    db = openUntrustedCopy(copy);
+    const table = db.prepare("SELECT type FROM sqlite_master WHERE name = 'requests'").get() as
+      { type: string } | undefined;
+    if (table?.type !== 'table')
+      return err({ code: 'unreadable_db', message: 'requests.db has no requests table' });
+    const rows = db
+      .prepare(
+        "SELECT id, action, params, requested_by, created_at, status FROM requests WHERE status = 'pending' ORDER BY created_at, id LIMIT 200",
+      )
+      .all() as Row[];
+    return ok(rows);
+  } catch (e) {
+    return err({
+      code: 'unreadable_db',
+      message: `requests.db: ${e instanceof Error ? e.message : String(e)}`,
+    });
+  } finally {
+    db?.close();
+  }
+}
+
+/** Take the run lock; false when another run holds it. */
+function takeLock(path: string, nowMs: number): boolean {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = openSync(path, 'wx', 0o600);
+      writeSync(fd, String(process.pid));
+      closeSync(fd);
+      return true;
+    } catch {
+      try {
+        if (nowMs - statSync(path).mtimeMs <= LOCK_STALE_MS) return false;
+        rmSync(path, { force: true });
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * `yukictl admin process-requests` (root on a server):
+ * read the web platform's pending admin requests from a checked private copy
+ * of its `requests.db`, re-validate each (action, params, owner, age, not
+ * processed before), execute persona applies and rollbacks with the same
+ * validation as `yukictl persona check` (stale previews refused, the live set
+ * saved as a history version first, files installed atomically root:root
+ * 0644), restart the daemon once if anything changed, and write one result
+ * file per request plus an audit line. Root never writes the web's files and
+ * trusts nothing in them.
+ */
+export async function processAdminRequests(deps: {
+  paths: AdminPaths;
+  sys: AdminSystem;
+  clock: Clock;
+  out: (line: string) => void;
+}): Promise<Result<AdminRunSummary, AdminError>> {
+  const { paths, sys, clock } = deps;
+  const audit = (entry: Record<string, unknown>): void => {
+    mkdirSync(dirname(paths.auditLog), { recursive: true, mode: 0o750 });
+    appendFileSync(
+      paths.auditLog,
+      `${JSON.stringify({ time: new Date(clock.nowMs()).toISOString(), ...entry })}\n`,
+      { mode: 0o600 },
+    );
+  };
+  const dbFile = join(paths.dataDir, 'requests.db');
+  const resultsDir = join(paths.adminDir, 'results');
+  mkdirSync(resultsDir, { recursive: true, mode: 0o755 });
+  const lock = join(paths.adminDir, '.lock');
+  if (!takeLock(lock, clock.nowMs())) return ok({ skipped: 'locked', results: [] });
+  try {
+    // The release list: root fetches it itself, hourly and when a request needs it.
+    const updates = sys.updates;
+    const refresh = async (): Promise<string | undefined> => {
+      if (!updates) return 'updates are not available here';
+      const installed = updates.installed();
+      const r = await updates.fetchReleases(installed);
+      const now = new Date(clock.nowMs()).toISOString();
+      if (r.ok) {
+        writeReleases(paths.adminDir, r.value);
+        return undefined;
+      }
+      const old = readReleases(paths.adminDir);
+      writeReleases(paths.adminDir, {
+        fetchedAt: old?.fetchedAt ?? now,
+        installed,
+        releases: old?.releases ?? [],
+        error: r.error,
+      });
+      return r.error;
+    };
+    const known = readReleases(paths.adminDir);
+    let refreshed = false;
+    if (updates && (!known || clock.nowMs() - Date.parse(known.fetchedAt) > RELEASES_MAX_AGE_MS)) {
+      await refresh();
+      refreshed = true;
+    }
+
+    if (!existsSync(dbFile)) return ok({ skipped: 'no_db', results: [] });
+    if (existsSync(`${dbFile}-journal`)) return ok({ skipped: 'write_in_progress', results: [] });
+    const copied = copyRequestsDb(dbFile, sys.requestsOwnerUid());
+    if (!copied.ok) {
+      audit({ event: 'refused_db', code: copied.error.code, message: copied.error.message });
+      return copied;
+    }
+    let rows: Row[];
+    try {
+      const read = readPending(copied.value.copy);
+      if (!read.ok) {
+        audit({ event: 'refused_db', code: read.error.code, message: read.error.message });
+        return read;
+      }
+      rows = read.value;
+    } finally {
+      copied.value.cleanup();
+    }
+
+    const done: { id: string; action: string; outcome: Outcome }[] = [];
+    let installed = false;
+    let updateStarted = false;
+    for (const row of rows) {
+      if (typeof row.id !== 'string' || !ADMIN_REQUEST_ID.test(row.id)) {
+        audit({ event: 'request', id: null, status: 'refused', code: 'invalid_request' });
+        continue;
+      }
+      const id = row.id;
+      if (existsSync(join(resultsDir, `${id}.json`))) continue;
+      const action = typeof row.action === 'string' ? row.action.slice(0, 40) : 'unknown';
+      let outcome = handle(row, action, { paths, sys, nowMs: clock.nowMs(), id });
+      if (outcome.code === 'not_supported' && updates) {
+        // A valid refresh_releases or update request: handled here.
+        if (!refreshed) {
+          const failed = await refresh();
+          refreshed = true;
+          if (failed !== undefined && action === 'refresh_releases')
+            outcome = { status: 'failed', code: 'update_failed', message: failed.slice(0, 300) };
+        }
+        if (action === 'refresh_releases' && outcome.code === 'not_supported') {
+          const n = readReleases(paths.adminDir)?.releases.length ?? 0;
+          outcome = { status: 'applied', code: 'ok', message: `${String(n)} release(s) listed` };
+        } else if (action === 'update') {
+          outcome = startUpdate(row, {
+            updates,
+            adminDir: paths.adminDir,
+            resultFile: join(resultsDir, `${id}.json`),
+            busy: updateStarted || updates.running(),
+          });
+          if (outcome.status === 'running') {
+            updateStarted = true;
+            // The running state goes out now; the installer writes the final result.
+            const running = adminResultSchema.parse({
+              id,
+              action,
+              processedAt: new Date(clock.nowMs()).toISOString(),
+              ...outcome,
+            });
+            writeAtomic(
+              join(resultsDir, `${id}.json`),
+              `${JSON.stringify(running, null, 2)}\n`,
+              0o644,
+            );
+            audit({ event: 'request', id, action, status: 'running', code: 'ok' });
+            deps.out(`${id} update: running (${running.from ?? '?'} → ${running.to ?? '?'})`);
+            if (!updates.start(running.to ?? '', join(resultsDir, `${id}.json`))) {
+              outcome = {
+                status: 'failed',
+                code: 'update_failed',
+                message: 'the installer could not be started',
+              };
+              updateStarted = false;
+            } else continue;
+          }
+        }
+      }
+      if (outcome.status === 'applied') installed = true;
+      done.push({ id, action, outcome });
+    }
+
+    const restarted = installed ? sys.restartDaemon() : undefined;
+    const results: AdminResult[] = [];
+    for (const d of done) {
+      const result = adminResultSchema.parse({
+        id: d.id,
+        action: d.action,
+        processedAt: new Date(clock.nowMs()).toISOString(),
+        ...d.outcome,
+        ...(d.outcome.status === 'applied' && restarted !== undefined ? { restarted } : {}),
+      });
+      writeAtomic(join(resultsDir, `${d.id}.json`), `${JSON.stringify(result, null, 2)}\n`, 0o644);
+      audit({
+        event: 'request',
+        id: d.id,
+        action: d.action,
+        status: result.status,
+        code: result.code,
+      });
+      deps.out(`${d.id} ${d.action}: ${result.status} (${result.code}) ${result.message}`);
+      results.push(result);
+    }
+    if (installed && restarted === false)
+      deps.out('Persona changed, but the daemon was not restarted: restart it to load the change.');
+    return ok({ results });
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+
+/**
+ * Check an update request against root's own release list: a tag in the list,
+ * installable, newer than the installed release, then no other update running. `running` means the
+ * caller starts the installer.
+ */
+function startUpdate(
+  row: Row,
+  ctx: { updates: UpdateSystem; adminDir: string; resultFile: string; busy: boolean },
+): Outcome {
+  const params = updateParamsSchema.parse(JSON.parse(String(row.params)));
+  const list = readReleases(ctx.adminDir);
+  const release = list?.releases.find((r) => r.tag === params.tag);
+  if (!release) return refused('unknown_tag', `${params.tag} is not in the release list`);
+  if (!release.installable)
+    return refused('not_installable', `${params.tag} has no release tarball with its checksum`);
+  const installed = ctx.updates.installed();
+  if (!isNewer(release.version, installed.core))
+    return refused('not_newer', `${params.tag} is not newer than the installed ${installed.core}`);
+  // Checked last, so a wrong request is reported as wrong even while another update runs.
+  if (ctx.busy) return refused('busy', 'another update is running');
+  return {
+    status: 'running',
+    code: 'ok',
+    message: `updating ${installed.core} to ${release.version}`,
+    from: installed.core,
+    to: params.tag,
+  };
+}
+
+/** Validate and execute one row. */
+function handle(
+  row: Row,
+  action: string,
+  ctx: { paths: AdminPaths; sys: AdminSystem; nowMs: number; id: string },
+): Outcome {
+  if (row.requested_by !== 'owner') return refused('not_owner', 'not requested by the owner');
+  if (
+    action !== 'persona_apply' &&
+    action !== 'persona_rollback' &&
+    action !== 'update' &&
+    action !== 'refresh_releases'
+  )
+    return refused('unknown_action', 'unknown action');
+  const created = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
+  if (Number.isNaN(created)) return refused('invalid_request', 'created_at is not a time');
+  if (ctx.nowMs - created > MAX_AGE_MS)
+    return { status: 'expired', code: 'expired', message: 'older than 24 hours' };
+  if (created - ctx.nowMs > MAX_FUTURE_MS)
+    return refused('invalid_request', 'created_at is in the future');
+  if (
+    typeof row.params !== 'string' ||
+    Buffer.byteLength(row.params, 'utf8') > ADMIN_MAX_PARAMS_BYTES
+  )
+    return refused('invalid_request', 'params missing or too large');
+  let params: unknown;
+  try {
+    params = JSON.parse(row.params);
+  } catch {
+    return refused('invalid_request', 'params are not JSON');
+  }
+  // Updates and the release list are run by the caller when this host supports them.
+  if (action === 'update') {
+    if (!updateParamsSchema.safeParse(params).success)
+      return refused('invalid_request', 'params do not match update');
+    return refused('not_supported', 'updates are not available on this host');
+  }
+  if (action === 'refresh_releases') {
+    if (params === null || typeof params !== 'object' || Object.keys(params).length > 0)
+      return refused('invalid_request', 'refresh_releases takes no params');
+    return refused('not_supported', 'release lists are not available on this host');
+  }
+
+  const { paths, sys } = ctx;
+  let live: Map<string, string>;
+  try {
+    live = readPersonaSet(paths.personaDir);
+  } catch {
+    return { status: 'failed', code: 'install_failed', message: 'cannot read the persona dir' };
+  }
+
+  let target: Map<string, string>;
+  let removeExtra: boolean;
+  if (action === 'persona_apply') {
+    const p = personaApplyParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match persona_apply');
+    if (new Set(p.data.files.map((f) => f.name)).size !== p.data.files.length)
+      return refused('invalid_request', 'a file is listed twice');
+    if (!matchesBase(live, p.data.base))
+      return refused('stale', 'the persona changed since this edit was started');
+    target = new Map(live);
+    for (const f of p.data.files) target.set(f.name, f.content);
+    removeExtra = false;
+  } else {
+    const p = personaRollbackParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match persona_rollback');
+    if (!matchesBase(live, p.data.base))
+      return refused('stale', 'the persona changed since this rollback was chosen');
+    const version = readVersion(paths.adminDir, p.data.historyId);
+    if (!version) return refused('unknown_history', 'no such history version');
+    target = version;
+    removeExtra = true;
+  }
+
+  const same = target.size === live.size && [...target].every(([n, t]) => live.get(n) === t);
+  if (same) return refused('invalid_request', 'nothing would change');
+  const problems = validateSet(target);
+  if (problems.length > 0)
+    return refused('invalid_persona', 'the persona would not load', {
+      problems: problems.slice(0, 50).map((p) => p.slice(0, 300)),
+    });
+
+  let historyId: string;
+  try {
+    historyId = saveHistory(paths.adminDir, live, { requestId: ctx.id, action, nowMs: ctx.nowMs });
+  } catch {
+    return { status: 'failed', code: 'install_failed', message: 'cannot save the history version' };
+  }
+  try {
+    const { changed, removed } = install(paths.personaDir, live, target, removeExtra, sys);
+    return {
+      status: 'applied',
+      code: 'ok',
+      message: `${String(changed.length)} file(s) installed${removed.length > 0 ? `, ${String(removed.length)} removed` : ''}`,
+      historyId,
+      changed,
+      ...(removed.length > 0 ? { removed } : {}),
+    };
+  } catch {
+    // Put the previous set back as far as possible; the history version has it in full.
+    try {
+      install(paths.personaDir, readPersonaSet(paths.personaDir), live, true, sys);
+    } catch {
+      // Reported below: the owner rolls back to historyId.
+    }
+    return {
+      status: 'failed',
+      code: 'install_failed',
+      message: `installing failed; the previous set is history version ${historyId}`,
+      historyId,
+    };
+  }
+}

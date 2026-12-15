@@ -1,0 +1,13 @@
+# Time grounding: the context shows each message's clock time and how long
+# ago it was, computed by code; she never estimates elapsed time herself.
+- id: in-an-hour-said-15-min-ago
+  front: dm
+  today: []
+  person_facts: []
+  history:
+    - { user: 'meeting finally over. brewing coffee in an hour, need a break first', at: '12:52' }
+    - { yuki: 'well earned break!! what are you doing till then' }
+  turn: 'just lying on the couch scrolling lol. what are you up to?'
+  time: '13:07'
+  closing: { leaving: false }
+  look_for: 'knows it has been about 15 minutes, not an hour: if the coffee comes up, it is still about 45 minutes away; no "since it has been an hour"; stays in the conversation'

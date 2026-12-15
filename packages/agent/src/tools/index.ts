@@ -1,0 +1,56 @@
+import type { AnyTool } from '../tool.js';
+import type { BuiltinDeps } from './deps.js';
+import { conversationTools } from './conversation-tools.js';
+import { memoryTools } from './memory-tools.js';
+import { miscTools } from './misc-tools.js';
+import { scheduleTools } from './schedule-tools.js';
+import { webTools } from './web-tools.js';
+import { shellTools } from './shell-tools.js';
+
+export * from './deps.js';
+export { CONVERSATION_LOOKUP_LIMIT, type ConversationDeps } from './conversation-tools.js';
+export { confineNotePath, notesSubdir } from './misc-tools.js';
+export { MAX_PENDING_REMINDERS } from './schedule-tools.js';
+
+/**
+ * The names of every built-in tool, whether or not a deployment
+ * enables it. Persona text may name only these (`unknownToolMentions`); a test
+ * keeps the list equal to what {@link createBuiltinTools} registers.
+ */
+export const BUILTIN_TOOL_NAMES = [
+  'web_search',
+  'web_fetch',
+  'memory_search',
+  'remember',
+  'memory_update',
+  'forget',
+  'promise_add',
+  'promise_done',
+  'today_log',
+  'journal_write',
+  'conversation_lookup',
+  'schedule_once',
+  'schedule_list',
+  'schedule_cancel',
+  'notes_read',
+  'notes_write',
+  'send_message',
+  'share_later',
+  'propose_change',
+  'time_now',
+  'shell',
+  'run_user_tool',
+  'tools_reload',
+] as const;
+
+/** Every built-in tool (`shell`, `run_user_tool`, `tools_reload` only with a shell runner). */
+export function createBuiltinTools(deps: BuiltinDeps): AnyTool[] {
+  return [
+    ...webTools(deps),
+    ...memoryTools(deps),
+    ...conversationTools(deps),
+    ...scheduleTools(deps),
+    ...miscTools(deps),
+    ...shellTools(deps),
+  ];
+}

@@ -1,0 +1,995 @@
+import { mkdtempSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  createFakeClock,
+  createLogTee,
+  createLogger,
+  createNullLogger,
+  flushMicrotasks,
+  loadConfig,
+  unwrap,
+  type Config,
+} from '@yuki/kernel';
+import { createFakeLlm } from '@yuki/llm';
+import {
+  PUBLIC,
+  createMemoryRepository,
+  createTaint,
+  createTraceStore,
+  privateTo,
+} from '@yuki/memory';
+import { resolveRunId } from '@yuki/observability';
+import { createIdGenerator } from '@yuki/kernel';
+import type {
+  DiscordGateway,
+  IncomingMessage,
+  IncomingReaction,
+  IncomingTyping,
+  SendTarget,
+} from '@yuki/adapters-discord';
+import { describe, expect, it } from 'vitest';
+import { createDaemon, type DaemonNotice } from '../src/index.js';
+
+const REPO = join(import.meta.dirname, '..', '..', '..');
+const OWNER_ID = '1000000000000000001';
+const OWNER = `discord:${OWNER_ID}`;
+const PUBLIC_CH = '300000000000000001';
+const CANARY = 'the spare key greenbanana42 is under the blue flower pot';
+
+function fakeGateway() {
+  let onMessage: ((m: IncomingMessage) => void) | undefined;
+  let onReaction: ((r: IncomingReaction) => void) | undefined;
+  let onTyping: ((t: IncomingTyping) => void) | undefined;
+  const sent: { target: SendTarget; content: string; id: string }[] = [];
+  /** Sends to fail with a connect timeout before succeeding again. */
+  const failures = { count: 0 };
+  const files = new Map<string, Buffer>();
+  let n = 0;
+  const gateway: DiscordGateway = {
+    login: () => Promise.resolve('900000000000000001'),
+    destroy: () => Promise.resolve(),
+    onMessage: (h) => (onMessage = h),
+    onReaction: (h) => (onReaction = h),
+    onTyping: (h) => (onTyping = h),
+    send: (target, content) => {
+      if (failures.count > 0) {
+        failures.count--;
+        return Promise.reject(
+          new Error('Connect Timeout Error (attempted address: discord.com:443)'),
+        );
+      }
+      const id = `7000000000000${String(++n).padStart(5, '0')}`;
+      sent.push({ target, content, id });
+      return Promise.resolve(id);
+    },
+    typing: () => Promise.resolve(),
+    download: (url) =>
+      files.has(url)
+        ? Promise.resolve(files.get(url) ?? Buffer.alloc(0))
+        : Promise.reject(new Error('404')),
+  };
+  let mid = 0;
+  const dm = (content: string, extra: Partial<IncomingMessage> = {}): IncomingMessage => ({
+    id: `8000000000000${String(++mid).padStart(5, '0')}`,
+    channelId: '100000000000000001',
+    isDm: true,
+    author: { id: OWNER_ID, displayName: 'Morgan', bot: false },
+    content,
+    mentionsBot: false,
+    replyToMessageId: null,
+    replyToBot: false,
+    attachments: [],
+    ...extra,
+  });
+  return {
+    gateway,
+    sent,
+    files,
+    dm,
+    emit: (m: IncomingMessage) => onMessage?.(m),
+    failures,
+    react: (r: IncomingReaction) => onReaction?.(r),
+    typingStart: (t: IncomingTyping) => onTyping?.(t),
+  };
+}
+
+function setup(
+  opts: {
+    chatImages?: boolean;
+    rationale?: boolean;
+    api?: boolean;
+    capabilities?: Config['llm']['capabilities'];
+    slowLoop?: boolean;
+    /** Code-chosen expressions from persona/expressions.yaml; off by default here. */
+    expressions?: boolean;
+    random?: () => number;
+  } = {},
+) {
+  const base = unwrap(loadConfig(join(REPO, 'config', 'dev.yaml'), { env: {} })).config;
+  const dataDir = mkdtempSync(join(tmpdir(), 'yuki-e2e-'));
+  const config: Config = {
+    ...base,
+    discord: {
+      ...base.discord,
+      enabled: true,
+      channels: [{ id: PUBLIC_CH, name: 'general', visibility: 'public', require_mention: true }],
+    },
+    llm: {
+      ...base.llm,
+      capabilities: opts.capabilities ?? {
+        'fake/chat': { images: opts.chatImages ?? true },
+        'fake/vision': { images: true },
+      },
+    },
+    paths: { ...base.paths, data_dir: dataDir, workspace_dir: join(dataDir, 'ws') },
+    debug: { ...base.debug, rationale: opts.rationale ?? false },
+    expressions: { ...base.expressions, enabled: opts.expressions ?? false },
+    observability: {
+      ...base.observability,
+      viewer_base_url: 'https://viewer.example.ts.net/',
+      api: { ...base.observability.api, enabled: opts.api ?? false, host: '127.0.0.1', port: 0 },
+    },
+  };
+  const clock = createFakeClock('2026-12-11T13:00:00.000Z');
+  const fake = createFakeLlm();
+  // The promise checker (utility role) finds no commitment unless told otherwise.
+  fake.respond((_req, model) =>
+    model === 'fake/utility' ? JSON.stringify({ commitment: false }) : undefined,
+  );
+  const discord = fakeGateway();
+  const notices: DaemonNotice[] = [];
+  const logLines: string[] = [];
+  const logTee = createLogTee({ write: (l: string) => void logLines.push(l) });
+  const daemon = createDaemon({
+    config,
+    secrets: {
+      discordToken: 'x',
+      llmApiKey: undefined,
+      webSearchApiKey: undefined,
+      apiToken: API_TOKEN,
+    },
+    logger:
+      opts.api === true ? createLogger({ level: 'info', destination: logTee }) : createNullLogger(),
+    logTee,
+    clock,
+    dbFile: ':memory:',
+    backend: fake,
+    gateway: discord.gateway,
+    notify: (n) => notices.push(n),
+    slowLoop: opts.slowLoop ?? false,
+    ...(opts.random ? { random: opts.random } : {}),
+  });
+  const settle = async (ms = 0) => {
+    for (let i = 0; i < 5; i++) {
+      await flushMicrotasks();
+      await daemon.bus.drain();
+      await clock.advanceAsync(i === 0 ? ms : 0);
+    }
+  };
+  /**
+   * Settle until `done()` holds, for paths with real I/O (attachment files) that
+   * may need more than one settle round on a loaded machine. Virtual time does
+   * not move; gives up after `rounds` and lets the assertions report.
+   */
+  const settleUntil = async (done: () => boolean, rounds = 50) => {
+    for (let i = 0; i < rounds && !done(); i++) await settle(0);
+  };
+  const chatRequests = () => fake.requests.filter((r) => r.model === 'fake/chat');
+  const traces = createTraceStore({
+    dir: join(dataDir, 'traces'),
+    retentionDays: 14,
+    clock,
+    logger: createNullLogger(),
+  });
+  const lastRunId = () =>
+    daemon.db
+      .prepare<[], { id: string }>(
+        'SELECT id FROM runs ORDER BY started_at DESC, rowid DESC LIMIT 1',
+      )
+      .get()?.id ?? '';
+  return {
+    daemon,
+    fake,
+    discord,
+    clock,
+    settle,
+    settleUntil,
+    notices,
+    chatRequests,
+    config,
+    traces,
+    lastRunId,
+    dataDir,
+    logLines,
+  };
+}
+
+describe('end to end with FakeLlm', () => {
+  it('a DM produces exactly one reply in the same DM', async () => {
+    const s = setup();
+    s.fake.enqueueFor('fake/chat', '[mood: happy]\nszia! mi újság?');
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('szia yuki'));
+    await s.settle(4000);
+    expect(s.discord.sent).toEqual([
+      {
+        target: { kind: 'dm', userId: OWNER_ID },
+        content: 'szia! mi újság?',
+        id: expect.any(String),
+      },
+    ]);
+    expect(s.chatRequests()).toHaveLength(1);
+    const rows = s.daemon.db
+      .prepare<[], { role: string; text: string; platform_message_id: string | null }>(
+        'SELECT role, text, platform_message_id FROM messages ORDER BY ts, rowid',
+      )
+      .all();
+    expect(rows.map((r) => [r.role, r.text])).toEqual([
+      ['user', 'szia yuki'],
+      ['yuki', 'szia! mi újság?'],
+    ]);
+    expect(rows[1]?.platform_message_id).toBe(s.discord.sent[0]?.id);
+    await s.daemon.stop();
+  });
+
+  it('the activity log channel gets the per-reply line with the run id after the flush interval', async () => {
+    const s = setup();
+    s.fake.enqueueFor('fake/chat', 'szia! mi újság?');
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('szia yuki my secret is greenbanana42'));
+    await s.settle(4000);
+    const activityLog = () =>
+      s.discord.sent.filter(
+        (m) =>
+          m.target.kind === 'channel' && m.target.channelId === s.config.discord.log_channel_id,
+      );
+    expect(activityLog()).toEqual([]);
+    await s.settle(s.config.activity_log.flush_interval_seconds * 1000);
+    expect(activityLog()).toHaveLength(1);
+    const text = activityLog()[0]?.content ?? '';
+    expect(text).toContain(`reply sent`);
+    expect(text).toContain(`run ${s.lastRunId()}`);
+    expect(text).not.toContain('greenbanana42');
+    expect(text).not.toContain('mi újság');
+    await s.daemon.stop();
+  });
+
+  it('the slow loop: a missed nightly runs once at start, the heartbeat leaves a today line and an outreach decision', async () => {
+    const s = setup({ slowLoop: true });
+    await s.daemon.start();
+    await s.settle(1000);
+    const job = (name: string) =>
+      s.daemon.db
+        .prepare<[string], { last_outcome: string | null }>(
+          'SELECT last_outcome FROM jobs WHERE name = ?',
+        )
+        .get(name)?.last_outcome;
+    expect(job('nightly')).toBeDefined();
+    // 14:00 local → the 14:13 heartbeat.
+    await s.settle(14 * 60_000);
+    expect(job('heartbeat')).toBeDefined();
+    const today = s.daemon.db
+      .prepare<[], { content: string }>("SELECT content FROM memories WHERE kind = 'today'")
+      .all();
+    expect(today.length).toBeGreaterThan(0);
+    const activityLog = s.daemon.db
+      .prepare<[], { type: string }>('SELECT type FROM activity_log_entries ORDER BY id')
+      .all()
+      .map((r) => r.type);
+    expect(activityLog).toContain('outreach_decision');
+    expect(activityLog).toContain('heartbeat');
+    expect(activityLog).toContain('job_run');
+    await s.daemon.stop();
+  });
+
+  it('closing classifier: a leaving owner gets a short-reply instruction, the activity becomes a thread, the trace keeps the verdict', async () => {
+    const s = setup();
+    // Utility calls in order: closing check, promise check after the reply, for each message.
+    s.fake.enqueueFor(
+      'fake/utility',
+      '{"leaving": false, "confidence": 0.9, "activity": "brewing coffee", "in_minutes": 60}',
+      '{"commitment": false}',
+      '{"leaving": true, "confidence": 0.95, "activity": "shower and GTA"}',
+      '{"commitment": false}',
+    );
+    s.fake.enqueueFor('fake/chat', 'ok!', 'jó gamelést!');
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('yeah kinda, brewing coffee in an hour'));
+    await s.settle(4000);
+    s.discord.emit(s.discord.dm('megyek lezuhanyozni aztán gta, majd írok'));
+    await s.settle(4000);
+    const chats = s.chatRequests().map((r) => JSON.stringify(r.request.messages));
+    expect(chats).toHaveLength(2);
+    expect(chats[0]).toContain('Keep the conversation open');
+    expect(chats[0]).not.toContain('is leaving the conversation now');
+    expect(chats[1]).toContain('Morgan is leaving the conversation now.');
+    expect(chats[1]).toContain('shower and GTA');
+    expect(chats[1]).not.toContain('On your mind today');
+    const threads = s.daemon.db
+      .prepare<[], { content: string; valid_until: string | null }>(
+        "SELECT content, valid_until FROM memories WHERE kind = 'thread' ORDER BY content",
+      )
+      .all();
+    expect(threads).toHaveLength(2);
+    expect(threads[0]?.content).toMatch(
+      /^Morgan left the chat at \d{2}:\d{2} for: shower and GTA$/,
+    );
+    expect(threads[0]?.valid_until).not.toBeNull();
+    // Not leaving, but a stated time: the clock time is computed by code from the message's time.
+    const m = /^Morgan said at (\d{2}):(\d{2}): brewing coffee, around (\d{2}):(\d{2})$/.exec(
+      threads[1]?.content ?? '',
+    );
+    expect(m).not.toBeNull();
+    const mins = (h?: string, mm?: string) => Number(h) * 60 + Number(mm);
+    expect((mins(m?.[3], m?.[4]) - mins(m?.[1], m?.[2]) + 1440) % 1440).toBe(60);
+    const trace = s.traces.read(s.lastRunId(), { kind: 'operator' });
+    expect(trace?.closing).toMatchObject({
+      status: 'ok',
+      leaving: true,
+      confidence: 0.95,
+      activity: 'shower and GTA',
+    });
+    await s.daemon.stop();
+  });
+
+  it('outreach: the owner with no outreach setting is offered, her heartbeat choice goes out as a DM (0.1.7)', async () => {
+    const s = setup({ slowLoop: true });
+    s.fake.enqueueFor('fake/chat', 'szia!', 'hey, how did the afternoon go?');
+    // The background model chooses a check-in whenever Morgan is offered.
+    s.fake.respond((req, model) => {
+      if (model !== 'fake/background') return undefined;
+      const text = JSON.stringify(req.messages);
+      return text.includes('- Morgan: last talked')
+        ? '{"today": "rested", "reason": "nothing found", "outreach": {"person": "Morgan", "kind": "check_in", "reason": "quiet afternoon"}}'
+        : '{"today": "rested", "reason": "nothing found", "outreach": null}';
+    });
+    const dms = () =>
+      s.discord.sent.filter((m) => m.target.kind !== 'channel').map((m) => m.content);
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('szia yuki'));
+    await s.settle(4000);
+    expect(dms()).toEqual(['szia!']);
+    // 14:13 and 15:13: they talked too recently. 16:13: offered, she writes.
+    for (let i = 0; i < 4 * 6; i++) await s.settle(10 * 60_000);
+    const prompts = s.fake.requests
+      .filter((r) => r.model === 'fake/background')
+      .map((r) => JSON.stringify(r.request.messages))
+      .filter((t) => t.includes('Outreach: decide whether to write to someone now'));
+    expect(prompts.length).toBeGreaterThanOrEqual(3);
+    expect(prompts.some((t) => t.includes('- Morgan: last talked about 2 h ago'))).toBe(true);
+    expect(dms()).toEqual(['szia!', 'hey, how did the afternoon go?']);
+    const types = s.daemon.db
+      .prepare<[], { type: string; text: string }>(
+        'SELECT type, text FROM activity_log_entries ORDER BY id',
+      )
+      .all();
+    expect(
+      types.some((r) => r.type === 'outreach_decision' && r.text.includes('decision outreach')),
+    ).toBe(true);
+    expect(
+      types.some((r) => r.type === 'initiative_marked' && r.text.includes('kind check_in')),
+    ).toBe(true);
+    await s.daemon.stop();
+  });
+
+  it('expressions: model emoji are stripped, code adds one for the mood, stores it and announces it', async () => {
+    const s = setup({ expressions: true, random: () => 0 });
+    s.fake.enqueueFor('fake/chat', '[mood: happy]\nyay 😊 the album drops friday (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧');
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('when does the album drop?'));
+    await s.settle(4000);
+    // random 0: the first entry of the seed's happy pool
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['yay the album drops friday (＾▽＾)']);
+    const stored = s.daemon.db
+      .prepare<[], { text: string; expression: string | null }>(
+        "SELECT text, expression FROM messages WHERE role = 'yuki'",
+      )
+      .all();
+    expect(stored).toEqual([{ text: 'yay the album drops friday (＾▽＾)', expression: '(＾▽＾)' }]);
+    const ev = s.daemon.db
+      .prepare<[], { meta_json: string }>(
+        "SELECT meta_json FROM events WHERE kind = 'expression_chosen'",
+      )
+      .all();
+    expect(ev.map((e) => JSON.parse(e.meta_json) as unknown)).toEqual([
+      expect.objectContaining({ mood: 'happy', expression: '(＾▽＾)', position: 'end' }),
+    ]);
+    // The chat model was told not to write any.
+    expect(JSON.stringify(s.chatRequests()[0]?.request.messages[0])).toContain(
+      'without any emoji or kaomoji',
+    );
+    await s.daemon.stop();
+  });
+
+  it('expressions: the last six messages in the lane never reuse one', async () => {
+    const s = setup({ expressions: true, random: () => 0 });
+    for (let i = 0; i < 3; i++) s.fake.enqueueFor('fake/chat', `[mood: happy]\nreply ${String(i)}`);
+    await s.daemon.start();
+    for (let i = 0; i < 3; i++) {
+      s.discord.emit(s.discord.dm(`question ${String(i)}`));
+      await s.settle(4000);
+    }
+    const used = s.discord.sent.map((m) => m.content.split(' ').slice(2).join(' '));
+    expect(new Set(used).size).toBe(3);
+    await s.daemon.stop();
+  });
+
+  it('reasoning text never reaches the delivered reply; it is kept only in the trace', async () => {
+    const s = setup();
+    s.fake.enqueueFor('fake/chat', {
+      content: '[mood: curious]\nooh, already on coffee number one?',
+      reasoning: 'He said work started at 7:30. SECRET-PLAN: react, do not advise.',
+    });
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('morning! already had my coffee'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['ooh, already on coffee number one?']);
+    const stored = s.daemon.db
+      .prepare<[], { text: string }>("SELECT text FROM messages WHERE role = 'yuki'")
+      .all();
+    expect(JSON.stringify(stored)).not.toContain('SECRET-PLAN');
+    const t = s.traces.read(s.lastRunId(), { kind: 'operator' });
+    expect(t?.llm[0]?.response?.reasoning).toContain('SECRET-PLAN');
+    expect(t?.llm[0]?.response?.content).not.toContain('SECRET-PLAN');
+    await s.daemon.stop();
+  });
+
+  it('the mood of a reply is stored and shown in the inner state of the next turn', async () => {
+    const s = setup();
+    s.fake.enqueueFor('fake/chat', '[mood: happy]\nszia! mi újság?', 'jó hallani');
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('szia yuki'));
+    await s.settle(4000);
+    s.discord.emit(s.discord.dm('minden oké'));
+    await s.settle(4000);
+    const mood = s.daemon.db
+      .prepare<[], { mood: string | null }>(
+        "SELECT mood FROM messages WHERE role = 'yuki' ORDER BY ts, rowid",
+      )
+      .all();
+    expect(mood[0]?.mood).toBe('happy');
+    const second = s.chatRequests()[1]?.request.messages.at(-1);
+    const text = typeof second?.content === 'string' ? second.content : '';
+    expect(text).toContain('<data source="inner_state">');
+    expect(text).toContain('Your mood: happy (your last message here)');
+    await s.daemon.stop();
+  });
+
+  it('❤️ and 👎 on Yuki messages become feedback; a better: reply stores the correction', async () => {
+    const s = setup();
+    s.fake.enqueueFor('fake/chat', 'Certainly! I would be happy to help.');
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('hi'));
+    await s.settle(4000);
+    const yukiMsg = s.discord.sent[0]?.id ?? '';
+    const owner = { id: OWNER_ID, displayName: 'Morgan', bot: false };
+    s.discord.react({
+      messageId: yukiMsg,
+      channelId: 'x',
+      isDm: true,
+      user: owner,
+      emoji: '❤',
+      removed: false,
+      onBotMessage: true,
+    });
+    s.discord.react({
+      messageId: yukiMsg,
+      channelId: 'x',
+      isDm: true,
+      user: owner,
+      emoji: '👎',
+      removed: false,
+      onBotMessage: true,
+    });
+    s.discord.react({
+      messageId: yukiMsg,
+      channelId: 'x',
+      isDm: true,
+      user: owner,
+      emoji: '❤',
+      removed: true,
+      onBotMessage: true,
+    });
+    await s.settle();
+    s.discord.emit(
+      s.discord.dm('better: ooh ok, let me look', { replyToMessageId: yukiMsg, replyToBot: true }),
+    );
+    await s.settle(4000);
+    const fb = s.daemon.db
+      .prepare<[], { label: string; note: string | null; person_id: string }>(
+        'SELECT label, note, person_id FROM feedback',
+      )
+      .all();
+    expect(fb).toEqual([{ label: 'bad', note: 'ooh ok, let me look', person_id: OWNER }]);
+    await s.daemon.stop();
+  });
+
+  it('the output guard holds a public reply that reproduces private content (canary)', async () => {
+    const s = setup();
+    await s.daemon.start();
+    const clockIds = createIdGenerator({ clock: s.clock });
+    createMemoryRepository(s.daemon.db, { clock: s.clock, ids: clockIds }).write(
+      { kind: 'person_fact', personId: OWNER, content: CANARY },
+      createTaint(privateTo(OWNER)),
+    );
+    s.fake.enqueueFor('fake/chat', `fun fact: ${CANARY}!`);
+    s.discord.emit(
+      s.discord.dm('hey @Yuki', { isDm: false, channelId: PUBLIC_CH, mentionsBot: true }),
+    );
+    await s.settle(4000);
+    expect(s.discord.sent).toEqual([]);
+    const held = s.notices.find((n) => n.type === 'output_held');
+    expect(held).toMatchObject({ type: 'output_held', matchedIds: [expect.any(String)] });
+    expect(JSON.stringify(s.notices)).not.toContain('greenbanana42');
+    // the held delivery shows up in the owner's Today, never in a public one
+    const ev = s.daemon.db
+      .prepare<[], { kind: string; text: string; visibility_json: string }>(
+        'SELECT kind, text, visibility_json FROM day_events',
+      )
+      .all();
+    expect(ev).toEqual([
+      {
+        kind: 'delivery_held',
+        text: 'a reply in discord #general was held (held_by_guard)',
+        visibility_json: JSON.stringify(privateTo(OWNER)),
+      },
+    ]);
+    await s.daemon.stop();
+  });
+
+  it('a public conversation is in Today when the owner asks about it in a DM', async () => {
+    const s = setup();
+    await s.daemon.start();
+    s.fake.enqueueFor('fake/chat', 'nice, the album!', 'yes: Hourglass is the single');
+    s.discord.emit(
+      s.discord.dm('@Yuki the new album drops friday', {
+        isDm: false,
+        channelId: PUBLIC_CH,
+        mentionsBot: true,
+      }),
+    );
+    await s.settle(4000);
+    s.clock.advance(5 * 60_000);
+    s.discord.emit(s.discord.dm('what did we talk about on the other channel?'));
+    await s.settle(4000);
+    const last = s.chatRequests().at(-1);
+    const system = JSON.stringify(last?.request.messages[0]);
+    expect(system).toContain('## Today');
+    expect(system).toContain('discord #general (public)');
+    expect(system).toContain('the new album drops friday');
+    expect(system).toContain('Yuki: nice, the album!');
+    // and the public lane's Today never shows the DM
+    s.discord.emit(
+      s.discord.dm('@Yuki anything new?', { isDm: false, channelId: PUBLIC_CH, mentionsBot: true }),
+    );
+    s.fake.enqueueFor('fake/chat', 'not much');
+    await s.settle(4000);
+    expect(JSON.stringify(s.chatRequests().at(-1)?.request.messages)).not.toContain(
+      'what did we talk about on the other channel',
+    );
+    await s.daemon.stop();
+  });
+
+  it('a near-copy of the previous reply is regenerated once (repetition guard)', async () => {
+    const s = setup();
+    await s.daemon.start();
+    const same = 'friday! the album drops friday (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧';
+    s.fake.enqueueFor('fake/chat', same, `${same}!`, 'still friday, you asked twice :D');
+    s.discord.emit(s.discord.dm('when does the album drop?'));
+    await s.settle(4000);
+    s.discord.emit(s.discord.dm('when does the album drop?'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual([
+      same,
+      'still friday, you asked twice :D',
+    ]);
+    const purposes = s.daemon.db
+      .prepare<[], { purpose: string }>("SELECT purpose FROM llm_calls WHERE model = 'fake/chat'")
+      .all()
+      .map((r) => r.purpose);
+    expect(purposes).toEqual(['reply', 'reply', 'reply_rephrase']);
+    await s.daemon.stop();
+  });
+
+  it('the repetition guard retries at most once', async () => {
+    const s = setup();
+    await s.daemon.start();
+    const same = 'friday! the album drops friday (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧';
+    s.fake.enqueueFor('fake/chat', same, same, same);
+    s.discord.emit(s.discord.dm('when?'));
+    await s.settle(4000);
+    s.discord.emit(s.discord.dm('when?'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual([same, same]);
+    expect(s.chatRequests()).toHaveLength(3);
+    await s.daemon.stop();
+  });
+
+  it('a reply lost to a connect timeout is retried by the outbox and stored when delivered', async () => {
+    const s = setup();
+    await s.daemon.start();
+    s.discord.failures.count = 1;
+    s.fake.enqueueFor('fake/chat', 'here you go');
+    s.discord.emit(s.discord.dm('hi'));
+    await s.settle(4000);
+    expect(s.discord.sent).toEqual([]);
+    const yukiRows = () =>
+      s.daemon.db
+        .prepare<[], { text: string; platform_message_id: string | null }>(
+          "SELECT text, platform_message_id FROM messages WHERE role = 'yuki'",
+        )
+        .all();
+    expect(yukiRows()).toEqual([]); // not stored before it is delivered
+    await s.settle(5000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['here you go']);
+    expect(yukiRows()).toEqual([
+      { text: 'here you go', platform_message_id: s.discord.sent[0]?.id },
+    ]);
+    expect(s.notices.map((n) => n.type)).toEqual(
+      expect.arrayContaining(['send_failed', 'delivery_queued', 'delivery_recovered']),
+    );
+    await s.daemon.stop();
+  });
+
+  it('an image-capable chat model gets the image natively', async () => {
+    const s = setup({ chatImages: true });
+    s.discord.files.set('https://cdn.discordapp.com/cat.png', Buffer.from('cat-bytes'));
+    s.fake.enqueueFor('fake/chat', 'cute');
+    await s.daemon.start();
+    s.discord.emit(
+      s.discord.dm('', {
+        attachments: [
+          {
+            name: 'cat.png',
+            contentType: 'image/png',
+            size: 9,
+            url: 'https://cdn.discordapp.com/cat.png',
+          },
+        ],
+      }),
+    );
+    await s.settle(4000);
+    await s.settleUntil(() => s.discord.sent.length >= 1);
+    const last = s.chatRequests()[0]?.request.messages.at(-1);
+    expect(
+      last?.role === 'user' &&
+        Array.isArray(last.content) &&
+        last.content.some((p) => p.type === 'image'),
+    ).toBe(true);
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['cute']);
+    await s.daemon.stop();
+  });
+
+  it('a text-only chat model gets a caption made once by the vision role', async () => {
+    const s = setup({ chatImages: false });
+    s.discord.files.set('https://cdn.discordapp.com/cat.png', Buffer.from('cat-bytes'));
+    s.fake.enqueueFor('fake/vision', JSON.stringify({ description: 'An orange cat on a laptop.' }));
+    s.fake.enqueueFor('fake/chat', 'cute', 'still cute');
+    await s.daemon.start();
+    const img = {
+      attachments: [
+        {
+          name: 'cat.png',
+          contentType: 'image/png',
+          size: 9,
+          url: 'https://cdn.discordapp.com/cat.png',
+        },
+      ],
+    };
+    s.discord.emit(s.discord.dm('look', img));
+    await s.settle(4000);
+    await s.settleUntil(() => s.discord.sent.length >= 1);
+    s.discord.emit(s.discord.dm('again', img));
+    await s.settle(4000);
+    await s.settleUntil(() => s.chatRequests().length >= 2);
+    const visionCalls = s.fake.requests.filter((r) => r.model === 'fake/vision');
+    expect(visionCalls).toHaveLength(1);
+    const text = JSON.stringify(s.chatRequests()[1]?.request.messages.at(-1));
+    expect(text).toContain('<data source=\\"image\\">');
+    expect(text).toContain('An orange cat on a laptop.');
+    expect(text).not.toContain('"type":"image"');
+    await s.daemon.stop();
+  });
+});
+
+describe('run traces end to end', () => {
+  const op = { kind: 'operator' } as const;
+
+  it('a DM reply has a full trace, found by the Discord message id of the question', async () => {
+    const s = setup();
+    await s.daemon.start();
+    s.fake.enqueueFor('fake/chat', '[mood: happy]\nszia!');
+    const question = s.discord.dm('szia yuki');
+    s.discord.emit(question);
+    await s.settle(4000);
+    const runId = resolveRunId(s.daemon.db, { id: question.id });
+    expect(runId).toBe(s.lastRunId());
+    const t = s.traces.read(runId ?? '', op);
+    expect(t?.turn).toMatchObject({
+      kind: 'message',
+      source: 'discord_dm',
+      reason: 'DM: always answered',
+      events: 1,
+    });
+    expect(t?.context?.layers.map((l) => l.layer)).toEqual([
+      'core',
+      'now',
+      'person',
+      'today',
+      'recall',
+      'history',
+      'turn',
+    ]);
+    // The turn: the inner state block and the one message.
+    expect(t?.context?.layers.find((l) => l.layer === 'turn')?.items.map((i) => i.kind)).toEqual([
+      'inner_state',
+      'message',
+    ]);
+    expect(t?.llm[0]?.response?.content).toBe('[mood: happy]\nszia!');
+    expect(t?.guard).toEqual({ decision: 'not_public' });
+    expect(t?.delivery).toMatchObject({
+      status: 'delivered',
+      text: 'szia!',
+      platformMessageIds: [s.discord.sent[0]?.id],
+    });
+    expect(t?.visibility).toEqual(privateTo(OWNER));
+    await s.daemon.stop();
+  });
+
+  it('a failed run has a trace too', async () => {
+    const s = setup();
+    await s.daemon.start();
+    s.fake.respond((_r, model) =>
+      model.startsWith('fake/chat')
+        ? { code: 'bad_request', message: 'nope', retryable: false }
+        : undefined,
+    );
+    s.discord.emit(s.discord.dm('hello?'));
+    await s.settle(4000);
+    const t = s.traces.read(s.lastRunId(), op);
+    expect(t?.outcome).toBe('llm_error');
+    expect(t?.delivery).toMatchObject({ status: 'not_sent' });
+    expect(t?.turn?.reason).toBe('DM: always answered');
+    await s.daemon.stop();
+  });
+
+  it('private traces stay off every non-owner path: other audiences, notices, the data folder layout', async () => {
+    const s = setup();
+    await s.daemon.start();
+    s.fake.enqueueFor('fake/chat', 'noted, the spare key is greenbanana42');
+    s.discord.emit(s.discord.dm('remember: spare key greenbanana42'));
+    await s.settle(4000);
+    const runId = s.lastRunId();
+    expect(s.traces.read(runId, op)?.llm[0]?.request).toBeDefined();
+    expect(s.traces.read(runId, PUBLIC)).toBeUndefined();
+    expect(s.traces.read(runId, privateTo('discord:222222222222222222'))).toBeUndefined();
+    expect(JSON.stringify(s.notices)).not.toContain('greenbanana42');
+    // a folder of its own, so backups exclude it by path
+    expect(readdirSync(join(s.dataDir, 'traces')).length).toBe(1);
+    await s.daemon.stop();
+  });
+
+  it('debug.rationale: the model is asked for one; it lands in the trace and never in Discord', async () => {
+    const s = setup({ rationale: true });
+    await s.daemon.start();
+    s.fake.enqueueFor('fake/chat', 'sure!\n[rationale: short question, short answer]');
+    s.discord.emit(s.discord.dm('can you?'));
+    await s.settle(4000);
+    expect(JSON.stringify(s.chatRequests()[0]?.request.messages[0])).toContain('[rationale: …]');
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['sure!']);
+    expect(s.traces.read(s.lastRunId(), op)?.rationale?.text).toBe('short question, short answer');
+    await s.daemon.stop();
+  });
+
+  it('repetition and late delivery decisions are traced', async () => {
+    const s = setup();
+    await s.daemon.start();
+    const same = 'friday! the album drops friday (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧';
+    s.fake.enqueueFor('fake/chat', same, same, 'still friday :D');
+    s.discord.emit(s.discord.dm('when?'));
+    await s.settle(4000);
+    s.discord.failures.count = 1;
+    s.discord.emit(s.discord.dm('when?'));
+    await s.settle(4000);
+    const rephrase = s.traces.read(s.lastRunId(), op);
+    expect(rephrase?.repetition).toMatchObject({
+      regenerated: true,
+      rephraseOf: expect.any(String),
+    });
+    expect(rephrase?.delivery?.status).toBe('queued');
+    const first = s.traces.read(rephrase?.repetition?.rephraseOf ?? '', op);
+    expect(first?.delivery).toMatchObject({
+      status: 'not_sent',
+      reason: 'replaced by the rephrase',
+    });
+    await s.settle(5000);
+    expect(s.traces.read(s.lastRunId(), op)?.delivery).toMatchObject({
+      status: 'delivered',
+      reason: 'delivered late by the outbox',
+    });
+    await s.daemon.stop();
+  });
+});
+
+const API_TOKEN = 'e2e-token-0123456789-abcdefghijklmnopq';
+
+describe('observability API end to end', () => {
+  it('a Discord reply is findable by its message id, with turn, run, trace, logs and activity log link', async () => {
+    const s = setup({ api: true });
+    await s.daemon.start();
+    const addr = s.daemon.apiAddress;
+    expect(addr?.host).toBe('127.0.0.1');
+    const get = async (path: string) => {
+      const res = await fetch(`http://127.0.0.1:${String(addr?.port)}${path}`, {
+        headers: { authorization: `Bearer ${API_TOKEN}` },
+      });
+      expect(res.status, path).toBe(200);
+      return (await res.json()) as Record<string, unknown> & { items: Record<string, unknown>[] };
+    };
+    s.fake.enqueueFor('fake/chat', '[mood: happy]\nszia!');
+    const question = s.discord.dm('szia yuki, mi újság?');
+    s.discord.emit(question);
+    await s.settle(4000);
+    const sent = s.discord.sent[0]?.id ?? '';
+
+    const { runId } = await get(`/api/v1/messages/${sent}/run`);
+    expect(runId).toBe(s.lastRunId());
+    expect((await get(`/api/v1/messages/${question.id}/run`)).runId).toBe(runId);
+
+    const turns = await get('/api/v1/turns?channel=DM%20with%20Morgan&q=mi%20%C3%BAjs%C3%A1g');
+    expect(turns.items).toEqual([
+      expect.objectContaining({
+        runId,
+        outcome: 'replied',
+        person: OWNER,
+        question: 'szia yuki, mi újság?',
+        reply: 'szia!',
+        replyPlatformMessageId: sent,
+        hasTrace: true,
+        laneName: 'discord DM with Morgan',
+      }),
+    ]);
+    const run = await get(`/api/v1/runs/${String(runId)}`);
+    expect(run.links).toEqual({
+      trace: `/api/v1/runs/${String(runId)}/trace`,
+      logs: `/api/v1/logs?run_id=${String(runId)}`,
+      activity_log: `/api/v1/activity-log?run_id=${String(runId)}`,
+    });
+    expect((await get(`/api/v1/runs/${String(runId)}/trace`)).delivery).toMatchObject({
+      status: 'delivered',
+    });
+
+    const logs = await get(`/api/v1/logs?run_id=${String(runId)}`);
+    expect(logs.items.map((l) => l.msg)).toEqual(
+      expect.arrayContaining(['agent run finished', 'reply delivered']),
+    );
+    expect(logs.items.find((l) => l.msg === 'reply delivered')).toMatchObject({ module: 'runner' });
+
+    const activityLog = await get(`/api/v1/activity-log?run_id=${String(runId)}`);
+    expect(activityLog.items).toEqual([
+      expect.objectContaining({
+        category: 'result',
+        type: 'reply_sent',
+        link: `https://viewer.example.ts.net/runs/${String(runId)}`,
+      }),
+    ]);
+    expect(String(activityLog.items[0]?.text)).toContain(`run ${String(runId)}`);
+    expect(String(activityLog.items[0]?.text)).not.toContain('szia');
+
+    const status = await get('/api/v1/status');
+    expect(status).toMatchObject({ contractVersion: '2.7.0', logStore: true, traces: true });
+    expect(s.logLines.some((l) => l.includes('"api access"'))).toBe(true);
+    await s.daemon.stop();
+  });
+
+  it('notices become activity log entries without free text', async () => {
+    const s = setup();
+    await s.daemon.start();
+    s.fake.respond((_r, model) =>
+      model.startsWith('fake/chat')
+        ? { code: 'bad_request', message: 'secret plan greenbanana42', retryable: false }
+        : undefined,
+    );
+    s.discord.emit(s.discord.dm('hello?'));
+    await s.settle(4000);
+    const rows = s.daemon.db
+      .prepare<[], { type: string; text: string }>('SELECT type, text FROM activity_log_entries')
+      .all();
+    expect(rows.map((r) => r.type)).toContain('run_failed');
+    expect(JSON.stringify(rows)).not.toContain('greenbanana42');
+    await s.daemon.stop();
+  });
+});
+
+describe('context window safety', () => {
+  const op = { kind: 'operator' } as const;
+  const longHistory = async (s: ReturnType<typeof setup>) => {
+    // Earlier conversation, long enough to need trimming in a 32k window; one turn each,
+    // within one open segment (under 80 messages, no 10-minute silence).
+    for (let i = 0; i < 30; i++) {
+      s.fake.enqueueFor('fake/chat', `answer ${String(i)} ${'bla '.repeat(400)}`);
+      s.discord.emit(s.discord.dm(`question ${String(i)} ${'blah '.repeat(700)}`));
+      await s.settle(4000);
+    }
+  };
+
+  it('a 32k-context chat model gets a clamped context and capped output', async () => {
+    const s = setup({
+      capabilities: {
+        'fake/chat': { images: true, max_context_tokens: 32_768, max_output_tokens: 4096 },
+      },
+    });
+    await s.daemon.start();
+    await longHistory(s);
+    s.fake.enqueueFor('fake/chat', 'ok');
+    s.discord.emit(s.discord.dm('and now?'));
+    await s.settle(4000);
+    const t = s.traces.read(s.lastRunId(), op);
+    expect(t?.context?.limitTokens).toBe(25_395);
+    expect(t?.context?.totalTokens).toBeLessThanOrEqual(25_395);
+    expect(t?.context?.layers.find((l) => l.layer === 'history')?.dropped).toBeGreaterThan(0);
+    expect(t?.llm[0]?.contextLimit).toBe(25_395);
+    expect(s.chatRequests().at(-1)?.request.maxTokens).toBe(4096);
+    await s.daemon.stop();
+  });
+
+  it('a fallback to a smaller model rebuilds the context for it', async () => {
+    const s = setup({
+      capabilities: {
+        'fake/chat': { images: true, max_context_tokens: 200_000 },
+        'fake/chat-fallback': {
+          images: false,
+          max_context_tokens: 16_384,
+          max_output_tokens: 2048,
+        },
+      },
+    });
+    await s.daemon.start();
+    await longHistory(s);
+    s.fake.enqueueFor('fake/chat', { code: 'bad_request', message: 'nope', retryable: false });
+    s.fake.enqueueFor('fake/chat-fallback', 'from the small model');
+    s.discord.emit(s.discord.dm('and now?'));
+    await s.settle(4000);
+    expect(s.discord.sent.at(-1)?.content).toBe('from the small model');
+    const t = s.traces.read(s.lastRunId(), op);
+    const x = t?.llm[0];
+    expect(x?.adjustments).toEqual([
+      { model: 'fake/chat-fallback', reason: 'model_limit', limitTokens: 12_697 },
+    ]);
+    const small = s.fake.requests.filter((r) => r.model === 'fake/chat-fallback').at(-1);
+    const big = s.fake.requests.filter((r) => r.model === 'fake/chat').at(-1);
+    const size = (m: unknown) => JSON.stringify(m).length;
+    expect(size(small?.request.messages)).toBeLessThan(size(big?.request.messages));
+    expect(x?.request).toEqual(JSON.parse(JSON.stringify(small?.request.messages)));
+    await s.daemon.stop();
+  });
+
+  it('a too-long rejection is retried once with 30% less, traced and in the activity log', async () => {
+    const s = setup();
+    await s.daemon.start();
+    s.fake.enqueueFor(
+      'fake/chat',
+      { code: 'context_too_long', message: 'maximum context length exceeded', retryable: false },
+      'fits now',
+    );
+    s.discord.emit(s.discord.dm('hello'));
+    await s.settle(4000);
+    expect(s.discord.sent.at(-1)?.content).toBe('fits now');
+    const t = s.traces.read(s.lastRunId(), op);
+    expect(t?.llm[0]?.adjustments).toEqual([
+      { model: 'fake/chat', reason: 'too_long', limitTokens: 28_000 },
+    ]);
+    expect(s.notices).toContainEqual(
+      expect.objectContaining({ type: 'context_reduced', limitTokens: 28_000 }),
+    );
+    const row = s.daemon.db
+      .prepare<[], { category: string; text: string }>(
+        "SELECT category, text FROM activity_log_entries WHERE type = 'context_reduced'",
+      )
+      .get();
+    expect(row?.category).toBe('alert');
+    expect(row?.text).toContain('limitTokens 28000');
+    await s.daemon.stop();
+  });
+});

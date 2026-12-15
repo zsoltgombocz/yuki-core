@@ -1,0 +1,24 @@
+{
+  "name": "@yuki/activity-log",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Napl\u00f3 (activity log) formatting and delivery.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@yuki/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@yuki/kernel": "workspace:*",
+    "@yuki/memory": "workspace:*"
+  }
+}

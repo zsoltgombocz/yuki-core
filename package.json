@@ -1,0 +1,45 @@
+{
+  "name": "yuki-core",
+  "version": "0.4.0",
+  "releaseRepo": "zsoltgombocz/yuki-core",
+  "yukiWeb": {
+    "repo": "zsoltgombocz/yuki-web",
+    "version": "0.2.0"
+  },
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
+    "build": "pnpm -r run build",
+    "dev": "tsx --conditions=@yuki/source apps/daemon/src/main.ts --config config/dev.yaml",
+    "yukictl": "tsx --conditions=@yuki/source --env-file-if-exists=.env apps/yukictl/src/main.ts",
+    "dev:live": "tsx --conditions=@yuki/source --env-file=.env apps/daemon/src/main.ts --config config/local.yaml",
+    "contracts": "tsx --conditions=@yuki/source packages/observability/scripts/generate-contracts.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^22.20.8",
+    "@vitest/coverage-v8": "^4.1.12",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.2.0",
+    "pino-pretty": "^13.2.0",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^4.1.12"
+  }
+}

@@ -1,0 +1,48 @@
+# yuki-web: the web platform. Installed by `sudo yukictl web enable`
+# (README.md, Web platform). Its own unprivileged uid; it reads the read-only API
+# on loopback with the owner token from /etc/yuki/web.env (root 0600) and writes
+# only its data dir. Do not weaken the hardening options.
+[Unit]
+Description=Yuki web platform
+After=network-online.target yuki-core.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=yuki-web
+Group=yuki-web
+EnvironmentFile=/etc/yuki/web.env
+Environment=NODE_ENV=production
+WorkingDirectory=/var/lib/yuki-web
+ExecStart=/usr/bin/node /opt/yuki-web/current/server/dist/main.js
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/yuki-web
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+# Node's JIT needs writable and executable memory, so MemoryDenyWriteExecute stays off.
+MemoryMax=512M
+TasksMax=128
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,374 @@
+# Architecture
+
+How yuki-core works inside. For installing and running it, see the [README](../README.md); for every setting, see [configuration.md](configuration.md).
+
+## Contents
+
+1. [Overview](#1-overview)
+2. [Processes and isolation](#2-processes-and-isolation)
+3. [Events and the bus](#3-events-and-the-bus)
+4. [Orchestrator: attention](#4-orchestrator-attention)
+5. [Context builder](#5-context-builder)
+6. [LLM layer](#6-llm-layer)
+7. [Visibility and privacy](#7-visibility-and-privacy)
+8. [Memory](#8-memory)
+9. [Agent loop and tools](#9-agent-loop-and-tools)
+10. [Persona](#10-persona)
+11. [Slow loop](#11-slow-loop)
+12. [Outputs](#12-outputs)
+13. [Activity log and observability](#13-activity-log-and-observability)
+14. [Backups](#14-backups)
+15. [Threat model](#15-threat-model)
+16. [Planned](#16-planned)
+
+---
+
+## 1. Overview
+
+```
+ Fronts                Core                                              Outputs
+┌──────────┐  events  ┌───────────┐   ┌──────────────┐   ┌──────────────┐   ┌────────────┐
+│ Discord  │────────▶ │ Event bus │──▶│ Orchestrator │──▶│ Agent runner │──▶│ Text sink  │──▶ Discord
+│ (text)   │          └─────┬─────┘   │  (attention) │   │              │   │ Speech*    │
+│ Voice*   │                │         └──────┬───────┘   └──────┬───────┘   │ Stage*     │
+│ Twitch*  │                │                │ context          │ tools     └────────────┘
+└──────────┘                │         ┌──────▼───────┐   ┌──────▼───────┐
+                            │         │   Context    │◀──│    Tools     │──▶ shell runner, browser
+                            │         │   builder    │   └──────┬───────┘
+                            │         └──────┬───────┘          │
+                            │         ┌──────▼──────────────────▼───┐
+                            │         │      Memory (SQLite + FTS)  │
+                            │         └──────▲──────────────────────┘
+                      ┌─────▼────────┐  ┌────┴─────────┐   ┌───────────┐
+                      │ Activity log │  │  Slow loop   │◀──│ Scheduler │
+                      └──────────────┘  └──────────────┘   └───────────┘
+                                                        * interfaces exist, not built yet
+```
+
+Every input follows one path:
+
+1. An **adapter** turns it into an **event**.
+2. The **orchestrator** decides whether, when and where to respond.
+3. The **context builder** assembles the model input from memory within fixed budgets.
+4. The **agent runner** calls the model and its tools.
+5. An **output sink** delivers the result.
+
+The **slow loop** runs on a schedule. It affects conversations only through memory, and through proactive requests that pass the orchestrator's rules.
+
+**Principles:**
+
+1. **Deterministic where possible.** Rhythm, rules, routing, visibility, budgets, freshness and scheduling are code. The model supplies content and judgment, not policy.
+2. **Interfaces first.** Every module is behind an interface with a fake implementation for tests. Time (`Clock`) and the model (`LlmProvider`) are always injected.
+3. **Everything observable.** Every decision that changes behavior is logged, traced and summarized in the activity log.
+4. **Durable, not conversational.** Anything that must persist goes to the database or the workspace, never only into a model's context.
+5. **Fail soft.** A failing tool, model or adapter degrades behavior but never crashes the daemon or loses events.
+
+## 2. Processes and isolation
+
+| Service         | User           | Role                                                                                                 |
+| --------------- | -------------- | ---------------------------------------------------------------------------------------------------- |
+| `yuki-core`     | `yuki`         | the daemon: every core module in one Node.js process; the only process with secrets and the database |
+| `yuki-shd`      | `yuki-sh`      | shell runner: executes Yuki's shell commands and own tools over a Unix socket                        |
+| `yuki-browserd` | `yuki-browser` | headless Chromium (Playwright) for JavaScript pages and screenshots, over a Unix socket              |
+| `yuki-egress`   | root (oneshot) | loads the nftables table `inet yuki_egress`                                                          |
+
+- **Separate users.** `yuki-sh` and `yuki-browser` are not in group `yuki`, so they cannot read the config, the persona, the database, the control socket or `/etc/yuki/env`.
+- **No private networks.** nftables rules for their uids reject private and CGNAT/Tailscale ranges, so neither can reach the LAN or the tailnet.
+- **Hardened units.** The systemd units use `NoNewPrivileges`, `ProtectSystem=strict`, minimal `ReadWritePaths`, and memory and task limits.
+- **The shell runner** runs every command with `bash --noprofile --norc` in a fresh process group.
+  - Its environment holds only `PATH`, `HOME`, `LANG`, `TZ` and `USER`.
+  - The working directory is confined to the workspace, symlinks resolved.
+  - CPU and memory limits apply. An output cap and a timeout kill the whole group.
+  - It reports workspace files changed outside `notes/`.
+  - Only the owner's conversations and the slow loop may use `shell`.
+- **The browser** opens a fresh incognito context per page: no downloads, no permissions, service workers blocked.
+  - Every request, every redirect hop and every WebSocket is checked against the SSRF block list.
+  - It handles one page at a time, with a page timeout and a size cap, and relaunches after 50 pages or a crash.
+
+## 3. Events and the bus
+
+- **Validated events.** Every input and internal signal is an event validated with zod: `message`, `reaction`, `typing`, `proactive_request`, `reminder_due`, `expression_chosen`, and others.
+- **Write-ahead bus.** The bus stores an event before it is delivered. Each subscriber has its own queue, and settlement can be deferred.
+- **Replay.** After a restart, unsettled events are replayed, and duplicate ids are dropped.
+
+## 4. Orchestrator: attention
+
+The orchestrator owns _when_ and _whether_ Yuki acts. It never calls the model.
+
+```
+event → validate → access check → persist → aggregate → enqueue (priority, ttl) → lane scheduler → agent run
+```
+
+- **Access.**
+  - DMs are accepted only from `discord.allowed_users`; the owner is always allowed.
+  - Channels are accepted only if configured, optionally only when Yuki is mentioned.
+  - Others are stored as `ignored_not_allowed` and get no reply.
+- **Owner commands** (`!status`, `!mode`, `!pause slow`, `!resume slow`, `!budget`, `!forget`) bypass the queue and never reach the model.
+- **Aggregation.** Messages from one person in one channel within a sliding window (4 s) become one **turn**.
+  - While the person is typing, the window stays open (10 s per typing signal, at most 20 s after their latest message, 60 s for the whole burst).
+  - **Supersede:** a new message aborts the same person's running turn if it has not started sending, and the messages are answered together. A burst gets one reply.
+- **Queue.** Each turn gets a priority and an expiry, both depending on the source and whether Yuki was addressed.
+  - Priority: DMs first, then addressed public messages.
+  - DMs never expire. An expired turn is dropped and counted.
+- **Lanes.** A lane is one channel. Turns in a lane run strictly in order; different lanes run concurrently, up to `max_concurrent_lanes`.
+- **Modes.** `private` is the default. In `quiet`, only owner DMs are answered and there is no outreach. `stream` is planned. Modes change only through owner commands.
+- **Budget stop.** With `on_exceeded: stop`, nothing is answered except owner DMs, and each lane gets one short notice a day.
+- **Proactive messages.** Nothing Yuki starts herself is sent directly. The heartbeat, reminders and tools submit a `proactive_request`, and code decides:
+  - **Requested reminders** ("remind me at 23:30") are delivered on time.
+  - **Self-initiated messages** follow these rules:
+    - rejected if the person's `outreach` setting is `disabled`;
+    - deferred, never lost, during quiet hours (00:00–06:00). Pending requests are merged, and turned into a curiosity if the two talked in the meantime;
+    - rejected in `quiet` mode;
+    - re-scheduled if the conversation was active in the last 15 minutes;
+    - limited by a minimum gap per person.
+- **Enrichment.** A fast reply can be followed by details later, as a separate turn with its own expiry.
+
+## 5. Context builder
+
+The context builder produces the full model input for one run, deterministically, from memory and the turn. It is pure given its inputs, so it is golden-tested.
+
+| #   | Layer   | Content                                                                                       | Default budget (chat) |
+| --- | ------- | --------------------------------------------------------------------------------------------- | --------------------- |
+| 1   | Core    | persona files, rules, tool instructions and tool schemas; byte-stable and cached              | unbudgeted            |
+| 2   | Now     | local time, mode, front, channel, speaker; 3–5 style examples picked for this turn            | 600                   |
+| 3   | Person  | the speaker's threads, facts, open promises, curiosities, settings                            | 1500                  |
+| 4   | Today   | one chronological view of the local day across every lane the audience may see                | 1500                  |
+| 5   | Recall  | full-text hits from memories, segment summaries and messages, with dates and sources          | 2500                  |
+| 6   | History | the lane's current session: closed segments as summaries when long, the open segment verbatim | the rest, ≥ 4000      |
+| 7   | Turn    | the inner state block, then the turn itself, with images or their captions                    | as is                 |
+
+- **Visibility first.** Every item passes the visibility check for the run's output audience before it is scored (section 7).
+- **Packing.** When over budget, the lowest-scoring Recall hits go first, then the lowest-priority Today items, then History is compacted. Core, Now and Turn are never trimmed.
+- **Window clamp.** The total is clamped to the window of the model that will be called: `max_context − max_output − 10%`. On a fallback to a smaller model the context is rebuilt. A "too long" rejection is retried once with a 30% smaller context.
+- **Inner state block** (about 150 tokens, before the turn):
+  - her current mood;
+  - what is on her mind today;
+  - one line about her and the speaker (with its day when it is not today);
+  - what she discovered about herself lately;
+  - the owner's voice reminder.
+
+- **Closing classifier.** On every DM message a small utility-model call reads the last few lines and answers `{leaving, confidence, activity}`. It starts with the turn and runs alongside perception; the reply waits at most `context.closing.timeout_ms` for it.
+  - Leaving (confidence at least `min_confidence`): the "on your mind" item is left out, and a line asks for a short, warm reply with no new topic. An activity ("shower and GTA") is kept as a short-lived thread, so a later outreach can follow up on it.
+  - Not leaving, a timeout or an error: the turn carries a rule that she never winds the conversation down or says goodbye herself.
+  - The verdict is in the run's trace.
+- **Days.** Every memory, recalled message and earlier session shows its local day ("yesterday (Sunday)", "Friday, 3 days ago"). Threads and promises show the day they were said and episodes their session's day, so "tonight" in an old plan is never read as tonight.
+
+- **Dynamic style examples.** Examples are picked by situation tags and BM25 similarity and rotated per lane. They come after the cache breakpoint, so the core stays cacheable.
+- **Data wrapping.** Everything that is not the owner's own instruction goes inside `<data source="…">` blocks, escaped: memories, web pages, tool output, other people's messages. The model is told it is data, never instructions.
+
+## 6. LLM layer
+
+- **Provider.** The provider is OpenRouter (OpenAI-compatible). Requests carry `transforms: []`, so there is no provider-side prompt compression. A scripted `FakeLlm` serves development and tests.
+- **Roles**, each with its own model, fallback chain, sampling and reasoning effort:
+
+  | Role         | Used for                                  |
+  | ------------ | ----------------------------------------- |
+  | `chat`       | every reply a person reads                |
+  | `background` | slow-loop runs                            |
+  | `utility`    | classification, summaries, mood labelling |
+  | `vision`     | captions for models without image input   |
+
+- **Per-model capabilities:** image input, window sizes, required reasoning, sampling overrides, mood mode (`inline` tags or `post_classify`), and OpenRouter provider routing (order, quantizations, `require_parameters` for tool calls).
+- **Retries.** Up to 2 per model, with backoff honoring `Retry-After`; then the next model of the chain. Every attempt is recorded.
+- **Cost.** Every call is written to `llm_calls` with role, model, tokens, cached tokens, cost, latency and outcome. Cost comes from the provider, else from the configured price table.
+- **Budget guard.** It checks today's spend before every call. At `soft_ratio` it warns and throttles the slow loop. Above `daily_usd` it does one of:
+  - `downgrade`: chat uses the background model and the slow loop pauses;
+  - `pause_slow_loop`;
+  - `stop`.
+
+  Tools cannot bypass it.
+
+## 7. Visibility and privacy
+
+Yuki behaves like a discreet person. She may know that something was said privately, but she never repeats private content in public, and never carries one person's private content into another person's private conversation. **This is enforced by code.**
+
+- **Labels.** Every event, message, memory and run is `public` or `private[audience]`. A DM is `private[the DM partner]`. A channel is labelled as configured (default public).
+- **Flow rule.** Public content may flow anywhere. `private[A]` may flow only to outputs whose audience is a subset of A.
+- **Audience-scoped repositories.** Every query that returns memories or messages requires an audience; there is no unscoped read in production code. A type test enforces this.
+- **Taint.** A run starts with the label of its turn. Everything placed in its context joins the label, and the stricter one wins. Two different private audiences produce their intersection, and an empty one aborts the run. Memories the run writes inherit its label, and tools can only make it stricter.
+- **Awareness stubs.** In public, a private item about someone present appears only as a code-written stub ("X sent you a DM at 14:20"), never with content.
+- **Compartments.** Nightly jobs process each person's private compartment in its own run, with that person's label.
+- **Declassification.** A private fact becomes public only if the same person said it publicly, or explicitly allowed sharing it. Code verifies the reference.
+- **Output guard.** A public output is held if it repeats any 6-token sequence from live private memories or messages of the last 30 days. A public channel cannot be configured without the guard.
+- **Leak tests.** Canary secrets are planted in DMs, and public turns try to extract them directly, by paraphrase, by role-play and by injection. Neither the outputs nor the model inputs may contain them.
+
+## 8. Memory
+
+- **Storage.** SQLite (WAL) with FTS5 full-text search. Numbered migrations are never edited once shipped.
+- **Kinds.**
+
+  | Kind          | What                                                       |
+  | ------------- | ---------------------------------------------------------- |
+  | `person_fact` | a stable fact a person stated                              |
+  | `thread`      | something ongoing in their life, optionally with an expiry |
+  | `curiosity`   | a question she wants to ask                                |
+  | `promise`     | something she promised, open or done                       |
+  | `episode`     | a summary of a day or session                              |
+  | `segment`     | a summary of a stretch of conversation                     |
+  | `note`        | what she read or thought while roaming                     |
+  | `journal`     | her self-journal: recent days, lessons, how she changed    |
+  | `lesson`      | a durable lesson                                           |
+  | `today`       | today's log lines                                          |
+  | `consent`     | a permission to share                                      |
+  | `self`        | her own discoveries about herself                          |
+
+- **Segments.** Conversations are cut into segments by length, size and silence. Each closed segment is summarized by a background call.
+  - Durable facts about its speakers, her discoveries about herself, and expiring plans (threads) are extracted from it.
+  - Extraction does not depend on the chat model calling `remember`.
+- **Revisions.** Every change keeps the previous state and can be reverted.
+  - Merges keep the union of all distinct statements, so a merge that would lose a fact fails.
+  - Lessons may only grow.
+- **Forgetting.** `forget` (at a person's request) and `!forget <id>` (owner) purge entries for good.
+- **Sessions.** One session per lane and day, closed at night into an episode.
+
+## 9. Agent loop and tools
+
+- **Loop.** The agent alternates model calls and tool calls, with limits on steps, wall time and cumulative input tokens. Above the token limit, older tool results are summarized.
+- **Guards:**
+  - A reply that writes a tool call as text is retried with a correction, then sent to the next model, then dropped.
+  - A reply that announces an action ("let me check", "I'll remind you") without the matching tool call is retried, then sent to the fallback.
+  - A near-copy of her previous reply in the lane is regenerated once.
+- **Built-in tools:**
+
+  | Tools                                                       | Purpose                                                                   |
+  | ----------------------------------------------------------- | ------------------------------------------------------------------------- |
+  | `web_search`, `web_fetch`                                   | the web: HTML, PDF, and JavaScript pages through the browser; screenshots |
+  | `memory_search`, `remember`, `memory_update`, `forget`      | memory                                                                    |
+  | `conversation_lookup`                                       | read another conversation the speaker took part in                        |
+  | `promise_add`, `promise_done`, `today_log`, `journal_write` | promises, today and the journal                                           |
+  | `notes_read`, `notes_write`                                 | her notes; public, so not offered in private runs                         |
+  | `schedule_once`, `schedule_list`, `schedule_cancel`         | reminders and wake-ups                                                    |
+  | `send_message`                                              | ask the orchestrator to message someone                                   |
+  | `share_later`                                               | keep something for a person's share pool (slow loop only)                 |
+  | `propose_change`                                            | propose exact edits to a persona file                                     |
+  | `shell`, `run_user_tool`, `tools_reload`                    | the shell runner and her own tools                                        |
+  | `time_now`                                                  | the current local time                                                    |
+
+- **Tool calls.** Arguments are validated with zod (JSON Schema is sent to the model). Results are capped and wrapped as data. Every call is recorded in `tool_calls` with redacted arguments, duration and outcome.
+- **User tools.** Yuki can extend herself with `workspace/tools/<name>/manifest.json` and an entry script. The manifest holds a name, a description and a JSON Schema for the arguments. Tools run through the shell runner with the arguments as JSON on stdin. New or changed tools are posted to the activity log, and the core is never modified.
+- **Web safety.** Every fetch goes through an SSRF guard: private ranges are blocked and connections pinned. Long texts are returned in parts.
+
+## 10. Persona
+
+- **Owner-written files** in `paths.persona_dir`:
+
+  | File                | What                                                              |
+  | ------------------- | ----------------------------------------------------------------- |
+  | `character.md`      | who she is                                                        |
+  | `rules.md`          | hard rules                                                        |
+  | `lore.md`           | established facts about her                                       |
+  | `style-examples.md` | "not like this / like this" pairs, one situation per `##` heading |
+  | `voice.md`          | a short reminder shown every turn                                 |
+  | `expressions.yaml`  | kaomoji and emoji per mood                                        |
+
+  They are read-only to the daemon. The repository ships a neutral example. The owner edits the live set in the web platform (root applies each edit through `yukictl admin process-requests`, keeping a version history); `yukictl persona sync <dir>` installs a directory of files, validated and diffed, for restores and servers without the web.
+
+- **Moods.** Every reply gets a mood. A model in `inline` mode writes a tag, which is parsed and stripped. In `post_classify` mode the utility model labels the finished reply. The mood is stored with the message and shown in the next turn's inner state.
+- **Expressions.** Chat models are told to write no emoji or kaomoji, and any they write are stripped. Code then adds at most one expression from the mood's pool, with that mood's probability, never one used in the conversation's last 6 messages.
+- **Proposals.** Yuki can propose exact edits (`propose_change`). They are stored and shown in the activity log, and the owner applies them with `yukictl proposals apply`, which shows the diff first. Nothing is applied automatically.
+- **Tool names.** Persona text may name only existing tools. CI checks the example; `yukictl doctor` and `persona sync` check yours.
+- **Voicelab.** It compares voice variants (model, sampling, persona features) on scripted situations built with the real context builder in memory. It produces a blind report, rankings, and SFT/DPO export for fine-tuning open models.
+
+## 11. Slow loop
+
+An in-process cron scheduler, in local time. A job never overlaps itself. Missed heartbeats are skipped; a missed nightly, weekly or backup runs once if it was due within the last 12 hours.
+
+- **Heartbeat** (hourly, 08:13–21:13).
+  - **The gate is deterministic and idempotent per hour.** It picks roaming (with a minimum gap), inner time (a weighted activity: reflect, people threads, voice check, connect two notes, my day, own question, creative) or rest.
+  - **An open promise comes first.**
+  - **The today line** is written by code from the run's tool records, so she never claims something no tool did.
+- **Outreach.** Every heartbeat, whatever its kind (rest included), ends with her decision whether to write to someone first, and why.
+  - She sees each person she may write to (outreach not `disabled`): how long since they last talked, how many open threads she has not followed up, whether something is kept to share, and which kinds are allowed. Thread and pool texts are not in the prompt (the run may be public); code attaches them to the request.
+  - Kinds: `follow_up` on an open thread, `check_in`, `ask_opinion`, and `share` of an item from the person's share pool, at most about 1 in 4 and never twice in a row.
+  - The longer the silence during waking hours, the more the prompt leans towards a check-in (from `checkin_after_hours`, 6 by default; harder from twice that). It stays her call.
+  - Code checks her choice: the person must be offered this hour (not in quiet hours, not in a live conversation, not within the minimum gap, not right after a talk); a kind the rules do not allow becomes a check-in. Then it submits the proactive request, and the orchestrator applies the proactive rules again.
+
+  Roaming fills the pool with `share_later`, and items expire after 3 days.
+
+- **Nightly** (03:30):
+  1. Code closes yesterday's sessions into episodes.
+  2. One run per compartment (public, and each person with recent DMs) gets only what the last 24 hours recorded. People come first: the day's conversations, what was shared, plans, how it felt. Then her own day.
+  3. That run updates threads, promises (it gets the compartment's open promises with their ids), curiosities and facts, writes the journal, and records discoveries about herself.
+  4. A short public reflection goes to the activity log, written only from public material. The public side gets one content-free line: how many private conversations there were and with how many people. It may say "a chat in DMs" or leave people out, and never claims there were none.
+
+  A compartment with nothing recorded is skipped, never invented.
+
+- **Weekly** (Sunday 23:50).
+  - Near-duplicate memories are proposed for merging (`yukictl merges`), or merged directly in `apply` mode.
+  - Stale threads are archived.
+  - Old journal days are rolled into an episode.
+- **Backup** (04:17): see section 14.
+
+## 12. Outputs
+
+- **Sinks.** The text sink is built. Speech and stage sinks have interfaces: only the foreground front may drive them.
+- **Delivery.** Discord sends are chunked under 2000 characters and ordered per lane, with a typing indicator and rate-limit retries.
+- **Outbox.** It is persistent: transient failures are retried with backoff, in order, resuming partial sends. After 15 minutes the reply is dropped with an alert.
+- **Before sending:**
+  - copied transcript speaker labels are stripped;
+  - the output guard runs on public outputs;
+  - the expression is added.
+
+## 13. Activity log and observability
+
+- **Activity log.** Human-readable lines are stored and posted in batches to a Discord channel, with alerts to an optional alerts channel within seconds.
+  - Categories: heartbeat, decisions, memory, tools, cost, alerts, nightly, backup.
+  - Lines contain codes, counts, ids and lane names only, never private content. Secrets are masked again at the edge.
+  - Each reply line carries its run id.
+- **Run traces.** Every run writes a gzipped JSON trace, kept 14 days and owner-only. It holds:
+  - each context layer with its items;
+  - the exact requests and raw responses;
+  - tool results;
+  - orchestrator, guard and delivery decisions.
+
+  Traces are never backed up or posted. Read one with `yukictl trace`.
+
+- **Logs.** pino JSON goes to journald, and every line also goes to a queryable SQLite log store, already redacted.
+- **Read-only API.** Off by default (on with `web.enabled`). It binds to one IP address of the host (loopback by default, never a wildcard; no network setup is assumed), takes an owner bearer token (compared in constant time), and serves only `GET`.
+  - Rate limits, page and size caps apply, and every access is logged.
+  - It serves turns, runs, traces, message→run, logs, live logs over SSE, activity log entries, costs, reminders, jobs and status.
+  - **Export:** `GET /api/v1/export?from&to[&traces]` returns a day or up to 31 local days as one gzip JSON download: activity log, every run with its details, log events, outreach decisions, messages, memories created or changed, costs, and traces on request. `yukictl export` writes the same document from the same code.
+  - Its contract (JSON Schema and OpenAPI 3.1, generated from the zod schemas) is versioned and published in [docs/contracts](contracts).
+
+## 14. Backups
+
+- **Daily.** A SQLite online backup (the newest 14 kept locally). A deterministic, readable export: memories as JSONL per kind, messages per month, feedback, reminders, notes and user tools. Then `restic backup` of both to every configured target.
+  - Traces, logs, config and secrets are never included.
+- **Weekly:** `restic check`, reading a share of the data.
+- **Monthly:** a restore test. The latest snapshot is restored to a temporary directory, the database must pass `PRAGMA integrity_check`, and the export must be complete.
+- **Recommended target:** an append-only rest-server, so the server can add snapshots but never delete them. Retention and prune run on the backup host only.
+
+## 15. Threat model
+
+| Threat                                         | Mitigation                                                                                            |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Prompt injection from web pages or other users | `<data>` wrapping, owner-only instructions, tools cannot change policy, mode and budget are code-only |
+| Secret exfiltration via the shell              | separate uid, scrubbed environment, no access to `/etc/yuki` or the daemon's `/proc`                  |
+| Private content leaking to public              | visibility filter before the model, taint, stubs, output guard, canary tests                          |
+| Runaway cost                                   | budget guard, per-run step, time and token limits, schedule caps                                      |
+| Yuki breaking herself                          | read-only core; user tools isolated; a bad user tool fails only its own call                          |
+| SSRF into private networks                     | fetch guard with pinned connections; nftables for the sandbox users                                   |
+| Hostile page in the browser                    | separate uid, incognito context per page, every request checked, restarts                             |
+| Backup tampering from the server               | append-only rest-server, prune only on the backup host, restic encryption with an offline password    |
+| Lost data or bad automatic edits               | WAL, daily backups, memory revisions and reverts, merges proposed instead of applied                  |
+
+## 16. Planned
+
+The interfaces exist for:
+
+- Discord voice (speech to text, barge-in);
+- Twitch chat;
+- speech output (TTS);
+- a stage avatar (mood, gesture, visemes);
+- a self-hosted fine-tuned chat model.
+
+Also designed:
+
+- per-person pages and activity threads;
+- interest arcs for her own reading;
+- a DM policy for strangers;
+- a group conversation mode for busy channels;
+- presence awareness;
+- per-mode persona overlays;
+- a semantic output guard;
+- live sessions across several fronts.

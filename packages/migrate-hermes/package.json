@@ -1,0 +1,20 @@
+{
+  "name": "@yuki/migrate-hermes",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Hermes memory importer and translator.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@yuki/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  }
+}

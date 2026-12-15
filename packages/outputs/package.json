@@ -1,0 +1,27 @@
+{
+  "name": "@yuki/outputs",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Output sink interfaces; text sink; speech and stage interfaces.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@yuki/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@yuki/events": "workspace:*",
+    "@yuki/kernel": "workspace:*",
+    "@yuki/memory": "workspace:*",
+    "@yuki/persona": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

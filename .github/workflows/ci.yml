@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Headless Chromium for the browserd integration tests; they skip without it.
+      - run: pnpm --filter @yuki/browserd exec playwright-core install --with-deps chromium-headless-shell
+      # build first: the installer test runs deploy/configure.mjs against dist/
+      - run: pnpm build
+      - run: pnpm check
+
+  # uid isolation of the shell runner (needs real users, so Linux with sudo).
+  shd-isolation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: scripts/ci/shd-isolation.sh
+      # The installer: static checks and a dry run on Ubuntu (prints every action, changes nothing).
+      - run: shellcheck install.sh deploy/install.sh deploy/uninstall.sh deploy/yukictl scripts/ci/shd-isolation.sh
+      - run: ./install.sh --dry-run --local --allow-untagged
+      - run: ./install.sh --dry-run --from-source --allow-untagged
+
+  # real restic against a local append-only rest-server.
+  backup-restic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get update && sudo apt-get install -y restic
+      - name: Install rest-server
+        run: |
+          curl -fsSL -o /tmp/rest-server.tgz https://github.com/restic/rest-server/releases/download/v0.13.0/rest-server_0.13.0_linux_amd64.tar.gz
+          mkdir -p /tmp/rest-server && tar -xzf /tmp/rest-server.tgz -C /tmp/rest-server
+          sudo install "$(find /tmp/rest-server -type f -name rest-server)" /usr/local/bin/rest-server
+          restic version && rest-server --version
+      - run: pnpm vitest run packages/slowloop/test/backup-restic.test.ts

@@ -1,0 +1,13 @@
+- { id: qwen-base,    model: qwen/qwen3.8-27b,          inner_state: false, dynamic_examples: false, temperature: 0.7, mood_mode: inline }
+- { id: qwen-strong,  model: qwen/qwen3.8-27b,          inner_state: true,  dynamic_examples: true,  temperature: 0.95, mood_mode: inline }
+- { id: haiku-strong, model: anthropic/claude-haiku-5.5, inner_state: true, dynamic_examples: true,  temperature: 0.95 }
+- { id: sonnet-strong, model: anthropic/claude-sonnet-5.5, inner_state: true, dynamic_examples: true, temperature: 0.95 }
+# Tuned candidates (2026-12-12). mood post_classify: no tag instruction, the utility model labels the mood.
+# Providers pinned to full-precision-ish endpoints (fp8/bf16), no fallback to other providers.
+- { id: qwen-tuned,   model: qwen/qwen3.8-27b,      inner_state: true, dynamic_examples: true, temperature: 0.7, mood_mode: post_classify,
+    provider: { order: [deepinfra, parasail], allow_fallbacks: false, quantizations: [fp8, bf16, fp16] } }
+- { id: gemma-tuned,  model: google/gemma-4-31b-it, inner_state: true, dynamic_examples: true, temperature: 0.8, reasoning: none, mood_mode: post_classify,
+    provider: { order: [parasail, deepinfra, makora], allow_fallbacks: false, quantizations: [fp8, bf16] } }
+- { id: haiku-tuned,  model: anthropic/claude-haiku-5.5, inner_state: true, dynamic_examples: true, temperature: 0.9 }
+# Ceiling reference only: never exported as training data.
+- { id: sonnet-ref,   model: anthropic/claude-sonnet-5.5, inner_state: true, dynamic_examples: true, temperature: 0.95 }

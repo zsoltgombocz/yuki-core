@@ -1,0 +1,466 @@
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createFakeClock } from '@yuki/kernel';
+import { openDatabase } from '@yuki/memory';
+import { adminResultSchema, personaHistorySchema } from '@yuki/observability';
+import { describe, expect, it } from 'vitest';
+import {
+  processAdminRequests,
+  readPersonaSet,
+  type AdminSystem,
+  type UpdateSystem,
+} from '../src/admin.js';
+import { readReleases } from '../src/releases.js';
+import type { Releases } from '@yuki/observability';
+
+const root = resolve(import.meta.dirname, '../../..');
+const sha = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex');
+
+function world(opts: { ownerUid?: number; updates?: UpdateSystem } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'yukictl-admin-'));
+  const paths = {
+    dataDir: join(dir, 'web'),
+    adminDir: join(dir, 'admin'),
+    personaDir: join(dir, 'persona'),
+    auditLog: join(dir, 'log', 'admin-audit.log'),
+  };
+  mkdirSync(paths.dataDir);
+  cpSync(join(root, 'persona'), paths.personaDir, { recursive: true });
+  const clock = createFakeClock('2026-12-15T10:00:00Z');
+  let restarts = 0;
+  const sys: AdminSystem = {
+    requestsOwnerUid: () => opts.ownerUid ?? process.getuid?.(),
+    ownAsRoot: () => undefined,
+    restartDaemon: () => {
+      restarts++;
+      return true;
+    },
+    ...(opts.updates ? { updates: opts.updates } : {}),
+  };
+  const out: string[] = [];
+  const db = openDatabase(join(paths.dataDir, 'requests.db'));
+  db.pragma('journal_mode = DELETE');
+  db.exec(
+    'CREATE TABLE requests (id TEXT PRIMARY KEY, action TEXT NOT NULL, params TEXT NOT NULL, requested_by TEXT NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL)',
+  );
+  const insert = (
+    action: string,
+    params: unknown,
+    extra: { id?: string; requested_by?: string; created_at?: string } = {},
+  ): string => {
+    const id = extra.id ?? randomUUID();
+    db.prepare('INSERT INTO requests VALUES (?, ?, ?, ?, ?, ?)').run(
+      id,
+      action,
+      JSON.stringify(params),
+      extra.requested_by ?? 'owner',
+      extra.created_at ?? new Date(clock.nowMs() - 60_000).toISOString(),
+      'pending',
+    );
+    return id;
+  };
+  const base = (): Record<string, string> =>
+    Object.fromEntries([...readPersonaSet(paths.personaDir)].map(([n, t]) => [n, sha(t)]));
+  const run = () =>
+    processAdminRequests({
+      paths,
+      sys,
+      clock,
+      out: (l) => {
+        out.push(l);
+      },
+    });
+  const result = (id: string) =>
+    adminResultSchema.parse(
+      JSON.parse(readFileSync(join(paths.adminDir, 'results', `${id}.json`), 'utf8')),
+    );
+  const history = () =>
+    personaHistorySchema.parse(
+      JSON.parse(readFileSync(join(paths.adminDir, 'persona-history', 'index.json'), 'utf8')),
+    );
+  const audit = () =>
+    readFileSync(paths.auditLog, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+  return {
+    dir,
+    paths,
+    clock,
+    out,
+    insert,
+    base,
+    run,
+    result,
+    history,
+    audit,
+    restarts: () => restarts,
+  };
+}
+
+const voice = (w: ReturnType<typeof world>): string =>
+  readFileSync(join(w.paths.personaDir, 'voice.md'), 'utf8');
+
+describe('yukictl admin process-requests', () => {
+  it('applies a persona edit: history first, installed 0644, one restart, result and audit', async () => {
+    const w = world();
+    const before = voice(w);
+    const id = w.insert('persona_apply', {
+      files: [{ name: 'voice.md', content: `${before}\nShort sentences.\n` }],
+      base: w.base(),
+      note: 'shorter',
+    });
+    const r = await w.run();
+    expect(r.ok).toBe(true);
+    expect(voice(w)).toBe(`${before}\nShort sentences.\n`);
+    expect(statSync(join(w.paths.personaDir, 'voice.md')).mode & 0o777).toBe(0o644);
+    const res = w.result(id);
+    expect(res).toMatchObject({
+      status: 'applied',
+      code: 'ok',
+      changed: ['voice.md'],
+      restarted: true,
+    });
+    expect(statSync(join(w.paths.adminDir, 'results', `${id}.json`)).mode & 0o777).toBe(0o644);
+    // The version saved is the set before the change: the one to roll back to.
+    const h = w.history();
+    expect(h.versions[0]).toMatchObject({
+      id: res.historyId,
+      requestId: id,
+      action: 'persona_apply',
+    });
+    expect(
+      readFileSync(
+        join(w.paths.adminDir, 'persona-history', res.historyId ?? '', 'voice.md'),
+        'utf8',
+      ),
+    ).toBe(before);
+    expect(w.restarts()).toBe(1);
+    expect(w.audit()).toEqual([
+      expect.objectContaining({
+        event: 'request',
+        id,
+        action: 'persona_apply',
+        status: 'applied',
+        code: 'ok',
+      }),
+    ]);
+    // The audit never carries params.
+    expect(readFileSync(w.paths.auditLog, 'utf8')).not.toContain('Short sentences');
+    // Processed once: a second run does nothing.
+    expect(await w.run()).toEqual({ ok: true, value: { results: [] } });
+    expect(w.restarts()).toBe(1);
+  });
+
+  it('refuses a stale preview, an invalid persona, a wrong action or params, and leaves the files alone', async () => {
+    const w = world();
+    const before = voice(w);
+    const stale = w.insert('persona_apply', {
+      files: [{ name: 'voice.md', content: 'x' }],
+      base: { ...w.base(), 'voice.md': sha('something else') },
+    });
+    const invalid = w.insert('persona_apply', {
+      files: [{ name: 'voice.md', content: `${before}\nCall \`no_such_tool\` often.\n` }],
+      base: w.base(),
+    });
+    const unknown = w.insert('persona_delete', { files: [] });
+    const badParams = w.insert('persona_apply', {
+      files: [{ name: '../etc/passwd', content: 'x' }],
+      base: {},
+    });
+    const noop = w.insert('persona_apply', {
+      files: [{ name: 'voice.md', content: before }],
+      base: w.base(),
+    });
+    const update = w.insert('update', { tag: 'v9.9.9' });
+    const stranger = w.insert(
+      'persona_apply',
+      { files: [], base: {} },
+      { requested_by: 'someone' },
+    );
+    const old = w.insert(
+      'persona_apply',
+      { files: [{ name: 'voice.md', content: 'x' }], base: w.base() },
+      { created_at: '2026-12-13T10:00:00Z' },
+    );
+    const future = w.insert(
+      'persona_apply',
+      { files: [{ name: 'voice.md', content: 'x' }], base: w.base() },
+      { created_at: '2026-12-15T11:00:00Z' },
+    );
+    w.insert('persona_apply', {}, { id: 'not-a-uuid' });
+    expect((await w.run()).ok).toBe(true);
+    expect(voice(w)).toBe(before);
+    expect(w.result(stale)).toMatchObject({ status: 'refused', code: 'stale' });
+    const inv = w.result(invalid);
+    expect(inv).toMatchObject({ status: 'refused', code: 'invalid_persona' });
+    expect(inv.problems?.join('\n')).toContain('no_such_tool');
+    expect(w.result(unknown)).toMatchObject({ code: 'unknown_action' });
+    expect(w.result(badParams)).toMatchObject({ code: 'invalid_request' });
+    expect(w.result(noop)).toMatchObject({
+      code: 'invalid_request',
+      message: 'nothing would change',
+    });
+    expect(w.result(update)).toMatchObject({ code: 'not_supported' });
+    expect(w.result(stranger)).toMatchObject({ code: 'not_owner' });
+    expect(w.result(old)).toMatchObject({ status: 'expired', code: 'expired' });
+    expect(w.result(future)).toMatchObject({ code: 'invalid_request' });
+    // An id that cannot name a result file is only audited.
+    expect(readdirSync(join(w.paths.adminDir, 'results'))).toHaveLength(9);
+    expect(w.audit()).toContainEqual(
+      expect.objectContaining({ id: null, code: 'invalid_request' }),
+    );
+    expect(w.restarts()).toBe(0);
+    expect(existsSync(join(w.paths.adminDir, 'persona-history', 'index.json'))).toBe(false);
+  });
+
+  it('rolls back to a version exactly in one request, and saves the set it replaced', async () => {
+    const w = world();
+    const before = voice(w);
+    const apply = w.insert('persona_apply', {
+      files: [
+        { name: 'voice.md', content: `${before}\nNew line.\n` },
+        { name: 'extra.md', content: 'An extra note.\n' },
+      ],
+      base: w.base(),
+    });
+    await w.run();
+    const historyId = w.result(apply).historyId ?? '';
+    expect(existsSync(join(w.paths.personaDir, 'extra.md'))).toBe(true);
+    w.clock.advance(60_000);
+    const rollback = w.insert('persona_rollback', { historyId, base: w.base() });
+    await w.run();
+    const res = w.result(rollback);
+    expect(res).toMatchObject({ status: 'applied', changed: ['voice.md'], removed: ['extra.md'] });
+    expect(voice(w)).toBe(before);
+    expect(existsSync(join(w.paths.personaDir, 'extra.md'))).toBe(false);
+    // The rollback is a version too: it can be undone.
+    expect(w.history().versions.map((v) => v.action)).toEqual([
+      'persona_rollback',
+      'persona_apply',
+    ]);
+    const unknown = w.insert('persona_rollback', {
+      historyId: '20200101T000000Z-abcdef',
+      base: w.base(),
+    });
+    await w.run();
+    expect(w.result(unknown)).toMatchObject({ code: 'unknown_history' });
+    expect(w.restarts()).toBe(2);
+  });
+
+  it('refuses a symlinked or foreign-owned requests.db and skips while a write is in progress', async () => {
+    const foreign = world({ ownerUid: (process.getuid?.() ?? 0) + 1 });
+    foreign.insert('persona_apply', { files: [], base: {} });
+    const r1 = await foreign.run();
+    expect(r1.ok ? null : r1.error.code).toBe('unsafe_db');
+    expect(foreign.audit()).toEqual([
+      expect.objectContaining({ event: 'refused_db', code: 'unsafe_db' }),
+    ]);
+
+    const linked = world();
+    const db = join(linked.paths.dataDir, 'requests.db');
+    const real = join(linked.dir, 'elsewhere.db');
+    cpSync(db, real);
+    // The DB replaced by a link to a real database: refused, never followed.
+    rmSync(db);
+    symlinkSync(real, db);
+    const r2 = await linked.run();
+    expect(r2.ok ? null : r2.error.code).toBe('unsafe_db');
+
+    const busy = world();
+    busy.insert('persona_apply', {
+      files: [{ name: 'voice.md', content: 'x' }],
+      base: busy.base(),
+    });
+    writeFileSync(join(busy.paths.dataDir, 'requests.db-journal'), '');
+    expect(await busy.run()).toEqual({
+      ok: true,
+      value: { skipped: 'write_in_progress', results: [] },
+    });
+  });
+
+  it('skips while another run holds the lock', async () => {
+    const w = world();
+    mkdirSync(w.paths.adminDir, { recursive: true });
+    writeFileSync(join(w.paths.adminDir, '.lock'), '1');
+    expect(await w.run()).toEqual({ ok: true, value: { skipped: 'locked', results: [] } });
+  });
+});
+
+/** A fake host for updates: a release list, an installed version, and what was started. */
+function fakeUpdates(
+  over: Partial<{ installed: string; busy: boolean; startOk: boolean; fail: string }> = {},
+) {
+  const fetches: number[] = [];
+  const started: { tag: string; file: string }[] = [];
+  const list = (now: Date): Releases => ({
+    fetchedAt: now.toISOString(),
+    installed: { core: over.installed ?? '0.2.3', web: '0.1.1' },
+    releases: [
+      {
+        tag: 'v0.3.0',
+        version: '0.3.0',
+        publishedAt: '2026-12-16T09:00:00.000Z',
+        notes: '## New',
+        web: '0.2.0',
+        installable: true,
+      },
+      {
+        tag: 'v0.2.9',
+        version: '0.2.9',
+        publishedAt: '2026-12-15T20:00:00.000Z',
+        notes: '',
+        web: null,
+        installable: false,
+      },
+      {
+        tag: 'v0.2.3',
+        version: '0.2.3',
+        publishedAt: '2026-12-15T13:00:00.000Z',
+        notes: '',
+        web: null,
+        installable: true,
+      },
+    ],
+  });
+  let now = new Date('2026-12-15T10:00:00Z');
+  const updates: UpdateSystem = {
+    installed: () => ({ core: over.installed ?? '0.2.3', web: '0.1.1' }),
+    fetchReleases: () => {
+      fetches.push(1);
+      return Promise.resolve(
+        over.fail !== undefined
+          ? { ok: false as const, error: over.fail }
+          : { ok: true as const, value: list(now) },
+      );
+    },
+    running: () => over.busy === true,
+    start: (tag, file) => {
+      started.push({ tag, file });
+      return over.startOk !== false;
+    },
+  };
+  return { updates, fetches, started, setNow: (d: Date) => (now = d) };
+}
+
+describe('updates from the web', () => {
+  it('root fetches the release list itself, hourly and on a refresh request', async () => {
+    const f = fakeUpdates();
+    const w = world({ updates: f.updates });
+    await w.run();
+    expect(f.fetches).toHaveLength(1);
+    expect(readReleases(w.paths.adminDir)?.releases.map((r) => r.tag)).toEqual([
+      'v0.3.0',
+      'v0.2.9',
+      'v0.2.3',
+    ]);
+    expect(statSync(join(w.paths.adminDir, 'releases.json')).mode & 0o777).toBe(0o644);
+    await w.run();
+    expect(f.fetches).toHaveLength(1); // fresh: not fetched again
+    const id = w.insert('refresh_releases', {});
+    await w.run();
+    expect(f.fetches).toHaveLength(2);
+    expect(w.result(id)).toMatchObject({
+      status: 'applied',
+      code: 'ok',
+      message: '3 release(s) listed',
+    });
+    w.clock.advance(61 * 60_000);
+    await w.run();
+    expect(f.fetches).toHaveLength(3);
+  });
+
+  it('a failed fetch keeps the old list and says why', async () => {
+    const ok = fakeUpdates();
+    const w = world({ updates: ok.updates });
+    await w.run();
+    const bad = fakeUpdates({
+      fail: 'zsoltgombocz/yuki-core not found: if it is private, put a token …',
+    });
+    const w2 = { ...w };
+    const id = w.insert('refresh_releases', {});
+    await processAdminRequests({
+      paths: w2.paths,
+      sys: {
+        requestsOwnerUid: () => process.getuid?.(),
+        ownAsRoot: () => undefined,
+        restartDaemon: () => true,
+        updates: bad.updates,
+      },
+      clock: w.clock,
+      out: () => undefined,
+    });
+    const list = readReleases(w.paths.adminDir);
+    expect(list?.releases).toHaveLength(3);
+    expect(list?.error).toContain('not found');
+    expect(w.result(id)).toMatchObject({ status: 'failed', code: 'update_failed' });
+  });
+
+  it('an update to a newer installable tag from the list starts the installer and says running', async () => {
+    const f = fakeUpdates();
+    const w = world({ updates: f.updates });
+    const id = w.insert('update', { tag: 'v0.3.0' });
+    await w.run();
+    expect(f.started).toEqual([
+      { tag: 'v0.3.0', file: join(w.paths.adminDir, 'results', `${id}.json`) },
+    ]);
+    expect(w.result(id)).toMatchObject({
+      status: 'running',
+      code: 'ok',
+      from: '0.2.3',
+      to: 'v0.3.0',
+    });
+    // The running result marks it processed: it is not started twice.
+    await w.run();
+    expect(f.started).toHaveLength(1);
+    expect(w.restarts()).toBe(0);
+  });
+
+  it('refuses a tag not in the list, an older or equal one, one without a tarball, a malformed request, and a second update', async () => {
+    const f = fakeUpdates();
+    const w = world({ updates: f.updates });
+    const unknown = w.insert('update', { tag: 'v9.9.9' });
+    const same = w.insert('update', { tag: 'v0.2.3' });
+    const noTar = w.insert('update', { tag: 'v0.2.9' });
+    const bad = w.insert('update', { tag: 'latest' });
+    const extra = w.insert('update', { tag: 'v0.3.0', force: true });
+    const first = w.insert('update', { tag: 'v0.3.0' });
+    const second = w.insert('update', { tag: 'v0.3.0' });
+    await w.run();
+    expect(w.result(unknown)).toMatchObject({ status: 'refused', code: 'unknown_tag' });
+    expect(w.result(same)).toMatchObject({ status: 'refused', code: 'not_newer' });
+    expect(w.result(noTar)).toMatchObject({ status: 'refused', code: 'not_installable' });
+    expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.result(extra)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    // Same created_at: the order between the two is by id; exactly one runs.
+    expect([w.result(first).status, w.result(second).status].sort()).toEqual([
+      'refused',
+      'running',
+    ]);
+    expect([w.result(first).code, w.result(second).code].sort()).toEqual(['busy', 'ok']);
+    expect(f.started).toHaveLength(1);
+    const busy = fakeUpdates({ busy: true });
+    const w3 = world({ updates: busy.updates });
+    const id = w3.insert('update', { tag: 'v0.3.0' });
+    await w3.run();
+    expect(w3.result(id)).toMatchObject({ status: 'refused', code: 'busy' });
+    const cannot = fakeUpdates({ startOk: false });
+    const w4 = world({ updates: cannot.updates });
+    const id4 = w4.insert('update', { tag: 'v0.3.0' });
+    await w4.run();
+    expect(w4.result(id4)).toMatchObject({ status: 'failed', code: 'update_failed' });
+  });
+});

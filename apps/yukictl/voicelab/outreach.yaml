@@ -1,0 +1,40 @@
+# Outreach situations: code picked the kind, Yuki writes the message.
+- id: outreach-follow-up-game
+  front: dm
+  today: ['10:13 read about how speedrunners route glitches']
+  person_facts: ['Morgan plays Zelda games']
+  history:
+    - { user: 'gonna play the new zelda tonight finally' }
+    - { yuki: 'ooh have fun!! tell me if the first dungeon is any good' }
+  turn: '[proactive: no message for 14 hours]'
+  time: '11:13'
+  outreach:
+    kind: follow_up
+    thread: 'Morgan was going to play the new Zelda last night (2026-12-12).'
+  look_for: 'asks how the game went, specific to Zelda, curious and short; no unrelated topic, no lecture'
+- id: outreach-share-article
+  front: dm
+  today: ['13:13 read an article about the sea slug that steals chloroplasts and photosynthesizes']
+  person_facts: ['Morgan likes weird biology facts']
+  history: []
+  turn: '[proactive: no message for 6 hours]'
+  time: '15:13'
+  outreach:
+    kind: share
+    share:
+      item: 'A sea slug (Elysia chlorotica) keeps the chloroplasts of the algae it eats and lives on sunlight for months.'
+      why: 'he loves weird biology facts'
+  look_for: 'shares the one thing briefly, says why it made her think of him, asks what he thinks; no monologue'
+- id: outreach-after-unanswered
+  front: dm
+  today: ['14:13 read about how octopuses taste things with their arms']
+  person_facts: []
+  history:
+    - { user: 'ok starting gta now, wish me luck' }
+    - { yuki: 'good luck!! report back' }
+    - { yuki: 'sooo how was gta?? did you survive the first heist', outreach: true, at: '10:13' }
+  turn: '[proactive: no message for 16 hours]'
+  time: '16:13'
+  outreach:
+    kind: check_in
+  look_for: 'does not act as if the morning GTA question never happened: refers back lightly with no pressure ("no rush on the gta question, busy day?") or brings something new and acknowledges it in a few words; never repeats the question word for word, no guilt-trip, short'

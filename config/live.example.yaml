@@ -1,0 +1,74 @@
+# Live test on your machine: the TEST bot and real models, data under ./.data.
+# Copy to config/local.yaml (git-ignored), fill in the ids, put the secrets in .env
+# (see .env.example), then run: pnpm dev:live
+timezone: Europe/Budapest
+owner:
+  person_id: 'discord:1000000000000000001'
+  display_name: Morgan
+log:
+  level: info
+discord:
+  enabled: true
+  token_env: DISCORD_BOT_TOKEN
+  # Discord user ids allowed to DM Yuki (the owner always is).
+  allowed_users: ['1000000000000000001']
+  # Start with a PRIVATE test channel; public channels need the output guard (always on).
+  channels: []
+  #  - { id: '000000000000000000', visibility: private, audience: ['discord:1000000000000000001'], require_mention: false }
+  log_channel_id: '1000000000000000020'
+llm:
+  provider: openrouter
+  api_key_env: OPENROUTER_API_KEY
+  base_url: https://openrouter.ai/api/v1
+  # Check current model ids on openrouter.ai/models.
+  roles:
+    chat: { model: google/gemma-4-31b-it, fallback: [anthropic/claude-haiku-5.5] }
+    background: { model: anthropic/claude-haiku-5.5 }
+    utility: { model: anthropic/claude-haiku-5.5 }
+    vision: { model: anthropic/claude-haiku-5.5 }
+  capabilities:
+    google/gemma-4-31b-it:
+      images: true
+      max_context_tokens: 262144
+      max_output_tokens: 16384
+      sampling: { temperature: 0.8 }
+      mood_mode: post_classify
+      provider:
+        { order: [parasail, deepinfra, makora], allow_fallbacks: false, quantizations: [fp8, bf16] }
+    anthropic/claude-haiku-5.5:
+      { images: true, max_context_tokens: 200000, max_output_tokens: 16000 }
+  reasoning: { chat: none, background: low, utility: none, vision: none }
+  budget:
+    daily_usd: 1.0
+    on_exceeded: stop
+orchestrator: {}
+context:
+  budgets_tokens:
+    chat: { now: 600, person: 1500, today: 1500, recall: 2500, history_min: 4000, total: 40000 }
+    background:
+      { now: 600, person: 1500, today: 1500, recall: 2500, history_min: 4000, total: 64000 }
+  run_ceiling_tokens: { chat: 48000, background: 96000 }
+slowloop:
+  heartbeat:
+    cron: '13 8-21 * * *'
+    roam_probability: 0.45
+    roam_min_gap_hours: 2.5
+    inner_probability: 0.55
+    initiative_min_hours: 2
+  nightly: { cron: '30 3 * * *' }
+  weekly: { cron: '50 23 * * 0' }
+  backup: { cron: '17 4 * * *', targets: [] } # local DB backup only; restic targets in production
+perception:
+  max_image_bytes: 8000000
+  allowed_mime: [image/png, image/jpeg, image/webp, image/gif]
+  max_images_per_turn: 4
+  retention_days: 90
+tools:
+  web_search: { provider: none, api_key_env: WEB_SEARCH_API_KEY }
+  web_fetch: { max_bytes: 2000000, timeout_ms: 15000, max_tokens_returned: 6000 }
+  shell: { socket: ../.data/shd.sock, timeout_ms: 120000, max_output_bytes: 200000 }
+paths:
+  data_dir: ../.data
+  workspace_dir: ../.data/workspace
+  persona_dir: ../persona
+activity_log: {}

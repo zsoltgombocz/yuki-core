@@ -1,0 +1,10 @@
+# Starts yuki-admin.service when yuki-web records an admin request.
+[Unit]
+Description=Watch the web platform's admin request kick file
+
+[Path]
+PathModified=/var/lib/yuki-web/requests.kick
+Unit=yuki-admin.service
+
+[Install]
+WantedBy=multi-user.target

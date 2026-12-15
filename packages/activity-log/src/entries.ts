@@ -1,0 +1,164 @@
+import type { ActivityLogCategory, ActivityLogEntry } from '@yuki/memory';
+
+/** A daemon notice: a type and loose fields. */
+export type NoticeLike = { type: string } & Record<string, unknown>;
+
+const CATEGORY: Record<string, ActivityLogCategory> = {
+  reply_sent: 'result',
+  reminder_fired: 'result',
+  reminder_created: 'result',
+  reminder_cancelled: 'result',
+  proactive_decision: 'decision',
+  initiative_marked: 'heartbeat',
+  mode_changed: 'decision',
+  lane_closed: 'decision',
+  owner_command: 'decision',
+  expired: 'decision',
+  forgotten: 'memory',
+  notes_write: 'memory',
+  proposal: 'memory',
+  heartbeat: 'heartbeat',
+  job_run: 'heartbeat',
+  nightly: 'nightly',
+  backup: 'backup',
+  user_tool_created: 'user_tools',
+  user_tool_updated: 'user_tools',
+  user_tool_removed: 'user_tools',
+  user_tool_rejected: 'user_tools',
+  shell_modified: 'tools',
+  outreach_decision: 'decision',
+  weekly: 'memory',
+  merge_proposed: 'memory',
+  backup_local: 'backup',
+  backup_check: 'backup',
+  restore_test: 'backup',
+  delivery_recovered: 'result',
+  delivery_queued: 'decision',
+  ignored_not_allowed: 'decision',
+  dm_not_allowed: 'decision',
+  enrichment_dropped: 'decision',
+  admin_request: 'result',
+  // Everything else (fallback, budget_*, reply_held, output_held, delivery_failed,
+  // send_failed, run_failed, turn_failed, reminder_failed, promise_unrecorded,
+  // context_reduced, reasoning_forced, …) is an alert.
+};
+
+const EMOJI: Record<ActivityLogCategory, string> = {
+  heartbeat: '💓',
+  result: '📝',
+  decision: '🧭',
+  memory: '🧠',
+  tools: '🔧',
+  user_tools: '🛠',
+  cost: '💸',
+  alert: '⚠️',
+  nightly: '🌙',
+  backup: '📦',
+};
+
+/** Values safe for the activity log: short codes, numbers, booleans. Free text never goes in. */
+const CODE = /^[a-z0-9][a-z0-9_.:/-]{0,59}$/i;
+const SAFE_KEYS = [
+  'reason',
+  'code',
+  'level',
+  'decision',
+  'origin',
+  'model',
+  'from',
+  'to',
+  'role',
+  'kind',
+  'mode',
+  'status',
+  'attempts',
+  'count',
+  'chars',
+  'similarity',
+  'effort',
+  'fromTokens',
+  'limitTokens',
+  'rule',
+  'outcome',
+  'initiative',
+  'hint',
+  'hour',
+  'person',
+  'eventId',
+  'job',
+  'tool',
+  'closed',
+  'summarized',
+  'failed',
+  'pruned',
+  'lines',
+  'delta',
+  'compartments',
+  'episodes',
+  'merged',
+  'archived',
+  'rolled',
+  'target',
+  'snapshot',
+  'proposed',
+  'proposal',
+  'facts',
+  'factsFailed',
+  'quiet',
+  'reflection',
+  'self',
+  'threads',
+  'pooled',
+  'action',
+  'request',
+];
+// A key listed twice would print twice: keep SAFE_KEYS unique (checked by a test).
+
+/** Deep link of a run in the viewer, when a base URL is configured. */
+export function viewerRunLink(base: string | undefined, runId: string | undefined): string | null {
+  if (base === undefined || runId === undefined || runId === '') return null;
+  return `${base.replace(/\/+$/, '')}/runs/${encodeURIComponent(runId)}`;
+}
+
+/**
+ * An activity log line for a notice. Built from the type, the lane name, the run id
+ * and code-like fields only, so private content cannot reach it.
+ */
+export function activityLogEntryOf(
+  n: NoticeLike,
+  opts: { laneLabel?: (lane: string) => string; viewerBaseUrl?: string },
+): Omit<ActivityLogEntry, 'id' | 'time'> {
+  const category = CATEGORY[n.type] ?? 'alert';
+  const lane =
+    typeof n.lane === 'string' ? n.lane : typeof n.channel === 'string' ? n.channel : null;
+  const runId = typeof n.runId === 'string' && n.runId !== '' ? n.runId : null;
+  const parts: string[] = [`${EMOJI[category]} ${n.type.replace(/_/g, ' ')}`];
+  if (lane !== null) parts.push(opts.laneLabel ? opts.laneLabel(lane) : lane);
+  for (const k of SAFE_KEYS) {
+    const v = n[k];
+    if (typeof v === 'number' || typeof v === 'boolean') parts.push(`${k} ${String(v)}`);
+    else if (typeof v === 'string' && CODE.test(v)) parts.push(`${k} ${v}`);
+  }
+  // Lists of ids (memory ids of a consolidation): codes only, capped.
+  if (Array.isArray(n.ids)) {
+    const ids = n.ids.filter((x): x is string => typeof x === 'string' && CODE.test(x));
+    if (ids.length > 0)
+      parts.push(
+        `ids ${ids.slice(0, 40).join(',')}${ids.length > 40 ? ` (+${String(ids.length - 40)})` : ''}`,
+      );
+  }
+  // An error keeps only its leading code (`all_models_failed: …` → `all_models_failed`).
+  if (typeof n.error === 'string') {
+    const code = /^([a-z][a-z0-9_]{2,40})\b/.exec(n.error)?.[1];
+    if (code !== undefined) parts.push(`error ${code}`);
+  }
+  if (runId !== null) parts.push(`run ${runId}`);
+  return {
+    category,
+    type: n.type,
+    lane,
+    runId,
+    text: parts.join(' · '),
+    link: viewerRunLink(opts.viewerBaseUrl, runId ?? undefined),
+  };
+}

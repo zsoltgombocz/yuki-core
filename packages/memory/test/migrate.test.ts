@@ -1,0 +1,111 @@
+import { appendFileSync, copyFileSync, cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createFakeClock, unwrap } from '@yuki/kernel';
+import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULT_MIGRATIONS_DIR, migrate, openDatabase } from '../src/index.js';
+
+const clock = createFakeClock();
+const dirs: string[] = [];
+const tempDir = (): string => {
+  const d = mkdtempSync(join(tmpdir(), 'yuki-mem-'));
+  dirs.push(d);
+  return d;
+};
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+describe('migrations', () => {
+  it('run from empty, create every table, and are idempotent', () => {
+    const db = openDatabase(':memory:');
+    const first = unwrap(migrate(db, { clock }));
+    expect(first).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(unwrap(migrate(db, { clock }))).toEqual([]);
+    const tables = db
+      .prepare<[], { name: string }>(
+        "SELECT name FROM sqlite_master WHERE type IN ('table') ORDER BY name",
+      )
+      .all()
+      .map((r) => r.name);
+    for (const t of [
+      'persons',
+      'person_ids',
+      'events',
+      'sessions',
+      'messages',
+      'memories',
+      'memory_revisions',
+      'memories_fts',
+      'runs',
+      'llm_calls',
+      'tool_calls',
+      'feedback',
+      'jobs',
+      'attachments',
+      'reminders',
+      'activity_log_outbox',
+      'activity_log_delivery',
+      'run_attachments',
+      'merge_proposals',
+      'proposals',
+    ]) {
+      expect(tables).toContain(t);
+    }
+  });
+
+  it('0012 renames the activity log tables to activity_log_* and keeps their data and cursor', () => {
+    const dir = tempDir();
+    const all = readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => f.endsWith('.sql'));
+    for (const f of all.filter((f) => f < '0012'))
+      copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(dir, f));
+    const db = openDatabase(':memory:');
+    unwrap(migrate(db, { clock, dir }));
+    db.prepare(
+      "INSERT INTO naplo_entries (ts, ts_ms, category, type, text) VALUES ('2026-12-13T10:00:00Z', 1, 'memory', 'proposal', 'kept')",
+    ).run();
+    db.prepare(
+      "INSERT INTO naplo_delivery (target, last_id) VALUES ('naplo', 1), ('alerts', 0)",
+    ).run();
+    for (const f of all.filter((f) => f >= '0012'))
+      copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(dir, f));
+    unwrap(migrate(db, { clock, dir }));
+    expect(db.prepare<[], { text: string }>('SELECT text FROM activity_log_entries').all()).toEqual(
+      [{ text: 'kept' }],
+    );
+    expect(
+      db
+        .prepare<[], { target: string; last_id: number }>(
+          'SELECT target, last_id FROM activity_log_delivery ORDER BY target',
+        )
+        .all(),
+    ).toEqual([
+      { target: 'activity_log', last_id: 1 },
+      { target: 'alerts', last_id: 0 },
+    ]);
+    const names = db
+      .prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE name LIKE 'naplo%'")
+      .all();
+    expect(names).toEqual([]);
+  });
+
+  it('turn on WAL and foreign keys', () => {
+    const db = openDatabase(join(tempDir(), 'yuki.db'));
+    unwrap(migrate(db, { clock }));
+    expect(db.pragma('journal_mode', { simple: true })).toBe('wal');
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+    expect(() =>
+      db.prepare("INSERT INTO person_ids (platform_id, person_id) VALUES ('x:1', 'nobody')").run(),
+    ).toThrow(/FOREIGN KEY/);
+  });
+
+  it('refuse a shipped migration that was edited', () => {
+    const dir = tempDir();
+    cpSync(DEFAULT_MIGRATIONS_DIR, dir, { recursive: true });
+    const db = openDatabase(':memory:');
+    unwrap(migrate(db, { clock, dir }));
+    appendFileSync(join(dir, '0001_initial.sql'), '\n-- sneaky edit\n');
+    const r = migrate(db, { clock, dir });
+    expect(r.ok ? '' : r.error.code).toBe('migration_changed');
+  });
+});

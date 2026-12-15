@@ -1,0 +1,482 @@
+import type { Agent } from '@yuki/agent';
+import type { ContextBuilder } from '@yuki/context';
+import type { EventBus, EventFactory, Visibility } from '@yuki/events';
+import {
+  redactSecrets,
+  toError,
+  zonedParts,
+  type Clock,
+  type Config,
+  type Logger,
+  type PersonId,
+} from '@yuki/kernel';
+import { inQuietHours, parseQuietHours } from '@yuki/orchestrator';
+import {
+  createTaint,
+  effectiveOutreach,
+  privateTo,
+  PUBLIC,
+  type Audience,
+  type JobRepository,
+  type MergeProposalRepository,
+  type SharePoolRepository,
+  type MemoryRepository,
+  type MessageRepository,
+  type ActivityLogRepository,
+  type PersonRepository,
+  type SegmentRepository,
+  type SessionRepository,
+} from '@yuki/memory';
+import {
+  createHeartbeat,
+  createInitiative,
+  createNightly,
+  createScheduler,
+  createWeekly,
+  type BackgroundRun,
+  type Compartment,
+  type OpenPromise,
+  type ScheduledJob,
+  type Scheduler,
+  type SessionMaterial,
+} from '@yuki/slowloop';
+
+/** Dependencies of {@link createSlowLoop}. */
+export type SlowLoopDeps = {
+  config: Config;
+  builder: ContextBuilder;
+  agent: Agent;
+  memories: MemoryRepository;
+  persons: PersonRepository;
+  messages: MessageRepository;
+  sessions: SessionRepository;
+  segments: SegmentRepository;
+  jobs: JobRepository;
+  /** The per-person share pool. */
+  sharePool: Pick<SharePoolRepository, 'nextFor' | 'markUsed' | 'purgeExpired'>;
+  proposals: Pick<MergeProposalRepository, 'propose'>;
+  activityLog: Pick<ActivityLogRepository, 'append'>;
+  bus: Pick<EventBus, 'publish'>;
+  events: EventFactory;
+  mode: () => Config['orchestrator']['default_mode'];
+  laneLabel: (lane: string) => string;
+  nameOf: (id: PersonId | null) => string;
+  dmLaneFor: (person: PersonId) => string | undefined;
+  /** Extra jobs (the backup). */
+  extraJobs?: ScheduledJob[];
+  clock: Clock;
+  logger: Logger;
+  notify: (n: { type: string } & Record<string, unknown>) => void;
+  random?: () => number;
+};
+
+/** Days without DM activity after which a person's private compartment is skipped at night. */
+const COMPARTMENT_ACTIVE_DAYS = 2;
+
+const sameLabel = (a: Visibility, b: Visibility): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The slow loop of the daemon: background runs (context builder +
+ * agent, `slow` run kind), the heartbeat with code-submitted initiative, the
+ * nightly reflection per compartment, the weekly consolidation, and the cron
+ * scheduler with the missed-run policy. `!pause slow` pauses the scheduler.
+ */
+export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
+  pause(): void;
+  resume(): void;
+  paused(): boolean;
+} {
+  const { config, clock } = deps;
+  const tz = config.timezone;
+  const log = deps.logger;
+
+  const run: BackgroundRun = async (input) => {
+    const taint = createTaint(input.audience);
+    const lane = `internal:${input.job}`;
+    const built = deps.builder.build({
+      audience: input.audience,
+      taint,
+      lane,
+      front: 'internal',
+      mode: deps.mode(),
+      foreground: false,
+      budgetRole: 'background',
+      turn: {
+        kind: 'job',
+        job: input.job,
+        instruction: input.instruction,
+        ...(input.person ? { person: input.person } : {}),
+      },
+    });
+    if (!built.ok) throw new Error(`slow loop: context for ${input.job}: ${built.error.message}`);
+    const recordAs =
+      input.job === 'heartbeat'
+        ? 'heartbeat'
+        : input.job.startsWith('nightly')
+          ? 'nightly'
+          : 'heartbeat';
+    const r = await deps.agent.run({
+      kind: 'slow',
+      role: input.role ?? 'background',
+      origin: 'slow_loop',
+      purpose: input.job,
+      recordAs,
+      messages: built.value.messages,
+      context: {
+        audience: input.audience,
+        taint,
+        lane,
+        ...(input.person ? { subject: input.person } : {}),
+      },
+      ...(input.noTools === true ? { noTools: true } : {}),
+      ...(input.excludeTools ? { excludeTools: input.excludeTools } : {}),
+    });
+    const t = taint.current();
+    return {
+      runId: r.runId,
+      outcome: r.outcome,
+      ...(r.reply ? { reply: r.reply.text } : {}),
+      toolCalls: r.toolCalls,
+      taint: t.ok ? t.value : input.audience,
+    };
+  };
+
+  const hoursSince = (iso: string | undefined): number =>
+    iso === undefined ? Number.POSITIVE_INFINITY : (clock.nowMs() - Date.parse(iso)) / 3_600_000;
+
+  const people = (): {
+    id: PersonId;
+    name: string;
+    hoursSinceLastMessage: number;
+    lastHeardAt?: string;
+  }[] =>
+    deps.persons
+      .list()
+      // Unset means the default (enabled for the owner); reduced people are offered too, the orchestrator caps them.
+      .filter((p) => effectiveOutreach(p.settings, p.id, config.owner.person_id) !== 'disabled')
+      .map((p) => {
+        const lane = deps.dmLaneFor(p.id);
+        const heard = lane ? deps.messages.activitySummary(lane).lastUserAt : undefined;
+        return {
+          id: p.id,
+          name: p.displayName,
+          hoursSinceLastMessage: hoursSince(lane ? deps.messages.lastActivity(lane) : undefined),
+          ...(heard !== undefined ? { lastHeardAt: heard } : {}),
+        };
+      });
+
+  const openPromises = (): OpenPromise[] => {
+    const out: (OpenPromise & { at: string })[] = [];
+    for (const m of deps.memories.list(PUBLIC, { kinds: ['promise'], statuses: ['open'] }))
+      out.push({ id: m.id, content: m.content, person: null, at: m.createdAt });
+    for (const p of deps.persons.list()) {
+      const audience = privateTo(p.id);
+      for (const m of deps.memories.list(audience, { kinds: ['promise'], statuses: ['open'] })) {
+        if (!sameLabel(m.visibility, audience)) continue;
+        out.push({
+          id: m.id,
+          content: m.content,
+          person: { id: p.id, name: p.displayName },
+          at: m.createdAt,
+        });
+      }
+    }
+    return out.sort((a, b) => a.at.localeCompare(b.at));
+  };
+
+  const compartments = (): Compartment[] => {
+    const out: Compartment[] = [{ audience: PUBLIC }];
+    for (const p of deps.persons.list()) {
+      const lane = deps.dmLaneFor(p.id);
+      const active =
+        hoursSince(lane ? deps.messages.lastActivity(lane) : undefined) <=
+        COMPARTMENT_ACTIVE_DAYS * 24;
+      if (p.id === config.owner.person_id || active)
+        out.push({ audience: privateTo(p.id), person: { id: p.id, name: p.displayName } });
+    }
+    return out;
+  };
+
+  const today = (): string => {
+    const p = zonedParts(clock.now(), tz);
+    return `${String(p.year)}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+  };
+
+  const sessionsToClose = (): SessionMaterial[] => {
+    const out: SessionMaterial[] = [];
+    const day = today();
+    for (const s of deps.sessions.listOpen()) {
+      if (s.day >= day) continue;
+      deps.segments.close(s.id, {
+        minToSummarize: config.context.segments.min_messages_to_summarize,
+      });
+      const segs = deps.segments.ofSession(s.id);
+      const labels = segs.map((g) => g.visibility).filter((v): v is Visibility => v !== null);
+      const first = labels[0];
+      if (!first || labels.some((v) => !sameLabel(v, first))) {
+        out.push({
+          sessionId: s.id,
+          channelLabel: deps.laneLabel(s.channel),
+          visibility: PUBLIC,
+          parts: [],
+        });
+        continue;
+      }
+      const summaries = deps.segments.summaries(
+        segs.map((g) => g.id),
+        first,
+      );
+      const parts: SessionMaterial['parts'] = [];
+      for (const g of segs) {
+        const sum = summaries.get(g.id);
+        if (sum) parts.push({ kind: 'summary', text: sum.content });
+        else {
+          const msgs = deps.segments.messagesOf(g.id, first);
+          if (msgs.length > 0)
+            parts.push({
+              kind: 'verbatim',
+              text: msgs
+                .map((m) => `${m.role === 'yuki' ? 'Yuki' : deps.nameOf(m.personId)}: ${m.text}`)
+                .join('\n'),
+            });
+        }
+      }
+      out.push({
+        sessionId: s.id,
+        channelLabel: `${deps.laneLabel(s.channel)} ${s.day}`,
+        visibility: first,
+        parts,
+      });
+    }
+    return out;
+  };
+
+  const quietHours = parseQuietHours(config.orchestrator.quiet_hours);
+  const initiative = createInitiative({
+    bus: deps.bus,
+    events: deps.events,
+    logger: log,
+    notify: deps.notify,
+  });
+
+  const heartbeat = createHeartbeat({
+    config: { timezone: tz, heartbeat: config.slowloop.heartbeat },
+    jobs: deps.jobs,
+    people,
+    openPromises,
+    initiative,
+    // Threads as the person may see them, still valid, newest first.
+    openThreads: (person) =>
+      deps.memories
+        .list(privateTo(person), {
+          kinds: ['thread'],
+          personId: person,
+          statuses: ['open'],
+          validAt: clock.now().toISOString(),
+          order: 'desc',
+          limit: 20,
+        })
+        .map((m) => ({ id: m.id, text: m.content })),
+    sharePool: {
+      next: (person) => {
+        const i = deps.sharePool.nextFor(person);
+        return i
+          ? { id: i.id, item: i.item, why: i.why, ...(i.url !== null ? { url: i.url } : {}) }
+          : undefined;
+      },
+      markUsed: (id) => {
+        deps.sharePool.markUsed(id);
+      },
+    },
+    outreach: config.slowloop.outreach,
+    proactive: {
+      inQuietHours: () => inQuietHours(quietHours, clock.now(), tz),
+      conversationActiveMinutes: config.orchestrator.conversation_active_minutes,
+      minGapMinutes: config.orchestrator.proactive_min_gap_minutes,
+    },
+    run,
+    writeToday: (text, audience: Audience) => {
+      const w = deps.memories.write({ kind: 'today', content: text }, createTaint(audience));
+      if (!w.ok) log.warn({ code: w.error.code }, 'heartbeat today line not stored');
+    },
+    notify: deps.notify,
+    clock,
+    random: deps.random ?? Math.random,
+    logger: log,
+  });
+
+  const nightly = createNightly({
+    compartments,
+    sessionsToClose,
+    writeEpisode: (s, content) => {
+      const w = deps.memories.write(
+        { kind: 'episode', content, title: s.channelLabel },
+        createTaint(s.visibility),
+      );
+      if (!w.ok) return undefined;
+      deps.sessions.close(s.sessionId, w.value.id);
+      return w.value.id;
+    },
+    closeSession: (id) => {
+      deps.sessions.close(id);
+    },
+    run,
+    // The last 24 hours as recorded (never the model's idea of a day), per compartment.
+    dayMaterial: (c) => {
+      const since = new Date(clock.nowMs() - 24 * 3_600_000).toISOString();
+      const statuses: ('open' | 'done')[] = ['open', 'done'];
+      const one = (t: string, max: number): string => t.replace(/\s+/g, ' ').slice(0, max);
+      // A private compartment reflects only its own private items; public ones belong to the public run.
+      const mine = (v: Visibility): boolean => c.person === undefined || v.kind === 'private';
+      // The people first: the day's conversations, one entry each.
+      const groups = new Map<string, { segments: string[]; episodes: string[] }>();
+      for (const m of deps.memories.list(c.audience, {
+        kinds: ['segment', 'episode'],
+        statuses,
+        createdSince: since,
+        order: 'asc',
+        limit: 80,
+      })) {
+        if (!mine(m.visibility)) continue;
+        const title = m.title ?? 'a conversation';
+        const span = m.kind === 'segment' ? /\s(\d{2}:\d{2}-\d{2}:\d{2})$/.exec(title) : null;
+        const conversation = span ? title.slice(0, span.index) : title;
+        const g = groups.get(conversation) ?? { segments: [], episodes: [] };
+        if (m.kind === 'segment')
+          g.segments.push(`${span?.[1] ?? ''} ${one(m.content, 400)}`.trim());
+        else g.episodes.push(one(m.content, 600));
+        groups.set(conversation, g);
+      }
+      const people = [...groups].map(([conversation, g]) => ({
+        conversation,
+        // Segments are the day as it went; an episode only when no segment is left of it.
+        lines: g.segments.length > 0 ? g.segments : g.episodes,
+      }));
+      const own = deps.memories
+        .list(c.audience, {
+          kinds: ['today', 'journal', 'self'],
+          statuses,
+          createdSince: since,
+          order: 'desc',
+          limit: 40,
+        })
+        .filter((m) => mine(m.visibility))
+        .reverse()
+        .map((m) => `${m.kind}: ${one(m.content, 300)}`);
+      // Open promises of exactly this compartment, with ids for promise_done.
+      const promises = deps.memories
+        .list(c.audience, { kinds: ['promise'], statuses: ['open'], order: 'asc', limit: 20 })
+        .filter((m) => sameLabel(m.visibility, c.audience))
+        .map((m) => ({ id: m.id, content: one(m.content, 200) }));
+      if (c.person !== undefined) return { people, own, promises };
+      // The public run learns that private conversations happened: counts only, no names.
+      let conversations = 0;
+      let withPeople = 0;
+      for (const p of deps.persons.list()) {
+        const audience = privateTo(p.id);
+        const titles = new Set<string>();
+        for (const m of deps.memories.list(audience, {
+          kinds: ['segment', 'episode'],
+          statuses,
+          createdSince: since,
+          limit: 80,
+        })) {
+          if (!sameLabel(m.visibility, audience)) continue;
+          const title = m.title ?? m.id;
+          titles.add(
+            m.kind === 'segment' ? title.replace(/\s\d{2}:\d{2}-\d{2}:\d{2}$/, '') : title,
+          );
+        }
+        if (titles.size > 0) {
+          conversations += titles.size;
+          withPeople++;
+        }
+      }
+      return {
+        people,
+        own,
+        promises,
+        ...(conversations > 0 ? { elsewhere: { conversations, people: withPeople } } : {}),
+      };
+    },
+    postReflection: (text, runId) => {
+      // Public taint only (checked by the job); content goes to the activity log as written.
+      try {
+        deps.activityLog.append({
+          category: 'nightly',
+          type: 'nightly_reflection',
+          lane: null,
+          runId,
+          text: `🌙 ${redactSecrets(text).slice(0, 1500)}`,
+          link: null,
+        });
+      } catch (e) {
+        log.warn({ err: toError(e) }, 'nightly reflection not stored');
+      }
+    },
+    notify: deps.notify,
+    logger: log,
+  });
+
+  const weekly = createWeekly({
+    memories: deps.memories,
+    mergeMode: config.slowloop.weekly.merge_mode,
+    proposals: deps.proposals,
+    compartments,
+    clock,
+    logger: log,
+    notify: deps.notify,
+  });
+
+  const scheduler = createScheduler({
+    jobs: [
+      {
+        name: 'heartbeat',
+        cron: config.slowloop.heartbeat.cron,
+        missed: 'skip',
+        run: heartbeat.run,
+      },
+      {
+        name: 'nightly',
+        cron: config.slowloop.nightly.cron,
+        missed: 'catch_up_12h',
+        run: async () => {
+          // Expired share pool items go at night.
+          const purged = deps.sharePool.purgeExpired();
+          if (purged > 0) log.info({ purged }, 'expired share pool items removed');
+          return nightly.run();
+        },
+      },
+      {
+        name: 'weekly',
+        cron: config.slowloop.weekly.cron,
+        missed: 'catch_up_12h',
+        run: weekly.run,
+      },
+      ...(deps.extraJobs ?? []),
+    ],
+    repo: deps.jobs,
+    clock,
+    timezone: tz,
+    logger: log,
+    notify: deps.notify,
+  });
+  let isPaused = false;
+  return {
+    ...scheduler,
+    pause() {
+      isPaused = true;
+      scheduler.setPaused(true);
+    },
+    resume() {
+      isPaused = false;
+      scheduler.setPaused(false);
+    },
+    paused: () => isPaused,
+    setPaused(p) {
+      isPaused = p;
+      scheduler.setPaused(p);
+    },
+  };
+}

@@ -1,0 +1,631 @@
+import { isIP } from 'node:net';
+import { Cron } from 'croner';
+import { z } from 'zod';
+import { isValidTimeZone, parseHhMm } from '../time.js';
+
+/** Model roles. */
+export const MODEL_ROLES = ['chat', 'background', 'utility', 'vision'] as const;
+/** A model role. */
+export type ModelRole = (typeof MODEL_ROLES)[number];
+
+/** Attention modes. */
+export const MODES = ['private', 'stream', 'quiet'] as const;
+/** An attention mode. */
+export type Mode = (typeof MODES)[number];
+
+/** Reasoning effort per role. */
+export const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'] as const;
+/** A reasoning effort level. */
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+/** Memory kinds that recall can return, with default weights. */
+export const DEFAULT_KIND_WEIGHTS = {
+  episode: 1.0,
+  note: 1.0,
+  journal: 1.0,
+  person_fact: 1.5,
+  thread: 1.2,
+  lesson: 1.5,
+  segment: 1.2,
+  message: 0.8,
+} as const;
+
+/** True for a valid 5-field cron expression. */
+export function isValidCron(expr: string): boolean {
+  if (expr.trim().split(/\s+/).length !== 5) return false;
+  try {
+    new Cron(expr, { paused: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const envName = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9_]*$/, 'must be an environment variable name (UPPER_SNAKE_CASE)');
+/**
+ * Addresses the API and the web platform may bind to: one IP address of the
+ * host, never a wildcard or a host name. How the host is
+ * reached (VPN, reverse proxy, SSH tunnel) is the operator's choice.
+ */
+export function isAllowedApiHost(host: string): boolean {
+  if (isIP(host) === 0) return false;
+  return host !== '0.0.0.0' && !/^[0:]+$/.test(host) && host !== '::';
+}
+
+/** True for a loopback address (doctor warns about any other bind). */
+export function isLoopbackHost(host: string): boolean {
+  return host.startsWith('127.') || host === '::1';
+}
+
+const cron = z.string().refine(isValidCron, 'invalid 5-field cron expression');
+const hhmm = z.string().refine((s) => parseHhMm(s) !== undefined, 'must be HH:MM (00:00–23:59)');
+const snowflake = z.string().regex(/^\d{5,25}$/, 'must be a Discord id (digits)');
+const personId = z.string().regex(/^[a-z]+:[^\s:]+$/, 'must be "<platform>:<id>"');
+const modelId = z.string().min(1);
+const ratio = z.number().min(0).max(1);
+const ttl = z.number().int().positive().nullable();
+
+/**
+ * One model role: its model, fallback chain and sampling.
+ * Sampling values are sent to every model of the chain; a provider that does
+ * not support a parameter ignores it (OpenRouter drops unsupported ones).
+ */
+const roleConfig = (defaultTemperature: number) =>
+  z.strictObject({
+    model: modelId,
+    fallback: z.array(modelId).default([]),
+    temperature: z.number().min(0).max(2).default(defaultTemperature),
+    /** `null` or absent: not sent. Some models (recent Claude) reject top_p together with temperature. */
+    top_p: z.number().gt(0).max(1).nullable().default(null),
+    presence_penalty: z.number().min(-2).max(2).nullable().default(null),
+    frequency_penalty: z.number().min(-2).max(2).nullable().default(null),
+    /** Absent or `null`: not sent (OpenRouter passes it to providers that support it). */
+    min_p: z.number().min(0).max(1).nullable().optional(),
+    repetition_penalty: z.number().gt(0).max(2).nullable().optional(),
+  });
+
+/** How a model's reply gets its mood. */
+export const MOOD_MODES = ['inline', 'post_classify'] as const;
+/** A mood mode. */
+export type MoodMode = (typeof MOOD_MODES)[number];
+
+/** OpenRouter quantization levels (provider routing). */
+export const QUANTIZATIONS = [
+  'int4',
+  'int8',
+  'fp4',
+  'fp6',
+  'fp8',
+  'fp16',
+  'bf16',
+  'fp32',
+  'unknown',
+] as const;
+
+/**
+ * Per-model sampling overrides: they win over the role's values;
+ * a value set on the request itself wins over both.
+ */
+export const modelSamplingSchema = z.strictObject({
+  temperature: z.number().min(0).max(2).optional(),
+  top_p: z.number().gt(0).max(1).optional(),
+  min_p: z.number().min(0).max(1).optional(),
+  repetition_penalty: z.number().gt(0).max(2).optional(),
+});
+
+/** OpenRouter provider routing of one model. */
+export const providerRoutingSchema = z.strictObject({
+  /** Providers to try, in order (OpenRouter slugs, e.g. `deepinfra`). */
+  order: z.array(z.string().min(1)).min(1).optional(),
+  /** `false`: only the providers in `order`; the call fails rather than going elsewhere. */
+  allow_fallbacks: z.boolean().default(true),
+  /** Only endpoints serving one of these quantizations. */
+  quantizations: z.array(z.enum(QUANTIZATIONS)).min(1).optional(),
+  /**
+   * Only endpoints that support every parameter sent. Unset: on whenever the
+   * request carries tools, so an endpoint without function calling never
+   * silently drops them. Applies only to models with a `provider` entry.
+   */
+  require_parameters: z.boolean().optional(),
+});
+/** Provider routing of one model. */
+export type ProviderRouting = z.infer<typeof providerRoutingSchema>;
+
+const price = z.strictObject({
+  input_per_mtok: z.number().nonnegative(),
+  output_per_mtok: z.number().nonnegative(),
+  cached_input_per_mtok: z.number().nonnegative().optional(),
+});
+
+/** Per-layer token budgets of one role. */
+function layerBudgets(total: number) {
+  return z
+    .strictObject({
+      now: z.number().int().positive().default(600),
+      person: z.number().int().positive().default(1500),
+      today: z.number().int().positive().default(1500),
+      recall: z.number().int().positive().default(2500),
+      history_min: z.number().int().positive().default(4000),
+      total: z.number().int().positive().default(total),
+    })
+    .refine((b) => b.now + b.person + b.today + b.recall + b.history_min <= b.total, {
+      error: 'now + person + today + recall + history_min must not exceed total',
+    });
+}
+
+const channelConfig = z
+  .strictObject({
+    id: snowflake,
+    /** Shown in Today and Recall lines, e.g. `general` → `discord #general`. */
+    name: z.string().min(1).max(60).optional(),
+    visibility: z.enum(['public', 'private']).default('public'),
+    audience: z.array(personId).optional(),
+    require_mention: z.boolean().default(true),
+  })
+  .refine((c) => c.visibility === 'public' || (c.audience?.length ?? 0) > 0, {
+    error: 'private channels need a non-empty audience',
+    path: ['audience'],
+  });
+
+/** The configuration schema. Unknown keys are rejected everywhere. */
+export const configSchema = z
+  .strictObject({
+    timezone: z.string().refine(isValidTimeZone, 'unknown IANA time zone'),
+    owner: z.strictObject({
+      person_id: personId,
+      display_name: z.string().min(1),
+    }),
+    log: z
+      .strictObject({
+        level: z
+          .enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'])
+          .default('info'),
+      })
+      .prefault({}),
+
+    discord: z.strictObject({
+      enabled: z.boolean().default(true),
+      token_env: envName,
+      allowed_users: z.array(snowflake).default([]),
+      channels: z.array(channelConfig).default([]),
+      log_channel_id: snowflake,
+      alerts_channel_id: snowflake.optional(),
+    }),
+
+    llm: z
+      .strictObject({
+        provider: z.enum(['openrouter', 'fake']),
+        api_key_env: envName,
+        base_url: z.url(),
+        request_timeout_ms: z.number().int().positive().default(60_000),
+        roles: z.strictObject({
+          chat: roleConfig(0.95),
+          background: roleConfig(0.7),
+          utility: roleConfig(0.2),
+          vision: roleConfig(0.2),
+        }),
+        capabilities: z
+          .record(
+            modelId,
+            z.strictObject({
+              /** The model accepts image input. */
+              images: z.boolean().default(false),
+              /** Context window in tokens (prompt + output), from the provider's model page. */
+              max_context_tokens: z.number().int().positive().optional(),
+              /** Largest completion; sent as `max_tokens` and kept free in the window. */
+              max_output_tokens: z.number().int().positive().optional(),
+              /**
+               * Reasoning the model insists on: when `required`, a role
+               * effort below `min_effort` (including `none`) is raised to it.
+               */
+              reasoning: z
+                .strictObject({
+                  required: z.boolean().default(false),
+                  min_effort: z.enum(['minimal', 'low', 'medium', 'high']).default('low'),
+                })
+                .optional(),
+              /** Sampling for this model, over the role's. */
+              sampling: modelSamplingSchema.optional(),
+              /**
+               * `inline`: the model writes the `[mood: x]` tag itself. `post_classify`:
+               * the tag instruction is left out and the utility model classifies the
+               * mood from the finished reply. Absent: `inline`.
+               */
+              mood_mode: z.enum(MOOD_MODES).optional(),
+              /** OpenRouter provider routing for this model. */
+              provider: providerRoutingSchema.optional(),
+            }),
+          )
+          .default({}),
+        reasoning: z
+          .strictObject({
+            chat: z.enum(REASONING_EFFORTS).default('none'),
+            background: z.enum(REASONING_EFFORTS).default('low'),
+            utility: z.enum(REASONING_EFFORTS).default('none'),
+            vision: z.enum(REASONING_EFFORTS).default('none'),
+          })
+          .prefault({}),
+        prices: z.record(modelId, price).default({}),
+        budget: z.strictObject({
+          daily_usd: z.number().positive(),
+          soft_ratio: ratio.default(0.8),
+          on_exceeded: z.enum(['downgrade', 'pause_slow_loop', 'stop']).default('downgrade'),
+        }),
+      })
+      .superRefine((llm, ctx) => {
+        for (const role of MODEL_ROLES) {
+          if (llm.roles[role].fallback.includes(llm.roles[role].model)) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['roles', role, 'fallback'],
+              message: 'fallback chain must not repeat the primary model',
+            });
+          }
+        }
+      }),
+
+    orchestrator: z.strictObject({
+      aggregation_window_ms: z.number().int().min(0).default(4000),
+      /** A typing signal from the same person keeps the aggregation open this long (Discord sends one about every 10 s). */
+      typing_hold_ms: z.number().int().min(0).default(10_000),
+      /** Typing never keeps an aggregation open longer than this, counted from its latest message. */
+      typing_max_ms: z.number().int().min(0).default(20_000),
+      /** A burst (one aggregation, or a superseded turn plus later messages) spans at most this long from its first message. */
+      burst_max_ms: z.number().int().min(0).default(60_000),
+      /** A new message from the same person supersedes their running turn that has not started delivering. */
+      supersede: z.boolean().default(true),
+      lane_idle_close_minutes: z.number().int().positive().default(600),
+      conversation_active_minutes: z.number().int().min(0).default(15),
+      quiet_hours: z
+        .strictObject({ start: hhmm, end: hhmm })
+        .default({ start: '00:00', end: '06:00' }),
+      proactive_min_gap_minutes: z.number().int().min(0).default(60),
+      max_concurrent_lanes: z.number().int().positive().default(3),
+      default_mode: z.enum(MODES).default('private'),
+      ttl_seconds: z
+        .strictObject({
+          discord_dm: ttl.default(null),
+          discord_channel_mention: ttl.default(1800),
+          discord_channel: ttl.default(300),
+          twitch_chat: ttl.default(60),
+          twitch_chat_addressed: ttl.default(180),
+          voice_utterance: ttl.default(10),
+          enrichment: ttl.default(120),
+        })
+        .prefault({}),
+    }),
+
+    context: z
+      .strictObject({
+        /** Layer budgets per role; background runs get a larger total. */
+        budgets_tokens: z
+          .strictObject({
+            chat: layerBudgets(40_000).prefault({}),
+            background: layerBudgets(64_000).prefault({}),
+          })
+          .prefault({}),
+        /** Cumulative model-input ceiling of one agent run. */
+        run_ceiling_tokens: z
+          .strictObject({
+            chat: z.number().int().positive().default(48_000),
+            background: z.number().int().positive().default(96_000),
+          })
+          .prefault({}),
+        history_max_turns: z.number().int().positive().default(60),
+        /** Inner state block before the final user turn; never trimmed. */
+        inner_state: z.boolean().default(true),
+        /**
+         * Closing classifier: a utility-model call per DM message, started with the
+         * turn, decides whether the person is leaving. Below `min_confidence`, after `timeout_ms`
+         * or on an error the turn counts as not leaving.
+         */
+        closing: z
+          .strictObject({
+            enabled: z.boolean().default(true),
+            min_confidence: ratio.default(0.7),
+            timeout_ms: z.number().int().positive().default(2500),
+            /** Days an activity thread from a closing ("shower and GTA") stays open for follow-up. */
+            activity_thread_days: z.number().positive().max(14).default(1),
+          })
+          .prefault({}),
+        /** Style examples: a few per turn chosen to fit it, or the whole file in the core. */
+        style_examples: z
+          .strictObject({
+            mode: z.enum(['dynamic', 'all']).default('dynamic'),
+            /** Examples per turn in `dynamic` mode. */
+            count: z.number().int().min(3).max(5).default(4),
+          })
+          .prefault({}),
+        kind_weights: z
+          .strictObject({
+            episode: z.number().positive().default(DEFAULT_KIND_WEIGHTS.episode),
+            note: z.number().positive().default(DEFAULT_KIND_WEIGHTS.note),
+            journal: z.number().positive().default(DEFAULT_KIND_WEIGHTS.journal),
+            person_fact: z.number().positive().default(DEFAULT_KIND_WEIGHTS.person_fact),
+            thread: z.number().positive().default(DEFAULT_KIND_WEIGHTS.thread),
+            lesson: z.number().positive().default(DEFAULT_KIND_WEIGHTS.lesson),
+            segment: z.number().positive().default(DEFAULT_KIND_WEIGHTS.segment),
+            message: z.number().positive().default(DEFAULT_KIND_WEIGHTS.message),
+          })
+          .prefault({}),
+        /** Segment closing and summaries. */
+        segments: z
+          .strictObject({
+            max_minutes: z.number().int().positive().default(15),
+            max_messages: z.number().int().positive().default(80),
+            silence_minutes: z.number().int().positive().default(10),
+            min_messages_to_summarize: z.number().int().positive().default(8),
+            /** Extract durable facts about the speakers of every closed segment (background role). */
+            extract_facts: z.boolean().default(true),
+          })
+          .prefault({}),
+      })
+      .prefault({}),
+
+    /** Owner-only run traces. */
+    debug: z
+      .strictObject({
+        /** Write a trace of every agent run under `{data_dir}/traces`. */
+        traces: z.boolean().default(true),
+        trace_retention_days: z.number().int().positive().default(14),
+        /** The chat model adds a short private rationale, stored only in the trace. */
+        rationale: z.boolean().default(false),
+      })
+      .prefault({}),
+
+    /** Fine-tune data export from voicelab ratings. */
+    finetune: z
+      .strictObject({
+        /**
+         * Models whose replies may become training data. Everything else is
+         * skipped by the export. Anthropic models are refused: their outputs are
+         * comparison only and never training data.
+         */
+        export_models: z
+          .array(
+            modelId.refine(
+              (m) => !m.startsWith('anthropic/'),
+              'Anthropic model outputs are never exported as training data',
+            ),
+          )
+          .default([]),
+      })
+      .prefault({}),
+
+    /** Log store, activity log entries and the read-only observability API. */
+    observability: z
+      .strictObject({
+        /** Persist log events to `{data_dir}/logs/logs.db`. */
+        log_store: z.boolean().default(true),
+        log_retention_days: z.number().int().positive().default(14),
+        /** Base URL of the separate viewer app; activity log lines then carry a deep link. */
+        viewer_base_url: z.url().nullable().default(null),
+        api: z
+          .strictObject({
+            enabled: z.boolean().default(false),
+            /** One IP address of this host, loopback by default; never a wildcard. */
+            host: z
+              .string()
+              .default('127.0.0.1')
+              .refine(isAllowedApiHost, 'must be one IP address of this host, never a wildcard'),
+            /** 0 picks a free port (tests). */
+            port: z.number().int().min(0).max(65535).default(8787),
+            /** Bearer token (at least 32 characters) from this environment variable. */
+            token_env: z.string().default('YUKI_API_TOKEN'),
+            rate_limit_per_minute: z.number().int().positive().default(120),
+            max_page_size: z.number().int().positive().max(1000).default(200),
+            max_response_bytes: z.number().int().positive().default(4_000_000),
+            /** Live tail: concurrent streams. */
+            max_streams: z.number().int().positive().default(4),
+            /** Browser origins allowed by CORS (the viewer, if it calls the API from the browser). */
+            cors_origins: z.array(z.url()).default([]),
+            /** Longest export range in local days. */
+            export_max_days: z.number().int().positive().max(366).default(31),
+            /** Largest export document before compression. */
+            export_max_bytes: z.number().int().positive().default(200_000_000),
+          })
+          .prefault({}),
+      })
+      .prefault({}),
+
+    /**
+     * The web platform yuki-web. `enabled` turns on the read-only API on
+     * loopback for it; `yukictl web enable` installs it.
+     */
+    web: z
+      .strictObject({
+        enabled: z.boolean().default(false),
+        bind: z
+          .string()
+          .default('127.0.0.1')
+          .refine(isAllowedApiHost, 'must be one IP address of this host, never a wildcard'),
+        port: z.number().int().min(1).max(65535).default(8790),
+        /** yuki-web's own data dir (web.db, requests.db); root only checks and copies requests.db. */
+        data_dir: z.string().min(1).default('/var/lib/yuki-web'),
+        /** Root-owned results and persona history of admin requests, readable by yuki-web. */
+        admin_dir: z.string().min(1).default('/var/lib/yuki-admin'),
+      })
+      .prefault({}),
+
+    /** Expressions added by code to chat replies; needs `persona/expressions.yaml`. */
+    expressions: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        position: z.enum(['end', 'start']).default('end'),
+        /** Expressions used in this many recent Yuki messages of the lane are not reused. */
+        no_repeat_last: z.number().int().min(0).max(50).default(6),
+      })
+      .prefault({}),
+
+    /** Output guard. Public channels require the n-gram check. */
+    output_guard: z
+      .strictObject({
+        ngram: z.boolean().default(true),
+        window_days: z.number().int().positive().default(30),
+        /** A reply more similar than this to Yuki's previous reply in the lane is regenerated once; 1 disables. */
+        repetition_threshold: z.number().min(0).max(1).default(0.8),
+      })
+      .prefault({}),
+
+    slowloop: z.strictObject({
+      heartbeat: z.strictObject({
+        cron,
+        roam_probability: ratio,
+        roam_min_gap_hours: z.number().nonnegative(),
+        enforce_roam_gap: z.boolean().default(false),
+        inner_probability: ratio,
+        /** Hours since the last DM message before Yuki is offered to write to a person first. */
+        initiative_min_hours: z.number().nonnegative(),
+        /** Weights of the inner-time activity pool; 0 disables an activity. */
+        activity_weights: z
+          .strictObject({
+            reflect: z.number().nonnegative().default(3),
+            people_threads: z.number().nonnegative().default(2),
+            voice_check: z.number().nonnegative().default(0.5),
+            connect_two_notes: z.number().nonnegative().default(1),
+            my_day: z.number().nonnegative().default(1),
+            own_question: z.number().nonnegative().default(1),
+            creative: z.number().nonnegative().default(1),
+          })
+          .refine(
+            (w) => Object.values(w).some((x) => x > 0),
+            'at least one activity needs a weight',
+          )
+          .prefault({}),
+      }),
+      /** Outreach kinds and the share pool. */
+      outreach: z
+        .strictObject({
+          share_pool_days: z.number().positive().max(30).default(3),
+          share_max_ratio: ratio.default(0.25),
+          share_window: z.number().int().positive().max(20).default(4),
+          /** From this many hours of silence the heartbeat leans towards a check-in (still her call). */
+          checkin_after_hours: z.number().positive().default(6),
+        })
+        .prefault({}),
+      nightly: z.strictObject({ cron }),
+      weekly: z.strictObject({
+        cron,
+        /**
+         * Near-duplicate merges: `propose` lists candidate pairs for the owner
+         * (`yukictl merges`), `apply` merges them right away.
+         */
+        merge_mode: z.enum(['propose', 'apply']).default('propose'),
+      }),
+      /** Daily restic backup. */
+      backup: z.strictObject({
+        cron,
+        /** Local SQLite backups kept in `{data_dir}/backups`. */
+        keep_local_db: z.number().int().positive().default(14),
+        /** Include attachment binaries in the export (metadata and captions always). */
+        include_attachments: z.boolean().default(false),
+        /** restic repositories; every target gets every snapshot. Empty: local backup only. */
+        targets: z
+          .array(
+            z.strictObject({
+              name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/),
+              /** restic repository URL, e.g. `rest:https://homelab.tailnet:8000/yuki/`. */
+              repository: z.string().min(1),
+              /** Env var holding the restic password (never the value itself). */
+              password_env: envName,
+              /** Env var holding the rest-server `user:password`, if the repository needs one. */
+              credentials_env: envName.optional(),
+            }),
+          )
+          .default([])
+          .refine(
+            (t) => new Set(t.map((x) => x.name)).size === t.length,
+            'target names must be unique',
+          ),
+        /** Weekly integrity check per target. */
+        check: z
+          .strictObject({
+            cron: cron.default('40 4 * * 0'),
+            read_data_subset: z
+              .string()
+              .regex(/^\d{1,3}(\.\d+)?%$/)
+              .default('5%'),
+          })
+          .prefault({}),
+        /** Monthly restore test. */
+        restore_test: z.strictObject({ cron: cron.default('10 5 1 * *') }).prefault({}),
+      }),
+    }),
+
+    perception: z.strictObject({
+      max_image_bytes: z.number().int().positive(),
+      allowed_mime: z.array(z.string().regex(/^image\/[a-z0-9.+-]+$/)).min(1),
+      max_images_per_turn: z.number().int().positive(),
+      retention_days: z.number().int().positive(),
+    }),
+
+    tools: z.strictObject({
+      web_search: z.strictObject({
+        provider: z.enum(['tavily', 'brave', 'none']),
+        api_key_env: envName,
+        max_results: z.number().int().positive().max(20).default(8),
+      }),
+      web_fetch: z.strictObject({
+        max_bytes: z.number().int().positive(),
+        timeout_ms: z.number().int().positive(),
+        max_tokens_returned: z.number().int().positive(),
+        /** PDFs (papers) are larger than pages. */
+        max_pdf_bytes: z.number().int().positive().default(20_000_000),
+        /** Pages of a PDF that are read. */
+        max_pdf_pages: z.number().int().positive().default(60),
+        /** Browser tier: `auto` renders only pages that need it. */
+        render: z.enum(['auto', 'always', 'never']).default('auto'),
+        /** `auto`: a tier-1 main text shorter than this is rendered with the browser. */
+        min_text_chars: z.number().int().nonnegative().default(500),
+      }),
+      /** The browser service `yuki-browserd`. */
+      browser: z
+        .strictObject({
+          socket: z.string().min(1).default('/run/yuki-browserd/browserd.sock'),
+          page_timeout_ms: z.number().int().positive().default(30_000),
+          max_page_bytes: z.number().int().positive().default(10_000_000),
+          restart_after_pages: z.number().int().positive().default(50),
+        })
+        .prefault({}),
+      shell: z.strictObject({
+        socket: z.string().min(1),
+        timeout_ms: z.number().int().positive(),
+        max_output_bytes: z.number().int().positive(),
+      }),
+    }),
+
+    paths: z.strictObject({
+      data_dir: z.string().min(1),
+      workspace_dir: z.string().min(1),
+      /** Owner-authored persona files: root-owned, read-only to `yuki`, outside the code tree. */
+      persona_dir: z.string().min(1).default('/etc/yuki/persona'),
+      /** Owner-only live-session presets `*.yaml`, like the persona. */
+      sessions_dir: z.string().min(1).default('/etc/yuki/sessions'),
+    }),
+
+    activity_log: z.strictObject({
+      flush_interval_seconds: z.number().int().positive().default(300),
+      max_message_chars: z.number().int().positive().max(2000).default(1900),
+      /** At most one 💸 cost line per this many minutes (only when the spend changed). */
+      cost_every_minutes: z.number().int().positive().default(60),
+    }),
+  })
+  .superRefine((c, ctx) => {
+    // Owner decision: no public channel without the n-gram guard.
+    if (!c.discord.enabled || c.output_guard.ngram) return;
+    c.discord.channels.forEach((ch, i) => {
+      if (ch.visibility === 'public')
+        ctx.addIssue({
+          code: 'custom',
+          path: ['discord', 'channels', i, 'visibility'],
+          message: 'a public channel needs output_guard.ngram: true',
+        });
+    });
+  });
+
+/** Validated configuration. */
+export type Config = z.infer<typeof configSchema>;
+/** Raw configuration as written in YAML, before defaults. */
+export type ConfigInput = z.input<typeof configSchema>;

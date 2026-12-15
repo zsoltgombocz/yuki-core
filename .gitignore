@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+.data/
+*.tsbuildinfo
+.env
+.env.*
+*.log
+.DS_Store
+# Local working notes: the contributor guide for coding agents and the internal design docs
+CLAUDE.md
+CLAUDE.local.md
+.docs/
+!.env.example
+config/local.yaml
+# Old local notes folder
+.dev/

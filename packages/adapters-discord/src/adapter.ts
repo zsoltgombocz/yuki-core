@@ -1,0 +1,381 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  err,
+  ok,
+  toError,
+  type ChannelId,
+  type PersonId,
+  type Clock,
+  type Config,
+  type IdGenerator,
+  type Logger,
+  type TimerHandle,
+} from '@yuki/kernel';
+import type { Attachment, EventFactory, EventPublisher, Visibility } from '@yuki/events';
+import { PUBLIC, privateTo, type AttachmentRepository, type PersonRepository } from '@yuki/memory';
+import { splitMessage, type OutputGuard, type TextSink } from '@yuki/outputs';
+import { discordPerson, dmChannel, guildChannel, targetOf } from './channels.js';
+import {
+  RateLimitedError,
+  type DiscordGateway,
+  type IncomingMessage,
+  type IncomingReaction,
+  type SendTarget,
+} from './gateway.js';
+
+/** The front adapter contract. */
+export interface FrontAdapter {
+  readonly source: 'discord_dm';
+  start(bus: EventPublisher): Promise<void>;
+  stop(): Promise<void>;
+  sink(): TextSink;
+}
+
+/** Adapter notices for the activity log. */
+export type DiscordNotice =
+  | { type: 'dm_not_allowed'; person: string }
+  | { type: 'send_failed'; channel: ChannelId; error: string };
+
+/** Dependencies of {@link createDiscordAdapter}. */
+export type DiscordAdapterDeps = {
+  config: Pick<Config, 'timezone' | 'owner' | 'perception'> & {
+    discord: Pick<Config['discord'], 'allowed_users' | 'channels'>;
+    paths: Pick<Config['paths'], 'data_dir'>;
+  };
+  gateway: DiscordGateway;
+  persons: Pick<PersonRepository, 'ensure'>;
+  attachments: Pick<AttachmentRepository, 'recordForEvent'>;
+  events: EventFactory;
+  clock: Clock;
+  ids: IdGenerator;
+  logger: Logger;
+  /**
+   * The output guard. Required when any configured channel is public: a public
+   * channel cannot be enabled without it.
+   */
+  guard: OutputGuard | undefined;
+  notify: (n: DiscordNotice) => void;
+  /** Someone allowed is typing in a lane Yuki listens to (orchestrator `typing`). */
+  onTyping?: (lane: ChannelId, person: PersonId) => void;
+};
+
+/** Thrown by `start` when the configuration is unsafe. */
+export class AdapterConfigError extends Error {}
+
+const TYPING_REFRESH_MS = 8000;
+
+/**
+ * A send failure worth retrying later: network errors, timeouts, rate limits
+ * and 5xx. A 4xx from Discord (missing access, unknown channel) is permanent.
+ */
+export function isTransient(e: unknown): boolean {
+  if (e instanceof RateLimitedError) return true;
+  const status =
+    typeof e === 'object' && e !== null && 'status' in e && typeof e.status === 'number'
+      ? e.status
+      : undefined;
+  return status === undefined || status >= 500 || status === 429;
+}
+const MAX_SEND_ATTEMPTS = 4;
+
+/** Create the Discord text adapter. */
+export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
+  const { config, gateway, logger, clock } = deps;
+  const owner = config.owner.person_id;
+  const allowed = new Set([owner, ...config.discord.allowed_users.map(discordPerson)]);
+  const channels = new Map(config.discord.channels.map((c) => [c.id, c]));
+  const attachmentDir = join(config.paths.data_dir, 'attachments');
+  /** Per-target send queues keep chunks and replies in order. */
+  const queues = new Map<string, Promise<unknown>>();
+  let bus: EventPublisher | undefined;
+  let botId = '';
+  /** Platform ids of recent incoming messages, to thread replies in public channels. */
+  const platformIdOfEvent = new Map<string, string>();
+  const rememberPlatformId = (eventId: string, platformId: string): void => {
+    platformIdOfEvent.set(eventId, platformId);
+    if (platformIdOfEvent.size > 1000) {
+      const oldest = platformIdOfEvent.keys().next().value;
+      if (oldest !== undefined) platformIdOfEvent.delete(oldest);
+    }
+  };
+
+  const channelVisibility = (channelId: string): Visibility | undefined => {
+    const c = channels.get(channelId);
+    if (!c) return undefined;
+    return c.visibility === 'public' ? PUBLIC : privateTo(...(c.audience ?? []));
+  };
+
+  const cleanText = (text: string): string =>
+    text.replace(new RegExp(`<@!?${botId}>`, 'g'), '@Yuki').trim();
+
+  /** Download allowed images; everything else becomes a note. */
+  const capture = async (
+    m: IncomingMessage,
+  ): Promise<{ attachments: Attachment[]; notes: string[] }> => {
+    const p = config.perception;
+    const attachments: Attachment[] = [];
+    const notes: string[] = [];
+    for (const a of m.attachments) {
+      const mime = (a.contentType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+      if (!p.allowed_mime.includes(mime)) {
+        notes.push(`[file: ${a.name}, not read]`);
+        continue;
+      }
+      if (a.size > p.max_image_bytes) {
+        notes.push(`[image too large: ${a.name}]`);
+        continue;
+      }
+      if (attachments.length >= p.max_images_per_turn) {
+        notes.push(`[image not read, too many images: ${a.name}]`);
+        continue;
+      }
+      try {
+        const bytes = await gateway.download(a.url, p.max_image_bytes);
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        mkdirSync(attachmentDir, { recursive: true });
+        const storagePath = join(attachmentDir, sha256);
+        if (!existsSync(storagePath)) writeFileSync(storagePath, bytes, { mode: 0o600 });
+        attachments.push({
+          id: deps.ids(),
+          kind: 'image',
+          mime,
+          bytes: bytes.length,
+          sha256,
+          storagePath,
+        });
+      } catch (e) {
+        logger.warn({ err: toError(e), name: a.name }, 'attachment download failed');
+        notes.push(`[image could not be downloaded: ${a.name}]`);
+      }
+    }
+    return { attachments, notes };
+  };
+
+  const onMessage = async (m: IncomingMessage): Promise<void> => {
+    if (!bus || m.author.bot || m.author.id === botId) return;
+    let source: 'discord_dm' | 'discord_channel';
+    let channel: ChannelId;
+    let visibility: Visibility;
+    let addressed: boolean;
+    const person = deps.persons.ensure(discordPerson(m.author.id), m.author.displayName);
+    if (m.isDm) {
+      source = 'discord_dm';
+      channel = dmChannel(m.author.id);
+      visibility = privateTo(person.id);
+      addressed = true;
+    } else {
+      const v = channelVisibility(m.channelId);
+      const cfg = channels.get(m.channelId);
+      if (!v || !cfg) return; // not a configured channel
+      source = 'discord_channel';
+      channel = guildChannel(m.channelId);
+      visibility = v;
+      addressed = m.mentionsBot || m.replyToBot || !cfg.require_mention;
+    }
+    // Files from people who may not talk to Yuki are never downloaded.
+    const mayCapture = !m.isDm || allowed.has(person.id);
+    if (m.isDm && !mayCapture) deps.notify({ type: 'dm_not_allowed', person: person.id });
+    const { attachments, notes } = mayCapture ? await capture(m) : { attachments: [], notes: [] };
+    const text = cleanText(m.content);
+    if (text === '' && attachments.length === 0 && notes.length === 0) return;
+    const published = bus.publish(
+      deps.events.make({
+        kind: 'message',
+        source,
+        channel,
+        person: { id: person.id, name: person.displayName },
+        ...(text !== '' ? { text } : {}),
+        addressed,
+        visibility,
+        attachments,
+        meta: {
+          platformMessageId: m.id,
+          ...(m.replyToMessageId !== null ? { replyToPlatformMessageId: m.replyToMessageId } : {}),
+          ...(notes.length > 0 ? { attachmentNotes: notes } : {}),
+        },
+      }),
+    );
+    if (!published.ok) {
+      logger.error(
+        { code: published.error.code, msg: published.error.message },
+        'could not publish a Discord message',
+      );
+      return;
+    }
+    rememberPlatformId(published.value.id, m.id);
+    if (attachments.length > 0) {
+      deps.attachments.recordForEvent(published.value, {
+        retentionDays: config.perception.retention_days,
+      });
+    }
+  };
+
+  const onReaction = (r: IncomingReaction): void => {
+    if (!bus || r.user.bot || !r.onBotMessage) return;
+    let channel: ChannelId;
+    let visibility: Visibility;
+    const person = deps.persons.ensure(discordPerson(r.user.id), r.user.displayName);
+    if (r.isDm) {
+      channel = dmChannel(r.user.id);
+      visibility = privateTo(person.id);
+    } else {
+      const v = channelVisibility(r.channelId);
+      if (!v) return;
+      channel = guildChannel(r.channelId);
+      visibility = v;
+    }
+    const res = bus.publish(
+      deps.events.make({
+        kind: 'reaction',
+        source: r.isDm ? 'discord_dm' : 'discord_channel',
+        channel,
+        person: { id: person.id, name: person.displayName },
+        addressed: false,
+        visibility,
+        meta: { emoji: r.emoji, targetPlatformMessageId: r.messageId, removed: r.removed },
+      }),
+    );
+    if (!res.ok) logger.error({ code: res.error.code }, 'could not publish a reaction');
+  };
+
+  /** Send with retries on rate limits, using the injected clock. */
+  const sendOne = async (
+    target: SendTarget,
+    content: string,
+    replyTo?: string,
+  ): Promise<string> => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await gateway.send(target, content, replyTo);
+      } catch (e) {
+        if (e instanceof RateLimitedError && attempt < MAX_SEND_ATTEMPTS) {
+          logger.warn({ retry_after_ms: e.retryAfterMs }, 'Discord rate limit; waiting');
+          await clock.sleep(e.retryAfterMs);
+          continue;
+        }
+        throw e;
+      }
+    }
+  };
+
+  const sink: TextSink = {
+    kind: 'text',
+    typing(channel) {
+      const target = targetOf(channel);
+      if (!target) return () => undefined;
+      let stopped = false;
+      let timer: TimerHandle | undefined;
+      const tick = (): void => {
+        if (stopped) return;
+        gateway.typing(target).catch((e: unknown) => {
+          logger.debug({ err: toError(e) }, 'typing indicator failed');
+        });
+        timer = clock.setTimeout(tick, TYPING_REFRESH_MS);
+      };
+      tick();
+      return () => {
+        stopped = true;
+        if (timer !== undefined) clock.clearTimeout(timer);
+      };
+    },
+    deliver(out) {
+      const target = targetOf(out.channel);
+      if (!target)
+        return Promise.resolve(
+          err({
+            code: 'unknown_channel' as const,
+            message: `not a Discord channel: ${out.channel}`,
+          }),
+        );
+      // Public output without a guard never leaves (defense in depth; the guarded sink checks first).
+      if (out.audience.kind === 'public' && !deps.guard) {
+        return Promise.resolve(
+          err({ code: 'no_guard' as const, message: 'public output needs the output guard' }),
+        );
+      }
+      const key = out.channel;
+      const replyTo =
+        target.kind === 'channel' && out.replyToEventId !== undefined
+          ? platformIdOfEvent.get(out.replyToEventId)
+          : undefined;
+      const chunks = splitMessage(out.text);
+      const ids: string[] = [];
+      const run = (queues.get(key) ?? Promise.resolve()).then(async () => {
+        for (const [i, chunk] of chunks.entries()) {
+          ids.push(await sendOne(target, chunk, i === 0 ? replyTo : undefined));
+        }
+        return ids;
+      });
+      queues.set(
+        key,
+        run.catch(() => undefined),
+      );
+      return run.then(
+        (sent) => ok({ platformMessageIds: sent }),
+        (e: unknown) => {
+          const message = toError(e).message;
+          deps.notify({ type: 'send_failed', channel: out.channel, error: message });
+          return err({
+            code: 'send_failed' as const,
+            message,
+            retryable: isTransient(e),
+            ...(ids.length > 0
+              ? {
+                  partial: {
+                    platformMessageIds: [...ids],
+                    remainingText: chunks.slice(ids.length).join('\n'),
+                  },
+                }
+              : {}),
+          });
+        },
+      );
+    },
+  };
+
+  return {
+    source: 'discord_dm',
+    async start(publisher) {
+      const publicChannels = config.discord.channels.filter((c) => c.visibility === 'public');
+      if (publicChannels.length > 0 && !deps.guard) {
+        throw new AdapterConfigError(
+          `public channel(s) ${publicChannels.map((c) => c.id).join(', ')} need the output guard; refusing to start`,
+        );
+      }
+      bus = publisher;
+      gateway.onMessage((m) => {
+        onMessage(m).catch((e: unknown) => {
+          logger.error({ err: toError(e) }, 'handling a Discord message failed');
+        });
+      });
+      gateway.onTyping((t) => {
+        if (!bus || t.user.bot || t.user.id === botId || !deps.onTyping) return;
+        const person = discordPerson(t.user.id);
+        if (t.isDm) {
+          if (allowed.has(person)) deps.onTyping(dmChannel(t.user.id), person);
+        } else if (channels.has(t.channelId)) {
+          deps.onTyping(guildChannel(t.channelId), person);
+        }
+      });
+      gateway.onReaction((r) => {
+        try {
+          onReaction(r);
+        } catch (e) {
+          logger.error({ err: toError(e) }, 'handling a Discord reaction failed');
+        }
+      });
+      botId = await gateway.login();
+      logger.info(
+        { bot_id: botId, channels: config.discord.channels.length },
+        'Discord adapter started',
+      );
+    },
+    async stop() {
+      bus = undefined;
+      await gateway.destroy();
+    },
+    sink: () => sink,
+  };
+}

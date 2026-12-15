@@ -1,0 +1,283 @@
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PUBLIC, createTaint, privateTo } from '@yuki/memory';
+import { describe, expect, it } from 'vitest';
+import { TAYLOR, PISTA, MORGAN, setup } from './helpers.js';
+
+describe('remember', () => {
+  it('writes with the run taint regardless of arguments', async () => {
+    const s = setup();
+    const r = await s.call(
+      'remember',
+      { kind: 'note', content: 'he likes trains', visibility: 'public' },
+      s.dmCtx(),
+    );
+    expect(r.ok).toBe(true);
+    expect(s.memories.list(PUBLIC)).toEqual([]);
+    expect(s.memories.list(privateTo(MORGAN.id)).map((m) => m.visibility)).toEqual([
+      privateTo(MORGAN.id),
+    ]);
+  });
+
+  it('can only make a public run stricter', async () => {
+    const s = setup();
+    await s.call(
+      'remember',
+      { kind: 'person_fact', person: 'Morgan', content: 'secret-ish', visibility: 'private' },
+      s.ctx(PUBLIC, { turnAuthor: MORGAN }),
+    );
+    expect(s.memories.list(PUBLIC)).toEqual([]);
+    expect(s.memories.list(privateTo(MORGAN.id))).toHaveLength(1);
+  });
+
+  it('a run tainted by private reads writes private memories', async () => {
+    const s = setup();
+    s.memories.write(
+      { kind: 'person_fact', personId: MORGAN.id, content: 'gold reserve deadline friday' },
+      createTaint(privateTo(MORGAN.id)),
+    );
+    const c = s.dmCtx();
+    await s.call('memory_search', { query: 'gold reserve' }, c);
+    await s.call('remember', { kind: 'note', content: 'thought about deadlines' }, c);
+    expect(s.memories.list(PUBLIC, { kinds: ['note'] })).toEqual([]);
+  });
+});
+
+describe('promises, today, journal, memory_update', () => {
+  it('records and closes promises for the speaker', async () => {
+    const s = setup();
+    const added = await s.call('promise_add', { what: 'read the lyrics' }, s.dmCtx());
+    const id = /\((\w+)\)/.exec(added.content)?.[1] ?? '';
+    const p = s.memories.get(id, privateTo(MORGAN.id));
+    expect(p).toMatchObject({ kind: 'promise', personId: MORGAN.id, status: 'open' });
+    await s.call('promise_done', { id }, s.dmCtx());
+    expect(s.memories.get(id, privateTo(MORGAN.id))?.status).toBe('done');
+  });
+
+  it('promise_done takes the id with its brackets and names the open ids when it is wrong', async () => {
+    const s = setup();
+    const added = await s.call('promise_add', { what: 'read the lyrics' }, s.dmCtx());
+    const id = /\((\w+)\)/.exec(added.content)?.[1] ?? '';
+    const wrong = await s.call('promise_done', { id: 'promise_1' }, s.dmCtx());
+    expect(wrong.content).toContain('no promise promise_1');
+    expect(wrong.content).toContain(`Open promises you can close here: ${id} (read the lyrics)`);
+    // A public run cannot see a private promise, nor learn its id from the error.
+    const pub = await s.call('promise_done', { id }, s.ctx(PUBLIC));
+    expect(pub.content).toContain('There are no open promises you can close here.');
+    expect(pub.content).not.toContain('lyrics');
+    await s.call('promise_done', { id: `[${id}]` }, s.dmCtx());
+    expect(s.memories.get(id, privateTo(MORGAN.id))?.status).toBe('done');
+  });
+
+  it("prefixes today's lines with the local time", async () => {
+    const s = setup();
+    await s.call('today_log', { line: 'read about comets' }, s.ctx(PUBLIC));
+    expect(s.memories.list(PUBLIC, { kinds: ['today'] })[0]?.content).toBe(
+      '10:00 read about comets',
+    );
+  });
+
+  it('memory_update cannot touch entries the audience cannot see', async () => {
+    const s = setup();
+    const w = s.memories.write(
+      { kind: 'thread', content: 'z only' },
+      createTaint(privateTo(MORGAN.id)),
+    );
+    if (!w.ok) throw new Error('x');
+    const r = await s.call('memory_update', { id: w.value.id, status: 'done' }, s.dmCtx(TAYLOR));
+    expect(JSON.parse(r.content).error.code).toBe('memory_not_found');
+  });
+});
+
+describe('forget', () => {
+  function seeded() {
+    const s = setup();
+    const mine = s.memories.write(
+      { kind: 'person_fact', personId: TAYLOR.id, content: 'Taylor has a cat called Mogyoró' },
+      createTaint(privateTo(TAYLOR.id)),
+    );
+    const owners = s.memories.write(
+      { kind: 'person_fact', personId: MORGAN.id, content: 'Morgan also wants a cat' },
+      createTaint(privateTo(MORGAN.id)),
+    );
+    if (!mine.ok || !owners.ok) throw new Error('seed');
+    return { s, mine: mine.value.id, owners: owners.value.id };
+  }
+
+  it('a person can make Yuki forget only entries about themselves', async () => {
+    const { s, mine, owners } = seeded();
+    const r = await s.call('forget', { query: 'cat', reason: 'asked' }, s.dmCtx(TAYLOR));
+    expect(r.ok).toBe(true);
+    expect(r.content).toContain(mine);
+    expect(r.content).not.toContain(owners);
+    expect(s.memories.get(mine, privateTo(TAYLOR.id))).toBeUndefined();
+    expect(s.memories.get(owners, privateTo(MORGAN.id))).toBeDefined();
+    const n = s.notices.find((x) => x.type === 'forgotten');
+    expect(n).toMatchObject({ requester: TAYLOR.id, ids: [mine], kinds: ['person_fact'] });
+    expect(JSON.stringify(n)).not.toContain('Mogyoró');
+  });
+
+  it('the owner can make Yuki forget anything', async () => {
+    const { s, mine, owners } = seeded();
+    await s.call('forget', { ids: [mine, owners], reason: 'cleanup' }, s.dmCtx());
+    expect(s.memories.get(mine, privateTo(TAYLOR.id))).toBeUndefined();
+    expect(s.memories.get(owners, privateTo(MORGAN.id))).toBeUndefined();
+  });
+
+  it('needs a human author and is not offered to slow-loop runs', async () => {
+    const { s, mine } = seeded();
+    const r = await s.call('forget', { ids: [mine], reason: 'x' }, s.ctx(PUBLIC));
+    expect(r.ok).toBe(false);
+    expect(s.registry.definitions('slow').map((d) => d.name)).not.toContain('forget');
+  });
+});
+
+describe('send_message', () => {
+  it('never sends directly: it publishes a proactive_request', async () => {
+    const s = setup();
+    const r = await s.call(
+      'send_message',
+      { person: 'Morgan', text: 'found a cool JWST paper' },
+      s.ctx(PUBLIC, { runKind: 'slow' }),
+    );
+    await s.bus.drain();
+    expect(r.ok).toBe(true);
+    expect(s.published).toHaveLength(1);
+    expect(s.published[0]).toMatchObject({
+      kind: 'proactive_request',
+      source: 'internal',
+      visibility: privateTo(MORGAN.id),
+      meta: { person: MORGAN.id, origin: 'self', reason: 'found a cool JWST paper' },
+    });
+  });
+
+  it("refuses to carry one person's private run to another person", async () => {
+    const s = setup();
+    const r = await s.call(
+      'send_message',
+      { person: 'Taylor', text: 'Morgan told me…' },
+      s.dmCtx(MORGAN),
+    );
+    expect(JSON.parse(r.content).error.code).toBe('visibility');
+    expect(s.published).toHaveLength(0);
+  });
+});
+
+describe('outreach: disabled', () => {
+  it('send_message refuses people who do not want self-initiated messages', async () => {
+    const s = setup();
+    const r = await s.call(
+      'send_message',
+      { person: 'Pista', text: 'hi' },
+      s.ctx(PUBLIC, { runKind: 'slow' }),
+    );
+    expect(JSON.parse(r.content).error.code).toBe('outreach_disabled');
+    expect(s.published).toHaveLength(0);
+  });
+
+  it('self reminders are refused, requested ones are allowed', async () => {
+    const s = setup();
+    const self = await s.call(
+      'schedule_once',
+      { at: '2026-12-11T12:00:00+01:00', note: 'x', requested: false },
+      s.dmCtx(PISTA),
+    );
+    expect(JSON.parse(self.content).error.code).toBe('outreach_disabled');
+    const req = await s.call(
+      'schedule_once',
+      { at: '2026-12-11T12:00:00+01:00', note: 'x', requested: true },
+      s.dmCtx(PISTA),
+    );
+    expect(req.ok).toBe(true);
+  });
+
+  it('the owner is enabled by default', async () => {
+    const s = setup();
+    const r = await s.call(
+      'send_message',
+      { person: 'Morgan', text: 'hi' },
+      s.ctx(PUBLIC, { runKind: 'slow' }),
+    );
+    expect(r.ok).toBe(true);
+  });
+});
+
+describe('notes (path confinement)', () => {
+  it('reads and writes inside the notes folder', async () => {
+    const s = setup();
+    await s.call(
+      'notes_write',
+      { path: 'topics/space.md', text: '# Space\n', mode: 'overwrite' },
+      s.ctx(PUBLIC),
+    );
+    await s.call(
+      'notes_write',
+      { path: 'topics/space.md', text: 'comets', mode: 'append' },
+      s.ctx(PUBLIC),
+    );
+    expect(readFileSync(join(s.notesDir, 'topics/space.md'), 'utf8')).toBe('# Space\ncomets');
+    const r = await s.call('notes_read', { path: 'topics/space.md' }, s.ctx(PUBLIC));
+    expect(r.content).toContain('comets');
+  });
+
+  it.each(['../escape.md', '/etc/passwd', 'a/../../b.md'])('refuses %s', async (path) => {
+    const s = setup();
+    const r = await s.call('notes_read', { path }, s.ctx(PUBLIC));
+    expect(JSON.parse(r.content).error.code).toBe('bad_path');
+  });
+
+  it('refuses symlinks that lead outside', async () => {
+    const s = setup();
+    mkdirSync(s.notesDir, { recursive: true });
+    const outside = join(s.notesDir, '..', 'secret.txt');
+    writeFileSync(outside, 'secret');
+    symlinkSync(join(s.notesDir, '..'), join(s.notesDir, 'link'));
+    const r = await s.call('notes_read', { path: 'link/secret.txt' }, s.ctx(PUBLIC));
+    expect(JSON.parse(r.content).error.code).toBe('bad_path');
+  });
+
+  it('refuses writes from private runs', async () => {
+    const s = setup();
+    const r = await s.call(
+      'notes_write',
+      { path: 'x.md', text: 'private stuff', mode: 'overwrite' },
+      s.dmCtx(),
+    );
+    expect(JSON.parse(r.content).error.code).toBe('private_run');
+  });
+});
+
+describe('misc', () => {
+  it('time_now gives the local time', async () => {
+    const s = setup();
+    const r = await s.call('time_now', {}, s.ctx(PUBLIC));
+    expect(r.content).toBe('Friday 2026-12-11T10:00:00.000+01:00 (Europe/Budapest)');
+  });
+
+  it('propose_change only stores exact edits for review and notifies; nothing is applied', async () => {
+    const s = setup();
+    const edits = [{ find: 'I never reveal', replace: 'I never, ever reveal' }];
+    const r = await s.call(
+      'propose_change',
+      { target: 'rules', edits, reason: 'stronger wording' },
+      s.ctx(PUBLIC),
+    );
+    expect(r.ok).toBe(true);
+    expect(r.content).toMatch(/changes nothing until the owner/);
+    expect(s.notices).toContainEqual(
+      expect.objectContaining({ type: 'proposal', target: 'rules' }),
+    );
+    const row = s.db
+      .prepare<[], { target: string; diff: string; status: string }>(
+        'SELECT target, diff, status FROM proposals',
+      )
+      .get();
+    expect(row).toEqual({ target: 'rules', diff: JSON.stringify({ edits }), status: 'open' });
+    const old = await s.call(
+      'propose_change',
+      { target: 'rules', diff: '+ be kind', reason: 'nicer' },
+      s.ctx(PUBLIC),
+    );
+    expect(old.ok).toBe(false);
+  });
+});

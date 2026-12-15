@@ -1,0 +1,697 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { readLivePersona } from './persona-files.js';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Clock, Config, Logger } from '@yuki/kernel';
+import { isAllowedApiHost, toError } from '@yuki/kernel';
+import type {
+  LogFilter,
+  LogStore,
+  ActivityLogRepository,
+  StoredLogEvent,
+  TraceStore,
+} from '@yuki/memory';
+import type { z } from 'zod';
+import {
+  CONTRACT_VERSION,
+  type ErrorBody,
+  type LogEvent,
+  type Status,
+  costsQuerySchema,
+  emptyQuerySchema,
+  exportQuerySchema,
+  jobsQuerySchema,
+  logStreamQuerySchema,
+  logsQuerySchema,
+  activityLogQuerySchema,
+  remindersQuerySchema,
+  turnsQuerySchema,
+} from './contracts.js';
+import {
+  decodeCursor,
+  encodeCursor,
+  idCursorSchema,
+  offsetCursorSchema,
+  timeCursorSchema,
+} from './cursor.js';
+import {
+  queryCosts,
+  queryJobs,
+  queryReminders,
+  queryTurns,
+  readRunDetail,
+  resolveLanes,
+  resolvePersons,
+  resolveRunId,
+  type QueryContext,
+} from './queries.js';
+import { ROUTES, type RouteDef, type RouteId } from './routes.js';
+import { buildExport, exportFileName } from './export.js';
+
+/** Dependencies of {@link createObservabilityApi}. */
+export type ObservabilityApiDeps = {
+  config: Config['observability']['api'];
+  /** The owner's bearer token (from the environment, never from config or the DB). */
+  token: string;
+  clock: Clock;
+  logger: Logger;
+  query: QueryContext;
+  traces?: Pick<TraceStore, 'read'>;
+  logs?: Pick<LogStore, 'query' | 'tail' | 'lastId'>;
+  /** Called after new log events are stored; returns an unsubscribe function. */
+  subscribeLogs?: (listener: () => void) => () => void;
+  activityLog: Pick<ActivityLogRepository, 'query'>;
+  /** Live status without the contract version. */
+  status: () => Omit<Status, 'contractVersion'>;
+  /** The persona dir, read for `GET /api/v1/persona`; absent: 503. */
+  personaDir?: string;
+};
+
+/** The read-only observability API. */
+export interface ObservabilityApi {
+  /** Listen on the configured host and port; resolves with the bound address. */
+  start(): Promise<{ host: string; port: number }>;
+  /** Close streams and the listener. */
+  stop(): Promise<void>;
+}
+
+const DEFAULT_LIMIT = 50;
+const STREAMING = Symbol('streaming');
+const PING_MS = 15_000;
+const STREAM_BATCH = 500;
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: ErrorBody['error']['code'],
+    message: string,
+    readonly issues?: { path: string; message: string }[],
+  ) {
+    super(message);
+  }
+}
+
+const digest = (s: string): Buffer => createHash('sha256').update(s, 'utf8').digest();
+
+const gzipAsync = promisify(gzip);
+
+/** Create the API. Binds only to one IP address, never a wildcard (checked again here). */
+export function createObservabilityApi(deps: ObservabilityApiDeps): ObservabilityApi {
+  const cfg = deps.config;
+  if (!isAllowedApiHost(cfg.host))
+    throw new Error(`observability.api.host ${cfg.host} is not one IP address of this host`);
+  if (deps.token.length < 32)
+    throw new Error('observability API token is shorter than 32 characters');
+  const tokenDigest = digest(deps.token);
+  const log = deps.logger;
+  const buckets = new Map<string, { tokens: number; at: number }>();
+  const streams = new Set<() => void>();
+  let server: Server | undefined;
+
+  const limitOf = (n: number | undefined): number =>
+    Math.min(n ?? DEFAULT_LIMIT, cfg.max_page_size);
+
+  const rateLimited = (remote: string): boolean => {
+    const now = deps.clock.nowMs();
+    const cap = cfg.rate_limit_per_minute;
+    const b = buckets.get(remote) ?? { tokens: cap, at: now };
+    b.tokens = Math.min(cap, b.tokens + ((now - b.at) * cap) / 60_000);
+    b.at = now;
+    if (buckets.size > 1000 && !buckets.has(remote)) buckets.clear();
+    buckets.set(remote, b);
+    if (b.tokens < 1) return true;
+    b.tokens -= 1;
+    return false;
+  };
+
+  const authorized = (req: IncomingMessage): boolean => {
+    const h = req.headers.authorization;
+    const m = typeof h === 'string' ? /^Bearer (.+)$/.exec(h) : null;
+    return m?.[1] !== undefined && timingSafeEqual(digest(m[1]), tokenDigest);
+  };
+
+  const corsHeaders = (req: IncomingMessage): Record<string, string> => {
+    const origin = req.headers.origin;
+    if (typeof origin !== 'string' || !cfg.cors_origins.some((o) => new URL(o).origin === origin))
+      return {};
+    return {
+      'access-control-allow-origin': origin,
+      'access-control-allow-headers': 'authorization, last-event-id',
+      'access-control-allow-methods': 'GET',
+      'access-control-max-age': '600',
+      vary: 'Origin',
+    };
+  };
+
+  const baseHeaders = {
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'x-yuki-contract': CONTRACT_VERSION,
+  };
+
+  const sendJson = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    status: number,
+    body: unknown,
+  ): number => {
+    const text = JSON.stringify(body);
+    res.writeHead(status, {
+      ...baseHeaders,
+      ...corsHeaders(req),
+      'content-type': 'application/json; charset=utf-8',
+      'content-length': String(Buffer.byteLength(text)),
+      ...(status === 401 ? { 'www-authenticate': 'Bearer' } : {}),
+    });
+    res.end(req.method === 'HEAD' ? undefined : text);
+    return Buffer.byteLength(text);
+  };
+
+  /** A page that fits `max_response_bytes`: items are dropped from the end, the cursor follows the last kept one. */
+  const fitPage = <T>(
+    items: T[],
+    more: boolean,
+    cursorOf: (item: T) => string,
+    extra: Record<string, unknown> = {},
+  ): unknown => {
+    const kept = [...items];
+    let hasMore = more;
+    for (;;) {
+      const last = kept.at(-1);
+      const body = {
+        items: kept,
+        nextCursor: hasMore && last !== undefined ? cursorOf(last) : null,
+        ...extra,
+      };
+      if (Buffer.byteLength(JSON.stringify(body)) <= cfg.max_response_bytes) return body;
+      if (kept.length <= 1)
+        throw new HttpError(413, 'too_large', 'response exceeds max_response_bytes');
+      kept.splice(Math.max(1, Math.floor(kept.length / 2)));
+      hasMore = true;
+    }
+  };
+
+  const parseQuery = <T extends z.ZodType>(url: URL, schema: T): z.infer<T> => {
+    const raw: Record<string, string> = {};
+    for (const key of new Set(url.searchParams.keys())) {
+      const all = url.searchParams.getAll(key);
+      if (all.length > 1)
+        throw new HttpError(400, 'bad_request', `query parameter ${key} given more than once`);
+      raw[key] = all[0] ?? '';
+    }
+    const parsed = schema.safeParse(raw);
+    if (!parsed.success)
+      throw new HttpError(
+        400,
+        'bad_request',
+        'invalid query parameters',
+        parsed.error.issues.map((i) => ({
+          path:
+            i.path.map(String).join('.') ||
+            (i.code === 'unrecognized_keys' ? i.keys.join(',') : ''),
+          message: i.message,
+        })),
+      );
+    if (parsed.data && typeof parsed.data === 'object') {
+      const d = parsed.data as { since?: string; until?: string };
+      if (
+        d.since !== undefined &&
+        d.until !== undefined &&
+        Date.parse(d.since) >= Date.parse(d.until)
+      )
+        throw new HttpError(400, 'bad_request', 'since must be before until');
+    }
+    return parsed.data;
+  };
+
+  const cursorOr = <S extends z.ZodType>(
+    cursor: string | undefined,
+    schema: S,
+  ): z.infer<S> | undefined => {
+    if (cursor === undefined) return undefined;
+    const c = decodeCursor(cursor, schema);
+    if (c === undefined) throw new HttpError(400, 'bad_request', 'invalid cursor');
+    return c;
+  };
+
+  const lanesOf = (q: {
+    lane?: string | undefined;
+    channel?: string | undefined;
+  }): string[] | undefined => {
+    if (q.lane !== undefined && q.channel !== undefined && q.lane !== q.channel)
+      throw new HttpError(
+        400,
+        'bad_request',
+        'lane and channel differ (channel is an alias of lane)',
+      );
+    const v = q.lane ?? q.channel;
+    return v !== undefined ? resolveLanes(deps.query.db, deps.query.laneName, v) : undefined;
+  };
+
+  const logFilter = (
+    q: z.infer<typeof logStreamQuerySchema> & { until?: string | undefined },
+  ): LogFilter[] => {
+    const lanes = lanesOf(q);
+    const base: LogFilter = {
+      ...(q.since !== undefined ? { since: q.since } : {}),
+      ...(q.until !== undefined ? { until: q.until } : {}),
+      ...(q.level !== undefined ? { level: q.level } : {}),
+      ...(q.module !== undefined ? { module: q.module } : {}),
+      ...(q.run_id !== undefined ? { runId: q.run_id } : {}),
+      ...(q.event_id !== undefined ? { eventId: q.event_id } : {}),
+      ...(q.q !== undefined ? { q: q.q } : {}),
+    };
+    return lanes ? lanes.map((lane) => ({ ...base, lane })) : [base];
+  };
+
+  const toLogEvent = (e: StoredLogEvent): LogEvent => ({ ...e });
+
+  const requireLogs = (): Pick<LogStore, 'query' | 'tail' | 'lastId'> => {
+    if (!deps.logs)
+      throw new HttpError(503, 'unavailable', 'the log store is off (observability.log_store)');
+    return deps.logs;
+  };
+
+  type Handler = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    params: Record<string, string>,
+  ) => unknown;
+
+  const handlers: Record<RouteId, Handler> = {
+    listTurns: (_req, _res, url) => {
+      const q = parseQuery(url, turnsQuerySchema);
+      const limit = limitOf(q.limit);
+      const lanes = lanesOf(q);
+      const before = cursorOr(q.cursor, timeCursorSchema);
+      const rows = queryTurns(
+        deps.query,
+        {
+          ...(q.since !== undefined ? { since: q.since } : {}),
+          ...(q.until !== undefined ? { until: q.until } : {}),
+          ...(lanes ? { lanes } : {}),
+          ...(q.person !== undefined ? { persons: resolvePersons(deps.query.db, q.person) } : {}),
+          ...(q.outcome !== undefined ? { outcome: q.outcome } : {}),
+          ...(q.kind !== undefined ? { kind: q.kind } : {}),
+          ...(q.q !== undefined ? { q: q.q } : {}),
+          ...(before ? { before } : {}),
+          turnsOnly: true,
+        },
+        limit + 1,
+      );
+      const page = rows.slice(0, limit);
+      const keys = new Map(page.map((r) => [r.summary, r.key]));
+      return fitPage(
+        page.map((r) => r.summary),
+        rows.length > limit,
+        (s) => encodeCursor(keys.get(s) ?? { t: '', r: 0 }),
+      );
+    },
+    getRun: (_req, _res, url, params) => {
+      parseQuery(url, emptyQuerySchema);
+      const d = readRunDetail(deps.query, params.id ?? '');
+      if (!d) throw new HttpError(404, 'not_found', 'no such run');
+      return d;
+    },
+    getRunTrace: (_req, _res, url, params) => {
+      parseQuery(url, emptyQuerySchema);
+      // The owner token has the trust of the local operator (`yukictl trace`).
+      const t = deps.traces?.read(params.id ?? '', { kind: 'operator' });
+      if (!t)
+        throw new HttpError(
+          404,
+          'not_found',
+          'no trace for this run (traces off, expired, or not an agent run)',
+        );
+      return t;
+    },
+    getMessageRun: (_req, _res, url, params) => {
+      parseQuery(url, emptyQuerySchema);
+      const id = params.id ?? '';
+      const runId = resolveRunId(deps.query.db, { id });
+      if (runId === undefined || runId === id)
+        throw new HttpError(404, 'not_found', 'no run for this message');
+      return { messageId: id, runId };
+    },
+    listLogs: (_req, _res, url) => {
+      const q = parseQuery(url, logsQuerySchema);
+      const store = requireLogs();
+      const limit = limitOf(q.limit);
+      const before = cursorOr(q.cursor, idCursorSchema);
+      const rows = logFilter(q)
+        .flatMap((f) => store.query(before ? { ...f, beforeId: before.i } : f, limit + 1))
+        .sort((a, b) => b.id - a.id)
+        .slice(0, limit + 1);
+      return fitPage(rows.slice(0, limit).map(toLogEvent), rows.length > limit, (e) =>
+        encodeCursor({ i: e.id }),
+      );
+    },
+    streamLogs: (req, res, url) => {
+      const q = parseQuery(url, logStreamQuerySchema);
+      const store = requireLogs();
+      if (streams.size >= cfg.max_streams)
+        throw new HttpError(
+          503,
+          'unavailable',
+          `too many live streams (max ${String(cfg.max_streams)})`,
+        );
+      const filters = logFilter(q);
+      const header = req.headers['last-event-id'];
+      const resume =
+        q.after_id ??
+        (typeof header === 'string' && /^\d+$/.test(header) ? Number(header) : undefined);
+      let lastId = resume ?? store.lastId();
+      let sent = 0;
+      const opened = deps.clock.nowMs();
+      res.writeHead(200, {
+        ...baseHeaders,
+        ...corsHeaders(req),
+        'content-type': 'text/event-stream; charset=utf-8',
+        connection: 'keep-alive',
+      });
+      res.write(': connected\n\n');
+      let pending = false;
+      const flush = (): void => {
+        pending = false;
+        for (;;) {
+          const rows = filters
+            .flatMap((f) => store.tail({ ...f, afterId: lastId }, STREAM_BATCH))
+            .sort((a, b) => a.id - b.id)
+            .slice(0, STREAM_BATCH);
+          for (const e of rows) {
+            res.write(
+              `id: ${String(e.id)}\nevent: log\ndata: ${JSON.stringify(toLogEvent(e))}\n\n`,
+            );
+            lastId = e.id;
+            sent++;
+          }
+          if (rows.length < STREAM_BATCH) break;
+        }
+      };
+      const schedule = (): void => {
+        if (pending) return;
+        pending = true;
+        queueMicrotask(flush);
+      };
+      const unsubscribe = deps.subscribeLogs?.(schedule) ?? (() => undefined);
+      let ping = deps.clock.setTimeout(function beat() {
+        res.write(': ping\n\n');
+        ping = deps.clock.setTimeout(beat, PING_MS);
+      }, PING_MS);
+      const close = (): void => {
+        if (!streams.has(close)) return;
+        streams.delete(close);
+        unsubscribe();
+        deps.clock.clearTimeout(ping);
+        log.info(
+          {
+            module: 'api',
+            method: 'GET',
+            path: url.pathname,
+            status: 200,
+            events: sent,
+            ms: deps.clock.nowMs() - opened,
+          },
+          'api stream closed',
+        );
+        res.end();
+      };
+      streams.add(close);
+      req.on('close', close);
+      if (resume !== undefined) flush();
+      return STREAMING;
+    },
+    listNaplo: (_req, _res, url) => {
+      const q = parseQuery(url, activityLogQuerySchema);
+      const limit = limitOf(q.limit);
+      const before = cursorOr(q.cursor, idCursorSchema);
+      const lanes = lanesOf(q);
+      const base = {
+        ...(q.since !== undefined ? { since: q.since } : {}),
+        ...(q.until !== undefined ? { until: q.until } : {}),
+        ...(q.category !== undefined ? { category: q.category } : {}),
+        ...(q.run_id !== undefined ? { runId: q.run_id } : {}),
+        ...(q.q !== undefined ? { q: q.q } : {}),
+        ...(before ? { beforeId: before.i } : {}),
+      };
+      const rows = (lanes ? lanes.map((lane) => ({ ...base, lane })) : [base])
+        .flatMap((f) => deps.activityLog.query(f, limit + 1))
+        .sort((a, b) => b.id - a.id)
+        .slice(0, limit + 1);
+      return fitPage(rows.slice(0, limit), rows.length > limit, (e) => encodeCursor({ i: e.id }));
+    },
+    getCosts: (_req, _res, url) => {
+      const q = parseQuery(url, costsQuerySchema);
+      const limit = limitOf(q.limit);
+      const offset = cursorOr(q.cursor, offsetCursorSchema)?.o ?? 0;
+      const all = queryCosts(deps.query, {
+        since: q.since ?? new Date(deps.clock.nowMs() - 30 * 86_400_000).toISOString(),
+        ...(q.until !== undefined ? { until: q.until } : {}),
+        ...(q.role !== undefined ? { role: q.role } : {}),
+        ...(q.model !== undefined ? { model: q.model } : {}),
+      }).filter(
+        (r) =>
+          q.q === undefined || `${r.role} ${r.model}`.toLowerCase().includes(q.q.toLowerCase()),
+      );
+      const page = all.slice(offset, offset + limit);
+      const totals = {
+        calls: all.reduce((a, r) => a + r.calls, 0),
+        costUsd: Math.round(all.reduce((a, r) => a + r.costUsd, 0) * 1e6) / 1e6,
+      };
+      return fitPage(
+        page,
+        offset + limit < all.length,
+        (r) => encodeCursor({ o: offset + page.indexOf(r) + 1 }),
+        { totals, budget: deps.status().budget },
+      );
+    },
+    listReminders: (_req, _res, url) => {
+      const q = parseQuery(url, remindersQuerySchema);
+      const limit = limitOf(q.limit);
+      const offset = cursorOr(q.cursor, offsetCursorSchema)?.o ?? 0;
+      const lanes = lanesOf(q);
+      const rows = queryReminders(
+        deps.query,
+        {
+          ...(q.since !== undefined ? { since: q.since } : {}),
+          ...(q.until !== undefined ? { until: q.until } : {}),
+          ...(lanes ? { lanes } : {}),
+          ...(q.person !== undefined ? { persons: resolvePersons(deps.query.db, q.person) } : {}),
+          ...(q.status !== undefined ? { status: q.status } : {}),
+          ...(q.q !== undefined ? { q: q.q } : {}),
+        },
+        offset,
+        limit + 1,
+      );
+      const page = rows.slice(0, limit);
+      return fitPage(page, rows.length > limit, (r) =>
+        encodeCursor({ o: offset + page.indexOf(r) + 1 }),
+      );
+    },
+    listJobs: (_req, _res, url) => {
+      const q = parseQuery(url, jobsQuerySchema);
+      const limit = limitOf(q.limit);
+      const offset = cursorOr(q.cursor, offsetCursorSchema)?.o ?? 0;
+      const rows = queryJobs(
+        deps.query,
+        {
+          ...(q.since !== undefined ? { since: q.since } : {}),
+          ...(q.until !== undefined ? { until: q.until } : {}),
+          ...(q.outcome !== undefined ? { outcome: q.outcome } : {}),
+          ...(q.q !== undefined ? { q: q.q } : {}),
+        },
+        offset,
+        limit + 1,
+      );
+      const page = rows.slice(0, limit);
+      return fitPage(page, rows.length > limit, (r) =>
+        encodeCursor({ o: offset + page.indexOf(r) + 1 }),
+      );
+    },
+    getExport: (req, res, url) => {
+      const q = parseQuery(url, exportQuerySchema);
+      const request = { from: q.from, to: q.to ?? q.from, traces: q.traces === 'true' };
+      const built = buildExport(
+        {
+          query: deps.query,
+          activityLog: deps.activityLog,
+          ...(deps.logs ? { logs: deps.logs } : {}),
+          ...(deps.traces ? { traces: deps.traces } : {}),
+        },
+        request,
+        { maxDays: cfg.export_max_days, maxBytes: cfg.export_max_bytes },
+        deps.clock.now(),
+      );
+      if (!built.ok)
+        throw new HttpError(
+          built.error.code === 'too_large' ? 413 : 400,
+          built.error.code === 'too_large' ? 'too_large' : 'bad_request',
+          built.error.message,
+        );
+      // Compressed off the main thread; the response goes out when it is ready.
+      void gzipAsync(Buffer.from(built.value, 'utf8')).then(
+        (body) => {
+          res.writeHead(200, {
+            ...baseHeaders,
+            ...corsHeaders(req),
+            'content-type': 'application/gzip',
+            'content-length': String(body.byteLength),
+            'content-disposition': `attachment; filename="${exportFileName(request)}"`,
+          });
+          res.end(req.method === 'HEAD' ? undefined : body);
+          log.info(
+            {
+              module: 'api',
+              from: request.from,
+              to: request.to,
+              traces: request.traces,
+              bytes: Buffer.byteLength(built.value),
+              gzipBytes: body.byteLength,
+            },
+            'api export',
+          );
+        },
+        (e: unknown) => {
+          log.error({ module: 'api', err: toError(e) }, 'api export failed');
+          if (!res.headersSent)
+            sendJson(req, res, 500, { error: { code: 'internal', message: 'export failed' } });
+          else res.destroy();
+        },
+      );
+      return STREAMING;
+    },
+    getPersona: (_req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      if (deps.personaDir === undefined)
+        throw new HttpError(503, 'unavailable', 'the persona dir is not configured');
+      const r = readLivePersona(deps.personaDir);
+      if (!r.ok) throw new HttpError(503, 'unavailable', `persona: ${r.error.message}`);
+      return r.value;
+    },
+    getStatus: (_req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      return { contractVersion: CONTRACT_VERSION, ...deps.status() };
+    },
+  };
+
+  const matchers = ROUTES.map((r: RouteDef) => {
+    const names: string[] = [];
+    const re = new RegExp(
+      `^${r.path.replace(/\{(\w+)\}/g, (_m, n: string) => (names.push(n), '([^/]+)'))}$`,
+    );
+    return { route: r, re, names };
+  });
+
+  const handle = (req: IncomingMessage, res: ServerResponse): void => {
+    const started = deps.clock.nowMs();
+    const remote = req.socket.remoteAddress ?? '?';
+    const url = new URL(req.url ?? '/', 'http://api.local');
+    let status = 200;
+    let bytes = 0;
+    let streaming = false;
+    try {
+      if (rateLimited(remote)) {
+        res.setHeader('retry-after', '60');
+        throw new HttpError(429, 'rate_limited', 'too many requests');
+      }
+      if (req.method === 'OPTIONS' && Object.keys(corsHeaders(req)).length > 0) {
+        res.writeHead(204, { ...baseHeaders, ...corsHeaders(req) });
+        res.end();
+        status = 204;
+        return;
+      }
+      if (!authorized(req))
+        throw new HttpError(401, 'unauthorized', 'missing or wrong bearer token');
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.setHeader('allow', 'GET, HEAD');
+        throw new HttpError(405, 'method_not_allowed', 'this API is read-only');
+      }
+      const hit = matchers
+        .map((m) => ({ m, match: m.re.exec(url.pathname) }))
+        .find((x) => x.match !== null);
+      if (!hit?.match) throw new HttpError(404, 'not_found', 'no such endpoint');
+      const params: Record<string, string> = {};
+      hit.m.names.forEach((n, i) => {
+        const raw = decodeURIComponent(hit.match?.[i + 1] ?? '');
+        const schema = hit.m.route.params?.[n];
+        if (schema && !schema.safeParse(raw).success)
+          throw new HttpError(400, 'bad_request', `invalid path parameter ${n}`);
+        params[n] = raw;
+      });
+      const body = handlers[hit.m.route.id as RouteId](req, res, url, params);
+      if (body === STREAMING) {
+        streaming = true;
+        log.info(
+          { module: 'api', method: req.method, path: url.pathname, query: url.search, remote },
+          'api stream opened',
+        );
+        return;
+      }
+      const text = JSON.stringify(body);
+      if (Buffer.byteLength(text) > cfg.max_response_bytes)
+        throw new HttpError(
+          413,
+          'too_large',
+          'response exceeds max_response_bytes; use yukictl for this one',
+        );
+      bytes = sendJson(req, res, 200, body);
+    } catch (e) {
+      const he = e instanceof HttpError ? e : new HttpError(500, 'internal', 'internal error');
+      if (!(e instanceof HttpError))
+        log.error({ module: 'api', err: toError(e), path: url.pathname }, 'api handler failed');
+      status = he.status;
+      bytes = sendJson(req, res, he.status, {
+        error: { code: he.code, message: he.message, ...(he.issues ? { issues: he.issues } : {}) },
+      });
+    } finally {
+      // Every access is logged; never the token.
+      if (!streaming)
+        log.info(
+          {
+            module: 'api',
+            method: req.method,
+            path: url.pathname,
+            query: url.search,
+            status,
+            bytes,
+            ms: deps.clock.nowMs() - started,
+            remote,
+          },
+          'api access',
+        );
+    }
+  };
+
+  return {
+    start() {
+      return new Promise((resolve, reject) => {
+        const s = createServer(handle);
+        s.headersTimeout = 10_000;
+        s.requestTimeout = 30_000;
+        s.once('error', reject);
+        s.listen({ host: cfg.host, port: cfg.port, exclusive: true }, () => {
+          s.off('error', reject);
+          server = s;
+          const a = s.address() as AddressInfo;
+          log.info({ module: 'api', host: a.address, port: a.port }, 'observability API listening');
+          resolve({ host: a.address, port: a.port });
+        });
+      });
+    },
+    stop() {
+      for (const close of [...streams]) close();
+      const s = server;
+      server = undefined;
+      if (!s) return Promise.resolve();
+      return new Promise((resolve) => {
+        s.close(() => {
+          resolve();
+        });
+        s.closeAllConnections();
+      });
+    },
+  };
+}

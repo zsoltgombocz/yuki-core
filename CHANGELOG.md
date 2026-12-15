@@ -1,0 +1,338 @@
+# Changelog
+
+All notable changes to Yuki-core. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Every change goes under `[Unreleased]` until it is released.
+
+## [Unreleased]
+
+## [0.4.0] - 2026-12-15
+
+The first release from the public repository. It is the same code as 0.3.1, without internal design references in code, comments and tests.
+
+### Upgrade notes
+
+- `sudo yukictl update` or the web's Update button, as usual. Nothing to change: the repository keeps its name and address.
+
+## Earlier releases
+
+Releases up to 0.3.1 were made in a private repository; their notes are kept here.
+
+### 0.3.1 - 2026-12-15
+
+#### Upgrade notes
+
+- Install it with the web's Update button (or `sudo yukictl update`). No migration, no config change; yuki-web stays 0.2.0.
+
+#### Fixed
+
+- The installer's empty variable assignments (a shellcheck warning in CI; no change in behaviour).
+
+### 0.3.0 - 2026-12-15
+
+#### Upgrade notes
+
+- `sudo yukictl update` (this one still runs the previous installer, without rollback); it brings yuki-web 0.2.0 with the Update page. From this release on, updates can be started from the web, and `yukictl update` rolls back on a doctor failure.
+- The update button's release list is fetched by root: with a private repository, give it a token (`/etc/yuki/github-token`, root:root 0600, or `sudo gh auth login`).
+
+#### Added
+
+- **Updates from the web platform.** Root keeps its own list of core releases (`/var/lib/yuki-admin/releases.json`: notes, whether a tarball is attached, the yuki-web version each pins), refreshed hourly and on request. An `update` request (TOTP-confirmed in yuki-web) is checked against that list and runs `install.sh --update --version <tag>` in a transient `yuki-update` unit; the result carries the steps, the doctor summary and whether it rolled back.
+- `yukictl doctor --json` (passed count and failed check names). `GET /api/v1/status` carries the core `version`. Observability contract 2.7.0 (additive: `update-params`, `releases`; admin results gain `running`, `from`, `to`, `steps`, `doctor`, `rolledBack`).
+
+#### Changed
+
+- **`yukictl update` rolls back on failure.** When doctor fails after the update, or the run dies after the new code is installed, yuki-core and yuki-web go back to the previous release and are restarted.
+
+### 0.2.3 - 2026-12-15
+
+#### Upgrade notes
+
+- `sudo yukictl update` (it also brings yuki-web 0.1.1, where the web platform is enabled; or run `sudo yukictl web enable`).
+- If you gave the web's user access to `/etc/yuki` by hand (`setfacl -m u:yuki-web:x /etc/yuki`), remove it: `sudo setfacl -x u:yuki-web /etc/yuki`.
+
+#### Added
+
+- `GET /api/v1/persona`: the live persona files with their hashes, read by the daemon (observability contract 2.6.0, `persona.schema.json`).
+
+#### Fixed
+
+- **The web's Persona page works on a server.** yuki-web 0.1.1 (pinned) reads the persona through the API, because its own user cannot enter `/etc/yuki`. No host change or extra permission is needed; `web.env` no longer carries `YUKI_PERSONA_DIR`.
+
+### 0.2.2 - 2026-12-15
+
+#### Upgrade notes
+
+- `sudo yukictl update`. No migration and no config change.
+- Web platform: once, `sudo gh auth login` (or `gh auth login` as your user, or a token in `/etc/yuki/github-token`, root:root 0600) if the yuki-web repository is private; then `sudo yukictl web enable` and, the first time, `sudo yukictl web setup`.
+
+#### Changed
+
+- **`yukictl web enable` fetches yuki-web itself.** Each yuki-core release pins the yuki-web release it goes with (`yukiWeb` in `package.json`). `web enable` downloads that release through the GitHub API, verifies the checksum and installs it; `--from <tarball>` stays for offline installs.
+  - Private repositories: a token from `/etc/yuki/github-token` (root:root 0600, refused otherwise), root's `gh auth token`, or the sudo user's `gh auth token`, in that order. The token is never printed or logged; without one, a private repository gets a clear message.
+  - `yukictl update` updates yuki-web to the pinned release after yuki-core, where the web platform is enabled. No automatic rollback yet.
+
+### 0.2.1 - 2026-12-15
+
+#### Upgrade notes
+
+- `sudo yukictl update`. No migration and no config change. Observability contract 2.5.0 is additive; yuki-web 0.1.0 works with it.
+
+#### Added
+
+- **Unanswered outreach awareness.**
+  - The heartbeat sees, per person, her last outreach (kind, when) and whether it is still unanswered.
+  - A new outreach sees the messages they have not answered. It refers back to them lightly, with no pressure, or brings something new and acknowledges them. It never acts as if they had not been sent.
+  - After two unanswered outreaches in a row to the same person, she does not write to them first again until they write (activity log rule `unanswered`).
+  - When the person finally answers, the reply sees those messages, so she neither asks everything again nor ignores them.
+  - Voicelab situation `outreach-after-unanswered`.
+
+#### Changed
+
+- **Time grounding.** Every message of the person in context shows its clock time and how long ago it was, computed by code ("[12:52, 17 min ago]"); the current message is marked "now". She no longer estimates elapsed time herself.
+- **Stated times become clock times.** When someone says what they will do and when ("brewing coffee in an hour"), the closing classifier gives the minutes (`in_minutes`), and code stores a short-lived thread with the clock time ("Morgan said at 12:52: brewing coffee, around 13:52"), also when they are not leaving. Threads from conversation segments write same-day times as clock times too. Observability contract 2.5.0 (additive: trace `closing.inMinutes`).
+- Voicelab situation `in-an-hour-said-15-min-ago`; history items can carry a time (`at`).
+- Only messages she wrote first count as unanswered. A reply of hers that the person did not answer is no longer listed.
+
+### 0.2.0 - 2026-12-15
+
+#### Upgrade notes
+
+- `sudo yukictl update`. No migration and no config change is needed; new keys (`context.closing`, `web.*`) have defaults.
+- Observability contract 2.4.0 (additive: 2.2.0 trace `closing`, 2.3.0 export, 2.4.0 admin request schemas).
+- **Web platform (optional):** download `yuki-web-v0.1.0-linux-x64.tar.gz` and its `.sha256` from the yuki-web releases, then `sudo yukictl web enable --from ./yuki-web-v0.1.0-linux-x64.tar.gz` and `sudo yukictl web setup`. Reach it through an SSH tunnel, a VPN or a TLS reverse proxy (README, Web platform). `sudo yukictl doctor` checks the setup.
+- Once you edit the persona in the web, do not `persona sync` an older copy over it; restores come from the backup's `export/persona/`.
+
+#### Added
+
+- **Closing classifier.** On every DM message a small utility-model call decides whether the person is leaving (`context.closing`).
+  - It runs alongside the turn's preparation and never holds the reply longer than `timeout_ms` (2.5 s).
+  - Leaving: a short, warm reply with no new topic. What they are going off to do ("shower and GTA") is kept as a short-lived thread for a later follow-up.
+  - The verdict is in the run's trace (observability contract 2.2.0: optional `closing` in the trace).
+- **Day labels in context.** Memories, recalled messages and the previous session show their local day ("yesterday (Sunday)"). Plans and promises carry the day they were said, and episodes their session's day.
+- **Export.** `GET /api/v1/export?from=YYYY-MM-DD[&to=…][&traces=true]` downloads a day or up to 31 local days as one gzip JSON file. It holds the activity log, every run with its details, log events, outreach decisions, messages, memories, costs, and traces on request. `yukictl export` writes the same file without the API. Observability contract 2.3.0 adds `export.schema.json`.
+- **Web platform support.** `web` config section (`enabled`, `bind`, `port`); `web.enabled` also turns on the read-only API.
+  - `sudo yukictl web enable --from <tarball>` installs a yuki-web release next to yuki-core: its own uid, a hardened unit, `/etc/yuki/web.env`, and a contract check.
+  - `web setup` and `web reset-password` print a one-time link for the password and TOTP. `web disable` stops it and keeps its data.
+  - nftables keeps Yuki's uids away from the API and web ports, and `yukictl doctor` checks it.
+- **Persona editing from the web platform.** yuki-web records a persona edit or rollback (TOTP-confirmed) as a request. Root applies it with `yukictl admin process-requests`, started by `yuki-admin.path` and `yuki-admin.timer`, which `web enable` installs.
+  - Every request is re-validated: owner, action, parameters, age, not processed before. The request database is read only as a checked copy (no symlink, owned by the web's user).
+  - An edit made against files that changed since is refused. The new set must pass `yukictl persona check`.
+  - The current set is saved as a history version (the last 50 are kept). A rollback restores a version exactly and is itself saved.
+  - Results go to `/var/lib/yuki-admin/results`, the audit to `/var/log/yuki/admin-audit.log`, and a line to the activity log.
+  - New config keys `web.data_dir` and `web.admin_dir`. `web.env` now carries `YUKI_ADMIN_DIR` and `YUKI_PERSONA_DIR`.
+  - Observability contract 2.4.0 adds `admin-request`, `persona-apply-params`, `persona-rollback-params`, `admin-result` and `persona-history` schemas.
+- **The daily backup includes the persona.** The export now carries the live persona files (`persona/`) and, with the web platform on, its saved persona versions (`persona-history/`). A persona edited in the web exists only on the server, so restic snapshots now hold it too.
+- Voicelab: situations can give the expected `closing` verdict. The live run checks the classifier against it, and the report shows PASS or FAIL. New situations: `no-self-closing`, `closing-hungarian-goodbye`, `good-night-is-a-title`.
+
+#### Changed
+
+- **The web platform is the place to edit the persona.** README and `yukictl --help` describe `persona sync` for restoring a backup (`<restore dir>/export`) or a server without the web.
+- **The API no longer assumes Tailscale.** `observability.api.host` accepts any single IP address of the host (loopback by default, wildcards still refused). `yukictl doctor` warns when it is not loopback. README documents SSH tunnel, VPN and reverse proxy access.
+
+- **Yuki no longer winds a conversation down herself.** Unless the person is leaving, every reply carries the rule: no "I'll let you get back to…", no goodbye of her own.
+- **The nightly reflection never denies a DM.** The public side learns how many private conversations there were (counts only, no names or content) and may mention "a chat in DMs" or leave people out.
+- **Nightly runs get the compartment's open promises with their ids**, and are asked to close only those. `promise_done` accepts an id written with brackets and, when the id is wrong, lists the open promises that run may close.
+
+#### Removed
+
+- The keyword-based closing detection (replaced by the classifier).
+
+#### Fixed
+
+- Memory dates in context were UTC dates. They are now local days.
+
+### 0.1.7 - 2026-12-14
+
+#### Fixed
+
+- **Yuki reaches out again.** Since 0.1.5 no heartbeat could lead to a self-initiated message. The heartbeat had no outreach decision, and people with no stored `outreach` setting (the owner by default) were never offered for one.
+
+#### Changed
+
+- **Every heartbeat decides whether to write to someone**, whatever the hour's activity (rest included).
+  - She sees each person she may write to: how long since they talked, how many open threads she has not followed up, whether something is kept to share, and which kinds are allowed.
+  - Her choice (`follow_up`, `check_in`, `ask_opinion`, `share` or none) comes with a reason.
+  - Code checks it: quiet hours, a live conversation, the minimum gap and a talk that just ended keep a person off the list. A kind the rules do not allow (a share right after a share, a follow-up with nothing open) becomes a check-in. The orchestrator applies the proactive rules again.
+  - Thread and share texts are not shown in the heartbeat. Code attaches them to the message request, so private details stay with the person.
+- **Gentle pressure:** from `slowloop.outreach.checkin_after_hours` (default 6) of silence the heartbeat leans towards a check-in, and harder from twice that. It stays her call.
+- The activity log's `outreach decision` line shows `outreach`, `none` or `rejected`, with the person, kind, rule, how many people were offered and whether something was kept to share.
+- `slowloop.heartbeat.initiative_min_hours` now means: not offered within this many hours after the last DM message.
+
+#### Removed
+
+- `slowloop.heartbeat.initiative_probability`. The random initiative is replaced by her decision. An old config with the key still loads, and the key is reported as deprecated.
+
+#### Upgrade notes
+
+- No migration.
+- Remove `initiative_probability` from `/etc/yuki/config.yaml` (optional; until then the daemon log and `yukictl doctor` report it).
+
+### 0.1.6 - 2026-12-14
+
+#### Added
+
+- **`yukictl persona check <path>` and `persona sync <path>`** install your persona from a checkout (`<path>/persona`, or the directory itself).
+  - The files are read once and validated like the daemon loads them: required files, `expressions.yaml`, existing tool names.
+  - Each change is shown as a diff and installed atomically as `root:root 0644` after a confirmation (`--yes` skips it).
+  - Files only on the server are kept.
+  - On the server: `sudo yukictl persona sync <checkout>`.
+- **Product docs:** `docs/architecture.md` (how it works inside) and `docs/configuration.md` (every setting with its default).
+- Voicelab situation `closing-after-the-movie`.
+
+#### Changed
+
+- **Nightly reflection puts people first.**
+  - Each conversation of the day is presented on its own (what was shared, plans, how it felt), then her own reading and thinking.
+  - The journal entry and the 🌙 paragraph follow the same order.
+  - A private moment is reflected only in that person's private compartment, and public moments once, in the public run.
+- **Closings stay short.** When the person is leaving (goodbye, going to sleep, starting a movie or a game), Yuki replies briefly and opens no new topic. That turn's inner state leaves out the "on your mind" item.
+- **The repository is a product that holds nothing personal:**
+  - [README.md](README.md) covers the whole project and replaces `INSTALL.md`, `docs/DEPLOYMENT.md` and `docs/RUNBOOK.md`.
+  - The example persona is neutral and is seeded on a fresh install.
+  - The voicelab situations are neutral examples in `apps/yukictl/voicelab/`, the new default of `yukictl voicelab`.
+  - The example configs use placeholder Discord ids.
+  - Tests use invented people.
+  - Development notes are no longer part of the repository.
+- **Releases:**
+  - The version lives in the root `package.json`.
+  - The release job refuses a tag that does not match it or has no changelog section.
+  - The GitHub release notes are the version's changelog section.
+
+#### Upgrade notes
+
+- No migration.
+- Your installed persona is not touched. To install your own from a checkout: `sudo yukictl persona sync <checkout>`, then `sudo systemctl restart yuki-core`.
+
+### 0.1.5 - 2026-12-13
+
+#### Added
+
+- **Expressions:**
+  - Kaomoji and emoji come from `persona/expressions.yaml`. Code picks them after the mood, with a probability per mood, never reusing one of the conversation's last 6, at the end or start of the reply.
+  - Chat models are told to write none, and any they write are stripped.
+  - New `expressions` config; stored on the message; shown in the trace and in voicelab reports.
+- **Outreach kinds:**
+  - Code picks what a self-initiated message is: a follow-up on something the person mentioned (preferred), a check-in, asking an opinion, or sharing something she found. A share is at most about 1 in 4, and never twice in a row.
+  - Roaming keeps items per person in a share pool with `share_later`. They expire after 3 days.
+  - Plans a person mentions become expiring threads when a conversation segment closes.
+  - New `slowloop.outreach` config.
+- Two voicelab outreach situations.
+- **Observability contract 2.1.0** (additive): trace field `expression`.
+
+#### Fixed
+
+- **Bursts:** several quick DMs get one reply.
+  - The typing hold counts from the latest message, capped by `orchestrator.burst_max_ms`, 60 s from the first.
+  - A new message replaces the same person's turn that is still running and has not started sending (`orchestrator.supersede`).
+- **Heartbeat:**
+  - An open promise's id is part of the task.
+  - Private heartbeat runs no longer offer `notes_write`, since notes are public.
+  - Heartbeats no longer send messages themselves.
+
+#### Upgrade notes
+
+- Migration 0013 runs on start.
+- Copy `persona/expressions.yaml` into `/etc/yuki/persona/` to turn expressions on. The installer never overwrites the persona.
+
+### 0.1.4 - 2026-12-13
+
+#### Changed
+
+- **Grounded slow loop:**
+  - The nightly run of each compartment and the reflection paragraph get only what was recorded in the last 24 hours. A compartment with nothing is skipped, and there is no 🌙 paragraph without public material.
+  - The heartbeat's "today" line is written by code from the run's tool records. Heartbeat runs no longer have `today_log`.
+
+### 0.1.3 - 2026-12-13
+
+#### Changed
+
+- **Breaking (observability contract 2.0.0):** the "napló" is the activity log everywhere.
+  - `GET /api/v1/naplo` → `GET /api/v1/activity-log`.
+  - `run.links.naplo` → `run.links.activity_log`.
+  - Schema `naplo-entry` → `activity-log-entry`.
+- **Config:** the keys are now `activity_log:` and `discord.log_channel_id`. The old keys are still accepted, with a warning.
+- Migration 0012 renames the tables in place.
+- The installer removes its git clone after a release install (`--keep-clone` keeps it).
+
+### 0.1.2 - 2026-12-13
+
+#### Added
+
+- **Self memory:** Yuki's discoveries about herself are extracted when a conversation segment closes and every night. They are shown in every turn and listed by `yukictl self`. Migration 0011.
+- **Persona proposals:**
+  - `propose_change` stores exact edits.
+  - `yukictl proposals list | show | apply | reject` manages them; `apply` shows the diff and asks first.
+  - Nothing is applied automatically.
+- CI and `yukictl doctor` check that the persona names only existing tools.
+- Installer: quiet output with `/var/log/yuki-install.log` and `--verbose`. `yukictl doctor --quiet`.
+
+#### Changed
+
+- The mood-tag format is injected by code, only for models that write tags inline.
+
+### 0.1.1 - 2026-12-13
+
+#### Fixed
+
+- **Release packaging:**
+  - Packaging no longer breaks pnpm's symlinks.
+  - The release job checks that the packed tree runs.
+  - The installer refuses a broken tree.
+- **Private repository:** without a downloadable release, the installer builds the newest tag of the clone and remembers the clone for `yukictl update`.
+- The installer detects a usable terminal for its questions.
+
+### 0.1.0 - 2026-12-13
+
+First release.
+
+#### Added
+
+- **Discord text:** DMs and configured channels, mentions, reactions as feedback, `better:` corrections, and images (native or captioned).
+  - Ordered delivery with chunking, typing indicator and rate-limit retries.
+  - A persistent outbox.
+- **Orchestrator:** access check, message aggregation with typing hold, priority queue with expiry, serialized lanes with a concurrency limit, and modes (`private`, `quiet`).
+  - Proactive-message rules: quiet hours, live conversations, per-person outreach.
+  - Requested reminders.
+  - Owner DM commands: `!status`, `!mode`, `!pause`/`!resume slow`, `!budget`, `!forget`.
+- **Memory:**
+  - SQLite with full-text search, typed entries, revisions and reverts, merges, and forgetting.
+  - Conversation segments with summaries.
+  - Durable facts extracted at segment close.
+- **Privacy:** public/private visibility on everything, taint propagation, audience-scoped repositories, awareness stubs, an n-gram output guard for public channels, and canary leak tests.
+- **Context builder:** seven layers within per-role token budgets, clamped to the model's window.
+  - Recall over memories, segments and messages.
+  - An inner state block every turn.
+  - Dynamic style examples.
+- **LLM layer:**
+  - OpenRouter, with model roles and fallback chains.
+  - Sampling and provider routing per model.
+  - Retries, cost accounting, and a daily budget guard.
+  - The chat role runs Gemma 4 31B, with Haiku 5.5 as fallback.
+- **Agent:** tool loop with step, time and token limits.
+  - Guards against leaked tool calls, empty promises and repeated replies.
+  - Mood labelling.
+- **Tools:**
+  - web search and web fetch (HTML, PDF, and JavaScript pages through the sandboxed browser service, with screenshots);
+  - memory tools, notes, journal, promises, reminders, messages;
+  - persona proposals;
+  - a full shell through the sandboxed runner;
+  - Yuki's own user tools.
+- **Slow loop:**
+  - a cron scheduler;
+  - an hourly heartbeat (roam, inner time, rest, initiative submitted by code);
+  - nightly reflection per compartment;
+  - weekly consolidation, with merges proposed to the owner (`yukictl merges`).
+- **Backups:** a daily SQLite copy and a readable export, restic to every target, a weekly check, and a monthly restore test (`yukictl backup`).
+- **Observability:**
+  - the activity log channel, with an alerts channel;
+  - run traces (`yukictl trace`);
+  - a queryable log store (`yukictl logs`);
+  - a read-only, token-protected API, with JSON Schema and OpenAPI contracts in `docs/contracts/`.
+- **Operations:**
+  - one-command installer (`sudo ./install.sh`) with CI-built releases;
+  - three isolated system users;
+  - systemd units, egress rules and an AppArmor profile;
+  - `yukictl doctor`, `update` and `uninstall`.
+- **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
+
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/zsoltgombocz/yuki-core/releases/tag/v0.4.0

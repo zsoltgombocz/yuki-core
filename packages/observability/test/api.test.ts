@@ -1,0 +1,472 @@
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import { networkInterfaces, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { isAllowedApiHost, parseConfig } from '@yuki/kernel';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { z } from 'zod';
+import {
+  ROUTES,
+  createObservabilityApi,
+  generateContractFiles,
+  CONTRACTS,
+  CONTRACT_VERSION,
+} from '../src/index.js';
+import { OWNER, REPO, TOKEN, contractValidator, startApi } from './helpers.js';
+
+type Api = Awaited<ReturnType<typeof startApi>>;
+let running: Api[] = [];
+const start = async (...a: Parameters<typeof startApi>): Promise<Api> => {
+  const s = await startApi(...a);
+  running.push(s);
+  return s;
+};
+afterEach(async () => {
+  for (const s of running) await s.api.stop();
+  running = [];
+});
+
+const concrete = (path: string): string =>
+  path.replace('/runs/{id}', '/runs/R1').replace('/messages/{id}', '/messages/700001');
+
+describe('binding', () => {
+  it('listens only on the configured address', async () => {
+    const s = await start();
+    expect(s.addr.host).toBe('127.0.0.1');
+    const other = Object.values(networkInterfaces())
+      .flat()
+      .find((i) => i?.family === 'IPv4' && !i.internal)?.address;
+    if (other !== undefined) {
+      const refused = await new Promise<boolean>((resolve) => {
+        const sock = connect({ host: other, port: s.addr.port });
+        sock.once('connect', () => {
+          sock.destroy();
+          resolve(false);
+        });
+        sock.once('error', () => {
+          resolve(true);
+        });
+      });
+      expect(refused).toBe(true);
+    }
+  });
+
+  it('accepts any single IP address (no network assumption), never a wildcard or a name', () => {
+    for (const h of [
+      '127.0.0.1',
+      '::1',
+      '100.64.0.1',
+      'fd7a:115c:a1e0::1',
+      '192.168.1.10',
+      '10.0.0.2',
+      'fe80::1',
+    ])
+      expect(isAllowedApiHost(h)).toBe(true);
+    for (const h of ['0.0.0.0', '::', '0:0:0:0:0:0:0:0', '', 'localhost', 'example.com'])
+      expect(isAllowedApiHost(h)).toBe(false);
+    const base = { observability: { api: { enabled: true, host: '0.0.0.0' } } };
+    const r = parseConfig(base, { env: {} });
+    expect(r.ok).toBe(false);
+  });
+
+  it('refuses to start with a bad host or a short token', async () => {
+    const s = await start();
+    const cfg = {
+      enabled: true,
+      host: '127.0.0.1',
+      port: 0,
+      token_env: 'X',
+      rate_limit_per_minute: 10,
+      max_page_size: 10,
+      max_response_bytes: 1000,
+      max_streams: 1,
+      cors_origins: [],
+      export_max_days: 31,
+      export_max_bytes: 1_000_000,
+    };
+    const deps = {
+      token: TOKEN,
+      clock: s.clock,
+      logger: s.logger,
+      query: {
+        db: s.db,
+        laneName: () => ({ platform: 'x', name: 'y' }),
+        primaryModel: () => undefined,
+        hasTrace: () => false,
+        timezone: 'UTC',
+      },
+      activityLog: s.activityLog,
+      status: () => {
+        throw new Error('unused');
+      },
+    };
+    expect(() => createObservabilityApi({ ...deps, config: { ...cfg, host: '0.0.0.0' } })).toThrow(
+      /not one IP address/,
+    );
+    expect(() => createObservabilityApi({ ...deps, config: cfg, token: 'short' })).toThrow(
+      /32 characters/,
+    );
+  });
+});
+
+describe('authentication', () => {
+  it('every endpoint answers 401 without or with a wrong token', async () => {
+    const s = await start({ rate_limit_per_minute: 1000 });
+    for (const r of ROUTES) {
+      for (const token of [null, 'wrong-token-wrong-token-wrong-token', `${TOKEN}x`]) {
+        const res = await s.get(concrete(r.path), {}, token);
+        expect(res.status, `${r.path} with ${String(token)}`).toBe(401);
+        expect(res.headers.get('www-authenticate')).toBe('Bearer');
+        expect(await res.json()).toEqual({
+          error: { code: 'unauthorized', message: 'missing or wrong bearer token' },
+        });
+      }
+    }
+    const basic = await s.get(
+      '/api/v1/status',
+      { headers: { authorization: `Basic ${TOKEN}` } },
+      null,
+    );
+    expect(basic.status).toBe(401);
+  });
+
+  it('has no write endpoints', async () => {
+    const s = await start();
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      expect((await s.get('/api/v1/turns', { method })).status).toBe(405);
+      expect((await s.get('/api/v1/turns', { method }, null)).status).toBe(401);
+    }
+  });
+
+  it('logs every access, never the token', async () => {
+    const s = await start();
+    await s.get('/api/v1/turns?lane=general');
+    await s.get('/api/v1/status', {}, null);
+    const access = s.lines
+      .filter((l) => l.includes('"api access"'))
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(access).toEqual([
+      expect.objectContaining({
+        module: 'api',
+        method: 'GET',
+        path: '/api/v1/turns',
+        query: '?lane=general',
+        status: 200,
+      }),
+      expect.objectContaining({ path: '/api/v1/status', status: 401 }),
+    ]);
+    expect(s.lines.join('\n')).not.toContain(TOKEN);
+  });
+});
+
+describe('filters', () => {
+  const INVALID: Record<string, string> = {
+    since: 'yesterday',
+    until: '2026-13-01',
+    q: '',
+    cursor: '%%%',
+    limit: '0',
+    lane: '',
+    channel: '',
+    person: '',
+    outcome: 'Bad!',
+    kind: 'Bad!',
+    level: 'loud',
+    module: 'Bad Module',
+    run_id: '../x',
+    event_id: 'a b',
+    category: 'nope',
+    role: 'Bad!',
+    model: '',
+    status: 'nope',
+    after_id: 'x',
+    from: 'yesterday',
+    to: '2026-13-01',
+    traces: 'yes',
+  };
+
+  it('every endpoint validates every filter it takes', async () => {
+    const s = await start({ rate_limit_per_minute: 10_000 });
+    for (const r of ROUTES) {
+      const shape = (r.query as unknown as z.ZodObject).shape as Record<string, unknown>;
+      for (const key of Object.keys(shape)) {
+        expect(INVALID, `invalid value for ${key}`).toHaveProperty(key);
+        const res = await s.get(
+          `${concrete(r.path)}?${key}=${encodeURIComponent(INVALID[key] ?? '')}`,
+        );
+        expect(res.status, `${r.path}?${key}`).toBe(400);
+        expect(((await res.json()) as { error: { code: string } }).error.code).toBe('bad_request');
+      }
+      expect((await s.get(`${concrete(r.path)}?bogus=1`)).status, `${r.path} unknown`).toBe(400);
+    }
+    expect((await s.get('/api/v1/turns?lane=a&lane=b')).status).toBe(400);
+    expect(
+      (await s.get('/api/v1/turns?since=2026-12-12T10:00:00Z&until=2026-12-12T09:00:00Z')).status,
+    ).toBe(400);
+    expect((await s.get('/api/v1/runs/..%2Fetc')).status).toBe(400);
+  });
+
+  it('turns filter by range, lane name, person, outcome and text, newest first, paged', async () => {
+    const s = await start();
+    const ids = async (q: string) =>
+      (
+        (await (await s.get(`/api/v1/turns${q}`)).json()) as { items: { runId: string }[] }
+      ).items.map((t) => t.runId);
+    expect(await ids('')).toEqual(['R3', 'R2', 'R1']);
+    expect(await ids('?lane=%23general')).toEqual(['R3', 'R1']);
+    expect(await ids('?channel=DM%20with%20Morgan')).toEqual(['R2']);
+    expect(await ids('?person=Morgan&outcome=replied')).toEqual(['R2', 'R1']);
+    expect(
+      await ids(`?person=${OWNER}&since=2026-12-12T10:04:00Z&until=2026-12-12T10:06:00Z`),
+    ).toEqual(['R2']);
+    expect(await ids('?q=ALBUM')).toEqual(['R1']);
+    expect(await ids('?q=upstream')).toEqual(['R3']);
+    const p1 = (await (await s.get('/api/v1/turns?limit=2')).json()) as {
+      items: { runId: string }[];
+      nextCursor: string;
+    };
+    expect(p1.items.map((t) => t.runId)).toEqual(['R3', 'R2']);
+    const p2 = (await (await s.get(`/api/v1/turns?limit=2&cursor=${p1.nextCursor}`)).json()) as {
+      items: { runId: string }[];
+      nextCursor: null;
+    };
+    expect(p2).toMatchObject({ items: [{ runId: 'R1' }], nextCursor: null });
+  });
+
+  it('resolves Discord message ids to runs', async () => {
+    const s = await start();
+    expect(await (await s.get('/api/v1/messages/700002/run')).json()).toEqual({
+      messageId: '700002',
+      runId: 'R2',
+    });
+    expect(await (await s.get('/api/v1/messages/800001/run')).json()).toEqual({
+      messageId: '800001',
+      runId: 'R1',
+    });
+    expect((await s.get('/api/v1/messages/999/run')).status).toBe(404);
+  });
+});
+
+describe('limits', () => {
+  it('rate limits per client, authenticated or not', async () => {
+    const s = await start({ rate_limit_per_minute: 5 });
+    const codes = [];
+    for (let i = 0; i < 7; i++)
+      codes.push((await s.get('/api/v1/status', {}, i % 2 === 0 ? TOKEN : null)).status);
+    expect(codes.slice(5)).toEqual([429, 429]);
+    s.clock.advance(60_000);
+    expect((await s.get('/api/v1/status')).status).toBe(200);
+  });
+
+  it('caps page size and response bytes', async () => {
+    const s = await start({ max_page_size: 2, max_response_bytes: 2500 });
+    const all = (await (await s.get('/api/v1/turns?limit=1000')).json()) as {
+      items: unknown[];
+      nextCursor: string | null;
+    };
+    expect(all.items.length).toBeLessThanOrEqual(2);
+    expect(all.nextCursor).not.toBeNull();
+    const detail = await s.get('/api/v1/runs/R1');
+    expect(detail.status).toBe(200);
+    const small = await start({ max_response_bytes: 200 });
+    expect((await small.get('/api/v1/runs/R1')).status).toBe(413);
+  });
+});
+
+describe('owner-only private content', () => {
+  it('serves a private trace to the owner token, and logs the access', async () => {
+    const s = await start();
+    const res = await s.get('/api/v1/runs/R2/trace');
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(await res.json())).toContain('greenbanana42');
+    expect(s.lines.some((l) => l.includes('"path":"/api/v1/runs/R2/trace"'))).toBe(true);
+    expect((await s.get('/api/v1/runs/R2/trace', {}, null)).status).toBe(401);
+  });
+});
+
+describe('live log tail (SSE)', () => {
+  type Ev = { id: number; level: string; module: string | null; runId: string | null; msg: string };
+  async function read(res: Response, n: number): Promise<Ev[]> {
+    const reader = res.body?.getReader();
+    if (!reader) throw new Error('no body');
+    const dec = new TextDecoder();
+    let buf = '';
+    const out: Ev[] = [];
+    type Chunk = { value?: Uint8Array; done: boolean };
+    while (out.length < n) {
+      const { value, done } = (await reader.read()) as Chunk;
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        const data = block.split('\n').find((l) => l.startsWith('data: '));
+        if (data !== undefined) out.push(JSON.parse(data.slice(6)) as Ev);
+      }
+    }
+    await reader.cancel();
+    return out;
+  }
+
+  it('streams only events that match the filters', async () => {
+    const s = await start();
+    const res = await s.get('/api/v1/logs/stream?level=warn&module=runner');
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+    const runner = s.logger.child({ module: 'runner' });
+    const other = s.logger.child({ module: 'outbox' });
+    runner.info('not loud enough');
+    other.warn('wrong module');
+    runner.warn({ run_id: 'R9' }, 'match one');
+    runner.error('match two');
+    const got = await read(res, 2);
+    expect(got.map((e) => e.msg)).toEqual(['match one', 'match two']);
+    expect(got[0]).toMatchObject({ level: 'warn', module: 'runner', runId: 'R9' });
+  });
+
+  it('filters by run id and text, and resumes after an id', async () => {
+    const s = await start();
+    s.logger.info({ run_id: 'RA' }, 'first of A');
+    s.logger.info({ run_id: 'RB' }, 'first of B');
+    const firstId = s.logs.lastId() - 1;
+    const res = await s.get(`/api/v1/logs/stream?run_id=RA&q=of&after_id=${String(firstId - 1)}`);
+    s.logger.info({ run_id: 'RA' }, 'second of A');
+    s.logger.info({ run_id: 'RA' }, 'nothing to see');
+    expect((await read(res, 2)).map((e) => e.msg)).toEqual(['first of A', 'second of A']);
+  });
+
+  it('limits concurrent streams', async () => {
+    const s = await start({ max_streams: 1 });
+    const a = await s.get('/api/v1/logs/stream');
+    expect(a.status).toBe(200);
+    expect((await s.get('/api/v1/logs/stream')).status).toBe(503);
+    await a.body?.cancel();
+  });
+});
+
+describe('contracts (docs/contracts)', () => {
+  const dir = join(REPO, 'docs', 'contracts');
+
+  it('the committed files are generated from the zod schemas (run `pnpm contracts`)', () => {
+    for (const [name, text] of generateContractFiles())
+      expect(readFileSync(join(dir, name), 'utf8'), name).toBe(text);
+  });
+
+  it('the contracts README names the current contract version and every schema file', () => {
+    const readme = readFileSync(join(dir, 'README.md'), 'utf8');
+    expect(readme).toContain(`Contract version: **${CONTRACT_VERSION}**`);
+    for (const name of Object.keys(CONTRACTS))
+      expect(readme, name).toContain(`${name}.schema.json`);
+  });
+
+  it('real responses match the published schemas', async () => {
+    const s = await start({ rate_limit_per_minute: 1000 });
+    s.activityLog.append({
+      category: 'result',
+      type: 'reply_sent',
+      lane: 'discord:ch:300',
+      runId: 'R1',
+      text: '📝 reply sent',
+      link: null,
+    });
+    s.logger.warn({ run_id: 'R1', lane: 'discord:ch:300' }, 'something');
+    const ajv = contractValidator();
+    const openapi = JSON.parse(readFileSync(join(dir, 'openapi.json'), 'utf8')) as {
+      paths: Record<
+        string,
+        { get: { responses: Record<string, { content: Record<string, { schema: object }> }> } }
+      >;
+    };
+    const file = (name: keyof typeof CONTRACTS): object =>
+      JSON.parse(readFileSync(join(dir, `${name}.schema.json`), 'utf8')) as object;
+    const itemContract: Record<string, keyof typeof CONTRACTS> = {
+      '/api/v1/turns': 'turn-summary',
+      '/api/v1/logs': 'log-event',
+      '/api/v1/activity-log': 'activity-log-entry',
+      '/api/v1/reminders': 'reminder',
+      '/api/v1/jobs': 'job',
+    };
+    const bodyContract: Record<string, keyof typeof CONTRACTS> = {
+      '/api/v1/runs/{id}': 'run-detail',
+      '/api/v1/runs/{id}/trace': 'trace',
+      '/api/v1/messages/{id}/run': 'message-run',
+      '/api/v1/costs': 'cost-summary',
+      '/api/v1/status': 'status',
+      '/api/v1/persona': 'persona',
+    };
+    for (const r of ROUTES) {
+      // The live tail is SSE and the export a gzip download (its own test).
+      if (r.id === 'streamLogs' || r.id === 'getExport') continue;
+      const path =
+        r.path === '/api/v1/runs/{id}/trace' ? '/api/v1/runs/R2/trace' : concrete(r.path);
+      const res = await s.get(path);
+      expect(res.status, path).toBe(200);
+      const body = (await res.json()) as { items?: unknown[] };
+      const whole =
+        openapi.paths[r.path]?.get.responses['200']?.content['application/json']?.schema;
+      expect(ajv.validate(whole ?? false, body), `${path} vs openapi: ${ajv.errorsText()}`).toBe(
+        true,
+      );
+      const item = itemContract[r.path];
+      if (item) {
+        expect(body.items?.length, `${path} has items`).toBeGreaterThan(0);
+        const v = ajv.compile(file(item));
+        for (const it of body.items ?? [])
+          expect(v(it), `${path} item: ${ajv.errorsText(v.errors)}`).toBe(true);
+      }
+      const whole2 = bodyContract[r.path];
+      if (whole2) {
+        const v = ajv.compile(file(whole2));
+        expect(v(body), `${path}: ${ajv.errorsText(v.errors)}`).toBe(true);
+      }
+    }
+    const err = await s.get('/api/v1/turns?bogus=1');
+    expect(ajv.validate(file('error'), await err.json())).toBe(true);
+  });
+});
+
+describe('GET /api/v1/persona (the web editor reads through the daemon)', () => {
+  it('returns the editable files with hashes; base covers every regular persona file; symlinks and odd files are skipped', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yuki-persona-api-'));
+    writeFileSync(join(dir, 'voice.md'), 'Short sentences.\n');
+    writeFileSync(join(dir, 'big.md'), 'x'.repeat(300 * 1024));
+    writeFileSync(join(dir, 'latin1.md'), Buffer.from([0xff, 0xfe, 0x41]));
+    writeFileSync(join(dir, 'notes.txt'), 'not a persona name');
+    symlinkSync('/etc/passwd', join(dir, 'link.md'));
+    const s = await startApi({}, { personaDir: dir });
+    try {
+      const res = await s.get('/api/v1/persona');
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        files: { name: string; sha256: string; bytes: number }[];
+        base: Record<string, string>;
+        skipped: { name: string; reason: string }[];
+      };
+      const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
+      expect(body.files.map((f) => f.name)).toEqual(['voice.md']);
+      expect(body.files[0]).toMatchObject({ sha256: sha('Short sentences.\n'), bytes: 17 });
+      expect(Object.keys(body.base).sort()).toEqual(['big.md', 'latin1.md', 'voice.md']);
+      expect(body.base['big.md']).toBe(sha('x'.repeat(300 * 1024)));
+      expect(body.skipped).toEqual(
+        expect.arrayContaining([
+          { name: 'big.md', reason: 'too_large' },
+          { name: 'latin1.md', reason: 'not_utf8' },
+          { name: 'link.md', reason: 'symlink' },
+        ]),
+      );
+      expect(JSON.stringify(body)).not.toContain('root:x:0:0');
+    } finally {
+      await s.api.stop();
+    }
+    const missing = await startApi({}, { personaDir: join(dir, 'nope') });
+    try {
+      const r = await missing.get('/api/v1/persona');
+      expect(r.status).toBe(503);
+      expect(((await r.json()) as { error: { code: string } }).error.code).toBe('unavailable');
+      expect((await missing.get('/api/v1/persona', {}, null)).status).toBe(401);
+    } finally {
+      await missing.api.stop();
+    }
+  });
+});

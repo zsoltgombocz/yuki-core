@@ -1,0 +1,11 @@
+# Fallback for yuki-admin.path: process pending admin requests every minute.
+[Unit]
+Description=Process the web platform's admin requests every minute
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=10s
+Unit=yuki-admin.service
+
+[Install]
+WantedBy=timers.target
