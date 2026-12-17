@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFakeClock, unwrap } from '@yuki/kernel';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEFAULT_MIGRATIONS_DIR, migrate, openDatabase } from '../src/index.js';
+import { DEFAULT_MIGRATIONS_DIR, migrate, openDatabase, readMigrations } from '../src/index.js';
+import { PREVIOUS_MIGRATION_CHECKSUMS } from '../src/migration-checksums.js';
 
 const clock = createFakeClock();
 const dirs: string[] = [];
@@ -107,5 +108,24 @@ describe('migrations', () => {
     appendFileSync(join(dir, '0001_initial.sql'), '\n-- sneaky edit\n');
     const r = migrate(db, { clock, dir });
     expect(r.ok ? '' : r.error.code).toBe('migration_changed');
+  });
+
+  it('start a database migrated before the comments of the migrations were reworded', () => {
+    const db = openDatabase(':memory:');
+    unwrap(migrate(db, { clock }));
+    // What a database migrated by release 0.3.x holds: the checksums of the earlier text.
+    const setChecksum = db.prepare('UPDATE schema_migrations SET checksum = ? WHERE version = ?');
+    for (const [version, [earlier]] of PREVIOUS_MIGRATION_CHECKSUMS)
+      setChecksum.run(earlier, version);
+    expect(unwrap(migrate(db, { clock }))).toEqual([]);
+    const current = new Map(
+      unwrap(readMigrations(DEFAULT_MIGRATIONS_DIR)).map((m) => [m.version, m.checksum]),
+    );
+    const stored = db
+      .prepare<[], { version: number; checksum: string }>(
+        'SELECT version, checksum FROM schema_migrations',
+      )
+      .all();
+    for (const r of stored) expect(r.checksum).toBe(current.get(r.version));
   });
 });

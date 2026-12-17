@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { err, ok, type AppError, type Clock, type Result } from '@yuki/kernel';
 import type { Db } from './db.js';
+import { PREVIOUS_MIGRATION_CHECKSUMS } from './migration-checksums.js';
 
 /** The repository's `migrations/` directory (works from `src/` and `dist/`). */
 export const DEFAULT_MIGRATIONS_DIR = fileURLToPath(
@@ -44,7 +45,9 @@ export function readMigrations(dir: string): Result<Migration[], MigrationError>
 /**
  * Apply pending migrations, each in its own transaction. Idempotent: applied
  * versions are skipped. A shipped migration whose content changed is an error
- * (never edit a shipped migration). Returns the versions applied.
+ * (never edit a shipped migration); a checksum listed in
+ * {@link PREVIOUS_MIGRATION_CHECKSUMS} (same SQL, earlier comments) is accepted
+ * and updated to the current one. Returns the versions applied.
  */
 export function migrate(
   db: Db,
@@ -69,6 +72,14 @@ export function migrate(
     const existing = applied.get(m.version);
     if (existing !== undefined) {
       if (existing !== m.checksum) {
+        // Same SQL, earlier comment text: record the current checksum and go on.
+        if (PREVIOUS_MIGRATION_CHECKSUMS.get(m.version)?.includes(existing) === true) {
+          db.prepare('UPDATE schema_migrations SET checksum = ? WHERE version = ?').run(
+            m.checksum,
+            m.version,
+          );
+          continue;
+        }
         return err({
           code: 'migration_changed',
           message: `migration ${String(m.version)}_${m.name} was edited after it was applied`,

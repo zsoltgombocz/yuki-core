@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- Updating from 0.3.x or earlier to 0.4.0 or 0.5.0 failed: the daemon refused to start with `migration … was edited after it was applied`, because 0.4.0 reworded comments in the migration files, and the update was rolled back. The SQL never changed, so the earlier checksums of those files are now accepted and replaced by the current ones.
+
 ## [0.5.0] - 2026-12-17
 
 ### Upgrade notes
