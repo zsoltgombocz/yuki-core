@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). It brings yuki-web 0.3.0 with the Voicelab page and changing the authenticator.
+- For a priced estimate of the new `deepseek-pro` variant, add to `llm.prices` in `/etc/yuki/config.yaml`: `deepseek/deepseek-v4-pro: { input_per_mtok: 0.888188, output_per_mtok: 1.5082, cached_input_per_mtok: 0.2 }` (the example config has it). The spend cap of a run uses the cost OpenRouter reports either way.
+
 ### Added
 
 - **Voicelab replay.** `yukictl voicelab replay --from "YYYY-MM-DD HH:MM" --to "…"` turns the owner's real DM in that span into situations (owner only, stored privately): each run of owner messages is a turn, with the real history, day lines and person facts that existed before it; what Yuki actually said is shown next to the blind candidates.
@@ -341,5 +348,6 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/zsoltgombocz/yuki-core/releases/tag/v0.4.0

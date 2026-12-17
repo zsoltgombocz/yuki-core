@@ -185,6 +185,9 @@ llm:
     # The chat model.
     google/gemma-4-31b-it:
       { input_per_mtok: 0.09, output_per_mtok: 0.34, cached_input_per_mtok: 0.05 }
+    # A larger open-weight model for voicelab comparisons (OpenRouter price, 2026-12-17).
+    deepseek/deepseek-v4-pro:
+      { input_per_mtok: 0.888188, output_per_mtok: 1.5082, cached_input_per_mtok: 0.2 }
   # Daily budget guard.
   budget:
     # Hard daily limit in USD (local day).

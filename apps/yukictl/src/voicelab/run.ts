@@ -14,7 +14,13 @@ import {
   stripSpeakerPrefix,
 } from '@yuki/agent';
 import { createIdGenerator, zonedToUtc } from '@yuki/kernel';
-import { createLlmCallRepository, migrate, openDatabase } from '@yuki/memory';
+import {
+  createLlmCallRepository,
+  migrate,
+  openDatabase,
+  type Db,
+  type LlmCallRepository,
+} from '@yuki/memory';
 import {
   chooseExpression,
   parseMoodTag,
@@ -429,7 +435,7 @@ export function runLlmClient(
 }
 
 /** The run's own `llm_calls` store (`calls.db` in the run directory). */
-export function openRunCalls(runDir: string, clock: Clock) {
+export function openRunCalls(runDir: string, clock: Clock): { db: Db; calls: LlmCallRepository } {
   const db = openDatabase(join(runDir, 'calls.db'));
   const m = migrate(db, { clock });
   if (!m.ok) throw new Error(`voicelab: migration failed: ${m.error.message}`);
