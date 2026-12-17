@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- **Voicelab replay.** `yukictl voicelab replay --from "YYYY-MM-DD HH:MM" --to "…"` turns the owner's real DM in that span into situations (owner only, stored privately): each run of owner messages is a turn, with the real history, day lines and person facts that existed before it; what Yuki actually said is shown next to the blind candidates.
+- **Voicelab metrics.** `--metrics` (or `yukictl voicelab metrics <run>`): per variant, the average reply length and the share of replies that ask the person about themselves or open a new topic (small utility-model calls, recorded in the run).
+- The blind report is also written as `report.json` (labels only). New variant `deepseek-pro` (`deepseek/deepseek-v4-pro`).
+
 ## [0.4.0] - 2026-12-15
 
 The first release from the public repository. It is the same code as 0.3.1, without internal design references in code, comments and tests.

@@ -13,7 +13,7 @@ import {
   createLlmMoodClassifier,
   stripSpeakerPrefix,
 } from '@yuki/agent';
-import { createIdGenerator } from '@yuki/kernel';
+import { createIdGenerator, zonedToUtc } from '@yuki/kernel';
 import { createLlmCallRepository, migrate, openDatabase } from '@yuki/memory';
 import {
   chooseExpression,
@@ -44,6 +44,13 @@ export type VoicelabPair = {
   pools?: ExpressionPools;
 };
 
+/** The day a situation happens on: its own `date` (a replay), else the run's day. */
+function dayOf(situation: Situation, day: Date, tz: string): Date {
+  if (situation.date === undefined) return day;
+  const [y, m, d] = situation.date.split('-').map(Number);
+  return zonedToUtc({ year: y ?? 1970, month: m ?? 1, day: d ?? 1, hour: 12, minute: 0 }, tz);
+}
+
 /** Build every pair's context (in-memory databases only). */
 export function preparePairs(
   config: Config,
@@ -59,9 +66,16 @@ export function preparePairs(
       return {
         situation,
         variant,
-        ctx: buildSituationContext(config, personaFor(variant), situation, variant, day, {
-          noExpressions: pools !== undefined,
-        }),
+        ctx: buildSituationContext(
+          config,
+          personaFor(variant),
+          situation,
+          variant,
+          dayOf(situation, day, config.timezone),
+          {
+            noExpressions: pools !== undefined,
+          },
+        ),
         ...(pools ? { pools } : {}),
       };
     }),
@@ -390,17 +404,15 @@ export async function runVoicelab(
  * (not per variant: it is the utility model's job), on the situation's
  * history and turn, through the guarded client of the run's own `calls.db`.
  */
-async function checkClosings(
-  deps: VoicelabRunDeps,
-  pairs: readonly VoicelabPair[],
+/**
+ * A guarded LLM client for a run's own calls (budget guard, `llm_calls` in the
+ * run's `calls.db`): the closing checks and the reply metrics use it.
+ */
+export function runLlmClient(
+  deps: Pick<VoicelabRunDeps, 'backend' | 'config' | 'clock' | 'logger'>,
   calls: ReturnType<typeof createLlmCallRepository>,
-): Promise<ClosingCheckResult[]> {
-  const seen = new Map<string, VoicelabPair>();
-  for (const p of pairs)
-    if (p.situation.closing && !p.situation.turn.startsWith('[proactive'))
-      seen.set(p.situation.id, p);
-  if (seen.size === 0) return [];
-  const llm = createLlmClient({
+): ReturnType<typeof createLlmClient> {
+  return createLlmClient({
     backend: deps.backend,
     config: deps.config.llm,
     budget: createBudgetGuard({
@@ -414,6 +426,30 @@ async function checkClosings(
     logger: deps.logger,
     notify: () => undefined,
   });
+}
+
+/** The run's own `llm_calls` store (`calls.db` in the run directory). */
+export function openRunCalls(runDir: string, clock: Clock) {
+  const db = openDatabase(join(runDir, 'calls.db'));
+  const m = migrate(db, { clock });
+  if (!m.ok) throw new Error(`voicelab: migration failed: ${m.error.message}`);
+  return {
+    db,
+    calls: createLlmCallRepository(db, { clock, ids: createIdGenerator({ clock }) }),
+  };
+}
+
+async function checkClosings(
+  deps: VoicelabRunDeps,
+  pairs: readonly VoicelabPair[],
+  calls: ReturnType<typeof createLlmCallRepository>,
+): Promise<ClosingCheckResult[]> {
+  const seen = new Map<string, VoicelabPair>();
+  for (const p of pairs)
+    if (p.situation.closing && !p.situation.turn.startsWith('[proactive'))
+      seen.set(p.situation.id, p);
+  if (seen.size === 0) return [];
+  const llm = runLlmClient(deps, calls);
   const classifier = createLlmClosingClassifier(llm);
   const out: ClosingCheckResult[] = [];
   for (const [id, p] of seen) {

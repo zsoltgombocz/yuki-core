@@ -1,6 +1,7 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { Clock, Config, Logger } from '@yuki/kernel';
+import { createIdGenerator, zonedToUtc, type Clock, type Config, type Logger } from '@yuki/kernel';
+import { createMemoryRepository, createMessageRepository, openDatabase } from '@yuki/memory';
 import { createOpenRouterBackend, type ModelBackend } from '@yuki/llm';
 import {
   loadExpressions,
@@ -8,9 +9,19 @@ import {
   type ExpressionPools,
   type PersonaFiles,
 } from '@yuki/persona';
-import { toolScores, writeReport } from './report.js';
+import { readRun, toolScores, writeReport } from './report.js';
+import { computeMetrics, formatMetrics, writeMetrics } from './metrics.js';
+import { replaySituations, replayYaml } from './replay.js';
 import { writeRankingsTemplate, exportTrainingData } from './finetune.js';
-import { estimateCost, formatEstimate, MAX_CANDIDATES, preparePairs, runVoicelab } from './run.js';
+import {
+  estimateCost,
+  formatEstimate,
+  MAX_CANDIDATES,
+  openRunCalls,
+  preparePairs,
+  runLlmClient,
+  runVoicelab,
+} from './run.js';
 import { loadSituations, loadVariants, type Variant } from './spec.js';
 
 /** Options of `yukictl voicelab`. */
@@ -27,6 +38,11 @@ export type VoicelabArgs = {
   samples?: string;
   situationsDir: string;
   variantsFile: string;
+  /** After the run: classify every reply for the per-variant metrics (small utility calls). */
+  metrics?: boolean;
+  /** `replay`: the span of the owner's DM, local `YYYY-MM-DD HH:MM`. */
+  from?: string;
+  to?: string;
 };
 
 /** Dependencies of {@link voicelabCommand}; `backend` is injected in tests. */
@@ -58,6 +74,26 @@ const csv = (s: string | undefined): Set<string> | undefined =>
 export async function voicelabCommand(args: VoicelabArgs, deps: VoicelabDeps): Promise<number> {
   const { config, out } = deps;
   const sub = args.positionals[0];
+  // A backend for live calls (runs, metrics); injected in tests.
+  const backendFor = (): ModelBackend | string => {
+    if (deps.backend) return deps.backend;
+    if (config.llm.provider !== 'openrouter')
+      return 'voicelab needs llm.provider: openrouter (use --config with a live config)';
+    const apiKey = deps.env[config.llm.api_key_env];
+    if (apiKey === undefined || apiKey === '')
+      return `environment variable ${config.llm.api_key_env} is not set`;
+    return createOpenRouterBackend({ apiKey, baseUrl: config.llm.base_url, clock: deps.clock });
+  };
+  if (sub === 'replay') return replayCommand(args, deps);
+  if (sub === 'metrics') {
+    const run = args.positionals[1];
+    if (run === undefined) return fail(out, 'usage: yukictl voicelab metrics <run>');
+    const dir = runDirOf(config, run);
+    if (!existsSync(join(dir, 'run.json'))) return fail(out, `no voicelab run at ${dir}`);
+    const backend = backendFor();
+    if (typeof backend === 'string') return fail(out, backend);
+    return metricsFor(dir, backend, deps);
+  }
   if (sub === 'report' || sub === 'rate' || sub === 'export') {
     const run = args.positionals[1];
     if (run === undefined) {
@@ -168,15 +204,8 @@ export async function voicelabCommand(args: VoicelabArgs, deps: VoicelabDeps): P
     return 0;
   }
 
-  let backend = deps.backend;
-  if (!backend) {
-    if (config.llm.provider !== 'openrouter')
-      return fail(out, 'voicelab needs llm.provider: openrouter (use --config with a live config)');
-    const apiKey = deps.env[config.llm.api_key_env];
-    if (apiKey === undefined || apiKey === '')
-      return fail(out, `environment variable ${config.llm.api_key_env} is not set`);
-    backend = createOpenRouterBackend({ apiKey, baseUrl: config.llm.base_url, clock: deps.clock });
-  }
+  const backend = backendFor();
+  if (typeof backend === 'string') return fail(out, backend);
   const stamp = deps.clock.now().toISOString().replace(/[:.]/g, '-');
   const outDir = join(config.paths.data_dir, 'voicelab', stamp);
   const run = await runVoicelab(
@@ -203,8 +232,95 @@ export async function voicelabCommand(args: VoicelabArgs, deps: VoicelabDeps): P
     for (const [variant, sc] of Object.entries(scores))
       out(`  ${variant.padEnd(16)} ${String(sc.pass)}/${String(sc.total)}`);
   }
+  if (args.metrics === true && failed.length < run.outputs.length)
+    await metricsFor(outDir, backend, deps);
   out(`next: yukictl voicelab report ${stamp} [--html]`);
   return failed.length === run.outputs.length ? 1 : 0;
+}
+
+/** A run directory: a path, or a run name under `{data_dir}/voicelab`. */
+function runDirOf(config: Config, run: string): string {
+  return existsSync(run) && statSync(run).isDirectory()
+    ? run
+    : join(config.paths.data_dir, 'voicelab', run);
+}
+
+/** Classify a run's replies and write `metrics.json`; prints the per-variant table. */
+async function metricsFor(dir: string, backend: ModelBackend, deps: VoicelabDeps): Promise<number> {
+  const { db, calls } = openRunCalls(dir, deps.clock);
+  try {
+    const llm = runLlmClient(
+      { backend, config: deps.config, clock: deps.clock, logger: deps.logger },
+      calls,
+    );
+    const m = await computeMetrics(readRun(dir), llm);
+    deps.out(`metrics: ${writeMetrics(dir, m)}`);
+    for (const l of formatMetrics(m)) deps.out(`  ${l}`);
+    return 0;
+  } finally {
+    db.close();
+  }
+}
+
+/** Parse local `YYYY-MM-DD HH:MM` into an instant. */
+function localInstant(text: string | undefined, tz: string): Date | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/.exec(text?.trim() ?? '');
+  if (!m) return undefined;
+  return zonedToUtc(
+    {
+      year: Number(m[1]),
+      month: Number(m[2]),
+      day: Number(m[3]),
+      hour: Number(m[4]),
+      minute: Number(m[5]),
+    },
+    tz,
+  );
+}
+
+/**
+ * `yukictl voicelab replay --from <local> --to <local>` (owner only): turn the
+ * owner's DM in that span into a situations file under
+ * `{data_dir}/voicelab/replays/` (0600, private), for `--situations <file>`.
+ */
+function replayCommand(args: VoicelabArgs, deps: VoicelabDeps): number {
+  const { config, out } = deps;
+  const tz = config.timezone;
+  const from = localInstant(args.from, tz);
+  const to = localInstant(args.to, tz);
+  if (!from || !to || to <= from)
+    return fail(
+      out,
+      'usage: yukictl voicelab replay --from "YYYY-MM-DD HH:MM" --to "YYYY-MM-DD HH:MM" (same day, local time)',
+    );
+  const dbFile = join(config.paths.data_dir, 'yuki.db');
+  if (!existsSync(dbFile)) return fail(out, `no database at ${dbFile}`);
+  const db = openDatabase(dbFile);
+  try {
+    const clock = deps.clock;
+    const ids = createIdGenerator({ clock });
+    const situations = replaySituations({
+      messages: createMessageRepository(db, { clock, ids }),
+      memories: createMemoryRepository(db, { clock, ids }),
+      owner: { id: config.owner.person_id, name: config.owner.display_name },
+      lane: `discord:dm:${config.owner.person_id.split(':')[1] ?? ''}`,
+      from: from.toISOString(),
+      to: to.toISOString(),
+      timezone: tz,
+    });
+    if (situations.length === 0) return fail(out, 'no owner message in that span');
+    const dir = join(config.paths.data_dir, 'voicelab', 'replays');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = join(dir, `replay-${from.toISOString().replace(/[:.]/g, '-')}.yaml`);
+    writeFileSync(file, replayYaml(situations), { mode: 0o600 });
+    out(`${String(situations.length)} turns from the owner's DM → ${file}`);
+    out(
+      `next: yukictl voicelab --situations ${dir} --only ${situations.map((x) => x.id).join(',')} --variant <ids> --metrics`,
+    );
+    return 0;
+  } finally {
+    db.close();
+  }
 }
 
 function fail(out: (line: string) => void, message: string): number {

@@ -100,6 +100,7 @@ describe('voicelab inputs', () => {
       'gemma-tuned',
       'haiku-tuned',
       'sonnet-ref',
+      'deepseek-pro',
     ]);
     expect(v.find((x) => x.id === 'qwen-tuned')).toMatchObject({
       temperature: 0.7,

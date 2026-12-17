@@ -176,6 +176,11 @@ export function writeReport(
     opts.format === 'md' ? markdown(run, labels, rows) : html(run, labels, rows),
   );
   writeFileSync(keyPath, `${JSON.stringify(key, null, 2)}\n`);
+  // The same blind report as data, for the web platform (labels only, no variants).
+  writeFileSync(
+    join(runDir, 'report.json'),
+    `${JSON.stringify(blindJson(run, labels, rows), null, 2)}\n`,
+  );
   return { report: reportPath, key: keyPath };
 }
 
@@ -201,6 +206,58 @@ function isToolSituation(run: VoicelabRun, id: string): boolean {
 }
 
 type Row = { s: VoicelabRun['situations'][number]; cells: Cell[] };
+
+/** `report.json`: the blind report as data (`yukictl voicelab report`; the web platform shows it). */
+export type BlindReport = {
+  run: string;
+  labels: string[];
+  situations: {
+    id: string;
+    date: string | null;
+    time: string | null;
+    turn: string;
+    lookFor: string;
+    /** The last lines before the turn. */
+    history: { from: 'person' | 'yuki'; text: string; at: string | null }[];
+    reference: string | null;
+    cells: {
+      label: string;
+      reply: string;
+      mood: string | null;
+      expression: string | null;
+      failed: boolean;
+    }[];
+  }[];
+};
+
+function blindJson(run: VoicelabRun, labels: string[], rows: Row[]): BlindReport {
+  return {
+    run: run.createdAt,
+    labels,
+    situations: rows.map((r) => ({
+      id: r.s.id,
+      date: r.s.date ?? null,
+      time: r.s.time ?? null,
+      turn: r.s.turn,
+      lookFor: r.s.look_for,
+      history: r.s.history
+        .slice(-8)
+        .map((h) =>
+          'yuki' in h
+            ? { from: 'yuki' as const, text: h.yuki, at: h.at ?? null }
+            : { from: 'person' as const, text: h.user, at: h.at ?? null },
+        ),
+      reference: r.s.reference ?? null,
+      cells: r.cells.map((c, i) => ({
+        label: labels[i] ?? String(i),
+        reply: c.reply,
+        mood: c.mood,
+        expression: c.expression,
+        failed: c.failed,
+      })),
+    })),
+  };
+}
 
 const callText = (c: Cell): string => c.calls.map((k) => `⚙ ${k.name}(${k.arguments})`).join('\n');
 const verdictText = (c: Cell): string =>
@@ -237,7 +294,7 @@ function markdown(run: VoicelabRun, labels: string[], rows: Row[]): string {
     `| --- | ${labels.map(() => '---').join(' | ')} |`,
     ...rows.map(
       (r) =>
-        `| **${esc(r.s.id)}**<br>${esc(r.s.turn)}<br><br>*look for:* ${esc(r.s.look_for)}${closingText(run, r.s.id) !== '' ? `<br>*${esc(closingText(run, r.s.id))}*` : ''} | ${r.cells.map((c) => esc(cellText(c))).join(' | ')} |`,
+        `| **${esc(r.s.id)}**<br>${esc(r.s.turn)}<br><br>*look for:* ${esc(r.s.look_for)}${closingText(run, r.s.id) !== '' ? `<br>*${esc(closingText(run, r.s.id))}*` : ''}${r.s.reference !== undefined ? `<br><br>*she actually said:* ${esc(r.s.reference)}` : ''} | ${r.cells.map((c) => esc(cellText(c))).join(' | ')} |`,
     ),
     '',
   ].join('\n');
@@ -272,7 +329,7 @@ td.sit .look{color:#555;font-style:italic;margin-top:6px}
 ${rows
   .map(
     (r) =>
-      `<tr><td class="sit"><b>${esc(r.s.id)}</b><br>${esc(r.s.turn)}<div class="look">look for: ${esc(r.s.look_for)}</div>${closingText(run, r.s.id) !== '' ? `<div class="${run.closingChecks?.find((x) => x.situation === r.s.id)?.pass === true ? 'pass' : 'fail'}">${esc(closingText(run, r.s.id))}</div>` : ''}</td>${r.cells
+      `<tr><td class="sit"><b>${esc(r.s.id)}</b><br>${esc(r.s.turn)}<div class="look">look for: ${esc(r.s.look_for)}</div>${r.s.reference !== undefined ? `<div class="look">she actually said: ${esc(r.s.reference)}</div>` : ''}${closingText(run, r.s.id) !== '' ? `<div class="${run.closingChecks?.find((x) => x.situation === r.s.id)?.pass === true ? 'pass' : 'fail'}">${esc(closingText(run, r.s.id))}</div>` : ''}</td>${r.cells
         .map((c) =>
           c.failed
             ? '<td class="failed">(no reply: the call failed)</td>'

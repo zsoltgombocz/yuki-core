@@ -87,6 +87,13 @@ export const situationSchema = z.strictObject({
   look_for: z.string().min(1),
   /** Local time of the turn; default: one hour after the last `today` line, else 15:00. */
   time: hhmm.optional(),
+  /** Local day of the turn (a replayed conversation); default: the day of the run. */
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  /** What she actually said (a replayed conversation): shown next to the candidates, never sent. */
+  reference: z.string().optional(),
   /** Set: the turn needs a tool; tools are offered and the reply is scored pass / fail. */
   expect_tool: expectToolSchema.optional(),
   /**

@@ -51,10 +51,17 @@ usage:
   yukictl trace <run-id | message-id | discord-message-id> [--full] [--config <file>]
   yukictl trace --last [--lane <name|id>] [--full] [--config <file>]
       The debug trace of one run, layer by layer (owner only; private content included).
-  yukictl voicelab [--only <ids>] [--variant <ids>] [--samples <n>] [--situations <dir>] [--variants <file>] [--yes] [--config <file>]
+  yukictl voicelab [--only <ids>] [--variant <ids>] [--samples <n>] [--situations <dir>] [--variants <file>] [--metrics] [--yes] [--config <file>]
       Compare voice variants on test situations (apps/yukictl/voicelab). Shows the cost estimate;
       --yes calls the models and stores the outputs in {data_dir}/voicelab/<timestamp>/.
       --samples n: n replies per situation × variant (default 1). Never touches the live database.
+      --metrics: afterwards, per variant: average reply length, share asking about the person,
+      share opening a new topic (small utility-model calls).
+  yukictl voicelab replay --from "YYYY-MM-DD HH:MM" --to "YYYY-MM-DD HH:MM" [--config <file>]
+      Owner only: the owner's DM in that span as situations (each run of owner messages is a
+      turn, with the real history before it) in {data_dir}/voicelab/replays/, private.
+  yukictl voicelab metrics <run> [--config <file>]
+      The per-variant metrics of an existing run (metrics.json).
   yukictl voicelab report <run> [--html] [--config <file>]
       Blind side-by-side report of a run (labels shuffled per situation) and key.json to unblind.
   yukictl voicelab rate <run> [--config <file>]
@@ -111,6 +118,7 @@ function main(): number | Promise<number> {
       full: { type: 'boolean' },
       quiet: { type: 'boolean' },
       json: { type: 'boolean' },
+      metrics: { type: 'boolean' },
       yes: { type: 'boolean' },
       html: { type: 'boolean' },
       only: { type: 'string' },
@@ -163,6 +171,9 @@ function main(): number | Promise<number> {
         samples: values.samples,
         situationsDir: values.situations,
         variantsFile: values.variants,
+        metrics: values.metrics === true,
+        ...(values.from !== undefined ? { from: values.from } : {}),
+        ...(values.to !== undefined ? { to: values.to } : {}),
       },
       {
         config,

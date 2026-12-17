@@ -11,3 +11,5 @@
 - { id: haiku-tuned,  model: anthropic/claude-haiku-5.5, inner_state: true, dynamic_examples: true, temperature: 0.9 }
 # Ceiling reference only: never exported as training data.
 - { id: sonnet-ref,   model: anthropic/claude-sonnet-5.5, inner_state: true, dynamic_examples: true, temperature: 0.95 }
+# A larger open-weight model for comparison (DeepSeek V4 Pro); post_classify like the other open models.
+- { id: deepseek-pro, model: deepseek/deepseek-v4-pro, inner_state: true, dynamic_examples: true, temperature: 0.8, reasoning: none, mood_mode: post_classify }
