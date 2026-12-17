@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-17
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). This is the update to take from 0.3.x: the release also has everything in 0.4.0 and 0.5.0, see their notes below (for example the `deepseek/deepseek-v4-pro` price).
+
 ### Fixed
 
 - Updating from 0.3.x or earlier to 0.4.0 or 0.5.0 failed: the daemon refused to start with `migration … was edited after it was applied`, because 0.4.0 reworded comments in the migration files, and the update was rolled back. The SQL never changed, so the earlier checksums of those files are now accepted and replaced by the current ones.
@@ -352,6 +358,7 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/zsoltgombocz/yuki-core/releases/tag/v0.4.0
