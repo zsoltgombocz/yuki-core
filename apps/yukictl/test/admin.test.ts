@@ -22,6 +22,8 @@ import {
   readPersonaSet,
   type AdminSystem,
   type UpdateSystem,
+  type VoicelabJobState,
+  type VoicelabSystem,
 } from '../src/admin.js';
 import { readReleases } from '../src/releases.js';
 import type { Releases } from '@yuki/observability';
@@ -29,7 +31,9 @@ import type { Releases } from '@yuki/observability';
 const root = resolve(import.meta.dirname, '../../..');
 const sha = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex');
 
-function world(opts: { ownerUid?: number; updates?: UpdateSystem } = {}) {
+function world(
+  opts: { ownerUid?: number; updates?: UpdateSystem; voicelab?: VoicelabSystem } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), 'yukictl-admin-'));
   const paths = {
     dataDir: join(dir, 'web'),
@@ -49,6 +53,7 @@ function world(opts: { ownerUid?: number; updates?: UpdateSystem } = {}) {
       return true;
     },
     ...(opts.updates ? { updates: opts.updates } : {}),
+    ...(opts.voicelab ? { voicelab: opts.voicelab } : {}),
   };
   const out: string[] = [];
   const db = openDatabase(join(paths.dataDir, 'requests.db'));
@@ -462,5 +467,141 @@ describe('updates from the web', () => {
     const id4 = w4.insert('update', { tag: 'v0.3.0' });
     await w4.run();
     expect(w4.result(id4)).toMatchObject({ status: 'failed', code: 'update_failed' });
+  });
+});
+
+/** A fake voicelab host: jobs in memory, runs finish when the test says so. */
+function fakeVoicelab() {
+  const prepared: { id: string; request: unknown; persona?: unknown }[] = [];
+  const states = new Map<string, VoicelabJobState>();
+  const published: { id: string; run: string }[] = [];
+  let running = false;
+  const vl: VoicelabSystem = {
+    variants: () => [
+      { id: 'gemma-tuned', model: 'google/gemma-4-31b-it' },
+      { id: 'sonnet-ref', model: 'anthropic/claude-sonnet-5.5' },
+    ],
+    jobDir: (id) => `/jobs/${id}`,
+    prepare: (id, request, persona) => {
+      prepared.push({ id, request, ...(persona ? { persona } : {}) });
+      return `/jobs/${id}`;
+    },
+    estimate: (dir) => {
+      const s: VoicelabJobState = {
+        status: 'done',
+        turns: 12,
+        estimate: { calls: 36, usd: 0.42, unpriced: [] },
+      };
+      states.set(dir, s);
+      return s;
+    },
+    start: (dir) => {
+      running = true;
+      states.set(dir, { status: 'running' });
+      return true;
+    },
+    running: () => running,
+    read: (dir) => states.get(dir),
+    publish: (id, run) => {
+      published.push({ id, run });
+      return true;
+    },
+  };
+  return {
+    vl,
+    prepared,
+    published,
+    finish: (id: string, s: VoicelabJobState) => {
+      states.set(`/jobs/${id}`, s);
+      running = false;
+    },
+  };
+}
+
+const span = {
+  from: '2026-12-15 15:40',
+  to: '2026-12-15 20:16',
+  variants: ['gemma-tuned', 'sonnet-ref'],
+  samples: 1,
+  maxUsd: 2,
+};
+
+describe('voicelab runs from the web', () => {
+  it('an estimate runs now; a run goes in the background and is picked up when done', async () => {
+    const f = fakeVoicelab();
+    const w = world({ voicelab: f.vl });
+    const est = w.insert('voicelab_estimate', span);
+    await w.run();
+    expect(w.result(est)).toMatchObject({
+      status: 'applied',
+      voicelab: { turns: 12, estimate: { calls: 36, usd: 0.42 } },
+    });
+    const variants = JSON.parse(
+      readFileSync(join(w.paths.adminDir, 'voicelab', 'variants.json'), 'utf8'),
+    ) as { variants: { id: string }[] };
+    expect(variants.variants.map((v) => v.id)).toEqual(['gemma-tuned', 'sonnet-ref']);
+    const persona = [{ name: 'voice.md', content: 'Shorter.\n' }];
+    const id = w.insert('voicelab_run', { ...span, persona });
+    await w.run();
+    expect(w.result(id)).toMatchObject({ status: 'running' });
+    expect(f.prepared.at(-1)).toMatchObject({ id, request: { mode: 'run', maxUsd: 2 }, persona });
+    // A second run while one goes: busy.
+    const second = w.insert('voicelab_run', span);
+    await w.run();
+    expect(w.result(second)).toMatchObject({ status: 'refused', code: 'busy' });
+    expect(w.result(id)).toMatchObject({ status: 'running' });
+    f.finish(id, {
+      status: 'done',
+      turns: 12,
+      estimate: { calls: 36, usd: 0.42, unpriced: [] },
+      run: '2026-12-17T10-00-00-000Z',
+      costUsd: 0.38,
+    });
+    await w.run();
+    expect(w.result(id)).toMatchObject({
+      status: 'applied',
+      voicelab: { run: '2026-12-17T10-00-00-000Z', costUsd: 0.38, turns: 12 },
+    });
+    expect(f.published).toEqual([{ id, run: '2026-12-17T10-00-00-000Z' }]);
+  });
+
+  it('a failed or vanished run is reported; malformed params are refused', async () => {
+    const f = fakeVoicelab();
+    const w = world({ voicelab: f.vl });
+    const a = w.insert('voicelab_run', span);
+    await w.run();
+    f.finish(a, {
+      status: 'failed',
+      code: 'over_budget',
+      message: 'the estimate $3.10 is above the cap $2.00',
+    });
+    await w.run();
+    expect(w.result(a)).toMatchObject({
+      status: 'failed',
+      code: 'voicelab_failed',
+      message: 'the estimate $3.10 is above the cap $2.00',
+    });
+    const b = w.insert('voicelab_run', span);
+    await w.run();
+    f.finish(b, { status: 'running' }); // the unit died without writing a result
+    await w.run();
+    expect(w.result(b)).toMatchObject({
+      status: 'failed',
+      message: 'the run stopped without a result',
+    });
+    const bad = w.insert('voicelab_run', { ...span, maxUsd: 500 });
+    const noVariants = w.insert('voicelab_estimate', { ...span, variants: [] });
+    const evilName = w.insert('voicelab_run', {
+      ...span,
+      persona: [{ name: '../x.md', content: 'x' }],
+    });
+    await w.run();
+    for (const id of [bad, noVariants, evilName])
+      expect(w.result(id)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    // Without a voicelab host (locally): not supported.
+    const w2 = world();
+    const c = w2.insert('voicelab_estimate', span);
+    await w2.run();
+    expect(w2.result(c)).toMatchObject({ code: 'not_supported' });
   });
 });

@@ -33,6 +33,7 @@ import {
   personaHistorySchema,
   personaRollbackParamsSchema,
   updateParamsSchema,
+  voicelabParamsSchema,
   type Releases,
   type AdminResult,
   type AdminResultCode,
@@ -63,6 +64,54 @@ export type AdminSystem = {
   restartDaemon(): boolean;
   /** Updates from the web; absent where they cannot run (locally, without root). */
   updates?: UpdateSystem;
+  /** Voicelab runs from the web; absent where they cannot run. */
+  voicelab?: VoicelabSystem;
+};
+
+/** A voicelab job's request as root writes it for yuki (see `yukictl voicelab job`). */
+export type VoicelabJobRequest = {
+  mode: 'estimate' | 'run';
+  from: string;
+  to: string;
+  variants: string[];
+  samples: number;
+  maxUsd: number;
+};
+
+/** `job.json` as yuki's job writes it. */
+export type VoicelabJobState =
+  | { status: 'running' }
+  | {
+      status: 'done';
+      turns: number;
+      estimate: { calls: number; usd: number; unpriced: string[] };
+      run?: string | undefined;
+      costUsd?: number | undefined;
+    }
+  | { status: 'failed'; code: string; message: string };
+
+/** What the processor needs to run voicelab jobs as yuki and hand the results to the web. */
+export type VoicelabSystem = {
+  /** The variants a run may use (written to `<admin_dir>/voicelab/variants.json`). */
+  variants(): { id: string; model: string }[];
+  /** Write the job for yuki (request, and a persona dir with the given files over the live ones); returns its dir. */
+  prepare(
+    id: string,
+    request: VoicelabJobRequest,
+    persona?: { name: string; content: string }[],
+  ): string;
+  /** Run an estimate now, as yuki; returns its `job.json`. */
+  estimate(jobDir: string): VoicelabJobState | undefined;
+  /** Start a run in the background, as yuki. */
+  start(jobDir: string): boolean;
+  /** Whether a run is going on. */
+  running(): boolean;
+  /** A job's `job.json`, when there is one. */
+  read(jobDir: string): VoicelabJobState | undefined;
+  /** Copy a finished run's report, key and metrics to `<admin_dir>/voicelab/<id>/` (only the web's group can read). */
+  publish(id: string, run: string): boolean;
+  /** The job dir of a request id. */
+  jobDir(id: string): string;
 };
 
 /** What the processor needs for release lists and updates. */
@@ -417,6 +466,18 @@ export async function processAdminRequests(deps: {
       refreshed = true;
     }
 
+    // Voicelab (web): the variant list for the web, and finished runs picked up.
+    if (sys.voicelab) {
+      const dir = join(paths.adminDir, 'voicelab');
+      mkdirSync(dir, { recursive: true, mode: 0o755 });
+      writeAtomic(
+        join(dir, 'variants.json'),
+        `${JSON.stringify({ variants: sys.voicelab.variants() }, null, 2)}\n`,
+        0o644,
+      );
+      sweepVoicelab(sys.voicelab, resultsDir, clock, audit, deps.out);
+    }
+
     if (!existsSync(dbFile)) return ok({ skipped: 'no_db', results: [] });
     if (existsSync(`${dbFile}-journal`)) return ok({ skipped: 'write_in_progress', results: [] });
     const copied = copyRequestsDb(dbFile, sys.requestsOwnerUid());
@@ -439,6 +500,7 @@ export async function processAdminRequests(deps: {
     const done: { id: string; action: string; outcome: Outcome }[] = [];
     let installed = false;
     let updateStarted = false;
+    let voicelabStarted = false;
     for (const row of rows) {
       if (typeof row.id !== 'string' || !ADMIN_REQUEST_ID.test(row.id)) {
         audit({ event: 'request', id: null, status: 'refused', code: 'invalid_request' });
@@ -448,7 +510,11 @@ export async function processAdminRequests(deps: {
       if (existsSync(join(resultsDir, `${id}.json`))) continue;
       const action = typeof row.action === 'string' ? row.action.slice(0, 40) : 'unknown';
       let outcome = handle(row, action, { paths, sys, nowMs: clock.nowMs(), id });
-      if (outcome.code === 'not_supported' && updates) {
+      const vl = sys.voicelab;
+      if (outcome.code === 'not_supported' && vl && action.startsWith('voicelab_')) {
+        outcome = voicelabRequest(row, action, { vl, busy: voicelabStarted || vl.running(), id });
+        if (outcome.status === 'running') voicelabStarted = true;
+      } else if (outcome.code === 'not_supported' && updates && !action.startsWith('voicelab_')) {
         // A valid refresh_releases or update request: handled here.
         if (!refreshed) {
           const failed = await refresh();
@@ -555,6 +621,123 @@ function startUpdate(
   };
 }
 
+/** Start a voicelab estimate (runs now) or run (in the background) for a valid request. */
+function voicelabRequest(
+  row: Row,
+  action: string,
+  ctx: { vl: VoicelabSystem; busy: boolean; id: string },
+): Outcome {
+  const params = voicelabParamsSchema.parse(JSON.parse(String(row.params)));
+  const mode = action === 'voicelab_run' ? 'run' : 'estimate';
+  if (mode === 'run' && ctx.busy) return refused('busy', 'another voicelab run is going on');
+  const jobDir = ctx.vl.prepare(
+    ctx.id,
+    {
+      mode,
+      from: params.from,
+      to: params.to,
+      variants: params.variants,
+      samples: params.samples,
+      maxUsd: params.maxUsd,
+    },
+    params.persona,
+  );
+  if (mode === 'run')
+    return ctx.vl.start(jobDir)
+      ? { status: 'running', code: 'ok', message: 'the voicelab run is going', voicelab: {} }
+      : { status: 'failed', code: 'voicelab_failed', message: 'the run could not be started' };
+  const state = ctx.vl.estimate(jobDir);
+  if (state?.status === 'done')
+    return {
+      status: 'applied',
+      code: 'ok',
+      message: `${String(state.turns)} turns, ${String(state.estimate.calls)} calls, about $${state.estimate.usd.toFixed(2)}`,
+      voicelab: { turns: state.turns, estimate: state.estimate },
+    };
+  return {
+    status: 'failed',
+    code: 'voicelab_failed',
+    message:
+      state?.status === 'failed' ? state.message.slice(0, 300) : 'the estimate did not finish',
+  };
+}
+
+/** Pick up finished voicelab runs: publish the report for the web and write the final result. */
+function sweepVoicelab(
+  vl: VoicelabSystem,
+  resultsDir: string,
+  clock: Clock,
+  audit: (e: Record<string, unknown>) => void,
+  out: (line: string) => void,
+): void {
+  let names: string[];
+  try {
+    names = readdirSync(resultsDir).filter((n) => n.endsWith('.json'));
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const id = name.slice(0, -5);
+    if (!ADMIN_REQUEST_ID.test(id)) continue;
+    let current: AdminResult;
+    try {
+      const r = adminResultSchema.safeParse(
+        JSON.parse(readFileSync(join(resultsDir, name), 'utf8')),
+      );
+      if (!r.success) continue;
+      current = r.data;
+    } catch {
+      continue;
+    }
+    if (current.action !== 'voicelab_run' || current.status !== 'running') continue;
+    const state = vl.read(vl.jobDir(id));
+    let outcome: Outcome | undefined;
+    if (state?.status === 'done' && state.run !== undefined) {
+      outcome = vl.publish(id, state.run)
+        ? {
+            status: 'applied',
+            code: 'ok',
+            message: `${String(state.turns)} turns, $${(state.costUsd ?? 0).toFixed(2)}`,
+            voicelab: {
+              turns: state.turns,
+              estimate: state.estimate,
+              run: state.run,
+              ...(state.costUsd !== undefined ? { costUsd: state.costUsd } : {}),
+            },
+          }
+        : {
+            status: 'failed',
+            code: 'voicelab_failed',
+            message: 'the report could not be published',
+          };
+    } else if (state?.status === 'failed') {
+      outcome = { status: 'failed', code: 'voicelab_failed', message: state.message.slice(0, 300) };
+    } else if (!vl.running()) {
+      outcome = {
+        status: 'failed',
+        code: 'voicelab_failed',
+        message: 'the run stopped without a result',
+      };
+    }
+    if (!outcome) continue;
+    const result = adminResultSchema.parse({
+      id,
+      action: 'voicelab_run',
+      processedAt: new Date(clock.nowMs()).toISOString(),
+      ...outcome,
+    });
+    writeAtomic(join(resultsDir, name), `${JSON.stringify(result, null, 2)}\n`, 0o644);
+    audit({
+      event: 'request',
+      id,
+      action: 'voicelab_run',
+      status: result.status,
+      code: result.code,
+    });
+    out(`${id} voicelab_run: ${result.status} (${result.code}) ${result.message}`);
+  }
+}
+
 /** Validate and execute one row. */
 function handle(
   row: Row,
@@ -566,7 +749,9 @@ function handle(
     action !== 'persona_apply' &&
     action !== 'persona_rollback' &&
     action !== 'update' &&
-    action !== 'refresh_releases'
+    action !== 'refresh_releases' &&
+    action !== 'voicelab_estimate' &&
+    action !== 'voicelab_run'
   )
     return refused('unknown_action', 'unknown action');
   const created = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
@@ -596,6 +781,11 @@ function handle(
     if (params === null || typeof params !== 'object' || Object.keys(params).length > 0)
       return refused('invalid_request', 'refresh_releases takes no params');
     return refused('not_supported', 'release lists are not available on this host');
+  }
+  if (action === 'voicelab_estimate' || action === 'voicelab_run') {
+    if (!voicelabParamsSchema.safeParse(params).success)
+      return refused('invalid_request', `params do not match ${action}`);
+    return refused('not_supported', 'voicelab runs are not available on this host');
   }
 
   const { paths, sys } = ctx;

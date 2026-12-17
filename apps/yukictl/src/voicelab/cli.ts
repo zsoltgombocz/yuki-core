@@ -12,6 +12,7 @@ import {
 import { readRun, toolScores, writeReport } from './report.js';
 import { computeMetrics, formatMetrics, writeMetrics } from './metrics.js';
 import { replaySituations, replayYaml } from './replay.js';
+import { voicelabJob } from './job.js';
 import { writeRankingsTemplate, exportTrainingData } from './finetune.js';
 import {
   estimateCost,
@@ -43,6 +44,9 @@ export type VoicelabArgs = {
   /** `replay`: the span of the owner's DM, local `YYYY-MM-DD HH:MM`. */
   from?: string;
   to?: string;
+  /** `job`: the request file root wrote, and the directory for `job.json`. */
+  request?: string;
+  out?: string;
 };
 
 /** Dependencies of {@link voicelabCommand}; `backend` is injected in tests. */
@@ -85,6 +89,14 @@ export async function voicelabCommand(args: VoicelabArgs, deps: VoicelabDeps): P
     return createOpenRouterBackend({ apiKey, baseUrl: config.llm.base_url, clock: deps.clock });
   };
   if (sub === 'replay') return replayCommand(args, deps);
+  if (sub === 'job') {
+    if (args.request === undefined || args.out === undefined)
+      return fail(out, 'usage: yukictl voicelab job --request <file> --out <dir>');
+    return voicelabJob(
+      { request: args.request, out: args.out, variantsFile: args.variantsFile },
+      { ...deps, backendFor },
+    );
+  }
   if (sub === 'metrics') {
     const run = args.positionals[1];
     if (run === undefined) return fail(out, 'usage: yukictl voicelab metrics <run>');

@@ -9,6 +9,7 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 - **Voicelab replay.** `yukictl voicelab replay --from "YYYY-MM-DD HH:MM" --to "…"` turns the owner's real DM in that span into situations (owner only, stored privately): each run of owner messages is a turn, with the real history, day lines and person facts that existed before it; what Yuki actually said is shown next to the blind candidates.
 - **Voicelab metrics.** `--metrics` (or `yukictl voicelab metrics <run>`): per variant, the average reply length and the share of replies that ask the person about themselves or open a new topic (small utility-model calls, recorded in the run).
 - The blind report is also written as `report.json` (labels only). New variant `deepseek-pro` (`deepseek/deepseek-v4-pro`).
+- **Voicelab from the web platform.** `voicelab_estimate` and `voicelab_run` requests (a replay span, variants, samples, a spend cap, optionally persona files that replace the live ones for that run only). Root runs them as yuki with the env file (`yukictl voicelab job`): the estimate at once, the run in a `yuki-voicelab` unit with the cap as the run's own budget; the blind report, key and metrics of a finished run go to `/var/lib/yuki-admin/voicelab/<request>/`, readable only by root and the web. Observability contract 2.8.0 (additive: `voicelab-params`, `voicelab-variants`; admin results gain `voicelab`).
 
 ## [0.4.0] - 2026-12-15
 

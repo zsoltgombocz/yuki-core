@@ -7,7 +7,7 @@ import { LOG_LEVELS, ACTIVITY_LOG_CATEGORIES, runTraceSchema } from '@yuki/memor
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.7.0';
+export const CONTRACT_VERSION = '2.8.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -506,6 +506,8 @@ export const adminActionSchema = z.enum([
   'persona_rollback',
   'update',
   'refresh_releases',
+  'voicelab_estimate',
+  'voicelab_run',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -538,6 +540,7 @@ export const adminResultCodeSchema = z.enum([
   'busy',
   'update_failed',
   'rolled_back',
+  'voicelab_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -571,8 +574,64 @@ export const adminResultSchema = z
       .optional()
       .meta({ description: 'update: the doctor run after installing (before any rollback).' }),
     rolledBack: z.boolean().optional(),
+    voicelab: z
+      .strictObject({
+        turns: z.number().int().optional(),
+        estimate: z
+          .strictObject({
+            calls: z.number().int(),
+            usd: z.number(),
+            unpriced: z.array(z.string()),
+          })
+          .optional(),
+        run: z
+          .string()
+          .optional()
+          .meta({ description: 'The run, its files in <admin_dir>/voicelab/<request id>/.' }),
+        costUsd: z.number().optional(),
+      })
+      .optional()
+      .meta({ description: 'voicelab_estimate / voicelab_run: the estimate and the run.' }),
   })
   .meta({ title: 'AdminResult' });
+
+/** `voicelab_estimate` / `voicelab_run` params: a replay of the owner's DM with chosen variants. */
+export const voicelabParamsSchema = z
+  .strictObject({
+    from: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+      .meta({ description: 'Local time.' }),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/),
+    variants: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/))
+      .min(1)
+      .max(6),
+    samples: z.number().int().min(1).max(3),
+    maxUsd: z.number().positive().max(20).meta({ description: 'Spend cap of the run.' }),
+    persona: z
+      .array(
+        z.strictObject({
+          name: personaFileName,
+          content: z
+            .string()
+            .refine((t) => Buffer.byteLength(t, 'utf8') <= PERSONA_MAX_FILE_BYTES, {
+              error: `larger than ${String(PERSONA_MAX_FILE_BYTES)} bytes`,
+            }),
+        }),
+      )
+      .max(20)
+      .optional()
+      .meta({ description: 'Persona files that replace the live ones for this run only.' }),
+  })
+  .meta({ title: 'VoicelabParams' });
+
+/** `<admin_dir>/voicelab/variants.json`: the voicelab variants a run may use. */
+export const voicelabVariantsSchema = z
+  .strictObject({
+    variants: z.array(z.strictObject({ id: z.string(), model: z.string() })),
+  })
+  .meta({ title: 'VoicelabVariants' });
 
 /** A core release tag, `v1.2.3`. */
 export const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
@@ -666,6 +725,8 @@ export const CONTRACTS = {
   persona: livePersonaSchema,
   'update-params': updateParamsSchema,
   releases: releasesSchema,
+  'voicelab-params': voicelabParamsSchema,
+  'voicelab-variants': voicelabVariantsSchema,
 } as const;
 
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
@@ -688,3 +749,4 @@ export type PersonaHistory = z.infer<typeof personaHistorySchema>;
 export type LivePersona = z.infer<typeof livePersonaSchema>;
 export type UpdateParams = z.infer<typeof updateParamsSchema>;
 export type Releases = z.infer<typeof releasesSchema>;
+export type VoicelabParams = z.infer<typeof voicelabParamsSchema>;

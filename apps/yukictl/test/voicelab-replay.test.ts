@@ -206,3 +206,114 @@ describe('voicelab replay of a real conversation (owner only)', () => {
     expect(r.lines.join('\n')).toContain('usage: yukictl voicelab replay');
   });
 });
+
+describe('voicelab job (a web request run as yuki)', () => {
+  const variantsFile = (dir: string) => {
+    const f = join(dir, 'variants.yaml');
+    writeFileSync(
+      f,
+      '- { id: a, model: fake/chat, inner_state: true, dynamic_examples: true, temperature: 0.8 }\n',
+    );
+    return f;
+  };
+  const request = (dir: string, extra: Record<string, unknown>) => {
+    const f = join(dir, 'request.json');
+    writeFileSync(
+      f,
+      JSON.stringify({
+        mode: 'estimate',
+        from: '2026-12-15 15:40',
+        to: '2026-12-15 20:16',
+        variants: ['a'],
+        samples: 1,
+        maxUsd: 1,
+        ...extra,
+      }),
+    );
+    return f;
+  };
+  const job = (dir: string) =>
+    JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8')) as Record<string, unknown>;
+
+  it('estimates, then runs with metrics and the blind report; a run above the cap is refused', async () => {
+    const dir = liveDay();
+    const cfg = config(dir);
+    const out = mkdtempSync(join(tmpdir(), 'voicelab-job-'));
+    const est = await cli(
+      { positionals: ['job'], request: request(out, {}), out, variantsFile: variantsFile(dir) },
+      cfg,
+    );
+    expect(est.code).toBe(0);
+    expect(job(out)).toMatchObject({
+      status: 'done',
+      mode: 'estimate',
+      turns: 2,
+      estimate: { calls: 2 },
+    });
+
+    const fake = createFakeLlm({ defaultReply: '[mood: happy]\nnice, how was it?' }).respond(
+      (_req, model) =>
+        model === 'fake/utility' ? '{"asks_about_person": true, "new_topic": false}' : undefined,
+    );
+    const ran = await cli(
+      {
+        positionals: ['job'],
+        request: request(out, { mode: 'run' }),
+        out,
+        variantsFile: variantsFile(dir),
+      },
+      cfg,
+      fake,
+    );
+    expect(ran.code).toBe(0);
+    const done = job(out) as { status: string; run: string };
+    expect(done).toMatchObject({ status: 'done', mode: 'run', turns: 2 });
+    const runDir = join(dir, 'voicelab', done.run);
+    for (const f of ['report.json', 'key.json', 'metrics.json', 'report.html'])
+      expect(statSync(join(runDir, f)).isFile()).toBe(true);
+
+    const pricey: Config = {
+      ...cfg,
+      llm: { ...cfg.llm, prices: { 'fake/chat': { input_per_mtok: 5000, output_per_mtok: 5000 } } },
+    };
+    const over = await cli(
+      {
+        positionals: ['job'],
+        request: request(out, { mode: 'run', maxUsd: 0.01 }),
+        out,
+        variantsFile: variantsFile(dir),
+      },
+      pricey,
+    );
+    expect(over.code).toBe(1);
+    expect(job(out)).toMatchObject({ status: 'failed', code: 'over_budget' });
+  });
+
+  it('uses a persona directory root prepared, and refuses an unknown variant', async () => {
+    const dir = liveDay();
+    const cfg = config(dir);
+    const out = mkdtempSync(join(tmpdir(), 'voicelab-job-'));
+    const bad = await cli(
+      {
+        positionals: ['job'],
+        request: request(out, { variants: ['nope'] }),
+        out,
+        variantsFile: variantsFile(dir),
+      },
+      cfg,
+    );
+    expect(bad.code).toBe(1);
+    expect(job(out)).toMatchObject({ status: 'failed', code: 'unknown_variant' });
+    const missing = await cli(
+      {
+        positionals: ['job'],
+        request: request(out, { personaDir: join(out, 'no-such-persona') }),
+        out,
+        variantsFile: variantsFile(dir),
+      },
+      cfg,
+    );
+    expect(missing.code).toBe(1);
+    expect(job(out)).toMatchObject({ status: 'failed', code: 'persona' });
+  });
+});

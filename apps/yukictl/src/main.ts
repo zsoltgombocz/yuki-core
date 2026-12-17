@@ -29,6 +29,7 @@ import {
   type UpdateSystem,
 } from './admin.js';
 import { fetchReleases, readCoreVersion, readReleaseRepo } from './releases.js';
+import { realVoicelabSystem } from './voicelab-system.js';
 import {
   downloadWebRelease,
   findGithubToken,
@@ -119,6 +120,7 @@ function main(): number | Promise<number> {
       quiet: { type: 'boolean' },
       json: { type: 'boolean' },
       metrics: { type: 'boolean' },
+      request: { type: 'string' },
       yes: { type: 'boolean' },
       html: { type: 'boolean' },
       only: { type: 'string' },
@@ -172,6 +174,8 @@ function main(): number | Promise<number> {
         situationsDir: values.situations,
         variantsFile: values.variants,
         metrics: values.metrics === true,
+        ...(values.request !== undefined ? { request: values.request } : {}),
+        ...(values.out !== undefined ? { out: values.out } : {}),
         ...(values.from !== undefined ? { from: values.from } : {}),
         ...(values.to !== undefined ? { to: values.to } : {}),
       },
@@ -364,6 +368,17 @@ function main(): number | Promise<number> {
         },
         restartDaemon: () => isRoot && run('systemctl', ['restart', 'yuki-core']) === 0,
         ...(updates ? { updates } : {}),
+        // Voicelab runs from the web, as yuki (root only, on an installed server).
+        ...(isRoot && existsSync(INSTALLER)
+          ? {
+              voicelab: realVoicelabSystem({
+                config,
+                configFile: file,
+                cli: fileURLToPath(import.meta.url),
+                variantsFile: fileURLToPath(new URL('../voicelab/variants.yaml', import.meta.url)),
+              }),
+            }
+          : {}),
       },
       clock,
       out: (l) => {
