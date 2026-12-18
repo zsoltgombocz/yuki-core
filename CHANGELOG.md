@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). Nothing else is required. To use the new appearance notes, create `appearance.md` in the web editor's persona page (how Yuki looks, at most 12,000 characters); appearance text in `lore.md` can move there to keep the prompt shorter.
+
 ### Added
 
 - Optional `persona/appearance.md`: how Yuki looks. It is not sent with every call: when it has text, the prompt gets one line pointing to the new read-only tool `my_appearance`, available in every run, which reads the file when called (an edit counts at the next call). `yukictl persona check`/`sync` and every web edit check it (at most 12,000 characters, tool names that exist); the web editor lists it and backups include it like every persona file.
@@ -366,7 +372,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/zsoltgombocz/yuki-core/releases/tag/v0.4.0
