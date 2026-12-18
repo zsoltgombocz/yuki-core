@@ -30,6 +30,8 @@ import {
   PERSONA_HISTORY_ID,
   adminResultSchema,
   personaApplyParamsSchema,
+  personaEpochNewParamsSchema,
+  personaEpochRevertParamsSchema,
   personaHistorySchema,
   personaRollbackParamsSchema,
   updateParamsSchema,
@@ -39,6 +41,8 @@ import {
   type AdminResultCode,
   type PersonaHistory,
 } from '@yuki/observability';
+import { loadPersona } from '@yuki/persona';
+import type { EpochOutcome } from './persona-epoch.js';
 import { checkPersonaFiles } from './persona-sync.js';
 import { isNewer, readReleases, RELEASES_MAX_AGE_MS, writeReleases } from './releases.js';
 
@@ -66,6 +70,14 @@ export type AdminSystem = {
   updates?: UpdateSystem;
   /** Voicelab runs from the web; absent where they cannot run. */
   voicelab?: VoicelabSystem;
+  /**
+   * Persona epochs from the web: runs `yukictl persona new-epoch | revert-epoch
+   * --yes --json` as yuki (who owns the database and the notes) and returns its
+   * outcome; absent where it cannot run.
+   */
+  personaEpoch?: (
+    action: { kind: 'new' } | { kind: 'revert'; epochId: string },
+  ) => EpochOutcome | undefined;
 };
 
 /** A voicelab job's request as root writes it for yuki (see `yukictl voicelab job`). */
@@ -559,7 +571,8 @@ export async function processAdminRequests(deps: {
           }
         }
       }
-      if (outcome.status === 'applied') installed = true;
+      // A persona epoch changes Yuki's memories, not the installed persona: no restart.
+      if (outcome.status === 'applied' && !action.startsWith('persona_epoch_')) installed = true;
       done.push({ id, action, outcome });
     }
 
@@ -590,6 +603,64 @@ export async function processAdminRequests(deps: {
   } finally {
     rmSync(lock, { force: true });
   }
+}
+
+/**
+ * A persona epoch request from the web. `persona_epoch_new` names the persona
+ * the owner confirmed: refused when the live persona has another name (the
+ * page was stale). `persona_epoch_revert` names the epoch: refused when another
+ * one is active. The work runs as yuki (see {@link AdminSystem.personaEpoch}).
+ */
+function epochRequest(
+  action: 'persona_epoch_new' | 'persona_epoch_revert',
+  params: unknown,
+  ctx: { paths: AdminPaths; sys: AdminSystem },
+): Outcome {
+  const run = ctx.sys.personaEpoch;
+  let request: { kind: 'new' } | { kind: 'revert'; epochId: string };
+  if (action === 'persona_epoch_new') {
+    const p = personaEpochNewParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match persona_epoch_new');
+    if (!run) return refused('not_supported', 'persona epochs are not available on this host');
+    const live = loadPersona(ctx.paths.personaDir);
+    if (!live.ok) return { status: 'failed', code: 'epoch_failed', message: live.error.message };
+    if (live.value.name !== p.data.name)
+      return refused(
+        'stale',
+        `the live persona is ${live.value.name}, not ${p.data.name}: reload the page`,
+      );
+    request = { kind: 'new' };
+  } else {
+    const p = personaEpochRevertParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match persona_epoch_revert');
+    if (!run) return refused('not_supported', 'persona epochs are not available on this host');
+    request = { kind: 'revert', epochId: p.data.epochId };
+  }
+  const o = run(request);
+  if (!o) return { status: 'failed', code: 'epoch_failed', message: 'the epoch command failed' };
+  if (!o.ok)
+    return o.code === 'no_epoch'
+      ? refused('no_epoch', o.message)
+      : o.code === 'other_epoch'
+        ? refused('stale', o.message)
+        : { status: 'failed', code: 'epoch_failed', message: o.message.slice(0, 300) };
+  return {
+    status: 'applied',
+    code: 'ok',
+    message:
+      o.action === 'new'
+        ? `epoch started for ${o.epoch.name}: ${String(o.counts.memories)} memories, ${String(o.counts.shares)} share items, ${String(o.counts.notes)} notes archived`
+        : `epoch reverted: ${String(o.counts.memories)} memories, ${String(o.counts.shares)} share items, ${String(o.counts.notes)} notes restored`,
+    epoch: {
+      id: o.epoch.id,
+      startedAt: o.epoch.startedAt,
+      name: o.epoch.name,
+      memories: o.counts.memories,
+      shares: o.counts.shares,
+      notes: o.counts.notes,
+      ...(o.kept ? { kept: o.kept } : {}),
+    },
+  };
 }
 
 /**
@@ -751,7 +822,9 @@ function handle(
     action !== 'update' &&
     action !== 'refresh_releases' &&
     action !== 'voicelab_estimate' &&
-    action !== 'voicelab_run'
+    action !== 'voicelab_run' &&
+    action !== 'persona_epoch_new' &&
+    action !== 'persona_epoch_revert'
   )
     return refused('unknown_action', 'unknown action');
   const created = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
@@ -787,6 +860,9 @@ function handle(
       return refused('invalid_request', `params do not match ${action}`);
     return refused('not_supported', 'voicelab runs are not available on this host');
   }
+
+  if (action === 'persona_epoch_new' || action === 'persona_epoch_revert')
+    return epochRequest(action, params, ctx);
 
   const { paths, sys } = ctx;
   let live: Map<string, string>;

@@ -12,6 +12,7 @@ import {
   type PersonaEpoch,
 } from '@yuki/memory';
 import { loadPersona } from '@yuki/persona';
+import { z } from 'zod';
 
 /** Dependencies of the persona epoch commands. */
 export type PersonaEpochDeps = {
@@ -23,17 +24,28 @@ export type PersonaEpochDeps = {
   dbFile?: string;
 };
 
+/** {@link EpochOutcome} as JSON, for the admin processor that reads it back. */
+export const epochOutcomeSchema = z.union([
+  z.strictObject({
+    ok: z.literal(true),
+    action: z.enum(['new', 'revert']),
+    epoch: z.strictObject({ id: z.string(), startedAt: z.string(), name: z.string() }),
+    counts: z.strictObject({
+      memories: z.number().int(),
+      shares: z.number().int(),
+      notes: z.number().int(),
+    }),
+    kept: z.array(z.string()).optional(),
+  }),
+  z.strictObject({
+    ok: z.literal(false),
+    code: z.enum(['no_epoch', 'other_epoch', 'not_confirmed', 'persona']),
+    message: z.string(),
+  }),
+]);
+
 /** What `new-epoch` or `revert-epoch` did, as `--json` prints it (the web's admin request reads it). */
-export type EpochOutcome =
-  | {
-      ok: true;
-      action: 'new' | 'revert';
-      epoch: { id: string; startedAt: string; name: string };
-      counts: EpochCounts & { notes: number };
-      /** Archived notes that could not go back because a note with the same path exists now. */
-      kept?: string[];
-    }
-  | { ok: false; code: 'no_epoch' | 'not_confirmed' | 'persona'; message: string };
+export type EpochOutcome = z.infer<typeof epochOutcomeSchema>;
 
 const NOTES = 'notes';
 
@@ -78,7 +90,12 @@ const stamp = (iso: string): string => iso.replace(/[-:]/g, '').replace(/\.\d+Z$
 export async function personaEpochCommand(
   config: Config,
   sub: 'new-epoch' | 'epochs' | 'revert-epoch',
-  opts: { yes: boolean; json: boolean },
+  opts: {
+    yes: boolean;
+    json: boolean;
+    /** revert-epoch: only when this epoch is the active one (the web names the one it showed). */
+    epochId?: string;
+  },
   deps: PersonaEpochDeps,
 ): Promise<number> {
   const db = openDatabase(deps.dbFile ?? join(config.paths.data_dir, 'yuki.db'));
@@ -175,6 +192,12 @@ export async function personaEpochCommand(
     const active = epochs.active();
     if (!active)
       return report({ ok: false, code: 'no_epoch', message: 'No active persona epoch to revert.' });
+    if (opts.epochId !== undefined && opts.epochId !== active.id)
+      return report({
+        ok: false,
+        code: 'other_epoch',
+        message: `The active epoch is ${active.id}, not ${opts.epochId}: nothing changed.`,
+      });
     if (
       !opts.yes &&
       !(await deps.confirm(

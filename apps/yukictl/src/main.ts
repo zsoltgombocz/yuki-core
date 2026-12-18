@@ -41,7 +41,7 @@ import { mergesCommand } from './merges.js';
 import { proposalsCommand } from './proposals.js';
 import { selfCommand } from './self.js';
 import { formatDoctor, realSystem, runDoctor } from './doctor.js';
-import { personaEpochCommand } from './persona-epoch.js';
+import { epochOutcomeSchema, personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
 import { createInterface } from 'node:readline/promises';
 
@@ -141,6 +141,7 @@ function main(): number | Promise<number> {
       to: { type: 'string' },
       traces: { type: 'boolean' },
       out: { type: 'string' },
+      epoch: { type: 'string' },
     },
   });
   const cmd = positionals[0];
@@ -377,6 +378,33 @@ function main(): number | Promise<number> {
         },
         restartDaemon: () => isRoot && run('systemctl', ['restart', 'yuki-core']) === 0,
         ...(updates ? { updates } : {}),
+        // Persona epochs from the web: the epoch command as yuki (on a server), else as this user.
+        personaEpoch: (request) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'persona',
+            request.kind === 'new' ? 'new-epoch' : 'revert-epoch',
+            '--yes',
+            '--json',
+            '--config',
+            file,
+            ...(request.kind === 'revert' ? ['--epoch', request.epochId] : []),
+          ];
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 120_000,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 120_000 });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = epochOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
         // Voicelab runs from the web, as yuki (root only, on an installed server).
         ...(isRoot && existsSync(INSTALLER)
           ? {
@@ -481,7 +509,11 @@ function main(): number | Promise<number> {
       return personaEpochCommand(
         config,
         sub,
-        { yes: values.yes === true, json: values.json === true },
+        {
+          yes: values.yes === true,
+          json: values.json === true,
+          ...(values.epoch !== undefined ? { epochId: values.epoch } : {}),
+        },
         {
           clock: createSystemClock(),
           out: (l) => {

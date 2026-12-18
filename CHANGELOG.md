@@ -4,6 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- **Dialogue style examples:** a `style-examples.md` section can be a short dialogue of `them:` and `me:` lines instead of a NOT LIKE THIS / LIKE THIS pair. A turn gets whole sections, matched on the heading and the other person's lines, rotating between turns. `yukictl persona check` and web edits refuse an empty section, a dialogue with stray lines, or one without `me:`.
+- **Persona epochs:** `yukictl persona new-epoch` (and the web's Persona page, with a TOTP code) gives a new persona a clean start. The old persona's own memories (self, journal, lessons, notes, lore, day log, her own curiosities), unused share pool items and her notes folder are archived, never deleted; person facts, threads, promises and the shared history stay. Open sessions close, and her earlier messages then reach the model only as segment summaries. `yukictl persona epochs` lists them and `revert-epoch` (or the web) undoes the active one. One activity log line each.
+- `GET /api/v1/status` reports the persona's name and the active epoch. **Contract 2.9.0**: admin actions `persona_epoch_new` and `persona_epoch_revert`, their params schemas, the admin result's `epoch`, codes `no_epoch` and `epoch_failed`, status `persona`.
+
+### Changed
+
+- The persona's name comes from the title of `character.md` (`# Name`) instead of being fixed: prompts (summaries, fact extraction, mood, promise and closing checks), speaker labels, situation tags of style examples, and Discord mentions use it. Without a title the daemon keeps running as Yuki and raises a `persona_name_missing` alert; the persona checks refuse such a set, and `persona check` prints the name it found.
+
 ## [0.6.0] - 2026-12-18
 
 ### Upgrade notes

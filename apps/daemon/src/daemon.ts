@@ -848,6 +848,10 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       budget: { day: b.day, spentUsd: b.spentUsd, dailyUsd: b.dailyUsd, level: b.level },
       logStore: logStore !== undefined,
       traces: traces !== undefined,
+      persona: {
+        name: selfName,
+        epoch: ((e) => (e ? { id: e.id, startedAt: e.startedAt } : null))(personaEpochs.active()),
+      },
     };
   };
   const apiConfig = config.observability.api;

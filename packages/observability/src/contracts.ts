@@ -7,7 +7,7 @@ import { LOG_LEVELS, ACTIVITY_LOG_CATEGORIES, runTraceSchema } from '@yuki/memor
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.8.0';
+export const CONTRACT_VERSION = '2.9.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -256,6 +256,16 @@ export const statusSchema = z
     }),
     logStore: z.boolean(),
     traces: z.boolean(),
+    persona: z
+      .strictObject({
+        name: z
+          .string()
+          .meta({ description: 'The title of character.md, as the daemon loaded it.' }),
+        epoch: z.strictObject({ id: z.string(), startedAt: iso }).nullable().meta({
+          description: 'The active persona epoch; null before the first or after a revert.',
+        }),
+      })
+      .optional(),
   })
   .meta({ title: 'Status' });
 
@@ -508,6 +518,8 @@ export const adminActionSchema = z.enum([
   'refresh_releases',
   'voicelab_estimate',
   'voicelab_run',
+  'persona_epoch_new',
+  'persona_epoch_revert',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -541,6 +553,8 @@ export const adminResultCodeSchema = z.enum([
   'update_failed',
   'rolled_back',
   'voicelab_failed',
+  'no_epoch',
+  'epoch_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -592,8 +606,36 @@ export const adminResultSchema = z
       })
       .optional()
       .meta({ description: 'voicelab_estimate / voicelab_run: the estimate and the run.' }),
+    epoch: z
+      .strictObject({
+        id: z.string(),
+        startedAt: iso,
+        name: z.string(),
+        memories: z
+          .number()
+          .int()
+          .meta({ description: 'Memories archived (new) or restored (revert).' }),
+        shares: z.number().int().meta({ description: 'Share pool items archived or restored.' }),
+        notes: z.number().int().meta({ description: 'Note files moved to the archive or back.' }),
+        kept: z.array(z.string()).optional().meta({
+          description:
+            'revert: archived notes left in the archive because a note with that path exists now.',
+        }),
+      })
+      .optional()
+      .meta({ description: 'persona_epoch_new / persona_epoch_revert: what changed.' }),
   })
   .meta({ title: 'AdminResult' });
+
+/** `persona_epoch_new` params: the live persona's name the owner confirmed (its character.md title). */
+export const personaEpochNewParamsSchema = z
+  .strictObject({ name: z.string().min(1).max(40) })
+  .meta({ title: 'PersonaEpochNewParams' });
+
+/** `persona_epoch_revert` params: the active epoch the owner chose to revert (refused when another is active). */
+export const personaEpochRevertParamsSchema = z
+  .strictObject({ epochId: z.string().min(1).max(40) })
+  .meta({ title: 'PersonaEpochRevertParams' });
 
 /** `voicelab_estimate` / `voicelab_run` params: a replay of the owner's DM with chosen variants. */
 export const voicelabParamsSchema = z
@@ -727,6 +769,8 @@ export const CONTRACTS = {
   releases: releasesSchema,
   'voicelab-params': voicelabParamsSchema,
   'voicelab-variants': voicelabVariantsSchema,
+  'persona-epoch-new-params': personaEpochNewParamsSchema,
+  'persona-epoch-revert-params': personaEpochRevertParamsSchema,
 } as const;
 
 export type TurnSummary = z.infer<typeof turnSummarySchema>;

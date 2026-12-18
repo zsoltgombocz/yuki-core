@@ -32,7 +32,12 @@ const root = resolve(import.meta.dirname, '../../..');
 const sha = (t: string): string => createHash('sha256').update(t, 'utf8').digest('hex');
 
 function world(
-  opts: { ownerUid?: number; updates?: UpdateSystem; voicelab?: VoicelabSystem } = {},
+  opts: {
+    ownerUid?: number;
+    updates?: UpdateSystem;
+    voicelab?: VoicelabSystem;
+    personaEpoch?: AdminSystem['personaEpoch'];
+  } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'yukictl-admin-'));
   const paths = {
@@ -54,6 +59,7 @@ function world(
     },
     ...(opts.updates ? { updates: opts.updates } : {}),
     ...(opts.voicelab ? { voicelab: opts.voicelab } : {}),
+    ...(opts.personaEpoch ? { personaEpoch: opts.personaEpoch } : {}),
   };
   const out: string[] = [];
   const db = openDatabase(join(paths.dataDir, 'requests.db'));
@@ -603,5 +609,84 @@ describe('voicelab runs from the web', () => {
     const c = w2.insert('voicelab_estimate', span);
     await w2.run();
     expect(w2.result(c)).toMatchObject({ code: 'not_supported' });
+  });
+});
+
+describe('persona epochs from the web', () => {
+  const fake = () => {
+    const calls: unknown[] = [];
+    let active: string | undefined;
+    const personaEpoch: NonNullable<AdminSystem['personaEpoch']> = (request) => {
+      calls.push(request);
+      if (request.kind === 'new') {
+        active = 'E1';
+        return {
+          ok: true,
+          action: 'new',
+          epoch: { id: 'E1', startedAt: '2026-12-15T09:59:00.000Z', name: 'Yuki' },
+          counts: { memories: 7, shares: 1, notes: 3 },
+        };
+      }
+      if (active === undefined)
+        return { ok: false, code: 'no_epoch', message: 'No active persona epoch to revert.' };
+      if (request.epochId !== active)
+        return { ok: false, code: 'other_epoch', message: `The active epoch is ${active}` };
+      active = undefined;
+      return {
+        ok: true,
+        action: 'revert',
+        epoch: { id: 'E1', startedAt: '2026-12-15T09:59:00.000Z', name: 'Yuki' },
+        counts: { memories: 7, shares: 1, notes: 2 },
+        kept: ['archive/persona-epochs/x/notes/todo.md'],
+      };
+    };
+    return { calls, personaEpoch };
+  };
+
+  it('starts an epoch for the persona the owner confirmed, without restarting the daemon, and reverts it', async () => {
+    const f = fake();
+    const w = world({ personaEpoch: f.personaEpoch });
+    // The example persona is Yuki: a page that showed another name is stale.
+    const stale = w.insert('persona_epoch_new', { name: 'Hana' });
+    await w.run();
+    expect(w.result(stale)).toMatchObject({ status: 'refused', code: 'stale' });
+    expect(f.calls).toEqual([]);
+
+    const id = w.insert('persona_epoch_new', { name: 'Yuki' });
+    await w.run();
+    expect(w.result(id)).toMatchObject({
+      status: 'applied',
+      code: 'ok',
+      epoch: { id: 'E1', name: 'Yuki', memories: 7, shares: 1, notes: 3 },
+    });
+    expect(w.restarts()).toBe(0);
+
+    const other = w.insert('persona_epoch_revert', { epochId: 'E0' });
+    await w.run();
+    expect(w.result(other)).toMatchObject({ status: 'refused', code: 'stale' });
+    const back = w.insert('persona_epoch_revert', { epochId: 'E1' });
+    await w.run();
+    expect(w.result(back)).toMatchObject({
+      status: 'applied',
+      epoch: { notes: 2, kept: ['archive/persona-epochs/x/notes/todo.md'] },
+    });
+    const none = w.insert('persona_epoch_revert', { epochId: 'E1' });
+    await w.run();
+    expect(w.result(none)).toMatchObject({ status: 'refused', code: 'no_epoch' });
+    expect(f.calls).toEqual([
+      { kind: 'new' },
+      { kind: 'revert', epochId: 'E0' },
+      { kind: 'revert', epochId: 'E1' },
+      { kind: 'revert', epochId: 'E1' },
+    ]);
+  });
+
+  it('invalid params are refused; a host without epochs says so', async () => {
+    const w = world();
+    const bad = w.insert('persona_epoch_new', { name: 'Yuki', extra: 1 });
+    const unsupported = w.insert('persona_epoch_new', { name: 'Yuki' });
+    await w.run();
+    expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.result(unsupported)).toMatchObject({ status: 'refused', code: 'not_supported' });
   });
 });

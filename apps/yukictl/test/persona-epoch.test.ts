@@ -13,7 +13,7 @@ import {
   PUBLIC,
 } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
-import { personaEpochCommand } from '../src/persona-epoch.js';
+import { epochOutcomeSchema, personaEpochCommand } from '../src/persona-epoch.js';
 
 const root = resolve(import.meta.dirname, '../../..');
 
@@ -188,5 +188,25 @@ describe('yukictl persona new-epoch / revert-epoch', () => {
     expect(back.status(s.own.lesson)).toBe('deleted');
     expect(back.status(s.own.self)).toBe('open');
     back.d.close();
+  });
+
+  it('--json prints one outcome the admin processor reads back; --epoch refuses another epoch', async () => {
+    const s = setup();
+    const json = async (sub: 'new-epoch' | 'revert-epoch', epochId?: string) => {
+      s.lines.length = 0;
+      await personaEpochCommand(
+        s.cfg,
+        sub,
+        { yes: true, json: true, ...(epochId !== undefined ? { epochId } : {}) },
+        { clock: s.clock, out: (l) => s.lines.push(l), confirm: () => Promise.resolve(false) },
+      );
+      expect(s.lines).toHaveLength(1);
+      return epochOutcomeSchema.parse(JSON.parse(s.lines[0] ?? ''));
+    };
+    const started = await json('new-epoch');
+    expect(started).toMatchObject({ ok: true, action: 'new', epoch: { name: 'Hana' } });
+    expect(await json('revert-epoch', 'NOT-IT')).toMatchObject({ ok: false, code: 'other_epoch' });
+    const id = started.ok ? started.epoch.id : '';
+    expect(await json('revert-epoch', id)).toMatchObject({ ok: true, action: 'revert' });
   });
 });

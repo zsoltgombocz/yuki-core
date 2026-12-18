@@ -923,7 +923,12 @@ describe('observability API end to end', () => {
     expect(String(activityLog.items[0]?.text)).not.toContain('szia');
 
     const status = await get('/api/v1/status');
-    expect(status).toMatchObject({ contractVersion: '2.8.0', logStore: true, traces: true });
+    expect(status).toMatchObject({
+      contractVersion: '2.9.0',
+      logStore: true,
+      traces: true,
+      persona: { name: 'Yuki', epoch: null },
+    });
     expect(s.logLines.some((l) => l.includes('"api access"'))).toBe(true);
     await s.daemon.stop();
   });

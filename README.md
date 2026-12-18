@@ -181,6 +181,7 @@ On the server (`sudo yukictl …` switches to the right user by itself):
 | Update                          | `sudo yukictl update`                                                         |
 | Remove (data kept)              | `sudo yukictl uninstall` (`--purge` deletes data too)                         |
 | Edit your persona               | the web platform's Persona page (or `sudo yukictl persona sync <dir>`)        |
+| Clean start for a new persona   | `sudo yukictl persona new-epoch` (`epochs`, `revert-epoch`), or the web       |
 | Settings / secrets / persona    | `sudoedit /etc/yuki/config.yaml`, `/etc/yuki/env`, `/etc/yuki/persona/<file>` |
 
 After changing settings, secrets or the persona, run `sudo systemctl restart yuki-core`.
@@ -247,7 +248,7 @@ sudo systemctl restart yuki-core
 What `persona sync` does:
 
 1. Reads the files once.
-2. Checks them the way the daemon loads them: required files, `expressions.yaml`, and tool names that exist.
+2. Checks them the way the daemon loads them: required files, the name in the `character.md` title, the style example sections, `expressions.yaml`, and tool names that exist. It prints the name it found.
 3. Shows a diff per changed file.
 4. Asks, unless `--yes`.
 5. Installs them atomically as `root:root 0644`.
@@ -256,15 +257,28 @@ It never deletes a file that is only on the server. `yukictl persona check <path
 
 | File                | What                                                                                         |
 | ------------------- | -------------------------------------------------------------------------------------------- |
-| `character.md`      | who she is: backstory, personality, humor, how she relates to people, how she texts          |
+| `character.md`      | who she is; its title (`# Name`) is her name in prompts, speaker labels and mentions         |
 | `rules.md`          | hard rules: owner-only instructions, secrets, honesty, privacy; the list of moods            |
 | `lore.md`           | established facts about her (origin, history)                                                |
-| `style-examples.md` | "not like this / like this" pairs, one situation per `##` heading; a few are picked per turn |
+| `style-examples.md` | one example per `##` section, a few picked per turn (see below)                              |
 | `voice.md`          | a short voice reminder shown in every turn                                                   |
 | `appearance.md`     | optional: how she looks; not in the prompt, read with the `my_appearance` tool when relevant |
 | `expressions.yaml`  | kaomoji and emoji per mood, with a probability per mood                                      |
 
 Persona text may name only tools that exist: CI and `yukictl doctor` check this. Yuki's proposed edits go to `yukictl proposals`, and `apply` shows the exact diff before installing it.
+
+**Style examples.** Each `##` section is one example, and a turn gets a few whole sections that fit it (by the words of the heading and of the other person's lines), rotating from turn to turn. A section is either a short dialogue, where every line starts with `them:` (the other person) or `me:` (her), with at least one `me:` line:
+
+```markdown
+## Late night gaming
+
+them: one more boss before bed
+me: one more, says everyone at 3am
+```
+
+or a "NOT LIKE THIS / LIKE THIS" pair. `persona check` and web edits refuse an empty section, a dialogue with another kind of line, or a dialogue without `me:`.
+
+**A new persona (clean start).** After you install a new character in the web editor, start a persona epoch: on the Persona page (with a TOTP code), or `sudo yukictl persona new-epoch`. It archives, never deletes, what the old persona built for herself: her `self` memories, journal, lessons, notes and lore entries, day log, her own curiosities, unused share pool items, and her notes folder (moved to `archive/persona-epochs/<time>/notes` in the workspace). Person facts, threads, promises, episodes and the shared history stay. Open conversation sessions close, and from then on her earlier messages reach the model only as segment summaries, never verbatim, so the old way of talking does not prime the new one. Summaries of earlier segments mark her lines as an earlier persona's, and those lines never become new `self` memories. An activity log line records it. `sudo yukictl persona epochs` lists them, and `revert-epoch` (or the web's Revert) undoes the active one: archived memories, share items and notes come back (a note whose path is taken again stays in the archive, listed).
 
 ## Watching and debugging
 

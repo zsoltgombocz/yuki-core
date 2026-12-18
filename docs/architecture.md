@@ -253,19 +253,23 @@ Yuki behaves like a discreet person. She may know that something was said privat
 
 - **Owner-written files** in `paths.persona_dir`:
 
-  | File                | What                                                              |
-  | ------------------- | ----------------------------------------------------------------- |
-  | `character.md`      | who she is                                                        |
-  | `rules.md`          | hard rules                                                        |
-  | `lore.md`           | established facts about her                                       |
-  | `style-examples.md` | "not like this / like this" pairs, one situation per `##` heading |
-  | `voice.md`          | a short reminder shown every turn                                 |
-  | `appearance.md`     | how she looks; optional, read only through `my_appearance`        |
-  | `expressions.yaml`  | kaomoji and emoji per mood                                        |
+  | File                | What                                                               |
+  | ------------------- | ------------------------------------------------------------------ |
+  | `character.md`      | who she is                                                         |
+  | `rules.md`          | hard rules                                                         |
+  | `lore.md`           | established facts about her                                        |
+  | `style-examples.md` | one example per `##` section: a `them:` / `me:` dialogue or a pair |
+  | `voice.md`          | a short reminder shown every turn                                  |
+  | `appearance.md`     | how she looks; optional, read only through `my_appearance`         |
+  | `expressions.yaml`  | kaomoji and emoji per mood                                         |
 
   `character.md`, `lore.md` and `rules.md` are in the core layer of every call. `style-examples.md` is picked from per turn (all of it with `style_examples.mode: all`), and `voice.md` goes in the inner state block. `appearance.md` stays out of the prompt: when it has text, the core layer gets one line pointing to `my_appearance`, which reads the file when it is called, so an edit counts at the next call. Other files in the directory (any other `.md` or `.yaml`) are kept, edited in the web, backed up and checked for tool names, but nothing reads them into the prompt. `character.md`, `rules.md` and `style-examples.md` are required: the daemon does not start without them. The other files are optional and degrade: one that cannot be read, is not UTF-8, or (`appearance.md`) is longer than 12,000 characters is left out with its prompt line, and the daemon starts anyway and raises a `persona_file_skipped` alert. The checks before installing (`persona check`, `persona sync`, web edits) refuse such a file.
 
+  The persona's name is the title of `character.md` (`# Hana`; text after a spaced dash is left out). Prompts, speaker labels, situation tags and Discord mentions use it; without a title the daemon uses Yuki and raises a `persona_name_missing` alert, and the checks refuse the set.
+
   They are read-only to the daemon. The repository ships a neutral example. The owner edits the live set in the web platform (root applies each edit through `yukictl admin process-requests`, keeping a version history); `yukictl persona sync <dir>` installs a directory of files, validated and diffed, for restores and servers without the web.
+
+- **Persona epochs.** `persona_epochs` records each clean start and `persona_epoch_items` every item it archived with its previous state (a memory's status, a share item's expiry), so a revert restores exactly what is still as the epoch left it. The context builder, `conversation_lookup`, the nightly material, the segmenter and the fact extractor read the active epoch: the persona's messages before it are shown only through segment summaries, marked as an earlier persona's in new summaries, and never yield `self` entries. The command runs as `yuki`, who owns the database and the workspace; root never writes them.
 
 - **Moods.** Every reply gets a mood. A model in `inline` mode writes a tag, which is parsed and stripped. In `post_classify` mode the utility model labels the finished reply. The mood is stored with the message and shown in the next turn's inner state.
 - **Expressions.** Chat models are told to write no emoji or kaomoji, and any they write are stripped. Code then adds at most one expression from the mood's pool, with that mood's probability, never one used in the conversation's last 6 messages.
