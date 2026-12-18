@@ -243,6 +243,7 @@ Yuki behaves like a discreet person. She may know that something was said privat
   | `propose_change`                                            | propose exact edits to a persona file                                     |
   | `shell`, `run_user_tool`, `tools_reload`                    | the shell runner and her own tools                                        |
   | `time_now`                                                  | the current local time                                                    |
+  | `my_appearance`                                             | her appearance notes (`appearance.md`), read from disk on each call       |
 
 - **Tool calls.** Arguments are validated with zod (JSON Schema is sent to the model). Results are capped and wrapped as data. Every call is recorded in `tool_calls` with redacted arguments, duration and outcome.
 - **User tools.** Yuki can extend herself with `workspace/tools/<name>/manifest.json` and an entry script. The manifest holds a name, a description and a JSON Schema for the arguments. Tools run through the shell runner with the arguments as JSON on stdin. New or changed tools are posted to the activity log, and the core is never modified.
@@ -259,7 +260,10 @@ Yuki behaves like a discreet person. She may know that something was said privat
   | `lore.md`           | established facts about her                                       |
   | `style-examples.md` | "not like this / like this" pairs, one situation per `##` heading |
   | `voice.md`          | a short reminder shown every turn                                 |
+  | `appearance.md`     | how she looks; optional, read only through `my_appearance`        |
   | `expressions.yaml`  | kaomoji and emoji per mood                                        |
+
+  `character.md`, `lore.md` and `rules.md` are in the core layer of every call. `style-examples.md` is picked from per turn (all of it with `style_examples.mode: all`), and `voice.md` goes in the inner state block. `appearance.md` stays out of the prompt: when it has text, the core layer gets one line pointing to `my_appearance`, which reads the file when it is called, so an edit counts at the next call. Other files in the directory (any other `.md` or `.yaml`) are kept, edited in the web, backed up and checked for tool names, but nothing reads them into the prompt.
 
   They are read-only to the daemon. The repository ships a neutral example. The owner edits the live set in the web platform (root applies each edit through `yukictl admin process-requests`, keeping a version history); `yukictl persona sync <dir>` installs a directory of files, validated and diffed, for restores and servers without the web.
 

@@ -11,6 +11,11 @@ export type PersonaFiles = {
   lore: string;
   /** The voice reminder of the inner state block (`voice.md`); optional, `''` when absent. */
   voice: string;
+  /**
+   * How Yuki looks (`appearance.md`); optional, `''` when absent. Never part of the
+   * prompt: the prompt only says it exists, and `my_appearance` reads the file when asked.
+   */
+  appearance: string;
 };
 
 /** File names inside the persona directory. */
@@ -20,13 +25,20 @@ export const PERSONA_FILES = {
   styleExamples: 'style-examples.md',
   lore: 'lore.md',
   voice: 'voice.md',
+  appearance: 'appearance.md',
 } as const;
 
 /** Files that may be missing. */
-const OPTIONAL_FILES: ReadonlySet<keyof PersonaFiles> = new Set(['lore', 'voice']);
+const OPTIONAL_FILES: ReadonlySet<keyof PersonaFiles> = new Set(['lore', 'voice', 'appearance']);
+
+/**
+ * Longest `appearance.md` accepted, in characters after normalizing: the whole
+ * file is one tool result, so it must fit in it.
+ */
+export const APPEARANCE_MAX_CHARS = 12_000;
 
 /** Why the persona could not be loaded. */
-export type PersonaError = AppError<'persona_missing' | 'persona_empty'>;
+export type PersonaError = AppError<'persona_missing' | 'persona_empty' | 'persona_too_large'>;
 
 /**
  * Read the persona files. The text is normalized (line endings, trailing
@@ -48,9 +60,35 @@ export function loadPersona(dir: string): Result<PersonaFiles, PersonaError> {
     const normalized = normalizePersonaText(text);
     if (normalized === '' && !OPTIONAL_FILES.has(key))
       return err({ code: 'persona_empty', message: `persona file is empty: ${file}` });
+    if (key === 'appearance' && normalized.length > APPEARANCE_MAX_CHARS)
+      return err({
+        code: 'persona_too_large',
+        message: `persona file is too long: ${file} (${String(normalized.length)} characters, at most ${String(APPEARANCE_MAX_CHARS)})`,
+      });
     out[key] = normalized;
   }
   return ok(out as PersonaFiles);
+}
+
+/**
+ * Read `appearance.md` of a persona directory now (not at startup), normalized
+ * like every persona file: `''` when it is missing or empty. The `my_appearance`
+ * tool uses it, so an edit in the web editor is seen on the next call.
+ */
+export function readAppearance(dir: string): Result<string, PersonaError> {
+  let text: string;
+  try {
+    text = readFileSync(join(dir, PERSONA_FILES.appearance), 'utf8');
+  } catch {
+    return ok('');
+  }
+  const normalized = normalizePersonaText(text);
+  if (normalized.length > APPEARANCE_MAX_CHARS)
+    return err({
+      code: 'persona_too_large',
+      message: `${PERSONA_FILES.appearance} is longer than ${String(APPEARANCE_MAX_CHARS)} characters`,
+    });
+  return ok(normalized);
 }
 
 /** Normalize line endings, strip HTML comments and trailing whitespace. */

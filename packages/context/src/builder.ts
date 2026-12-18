@@ -226,6 +226,10 @@ type RecallEntry =
   | { kind: 'memory'; memory: MemoryRecord; score: number }
   | { kind: 'message'; message: MessageRecord; context: MessageRecord[]; score: number };
 
+/** The one prompt line about `appearance.md`, present only when the file has text. */
+export const APPEARANCE_POINTER =
+  "Your appearance is in your appearance notes; look it up with `my_appearance` when it's relevant.";
+
 /**
  * Render the core layer (layer 1). Pure and byte-stable: no time, no turn data.
  * With dynamic style examples (the default) the examples file is not part of
@@ -242,6 +246,8 @@ export function renderCore(
   return [
     persona.character,
     persona.lore,
+    // Only a pointer: the appearance notes are read on demand, never sent every turn.
+    persona.appearance !== '' ? APPEARANCE_POINTER : '',
     // The mood format comes from code, only for inline models; any mood
     // section left in rules.md is dropped for post_classify models.
     opts.moodTags === false ? withoutMoodInstructions(persona.rules) : persona.rules,

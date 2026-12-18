@@ -38,6 +38,7 @@ export const BUILTIN_TOOL_NAMES = [
   'share_later',
   'propose_change',
   'time_now',
+  'my_appearance',
   'shell',
   'run_user_tool',
   'tools_reload',

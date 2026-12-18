@@ -11,7 +11,12 @@ import { z } from 'zod';
 import { err, ok, toIsoWithOffset, zonedParts, type Result } from '@yuki/kernel';
 import { dataBlock } from '@yuki/context';
 import { canSee, effectiveOutreach, privateTo } from '@yuki/memory';
-import { PERSONA_TARGET_NAMES, personaEditSchema } from '@yuki/persona';
+import {
+  APPEARANCE_MAX_CHARS,
+  PERSONA_TARGET_NAMES,
+  personaEditSchema,
+  readAppearance,
+} from '@yuki/persona';
 import { defineTool, toolError, type AnyTool, type ToolFailure } from '../tool.js';
 import { resolvePerson, type BuiltinDeps } from './deps.js';
 
@@ -42,7 +47,7 @@ export function confineNotePath(notesDir: string, path: string): Result<string, 
   return ok(target);
 }
 
-/** notes_read, notes_write, send_message, share_later, propose_change, time_now. */
+/** notes_read, notes_write, send_message, share_later, propose_change, time_now, my_appearance. */
 export function miscTools(deps: BuiltinDeps): AnyTool[] {
   return [
     defineTool({
@@ -267,6 +272,26 @@ export function miscTools(deps: BuiltinDeps): AnyTool[] {
         return Promise.resolve(
           ok(`${WEEKDAYS[p.weekday] ?? ''} ${toIsoWithOffset(now, tz)} (${tz})`),
         );
+      },
+    }),
+
+    // Read-only and public: the owner's appearance notes (persona/appearance.md), read
+    // from disk on each call, so they stay out of the prompt until they are relevant.
+    defineTool({
+      name: 'my_appearance',
+      description:
+        'Your appearance notes: how you look (face, hair, clothes, style). Read them when how you look matters.',
+      schema: z.strictObject({}),
+      timeoutMs: 2000,
+      resultCap: APPEARANCE_MAX_CHARS + 200,
+      execute() {
+        if (deps.personaDir === undefined)
+          return Promise.resolve(err(toolError('not_found', 'you have no appearance notes')));
+        const r = readAppearance(deps.personaDir);
+        if (!r.ok) return Promise.resolve(err(toolError('unavailable', r.error.message)));
+        if (r.value === '')
+          return Promise.resolve(err(toolError('not_found', 'you have no appearance notes')));
+        return Promise.resolve(ok(r.value));
       },
     }),
   ];

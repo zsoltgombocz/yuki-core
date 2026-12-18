@@ -2,7 +2,7 @@ import { MOODS, parseStyleExamples, situationTags } from '@yuki/persona';
 import { createTaint, privateTo, PUBLIC } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
 import { createStyleExampleSelector } from '../src/style-examples.js';
-import { NO_SELF_CLOSING, renderCore } from '../src/index.js';
+import { APPEARANCE_POINTER, NO_SELF_CLOSING, renderCore } from '../src/index.js';
 import {
   DM_Z,
   TAYLOR,
@@ -254,6 +254,21 @@ describe('dynamic style examples', () => {
     const text = render(ctx.messages);
     expect(text).toContain('## 6. Someone asks what Yuki did today');
     expect(text).not.toContain('Style examples for this moment');
+  });
+});
+
+describe('appearance notes', () => {
+  it('only a pointer line reaches the core layer, and only when appearance.md has text', () => {
+    const without = renderCore(PERSONA, 'Morgan', '', { styleExamples: 'dynamic' });
+    expect(without).not.toContain('my_appearance');
+    const withNotes = renderCore(
+      { ...PERSONA, appearance: '# Appearance\n\nShort silver hair, a green scarf.' },
+      'Morgan',
+      '',
+      { styleExamples: 'dynamic' },
+    );
+    expect(withNotes).toContain(APPEARANCE_POINTER);
+    expect(withNotes).not.toContain('silver hair');
   });
 });
 

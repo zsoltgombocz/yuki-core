@@ -258,9 +258,10 @@ It never deletes a file that is only on the server. `yukictl persona check <path
 | ------------------- | -------------------------------------------------------------------------------------------- |
 | `character.md`      | who she is: backstory, personality, humor, how she relates to people, how she texts          |
 | `rules.md`          | hard rules: owner-only instructions, secrets, honesty, privacy; the list of moods            |
-| `lore.md`           | established facts about her (origin, appearance)                                             |
+| `lore.md`           | established facts about her (origin, history)                                                |
 | `style-examples.md` | "not like this / like this" pairs, one situation per `##` heading; a few are picked per turn |
 | `voice.md`          | a short voice reminder shown in every turn                                                   |
+| `appearance.md`     | optional: how she looks; not in the prompt, read with the `my_appearance` tool when relevant |
 | `expressions.yaml`  | kaomoji and emoji per mood, with a probability per mood                                      |
 
 Persona text may name only tools that exist: CI and `yukictl doctor` check this. Yuki's proposed edits go to `yukictl proposals`, and `apply` shows the exact diff before installing it.

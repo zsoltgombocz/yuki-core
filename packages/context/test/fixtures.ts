@@ -88,6 +88,7 @@ export const PERSONA = {
   ].join('\n\n'),
   voice: 'React first with feeling, then say something real.',
   lore: '# Lore\n\n1. Yuki comes from a small server.',
+  appearance: '',
 };
 
 /** Deterministic random bytes for ULIDs. */

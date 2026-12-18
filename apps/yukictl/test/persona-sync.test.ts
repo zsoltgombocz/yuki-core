@@ -104,6 +104,20 @@ describe('yukictl persona sync (README, Persona)', () => {
     expect(t.asked).toEqual([]);
   });
 
+  it('checks appearance.md when present: its length and the tools it names', async () => {
+    const { repo, persona } = checkout();
+    writeFileSync(join(persona, 'appearance.md'), '# Appearance\n\nSilver hair.\n');
+    const ok = deps(true);
+    expect(await personaSync(repo, temp(), { yes: true, checkOnly: true }, ok.d)).toBe(0);
+    writeFileSync(join(persona, 'appearance.md'), `${'a'.repeat(13_000)}\nAsk \`set_outfit\`.\n`);
+    const bad = deps(true);
+    expect(await personaSync(repo, temp(), { yes: true, checkOnly: true }, bad.d)).toBe(1);
+    const out = bad.lines.join('\n');
+    expect(out).toContain('appearance.md');
+    expect(out).toContain('too long');
+    expect(out).toContain('no tool called set_outfit');
+  });
+
   it('check validates only; symlinks and other files are skipped, never followed', async () => {
     const { repo, persona } = checkout();
     const outside = temp();

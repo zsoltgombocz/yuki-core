@@ -370,6 +370,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     userTools,
     conversations: { messages, sessions, laneName, nameOf },
     notesDir: join(config.paths.workspace_dir, 'notes'),
+    personaDir: config.paths.persona_dir,
     onReminderCreated: () => {
       reminderService.refresh();
     },

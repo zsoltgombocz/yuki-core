@@ -116,6 +116,8 @@ export function setup(
     screenshots?: ScreenshotStore;
     shell?: ShellClient;
     userTools?: UserToolCatalog;
+    /** The persona directory for `my_appearance`. */
+    personaDir?: string;
     /** Capture log lines (parsed JSON) instead of discarding them. */
     captureLogs?: boolean;
   } = {},
@@ -216,6 +218,7 @@ export function setup(
       nameOf: (id) => (id === null ? 'someone' : (persons.get(id)?.displayName ?? 'someone')),
     },
     notesDir,
+    ...(opts.personaDir !== undefined ? { personaDir: opts.personaDir } : {}),
     onReminderCreated: () => {
       reminderService.refresh();
     },

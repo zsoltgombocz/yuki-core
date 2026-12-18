@@ -76,6 +76,8 @@ export type BuiltinDeps = {
   sharePool?: Pick<SharePoolRepository, 'add'> & { days: number };
   /** `{workspace_dir}/notes`. */
   notesDir: string;
+  /** The persona directory, for `my_appearance`; absent: it answers that there are no notes. */
+  personaDir?: string;
   /** Called after a reminder is stored so the scheduler can re-arm. */
   onReminderCreated: () => void;
   notify: (n: AgentNotice) => void;

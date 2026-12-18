@@ -169,6 +169,7 @@ describe('backup export', () => {
     mkdirSync(persona, { recursive: true });
     mkdirSync(join(history, '20261215T101500Z-abcdef'), { recursive: true });
     writeFileSync(join(persona, 'voice.md'), 'Short sentences.\n');
+    writeFileSync(join(persona, 'appearance.md'), 'Silver hair.\n');
     writeFileSync(join(history, 'index.json'), '{"versions":[]}\n');
     writeFileSync(join(history, '20261215T101500Z-abcdef', 'voice.md'), 'Long sentences.\n');
     symlinkSync(join(f.base, 'home-yuki-sh', '.bash_history'), join(persona, 'planted.md'));
@@ -184,6 +185,7 @@ describe('backup export', () => {
     expect(files).toEqual(
       expect.arrayContaining([
         'persona/voice.md',
+        'persona/appearance.md',
         'persona-history/index.json',
         'persona-history/20261215T101500Z-abcdef/voice.md',
       ]),

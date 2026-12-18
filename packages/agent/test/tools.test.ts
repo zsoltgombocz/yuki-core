@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PUBLIC, createTaint, privateTo } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
@@ -252,6 +253,27 @@ describe('misc', () => {
     const s = setup();
     const r = await s.call('time_now', {}, s.ctx(PUBLIC));
     expect(r.content).toBe('Friday 2026-12-11T10:00:00.000+01:00 (Europe/Budapest)');
+  });
+
+  it('my_appearance reads persona/appearance.md on each call, in every run kind', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yuki-persona-'));
+    const s = setup({ personaDir: dir });
+    const none = await s.call('my_appearance', {}, s.ctx(PUBLIC));
+    expect(none.ok).toBe(false);
+    expect(none.content).toMatch(/no appearance notes/);
+    writeFileSync(
+      join(dir, 'appearance.md'),
+      '<!-- for the stage too -->\r\n# Appearance\r\n\nShort silver hair.  \n',
+    );
+    const r = await s.call('my_appearance', {}, s.ctx(PUBLIC));
+    expect(r.ok).toBe(true);
+    expect(r.content).toBe('# Appearance\n\nShort silver hair.');
+    // An edit is seen on the next call, without a restart.
+    writeFileSync(join(dir, 'appearance.md'), 'Long silver hair.');
+    expect((await s.call('my_appearance', {}, s.ctx(PUBLIC))).content).toBe('Long silver hair.');
+    for (const kind of ['chat', 'proactive', 'slow'] as const)
+      expect(s.registry.definitions(kind).map((d) => d.name)).toContain('my_appearance');
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it('propose_change only stores exact edits for review and notifies; nothing is applied', async () => {

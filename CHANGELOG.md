@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- Optional `persona/appearance.md`: how Yuki looks. It is not sent with every call: when it has text, the prompt gets one line pointing to the new read-only tool `my_appearance`, available in every run, which reads the file when called (an edit counts at the next call). `yukictl persona check`/`sync` and every web edit check it (at most 12,000 characters, tool names that exist); the web editor lists it and backups include it like every persona file.
+
 ## [0.5.1] - 2026-12-17
 
 ### Upgrade notes
