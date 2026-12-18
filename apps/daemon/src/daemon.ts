@@ -270,6 +270,10 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   // persona and context
   const persona = loadPersona(config.paths.persona_dir);
   if (!persona.ok) throw new Error(persona.error.message);
+  // An optional file that could not be used is left out (no prompt line, no
+  // content); the daemon keeps running and raises an alert once the log is open.
+  for (const skip of persona.value.skipped)
+    logger.warn({ file: skip.file, reason: skip.reason }, `persona file skipped: ${skip.message}`);
   // Expression pools: no file, or expressions.enabled false, means replies go out as written.
   const pools = loadExpressions(config.paths.persona_dir);
   if (!pools.ok) throw new Error(pools.error.message);
@@ -482,6 +486,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     }
   };
   recordNaplo = toNaplo;
+  for (const skip of persona.value.skipped)
+    notify({ type: 'persona_file_skipped', target: skip.file, reason: skip.reason });
   /** The per-reply activity log line carries the run id and, with a viewer, its link. */
   const onReply = (r: { runId: string; lane: string; chars: number }): void => {
     toNaplo({ type: 'reply_sent', ...r });

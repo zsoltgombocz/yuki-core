@@ -38,57 +38,79 @@ const OPTIONAL_FILES: ReadonlySet<keyof PersonaFiles> = new Set(['lore', 'voice'
 export const APPEARANCE_MAX_CHARS = 12_000;
 
 /** Why the persona could not be loaded. */
-export type PersonaError = AppError<'persona_missing' | 'persona_empty' | 'persona_too_large'>;
+export type PersonaError = AppError<
+  'persona_missing' | 'persona_empty' | 'persona_too_large' | 'persona_not_utf8'
+>;
+
+/** An optional persona file that was left out instead of stopping the daemon. */
+export type PersonaSkip = {
+  /** The file name, e.g. `appearance.md`. */
+  file: string;
+  /** Why: a short code for the activity log. */
+  reason: 'unreadable' | 'not_utf8' | 'too_long';
+  /** For people: what is wrong and what the limit is. */
+  message: string;
+};
+
+/** The loaded persona, with the optional files that were skipped. */
+export type LoadedPersona = PersonaFiles & { skipped: PersonaSkip[] };
+
+const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 /**
  * Read the persona files. The text is normalized (line endings, trailing
  * space) so the core layer stays byte-stable for prompt caching.
+ *
+ * A required file (`character.md`, `rules.md`, `style-examples.md`) that is
+ * missing or empty is an error: there is no Yuki without it. An optional file
+ * (`lore.md`, `voice.md`, `appearance.md`) degrades instead: when it cannot be
+ * read, is not UTF-8, or (`appearance.md`) is too long, it counts as absent and
+ * is listed in `skipped`, so the daemon keeps running without it and raises an
+ * alert. `yukictl persona check` and web edits refuse a skipped file.
  */
-export function loadPersona(dir: string): Result<PersonaFiles, PersonaError> {
+export function loadPersona(dir: string): Result<LoadedPersona, PersonaError> {
   const out: Partial<PersonaFiles> = {};
+  const skipped: PersonaSkip[] = [];
   for (const [key, file] of Object.entries(PERSONA_FILES) as [keyof PersonaFiles, string][]) {
-    let text: string;
+    const optional = OPTIONAL_FILES.has(key);
+    let buf: Buffer;
     try {
-      text = readFileSync(join(dir, file), 'utf8');
-    } catch {
-      if (OPTIONAL_FILES.has(key)) {
+      buf = readFileSync(join(dir, file));
+    } catch (e) {
+      if (optional) {
         out[key] = '';
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT')
+          skipped.push({ file, reason: 'unreadable', message: `${file} cannot be read` });
         continue;
       }
       return err({ code: 'persona_missing', message: `persona file missing: ${join(dir, file)}` });
     }
+    let text: string;
+    try {
+      text = utf8.decode(buf);
+    } catch {
+      if (!optional) text = buf.toString('utf8');
+      else {
+        out[key] = '';
+        skipped.push({ file, reason: 'not_utf8', message: `${file} is not UTF-8 text` });
+        continue;
+      }
+    }
     const normalized = normalizePersonaText(text);
-    if (normalized === '' && !OPTIONAL_FILES.has(key))
+    if (normalized === '' && !optional)
       return err({ code: 'persona_empty', message: `persona file is empty: ${file}` });
-    if (key === 'appearance' && normalized.length > APPEARANCE_MAX_CHARS)
-      return err({
-        code: 'persona_too_large',
-        message: `persona file is too long: ${file} (${String(normalized.length)} characters, at most ${String(APPEARANCE_MAX_CHARS)})`,
+    if (key === 'appearance' && normalized.length > APPEARANCE_MAX_CHARS) {
+      out[key] = '';
+      skipped.push({
+        file,
+        reason: 'too_long',
+        message: `${file} is too long (${String(normalized.length)} characters, at most ${String(APPEARANCE_MAX_CHARS)})`,
       });
+      continue;
+    }
     out[key] = normalized;
   }
-  return ok(out as PersonaFiles);
-}
-
-/**
- * Read `appearance.md` of a persona directory now (not at startup), normalized
- * like every persona file: `''` when it is missing or empty. The `my_appearance`
- * tool uses it, so an edit in the web editor is seen on the next call.
- */
-export function readAppearance(dir: string): Result<string, PersonaError> {
-  let text: string;
-  try {
-    text = readFileSync(join(dir, PERSONA_FILES.appearance), 'utf8');
-  } catch {
-    return ok('');
-  }
-  const normalized = normalizePersonaText(text);
-  if (normalized.length > APPEARANCE_MAX_CHARS)
-    return err({
-      code: 'persona_too_large',
-      message: `${PERSONA_FILES.appearance} is longer than ${String(APPEARANCE_MAX_CHARS)} characters`,
-    });
-  return ok(normalized);
+  return ok({ ...(out as PersonaFiles), skipped });
 }
 
 /** Normalize line endings, strip HTML comments and trailing whitespace. */
@@ -100,4 +122,34 @@ export function normalizePersonaText(text: string): string {
     .map((l) => l.trimEnd())
     .join('\n')
     .trim();
+}
+
+/**
+ * Read `appearance.md` of a persona directory now (not at startup), normalized
+ * like every persona file: `''` when it is missing or empty, an error when it is
+ * too long or not UTF-8. The `my_appearance` tool uses it, so an edit in the web editor is seen on the next call.
+ */
+export function readAppearance(dir: string): Result<string, PersonaError> {
+  let buf: Buffer;
+  try {
+    buf = readFileSync(join(dir, PERSONA_FILES.appearance));
+  } catch {
+    return ok('');
+  }
+  let text: string;
+  try {
+    text = utf8.decode(buf);
+  } catch {
+    return err({
+      code: 'persona_not_utf8',
+      message: `${PERSONA_FILES.appearance} is not UTF-8 text`,
+    });
+  }
+  const normalized = normalizePersonaText(text);
+  if (normalized.length > APPEARANCE_MAX_CHARS)
+    return err({
+      code: 'persona_too_large',
+      message: `${PERSONA_FILES.appearance} is longer than ${String(APPEARANCE_MAX_CHARS)} characters`,
+    });
+  return ok(normalized);
 }

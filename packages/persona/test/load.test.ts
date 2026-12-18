@@ -20,7 +20,7 @@ describe('persona loading', () => {
     rmSync(dir, { recursive: true });
   });
 
-  it('appearance.md is optional, normalized, and refused when too long to read in one call', () => {
+  it('optional files (appearance.md, voice.md) degrade when too long or not UTF-8; required ones fail', () => {
     const dir = mkdtempSync(join(tmpdir(), 'persona-'));
     for (const f of ['character.md', 'rules.md', 'style-examples.md'])
       writeFileSync(join(dir, f), 'x');
@@ -31,7 +31,22 @@ describe('persona loading', () => {
     expect(present.ok && present.value.appearance).toBe('# Appearance\n\nSilver hair.');
     writeFileSync(join(dir, 'appearance.md'), 'a'.repeat(APPEARANCE_MAX_CHARS + 1));
     const long = loadPersona(dir);
-    expect(long.ok ? '' : long.error.code).toBe('persona_too_large');
+    // Optional files degrade: left out and listed, never an error.
+    expect(long.ok && long.value.appearance).toBe('');
+    expect(long.ok && long.value.skipped).toEqual([
+      expect.objectContaining({ file: 'appearance.md', reason: 'too_long' }),
+    ]);
+    writeFileSync(join(dir, 'appearance.md'), Buffer.from([0x48, 0xff, 0xfe, 0x69]));
+    writeFileSync(join(dir, 'voice.md'), Buffer.from([0xc3, 0x28]));
+    const binary = loadPersona(dir);
+    expect(binary.ok && binary.value.skipped.map((x) => [x.file, x.reason])).toEqual([
+      ['voice.md', 'not_utf8'],
+      ['appearance.md', 'not_utf8'],
+    ]);
+    // Required files still fail hard.
+    writeFileSync(join(dir, 'rules.md'), '  \n');
+    const empty = loadPersona(dir);
+    expect(empty.ok ? '' : empty.error.code).toBe('persona_empty');
     rmSync(dir, { recursive: true });
   });
 

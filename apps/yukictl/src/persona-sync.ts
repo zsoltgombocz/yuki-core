@@ -66,6 +66,8 @@ export function checkPersonaFiles(dir: string, files: ReadonlyMap<string, string
   const problems: string[] = [];
   const persona = loadPersona(dir);
   if (!persona.ok) problems.push(persona.error.message);
+  // The daemon would start without a skipped optional file; a check still refuses it.
+  else for (const skip of persona.value.skipped) problems.push(skip.message);
   const expressions = loadExpressions(dir);
   if (!expressions.ok) problems.push(expressions.error.message);
   const md = Object.fromEntries([...files].filter(([n]) => n.endsWith('.md')));

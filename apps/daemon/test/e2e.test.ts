@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -104,6 +104,8 @@ function setup(
     /** Code-chosen expressions from persona/expressions.yaml; off by default here. */
     expressions?: boolean;
     random?: () => number;
+    /** A persona directory instead of the repository's example. */
+    personaDir?: string;
   } = {},
 ) {
   const base = unwrap(loadConfig(join(REPO, 'config', 'dev.yaml'), { env: {} })).config;
@@ -122,7 +124,12 @@ function setup(
         'fake/vision': { images: true },
       },
     },
-    paths: { ...base.paths, data_dir: dataDir, workspace_dir: join(dataDir, 'ws') },
+    paths: {
+      ...base.paths,
+      data_dir: dataDir,
+      workspace_dir: join(dataDir, 'ws'),
+      ...(opts.personaDir !== undefined ? { persona_dir: opts.personaDir } : {}),
+    },
     debug: { ...base.debug, rationale: opts.rationale ?? false },
     expressions: { ...base.expressions, enabled: opts.expressions ?? false },
     observability: {
@@ -230,6 +237,44 @@ describe('end to end with FakeLlm', () => {
       ['yuki', 'szia! mi újság?'],
     ]);
     expect(rows[1]?.platform_message_id).toBe(s.discord.sent[0]?.id);
+    await s.daemon.stop();
+  });
+
+  it('appearance.md: a valid file adds only the pointer line; a too-long one is skipped with an alert and Yuki keeps answering', async () => {
+    const persona = mkdtempSync(join(tmpdir(), 'yuki-persona-'));
+    cpSync(join(REPO, 'persona'), persona, { recursive: true });
+    writeFileSync(join(persona, 'appearance.md'), '# Appearance\n\nShort silver hair.\n');
+    const good = setup({ personaDir: persona });
+    good.fake.enqueueFor('fake/chat', '[mood: happy]\nszia!');
+    await good.daemon.start();
+    good.discord.emit(good.discord.dm('szia yuki'));
+    await good.settle(4000);
+    const goodPrompt = JSON.stringify(good.chatRequests()[0]?.request.messages);
+    expect(goodPrompt).toContain('look it up with `my_appearance`');
+    expect(goodPrompt).not.toContain('silver hair');
+    await good.daemon.stop();
+
+    writeFileSync(join(persona, 'appearance.md'), 'a'.repeat(20_000));
+    const s = setup({ personaDir: persona });
+    s.fake.enqueueFor('fake/chat', '[mood: happy]\nszia! mi újság?');
+    await s.daemon.start();
+    expect(s.notices).toContainEqual({
+      type: 'persona_file_skipped',
+      target: 'appearance.md',
+      reason: 'too_long',
+    });
+    const alerts = s.daemon.db
+      .prepare<[], { category: string; text: string }>(
+        "SELECT category, text FROM activity_log_entries WHERE type = 'persona_file_skipped'",
+      )
+      .all();
+    expect(alerts).toEqual([
+      { category: 'alert', text: expect.stringContaining('target appearance.md') },
+    ]);
+    s.discord.emit(s.discord.dm('szia yuki'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['szia! mi újság?']);
+    expect(JSON.stringify(s.chatRequests()[0]?.request.messages)).not.toContain('my_appearance`');
     await s.daemon.stop();
   });
 

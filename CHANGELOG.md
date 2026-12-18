@@ -8,6 +8,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 - Optional `persona/appearance.md`: how Yuki looks. It is not sent with every call: when it has text, the prompt gets one line pointing to the new read-only tool `my_appearance`, available in every run, which reads the file when called (an edit counts at the next call). `yukictl persona check`/`sync` and every web edit check it (at most 12,000 characters, tool names that exist); the web editor lists it and backups include it like every persona file.
 
+### Changed
+
+- Optional persona files (`lore.md`, `voice.md`, `appearance.md`) no longer stop the daemon: one that cannot be read, is not UTF-8, or (`appearance.md`) is too long is left out with its prompt line, a warning is logged and a `persona_file_skipped` alert goes to the activity log, and Yuki keeps running. `yukictl persona check`/`sync` and web edits still refuse such a file. Required files (`character.md`, `rules.md`, `style-examples.md`) still fail hard.
+
 ## [0.5.1] - 2026-12-17
 
 ### Upgrade notes
