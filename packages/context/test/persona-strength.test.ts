@@ -295,8 +295,12 @@ describe('a new persona', () => {
     s.say(DM_Z, 'yuki', 'OLDVOICE nyaa~ tide pools are the best!!', audiences.morgan);
     s.say(PUBLIC_CH, 'user', 'morning all', PUBLIC, TAYLOR.id);
     s.say(PUBLIC_CH, 'yuki', 'OLDPUBLIC hiii everyone~', PUBLIC);
+    const oldSelf = s.remember(PUBLIC, { kind: 'self', content: 'OLDSELF I adore tide pools.' });
     const without = render(build(s, dm(s, 'remember the tide pools?')).messages);
     expect(without).toContain('OLDVOICE');
+    expect(without).toContain('OLDSELF');
+    // What the epoch does to her own memories: archived, so no longer recalled.
+    s.db.prepare("UPDATE memories SET status = 'archived' WHERE id = ?").run(oldSelf);
 
     epoch.current = { startedAt: '2026-12-11T08:00:00.000Z' };
     s.clock.set('2026-12-11T08:30:00Z');
@@ -306,6 +310,7 @@ describe('a new persona', () => {
     const text = render(build(s, dm(s, 'remember the tide pools?')).messages);
     expect(text).not.toContain('OLDVOICE');
     expect(text).not.toContain('OLDPUBLIC');
+    expect(text).not.toContain('OLDSELF');
     expect(text).toContain('do you like tide pools?');
     expect(text).toContain('morning all');
     expect(text).toContain('NEWVOICE hey.');

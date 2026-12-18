@@ -35,6 +35,8 @@ export function createFtsRecallIndex(memories: Pick<MemoryRepository, 'search'>)
       if (terms.length === 0) return [];
       const hits = memories.search(audience, terms.join(' '), {
         kinds: RECALL_KINDS,
+        // Archived entries (merged away, or an earlier persona's) are not recalled.
+        statuses: ['open', 'done'],
         excludeIds: opts.excludeIds,
         limit: opts.limit,
       });

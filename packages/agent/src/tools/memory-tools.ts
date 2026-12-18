@@ -41,6 +41,8 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
         }
         const hits = deps.memories.search(ctx.audience, args.query, {
           ...(args.kinds ? { kinds: args.kinds } : {}),
+          // Live entries only: archived ones were merged away or belong to an earlier persona.
+          statuses: ['open', 'done'],
           ...(personId !== undefined ? { personId } : {}),
           limit: 10,
         });

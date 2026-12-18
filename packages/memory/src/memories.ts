@@ -158,6 +158,8 @@ export type MemoryFilter = {
 /** Options of {@link MemoryRepository.search}. */
 export type SearchOptions = {
   kinds?: readonly MemoryKind[];
+  /** Only these statuses (default: any but deleted). */
+  statuses?: readonly Exclude<MemoryStatus, 'deleted'>[];
   personId?: PersonId;
   excludeIds?: readonly MemoryId[];
   limit?: number;
@@ -446,6 +448,10 @@ export function createMemoryRepository(
       if (opts.personId !== undefined) {
         where.push('m.person_id = ?');
         params.push(opts.personId);
+      }
+      if (opts.statuses && opts.statuses.length > 0) {
+        where.push(`m.status IN (${opts.statuses.map(() => '?').join(',')})`);
+        params.push(...opts.statuses);
       }
       if (opts.excludeIds && opts.excludeIds.length > 0) {
         where.push(`m.id NOT IN (${opts.excludeIds.map(() => '?').join(',')})`);

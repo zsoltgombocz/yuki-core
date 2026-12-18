@@ -12,6 +12,7 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ### Changed
 
+- Archived memories (merged away by the weekly consolidation, or archived by an epoch) are no longer recalled into the context or returned by `memory_search`; they stay in the database and in exports.
 - The persona's name comes from the title of `character.md` (`# Name`) instead of being fixed: prompts (summaries, fact extraction, mood, promise and closing checks), speaker labels, situation tags of style examples, and Discord mentions use it. Without a title the daemon keeps running as Yuki and raises a `persona_name_missing` alert; the persona checks refuse such a set, and `persona check` prints the name it found.
 
 ## [0.6.0] - 2026-12-18
