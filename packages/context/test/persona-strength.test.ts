@@ -5,6 +5,7 @@ import { createStyleExampleSelector } from '../src/style-examples.js';
 import { APPEARANCE_POINTER, NO_SELF_CLOSING, renderCore } from '../src/index.js';
 import {
   DM_Z,
+  NOW,
   TAYLOR,
   PERSONA,
   PUBLIC_CH,
@@ -169,11 +170,11 @@ describe('dynamic style examples', () => {
       ['3', "Someone says they're tired", ['tired']],
       ['4', 'Someone mentions a hobby', ['hobby']],
       ['5', 'Someone corrects Yuki', ['correction']],
-      ['6', 'Someone asks what Yuki did today', ['yuki_day']],
+      ['6', 'Someone asks what Yuki did today', ['self_day']],
     ]);
     expect(situationTags('ahh you are so cute yuki ❤️')).toEqual(['compliment']);
     expect(situationTags('survived the day, just got home')).toContain('work_end');
-    expect(situationTags('mizu? what are you up to?')).toEqual(['yuki_day']);
+    expect(situationTags('mizu? what are you up to?')).toEqual(['self_day']);
   });
 
   it('picks the examples that fit the turn first', () => {
@@ -254,6 +255,60 @@ describe('dynamic style examples', () => {
     const text = render(ctx.messages);
     expect(text).toContain('## 6. Someone asks what Yuki did today');
     expect(text).not.toContain('Style examples for this moment');
+  });
+});
+
+describe('a new persona', () => {
+  it('her name comes from the character.md title: speaker labels, the day, and the examples', () => {
+    const s = setup({
+      persona: {
+        character: '# Hana\n\nYou are Hana, a fox spirit.',
+        styleExamples: [
+          '# Hana — style examples',
+          '## Late night gaming',
+          'them: one more boss before bed\nme: one more, says everyone at 3am',
+          '## Someone asks what Hana did today',
+          'them: what did you do today?\nme: tide pools. for hours.',
+          '## Someone is tired',
+          'them: so tired\nme: rough one? tell me',
+        ].join('\n\n'),
+      },
+    });
+    s.clock.set('2026-12-11T08:50:00Z');
+    s.say(PUBLIC_CH, 'user', 'anyone up?', PUBLIC, TAYLOR.id);
+    s.say(PUBLIC_CH, 'yuki', 'always', PUBLIC);
+    s.clock.set(NOW);
+    const text = render(build(s, dm(s, 'what did you do today?')).messages);
+    expect(text).toContain('Hana: always');
+    expect(text).not.toContain('Yuki: always');
+    // The whole dialogue section that fits the turn, by the name-aware tag.
+    expect(text).toContain(
+      '### Someone asks what Hana did today\nthem: what did you do today?\nme: tide pools. for hours.',
+    );
+  });
+
+  it('after a persona epoch her earlier messages are never verbatim; the people’s lines stay', () => {
+    const epoch: { current?: { startedAt: string } } = {};
+    const s = setup({ epoch: () => epoch.current });
+    s.clock.set('2026-12-11T07:00:00Z');
+    s.say(DM_Z, 'user', 'do you like tide pools?', audiences.morgan);
+    s.say(DM_Z, 'yuki', 'OLDVOICE nyaa~ tide pools are the best!!', audiences.morgan);
+    s.say(PUBLIC_CH, 'user', 'morning all', PUBLIC, TAYLOR.id);
+    s.say(PUBLIC_CH, 'yuki', 'OLDPUBLIC hiii everyone~', PUBLIC);
+    const without = render(build(s, dm(s, 'remember the tide pools?')).messages);
+    expect(without).toContain('OLDVOICE');
+
+    epoch.current = { startedAt: '2026-12-11T08:00:00.000Z' };
+    s.clock.set('2026-12-11T08:30:00Z');
+    s.say(DM_Z, 'user', 'new day', audiences.morgan);
+    s.say(DM_Z, 'yuki', 'NEWVOICE hey.', audiences.morgan);
+    s.clock.set(NOW);
+    const text = render(build(s, dm(s, 'remember the tide pools?')).messages);
+    expect(text).not.toContain('OLDVOICE');
+    expect(text).not.toContain('OLDPUBLIC');
+    expect(text).toContain('do you like tide pools?');
+    expect(text).toContain('morning all');
+    expect(text).toContain('NEWVOICE hey.');
   });
 });
 

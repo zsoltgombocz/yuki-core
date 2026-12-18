@@ -57,6 +57,8 @@ export type DiscordAdapterDeps = {
    */
   guard: OutputGuard | undefined;
   notify: (n: DiscordNotice) => void;
+  /** The persona's name: a mention of the bot reads as `@<name>` in the text (default Yuki). */
+  personaName?: string;
   /** Someone allowed is typing in a lane Yuki listens to (orchestrator `typing`). */
   onTyping?: (lane: ChannelId, person: PersonId) => void;
 };
@@ -108,7 +110,7 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
   };
 
   const cleanText = (text: string): string =>
-    text.replace(new RegExp(`<@!?${botId}>`, 'g'), '@Yuki').trim();
+    text.replace(new RegExp(`<@!?${botId}>`, 'g'), `@${deps.personaName ?? 'Yuki'}`).trim();
 
   /** Download allowed images; everything else becomes a note. */
   const capture = async (

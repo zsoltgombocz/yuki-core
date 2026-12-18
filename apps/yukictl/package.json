@@ -18,6 +18,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
+    "@yuki/activity-log": "workspace:*",
     "@yuki/agent": "workspace:*",
     "@yuki/context": "workspace:*",
     "@yuki/events": "workspace:*",

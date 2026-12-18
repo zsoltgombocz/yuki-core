@@ -112,6 +112,8 @@ export function setup(
     context?: Partial<Config['context']>;
     persona?: Partial<typeof PERSONA>;
     moodTags?: boolean;
+    /** The active persona epoch, as the daemon reads it. */
+    epoch?: () => { startedAt: string } | undefined;
   } = {},
 ) {
   const clock = createFakeClock('2026-09-01T00:00:00Z');
@@ -152,6 +154,7 @@ export function setup(
             }
           : { platform: 'discord', name: ch },
     persona: { ...PERSONA, ...opts.persona },
+    ...(opts.epoch ? { epoch: opts.epoch } : {}),
     ...(opts.moodTags !== undefined ? { moodTags: opts.moodTags } : {}),
     toolInstructions: '## Tools\n\nUse tools when they help.',
     ...(opts.toolSchemas !== undefined ? { toolSchemas: opts.toolSchemas } : {}),

@@ -5,6 +5,7 @@
 #   sudo yukictl update        back up, install the latest release, restart, check
 #   sudo yukictl uninstall     back up, then remove Yuki (data kept; --purge removes it)
 #   sudo yukictl persona sync <dir>   install persona files (validated, diff, asks); with the web, edit there
+#   sudo yukictl persona new-epoch    a clean start for a new persona (revert-epoch undoes it)
 #   sudo yukictl web enable --from <tarball> | setup   the web platform
 set -e
 APP=/opt/yuki-core
@@ -60,6 +61,13 @@ case "${1:-}" in
     exit 0
     ;;
   persona)
+    case "${2:-}" in
+      new-epoch | epochs | revert-epoch)
+        # Archives and restores Yuki's own memories and notes: as yuki, who owns them.
+        cd /var/lib/yuki
+        exec runuser -u yuki -- /usr/bin/node "$CLI" "$@"
+        ;;
+    esac
     # Installs owner-chosen persona files root-owned (README, Persona); reads the
     # source once, validates, shows the diff and asks before installing.
     exec /usr/bin/node "$CLI" "$@"

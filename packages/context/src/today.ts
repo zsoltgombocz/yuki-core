@@ -33,6 +33,8 @@ export type TodaySources = {
   participated: ReadonlySet<ChannelId>;
   laneName: LaneNamer;
   nameOf: (id: PersonId | null) => string;
+  /** The persona's own name in speaker labels. */
+  selfName?: string;
   tz: string;
 };
 
@@ -68,7 +70,7 @@ export function collectToday(src: TodaySources): TodayItem[] {
       continue;
     }
     done.add(m.id);
-    const speaker = m.role === 'yuki' ? 'Yuki' : src.nameOf(m.personId);
+    const speaker = m.role === 'yuki' ? (src.selfName ?? 'Yuki') : src.nameOf(m.personId);
     items.push({
       ts: m.ts,
       group,

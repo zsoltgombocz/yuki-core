@@ -1,5 +1,5 @@
 import type { ChannelId } from '@yuki/kernel';
-import { situationTags, type StyleExample } from '@yuki/persona';
+import { DEFAULT_PERSONA_NAME, situationTags, type StyleExample } from '@yuki/persona';
 
 /** Picks the style examples of one turn. */
 export interface StyleExampleSelector {
@@ -28,7 +28,7 @@ const STOP = new Set([
   'not',
   'like',
   'what',
-  'yuki',
+  'them',
   'someone',
   'just',
   'have',
@@ -58,19 +58,27 @@ const STOP = new Set([
   'hogy',
 ]);
 
-/** Lowercase word tokens, stop words and 1–2 letter words dropped. */
-export function exampleTokens(text: string): string[] {
+/** Lowercase word tokens, stop words (and the persona's name) and 1–2 letter words dropped. */
+export function exampleTokens(text: string, name = DEFAULT_PERSONA_NAME): string[] {
+  const own = new Set(name.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []);
   return (text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []).filter(
-    (w) => w.length > 2 && !STOP.has(w),
+    (w) => w.length > 2 && !STOP.has(w) && !own.has(w),
   );
 }
 
-/** Create a {@link StyleExampleSelector} over the parsed examples. */
+/**
+ * Create a {@link StyleExampleSelector} over the parsed examples. A dialogue is
+ * matched on its heading and the other person's lines (its `me:` lines are the
+ * answer, not the situation); a pair on its heading and body.
+ */
 export function createStyleExampleSelector(
   examples: readonly StyleExample[],
-  opts: { count: number },
+  opts: { count: number; name?: string },
 ): StyleExampleSelector {
-  const docs = examples.map((e) => exampleTokens(`${e.heading} ${e.body}`));
+  const name = opts.name ?? DEFAULT_PERSONA_NAME;
+  const docs = examples.map((e) =>
+    exampleTokens(`${e.heading} ${e.format === 'dialogue' ? e.cue : e.body}`, name),
+  );
   const avgLen = docs.reduce((s, d) => s + d.length, 0) / Math.max(docs.length, 1) || 1;
   const df = new Map<string, number>();
   for (const d of docs) for (const w of new Set(d)) df.set(w, (df.get(w) ?? 0) + 1);
@@ -97,8 +105,8 @@ export function createStyleExampleSelector(
       const st = state.get(lane);
       if (st?.key === turnKey) return st.ids.flatMap((id) => byId.get(id) ?? []);
       const turns = (st?.turns ?? -1) + 1;
-      const tags = new Set(situationTags(turnText));
-      const query = exampleTokens(turnText);
+      const tags = new Set(situationTags(turnText, name));
+      const query = exampleTokens(turnText, name);
       const lexical = examples.map((_, i) => bm25(query, i));
       const best = Math.max(...lexical, Number.EPSILON);
       const n = examples.length;

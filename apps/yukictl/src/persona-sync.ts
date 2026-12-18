@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unknownToolMentions } from '@yuki/agent';
-import { loadExpressions, loadPersona } from '@yuki/persona';
+import { loadExpressions, loadPersona, styleExampleProblems } from '@yuki/persona';
 
 /** A persona file name: top level only, Markdown or YAML. */
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(?:md|ya?ml)$/;
@@ -67,7 +67,10 @@ export function checkPersonaFiles(dir: string, files: ReadonlyMap<string, string
   const persona = loadPersona(dir);
   if (!persona.ok) problems.push(persona.error.message);
   // The daemon would start without a skipped optional file; a check still refuses it.
-  else for (const skip of persona.value.skipped) problems.push(skip.message);
+  else {
+    for (const skip of persona.value.skipped) problems.push(skip.message);
+    problems.push(...styleExampleProblems(persona.value.styleExamples));
+  }
   const expressions = loadExpressions(dir);
   if (!expressions.ok) problems.push(expressions.error.message);
   const md = Object.fromEntries([...files].filter(([n]) => n.endsWith('.md')));
@@ -118,6 +121,8 @@ export async function personaSync(
       for (const p of problems) deps.out(`  ${p}`);
       return 1;
     }
+    const loaded = loadPersona(stage);
+    if (loaded.ok) deps.out(`name: ${loaded.value.name} (the title of character.md)`);
     deps.out(`persona in ${src}: ${String(files.size)} file(s), ok`);
     if (opts.checkOnly) return 0;
     if (!existsSync(dest) || !statSync(dest).isDirectory()) {

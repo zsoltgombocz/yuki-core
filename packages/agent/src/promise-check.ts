@@ -1,3 +1,4 @@
+import { DEFAULT_PERSONA_NAME } from '@yuki/persona';
 import { z } from 'zod';
 import type { Result } from '@yuki/kernel';
 import { completeStructured, type LlmError, type LlmProvider } from '@yuki/llm';
@@ -20,7 +21,11 @@ const verdictSchema = z.object({
 });
 
 /** A utility-model classifier. */
-export function createLlmPromiseChecker(llm: LlmProvider): PromiseChecker {
+export function createLlmPromiseChecker(
+  llm: LlmProvider,
+  opts: { name?: string } = {},
+): PromiseChecker {
+  const self = opts.name ?? DEFAULT_PERSONA_NAME;
   return {
     check: (reply, signal, runId) =>
       completeStructured(
@@ -30,7 +35,7 @@ export function createLlmPromiseChecker(llm: LlmProvider): PromiseChecker {
             {
               role: 'system',
               content:
-                'You classify chat replies written by Yuki. Decide whether the reply commits Yuki to do something later ' +
+                `You classify chat replies written by ${self}. Decide whether the reply commits ${self} to do something later ` +
                 '(e.g. "I\'ll read it", "I\'ll check tomorrow", "let me look into it later"). Doing something right now in ' +
                 'the reply is not a commitment. Answer with JSON {"commitment": boolean, "what": short description}.',
             },

@@ -24,6 +24,10 @@ export type ConversationDeps = {
   sessions: Pick<SessionRepository, 'listOpen'>;
   laneName?: LaneNamer;
   nameOf: (id: PersonId | null) => string;
+  /** The persona's own name in speaker labels (default Yuki). */
+  selfName?: string;
+  /** The active persona epoch: the persona's own lines before it are not shown verbatim. */
+  epoch?: () => { startedAt: string } | undefined;
 };
 
 /** conversation_lookup: earlier messages of conversations the speaker took part in. */
@@ -94,6 +98,7 @@ export function conversationTools(
           if (!j.ok) return Promise.resolve(err(toolError('taint_error', j.error.message)));
         }
         if (rows.length === 0) return Promise.resolve(ok('No messages found.'));
+        const cutoff = conv.epoch?.()?.startedAt;
         const byLane = new Map<ChannelId, MessageRecord[]>();
         for (const m of rows) byLane.set(m.channel, [...(byLane.get(m.channel) ?? []), m]);
         const blocks = [...byLane].map(([channel, msgs]) => {
@@ -107,9 +112,14 @@ export function conversationTools(
             },
             msgs
               .map((m) => {
-                const who = m.role === 'yuki' ? 'Yuki' : conv.nameOf(m.personId);
-                const text =
-                  m.text.length > MESSAGE_CHARS ? `${m.text.slice(0, MESSAGE_CHARS)}…` : m.text;
+                const who = m.role === 'yuki' ? (conv.selfName ?? 'Yuki') : conv.nameOf(m.personId);
+                // An earlier persona's words would prime the current one: say only that it replied.
+                const old = m.role === 'yuki' && cutoff !== undefined && m.ts < cutoff;
+                const text = old
+                  ? '(a reply from before the persona change, not shown)'
+                  : m.text.length > MESSAGE_CHARS
+                    ? `${m.text.slice(0, MESSAGE_CHARS)}…`
+                    : m.text;
                 return `${formatHhMm(new Date(m.ts), tz)} ${who}: ${text}`;
               })
               .join('\n'),

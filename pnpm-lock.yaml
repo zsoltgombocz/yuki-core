@@ -126,6 +126,9 @@ importers:
 
   apps/yukictl:
     dependencies:
+      '@yuki/activity-log':
+        specifier: workspace:*
+        version: link:../../packages/activity-log
       '@yuki/agent':
         specifier: workspace:*
         version: link:../../packages/agent
@@ -397,6 +400,9 @@ importers:
       '@yuki/memory':
         specifier: workspace:*
         version: link:../memory
+      '@yuki/persona':
+        specifier: workspace:*
+        version: link:../persona
       zod:
         specifier: ^4.6.7
         version: 4.6.7

@@ -30,9 +30,11 @@ import type {
   TaintError,
 } from '@yuki/memory';
 import {
+  DEFAULT_PERSONA_NAME,
   moodFormatInstruction,
   noExpressionsInstruction,
   parseStyleExamples,
+  personaName,
   withoutMoodInstructions,
   type PersonaFiles,
 } from '@yuki/persona';
@@ -192,6 +194,12 @@ export type ContextBuilderDeps = {
   estimator?: TokenEstimator;
   recall?: RecallIndex;
   awareness?: AwarenessSource;
+  /**
+   * The active persona epoch, read each turn. Messages the persona wrote
+   * before it started are shown only as segment summaries, never verbatim, so
+   * an earlier persona's way of talking does not prime the current one.
+   */
+  epoch?: () => { startedAt: string } | undefined;
 };
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -283,6 +291,8 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
   const tz = deps.config.timezone;
   const recallIndex = deps.recall ?? createFtsRecallIndex(deps.memories);
   const exampleMode = deps.config.context.style_examples.mode;
+  /** The persona's own name in speaker labels: the title of `character.md`. */
+  const selfName = personaName(deps.persona.character) ?? DEFAULT_PERSONA_NAME;
   const core = renderCore(deps.persona, deps.config.owner.display_name, deps.toolInstructions, {
     styleExamples: exampleMode,
     moodTags: deps.moodTags ?? true,
@@ -290,8 +300,9 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
   });
   const exampleSelector =
     exampleMode === 'dynamic'
-      ? createStyleExampleSelector(parseStyleExamples(deps.persona.styleExamples), {
+      ? createStyleExampleSelector(parseStyleExamples(deps.persona.styleExamples, selfName), {
           count: deps.config.context.style_examples.count,
+          name: selfName,
         })
       : undefined;
   // The tool JSON schemas travel with every call, so they count toward the core layer.
@@ -363,13 +374,17 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         visibility: visibilityAttr(r.message.visibility),
       },
       r.context
-        .map((m) => `${hhmm(m.ts)} ${m.role === 'yuki' ? 'Yuki' : nameOf(m.personId)}: ${m.text}`)
+        .map((m) => `${hhmm(m.ts)} ${m.role === 'yuki' ? selfName : nameOf(m.personId)}: ${m.text}`)
         .join('\n'),
     );
   };
 
   return {
     build(req) {
+      /** Messages the persona wrote before this time are never shown verbatim. */
+      const cutoff = deps.epoch?.()?.startedAt;
+      const oldVoice = (m: MessageRecord): boolean =>
+        cutoff !== undefined && m.role === 'yuki' && m.ts < cutoff;
       const roleBudgets = deps.config.context.budgets_tokens[req.budgetRole ?? 'chat'];
       const budgets = {
         ...roleBudgets,
@@ -458,7 +473,31 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           sessionMsgs.flatMap((m) => (m.segmentId === null ? [] : [m.segmentId])),
           req.audience,
         ) ?? new Map<string, MemoryRecord>();
-      let history: HistoryUnit[] = sessionMsgs.map((m) => ({ kind: 'msg', m }));
+      // Before the persona epoch: a summarized segment as its summary, the persona's
+      // own unsummarized lines left out; the other speakers' lines stay.
+      let history: HistoryUnit[] = [];
+      {
+        const collapsed = new Set<string>();
+        for (const m of sessionMsgs) {
+          if (m.segmentId !== null && collapsed.has(m.segmentId)) continue;
+          if (cutoff !== undefined && m.ts < cutoff) {
+            const memory = m.segmentId !== null ? historySummaries.get(m.segmentId) : undefined;
+            if (memory !== undefined && m.segmentId !== null) {
+              const segmentId = m.segmentId;
+              collapsed.add(segmentId);
+              history.push({
+                kind: 'seg',
+                segmentId,
+                memory,
+                msgs: sessionMsgs.filter((x) => x.segmentId === segmentId),
+              });
+              continue;
+            }
+            if (m.role === 'yuki') continue;
+          }
+          history.push({ kind: 'msg', m });
+        }
+      }
       const summaryText = previousSummary
         ? `## Earlier (previous session, ${relativeLocalDay(previousDay, now, tz)})\n${dataBlock('memory', { kind: 'episode', id: previousSummary.id, date: previousDay, when: relativeLocalDay(previousDay, now, tz), visibility: visibilityAttr(previousSummary.visibility) }, previousSummary.content)}`
         : '';
@@ -553,6 +592,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
             .at(-1);
         const mindItems = deps.memories.list(req.audience, {
           kinds: ['today', 'journal'],
+          statuses: ['open', 'done'],
           order: 'desc',
           limit: 20,
         });
@@ -692,13 +732,18 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           ...(req.sessionId !== undefined ? { excludeSessions: [req.sessionId] } : {}),
         })
         .filter((m) => !exclude.has(m.id));
+      const todaySummaries =
+        deps.segments?.summaries(
+          otherMsgs.flatMap((m) => (m.segmentId === null ? [] : [m.segmentId])),
+          req.audience,
+        ) ?? new Map<string, MemoryRecord>();
       const todayCandidates = collectToday({
-        messages: otherMsgs,
-        summaries:
-          deps.segments?.summaries(
-            otherMsgs.flatMap((m) => (m.segmentId === null ? [] : [m.segmentId])),
-            req.audience,
-          ) ?? new Map<string, MemoryRecord>(),
+        // An earlier persona's lines only through their segment's summary.
+        messages: otherMsgs.filter(
+          (m) => !oldVoice(m) || (m.segmentId !== null && todaySummaries.has(m.segmentId)),
+        ),
+        summaries: todaySummaries,
+        selfName,
         todayLogs: deps.memories
           .list(req.audience, {
             kinds: ['today'],
@@ -746,10 +791,10 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         const best = Math.max(...hits.map((h) => -h.rank), Number.EPSILON);
         const covered = new Set<string>();
         for (const h of hits) {
-          if (covered.has(h.message.id)) continue;
+          if (covered.has(h.message.id) || oldVoice(h.message)) continue;
           const context = deps.messages
             .around(h.message.id, req.audience, RECALL_CONTEXT_RADIUS)
-            .filter((m) => !live.has(m.id) || m.id === h.message.id);
+            .filter((m) => (!live.has(m.id) || m.id === h.message.id) && !oldVoice(m));
           for (const c of context) covered.add(c.id);
           const relevance = Math.max(-h.rank, 0) / best || Number.EPSILON;
           const age = now.getTime() - Date.parse(h.message.ts);

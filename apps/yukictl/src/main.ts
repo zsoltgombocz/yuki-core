@@ -41,6 +41,7 @@ import { mergesCommand } from './merges.js';
 import { proposalsCommand } from './proposals.js';
 import { selfCommand } from './self.js';
 import { formatDoctor, realSystem, runDoctor } from './doctor.js';
+import { personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
 import { createInterface } from 'node:readline/promises';
 
@@ -81,6 +82,14 @@ usage:
       Near-duplicate merges proposed by the weekly consolidation (merge_mode: propose).
   yukictl proposals list | show <id> | apply <id> | reject <id…> [--config <file>]
       Yuki's proposed persona changes. Never applied automatically; apply shows the diff first.
+  yukictl persona new-epoch [--yes] [--json]
+      A clean start for a new persona: archive (never delete) the old persona's own memories
+      (self, journal, lessons, notes, lore, day log, her own curiosities), unused share pool
+      items and her notes folder; keep person facts, threads, promises and shared history.
+      From then on the context shows the old persona's messages only as summaries.
+  yukictl persona epochs [--json]
+  yukictl persona revert-epoch [--yes] [--json]
+      Undo the active epoch: archived memories, share items and notes come back.
   yukictl persona check <path> [--config <file>]
   yukictl persona sync <path> [--yes] [--config <file>]
       Install the persona files of a checkout (<path>/persona, or <path> itself) into the
@@ -468,6 +477,27 @@ function main(): number | Promise<number> {
     });
   if (cmd === 'persona') {
     const [sub, path] = positionals.slice(1);
+    if (sub === 'new-epoch' || sub === 'epochs' || sub === 'revert-epoch')
+      return personaEpochCommand(
+        config,
+        sub,
+        { yes: values.yes === true, json: values.json === true },
+        {
+          clock: createSystemClock(),
+          out: (l) => {
+            console.log(l);
+          },
+          confirm: async (question) => {
+            if (!process.stdin.isTTY) return false;
+            const rl = createInterface({ input: process.stdin, output: process.stdout });
+            try {
+              return /^y(es)?$/i.test((await rl.question(`${question} [y/N] `)).trim());
+            } finally {
+              rl.close();
+            }
+          },
+        },
+      );
     if ((sub !== 'sync' && sub !== 'check') || path === undefined) {
       console.log(USAGE);
       return 2;

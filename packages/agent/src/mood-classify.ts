@@ -1,3 +1,4 @@
+import { DEFAULT_PERSONA_NAME } from '@yuki/persona';
 import { z } from 'zod';
 import { ok, type Result } from '@yuki/kernel';
 import { completeStructured, type LlmError, type LlmProvider } from '@yuki/llm';
@@ -18,7 +19,11 @@ export interface MoodClassifier {
 const verdictSchema = z.object({ mood: z.enum([...MOODS, 'none']) });
 
 /** A utility-model mood classifier; the call goes through the guarded client. */
-export function createLlmMoodClassifier(llm: LlmProvider): MoodClassifier {
+export function createLlmMoodClassifier(
+  llm: LlmProvider,
+  opts: { name?: string } = {},
+): MoodClassifier {
+  const self = opts.name ?? DEFAULT_PERSONA_NAME;
   return {
     async classify(reply, signal, runId) {
       const r = await completeStructured(
@@ -28,7 +33,7 @@ export function createLlmMoodClassifier(llm: LlmProvider): MoodClassifier {
             {
               role: 'system',
               content:
-                'You label the conversational mood of a chat message written by Yuki. Pick the one mood the message ' +
+                `You label the conversational mood of a chat message written by ${self}. Pick the one mood the message ` +
                 `expresses (not its topic): ${MOODS.join(', ')}; or "none" when nothing stands out. ` +
                 'Answer with JSON {"mood": "<mood>"}.',
             },

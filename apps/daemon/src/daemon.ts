@@ -35,6 +35,7 @@ import {
   createOutboxRepository,
   createTraceStore,
   createSegmentRepository,
+  createPersonaEpochRepository,
   createTaint,
   privateTo,
   createSessionRepository,
@@ -216,6 +217,9 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const sessions = createSessionRepository(db, { clock, ids, timezone: tz });
   const messages = createMessageRepository(db, { clock, ids });
   const segments = createSegmentRepository(db, { clock, ids, messages, memories });
+  const personaEpochs = createPersonaEpochRepository(db, { clock, ids });
+  /** The active persona epoch, read when needed: `yukictl persona new-epoch` writes it while running. */
+  const epoch = (): { startedAt: string } | undefined => personaEpochs.active();
   const dayEvents = createDayEventRepository(db, { clock, ids });
   const channelNames = new Map(
     config.discord.channels.flatMap((c) => (c.name !== undefined ? [[c.id, c.name] as const] : [])),
@@ -270,6 +274,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   // persona and context
   const persona = loadPersona(config.paths.persona_dir);
   if (!persona.ok) throw new Error(persona.error.message);
+  /** The persona's name: the title of character.md. */
+  const selfName = persona.value.name;
   // An optional file that could not be used is left out (no prompt line, no
   // content); the daemon keeps running and raises an alert once the log is open.
   for (const skip of persona.value.skipped)
@@ -372,7 +378,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     },
     shell,
     userTools,
-    conversations: { messages, sessions, laneName, nameOf },
+    conversations: { messages, sessions, laneName, nameOf, selfName, epoch },
     notesDir: join(config.paths.workspace_dir, 'notes'),
     personaDir: config.paths.persona_dir,
     onReminderCreated: () => {
@@ -392,6 +398,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const builder = createContextBuilder({
     config,
     persona: persona.value,
+    epoch,
     toolInstructions: TOOL_INSTRUCTIONS,
     toolSchemas,
     // A post_classify chat model gets no mood-tag instruction.
@@ -428,9 +435,9 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     clock,
     logger: log('agent'),
     notify,
-    promiseChecker: createLlmPromiseChecker(llm),
+    promiseChecker: createLlmPromiseChecker(llm, { name: selfName }),
     mood: {
-      classifier: createLlmMoodClassifier(llm),
+      classifier: createLlmMoodClassifier(llm, { name: selfName }),
       modeOf: (model) => moodModeOf(config.llm.capabilities, model),
     },
     ...(traces ? { traces } : {}),
@@ -452,6 +459,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       createDiscordJsGateway({ token: secrets.discordToken ?? '', logger: log('discord') });
     adapter = createDiscordAdapter({
       config,
+      personaName: selfName,
       gateway,
       persons,
       attachments,
@@ -487,7 +495,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   };
   recordNaplo = toNaplo;
   for (const skip of persona.value.skipped)
-    notify({ type: 'persona_file_skipped', target: skip.file, reason: skip.reason });
+    notify({
+      type: skip.reason === 'no_name' ? 'persona_name_missing' : 'persona_file_skipped',
+      target: skip.file,
+      reason: skip.reason,
+    });
   /** The per-reply activity log line carries the run id and, with a viewer, its link. */
   const onReply = (r: { runId: string; lane: string; chars: number }): void => {
     toNaplo({ type: 'reply_sent', ...r });
@@ -564,7 +576,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     ...(config.context.closing.enabled
       ? {
           closing: {
-            classifier: createLlmClosingClassifier(llm),
+            classifier: createLlmClosingClassifier(llm, { name: selfName }),
             minConfidence: config.context.closing.min_confidence,
             timeoutMs: config.context.closing.timeout_ms,
             // A closing with an activity ("shower and GTA"), or an activity with a stated time
@@ -634,6 +646,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     logger: log('segmenter'),
     laneName,
     nameOf,
+    name: selfName,
+    epoch,
     notify,
     ...(config.context.segments.extract_facts
       ? {
@@ -644,6 +658,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
             llm,
             logger: log('facts'),
             nameOf,
+            name: selfName,
+            epoch,
           }),
         }
       : {}),
@@ -705,6 +721,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     mode: () => orchestratorRef.current?.mode() ?? config.orchestrator.default_mode,
     laneLabel,
     nameOf,
+    selfName,
+    epoch,
     dmLaneFor,
     clock,
     logger: log('slowloop'),

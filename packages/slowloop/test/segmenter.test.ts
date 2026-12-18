@@ -103,7 +103,12 @@ const nameOf = (id: string | null): string =>
 
 function harness(
   s: ReturnType<typeof setup>,
-  opts: { facts?: FactsResponder; notify?: (n: unknown) => void } = {},
+  opts: {
+    facts?: FactsResponder;
+    notify?: (n: unknown) => void;
+    name?: string;
+    epoch?: () => { startedAt: string } | undefined;
+  } = {},
 ) {
   const fake = createFakeLlm();
   fake.respond((req, model) => {
@@ -136,6 +141,8 @@ function harness(
     logger,
     laneName: (ch) => ({ platform: 'discord', name: ch === PUBLIC_CH ? '#general' : ch }),
     nameOf,
+    ...(opts.name !== undefined ? { name: opts.name } : {}),
+    ...(opts.epoch ? { epoch: opts.epoch } : {}),
     ...(opts.notify ? { notify: opts.notify } : {}),
     ...(opts.facts
       ? {
@@ -146,6 +153,8 @@ function harness(
             llm,
             logger,
             nameOf,
+            ...(opts.name !== undefined ? { name: opts.name } : {}),
+            ...(opts.epoch ? { epoch: opts.epoch } : {}),
           }),
         }
       : {}),
@@ -571,6 +580,38 @@ describe('durable facts at segment close', () => {
     const r2 = await h2.segmenter.tick();
     expect(r2.self).toBe(0);
     expect(s2.memories.list(audiences.morgan, { kinds: ['self'] })).toHaveLength(0);
+  });
+
+  it('after a persona epoch, an earlier persona’s lines yield no self entries and are marked in the transcript', async () => {
+    const s = setup();
+    let factsTranscript = '';
+    let summaryTranscript = '';
+    const { segmenter, fake } = harness(s, {
+      name: 'Hana',
+      epoch: () => ({ startedAt: '2026-12-11T12:00:00.000Z' }),
+      facts: (req) => {
+        factsTranscript = factsInput(req);
+        return JSON.stringify({
+          facts: [{ about: 'yuki', statement: 'I love variable stars.', private: false }],
+        });
+      },
+    });
+    s.clock.set('2026-12-11T11:00:00Z');
+    for (let i = 0; i < 4; i++) {
+      dm(s, `question ${String(i)}`);
+      dm(s, `nyaa~ I love variable stars ${String(i)}`, 'yuki');
+    }
+    s.clock.advance(11 * 60_000);
+    const r = await segmenter.tick();
+    expect(r.self).toBe(0);
+    expect(s.memories.list(audiences.morgan, { kinds: ['self'] })).toHaveLength(0);
+    expect(factsTranscript).toContain('Hana (earlier persona): nyaa~');
+    summaryTranscript = JSON.stringify(
+      fake.requests.find((q) => q.request.responseFormat?.name !== 'durable_facts')?.request
+        .messages,
+    );
+    expect(summaryTranscript).toContain('Hana (earlier persona): nyaa~');
+    expect(summaryTranscript).toContain('for Hana, the AI');
   });
 
   it('no call for a segment where only Yuki spoke; three failures give up', async () => {

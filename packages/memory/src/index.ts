@@ -34,3 +34,4 @@ export * from './log-store.js';
 export * from './activity-log.js';
 export * from './statements.js';
 export * from './share-pool.js';
+export * from './persona-epochs.js';

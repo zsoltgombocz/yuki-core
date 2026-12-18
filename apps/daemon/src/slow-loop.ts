@@ -61,6 +61,10 @@ export type SlowLoopDeps = {
   mode: () => Config['orchestrator']['default_mode'];
   laneLabel: (lane: string) => string;
   nameOf: (id: PersonId | null) => string;
+  /** The persona's own name in transcripts (default Yuki). */
+  selfName?: string;
+  /** The active persona epoch: the persona's lines before it are left out of verbatim transcripts. */
+  epoch?: () => { startedAt: string } | undefined;
   dmLaneFor: (person: PersonId) => string | undefined;
   /** Extra jobs (the backup). */
   extraJobs?: ScheduledJob[];
@@ -228,6 +232,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         first,
       );
       const parts: SessionMaterial['parts'] = [];
+      const cutoff = deps.epoch?.()?.startedAt;
       for (const g of segs) {
         const sum = summaries.get(g.id);
         if (sum) parts.push({ kind: 'summary', text: sum.content });
@@ -237,7 +242,11 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
             parts.push({
               kind: 'verbatim',
               text: msgs
-                .map((m) => `${m.role === 'yuki' ? 'Yuki' : deps.nameOf(m.personId)}: ${m.text}`)
+                .filter((m) => m.role !== 'yuki' || cutoff === undefined || m.ts >= cutoff)
+                .map(
+                  (m) =>
+                    `${m.role === 'yuki' ? (deps.selfName ?? 'Yuki') : deps.nameOf(m.personId)}: ${m.text}`,
+                )
                 .join('\n'),
             });
         }

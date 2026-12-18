@@ -23,6 +23,7 @@
     "@yuki/kernel": "workspace:*",
     "@yuki/llm": "workspace:*",
     "@yuki/memory": "workspace:*",
+    "@yuki/persona": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

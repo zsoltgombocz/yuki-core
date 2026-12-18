@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { err, ok, type AppError, type Result } from '@yuki/kernel';
+import { DEFAULT_PERSONA_NAME } from './style-examples.js';
 
 /** The owner-authored persona files. */
 export type PersonaFiles = {
@@ -46,14 +47,37 @@ export type PersonaError = AppError<
 export type PersonaSkip = {
   /** The file name, e.g. `appearance.md`. */
   file: string;
-  /** Why: a short code for the activity log. */
-  reason: 'unreadable' | 'not_utf8' | 'too_long';
+  /** Why: a short code for the activity log (`no_name`: `character.md` has no usable title). */
+  reason: 'unreadable' | 'not_utf8' | 'too_long' | 'no_name';
   /** For people: what is wrong and what the limit is. */
   message: string;
 };
 
-/** The loaded persona, with the optional files that were skipped. */
-export type LoadedPersona = PersonaFiles & { skipped: PersonaSkip[] };
+/** The loaded persona, with its name and the optional files that were skipped. */
+export type LoadedPersona = PersonaFiles & {
+  /** The title of `character.md`, else {@link DEFAULT_PERSONA_NAME} (listed in `skipped`). */
+  name: string;
+  skipped: PersonaSkip[];
+};
+
+/** Longest name a `character.md` title may give. */
+export const PERSONA_NAME_MAX_CHARS = 40;
+
+/**
+ * The persona's name: the first `# ` heading of `character.md` (`# Yuki` →
+ * `Yuki`, `# Hana — character` → `Hana`), undefined when there is none or it is longer than
+ * {@link PERSONA_NAME_MAX_CHARS}. Prompts, speaker labels and the web use it.
+ */
+export function personaName(character: string): string | undefined {
+  for (const line of normalizePersonaText(character).split('\n')) {
+    const m = /^#\s+(.+)$/.exec(line);
+    if (!m) continue;
+    // "# Hana — character" names Hana: a dash with spaces around it ends the name.
+    const name = ((m[1] ?? '').replace(/\s+#*\s*$/, '').split(/\s[—–-]\s/)[0] ?? '').trim();
+    return name !== '' && name.length <= PERSONA_NAME_MAX_CHARS ? name : undefined;
+  }
+  return undefined;
+}
 
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
@@ -110,7 +134,15 @@ export function loadPersona(dir: string): Result<LoadedPersona, PersonaError> {
     }
     out[key] = normalized;
   }
-  return ok({ ...(out as PersonaFiles), skipped });
+  const files = out as PersonaFiles;
+  const name = personaName(files.character);
+  if (name === undefined)
+    skipped.push({
+      file: PERSONA_FILES.character,
+      reason: 'no_name',
+      message: `${PERSONA_FILES.character} needs a title with the persona's name as its first heading ("# Name", at most ${String(PERSONA_NAME_MAX_CHARS)} characters); ${DEFAULT_PERSONA_NAME} is used until then`,
+    });
+  return ok({ ...files, name: name ?? DEFAULT_PERSONA_NAME, skipped });
 }
 
 /** Normalize line endings, strip HTML comments and trailing whitespace. */
