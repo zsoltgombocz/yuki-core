@@ -4,6 +4,15 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-19
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). It brings yuki-web 0.4.0 with the Clean start tab and the persona's name in the web.
+- The persona's name now comes from the first heading of `character.md` (`# Name`). Check that your `character.md` starts with one: without it the daemon keeps running as Yuki and raises a `persona_name_missing` alert, and the next web edit is refused until you add it.
+- Web edits now check `style-examples.md`: every `##` section must be a `them:` / `me:` dialogue or a NOT LIKE THIS / LIKE THIS pair.
+- For a new persona: save it in the web editor first (the daemon restarts with the new name), then start the clean start on the Persona page's Clean start tab.
+
 ### Added
 
 - **Dialogue style examples:** a `style-examples.md` section can be a short dialogue of `them:` and `me:` lines instead of a NOT LIKE THIS / LIKE THIS pair. A turn gets whole sections, matched on the heading and the other person's lines, rotating between turns. `yukictl persona check` and web edits refuse an empty section, a dialogue with stray lines, or one without `me:`.
@@ -383,7 +392,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.4.0...v0.5.0
