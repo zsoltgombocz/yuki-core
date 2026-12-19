@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). It brings yuki-web 0.5.0 with the Backup page: the backup state and Back up now, without SSH.
+
 ### Added
 
 - Backups from the web: `GET /api/v1/backup` (last run, the local copy, the scheduled jobs, and per restic target the last snapshot, check and restore test; repository addresses left out) and the admin action `backup_run`, which root runs as `yukictl backup run` as yuki with the env file in the background (unit `yuki-backup`; `busy` while one runs; no daemon restart). **Contract 2.10.0**: route `getBackup`, schema `backup-status`, action `backup_run`, code `backup_failed`.
@@ -397,7 +403,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.5.0...v0.5.1
