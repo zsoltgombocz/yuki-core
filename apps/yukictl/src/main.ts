@@ -23,6 +23,7 @@ import {
 } from './web.js';
 import {
   ADMIN_AUDIT_LOG,
+  BACKUP_UNIT,
   INSTALLER,
   processAdminRequests,
   UPDATE_UNIT,
@@ -405,6 +406,32 @@ function main(): number | Promise<number> {
             return undefined;
           }
         },
+        // Backups from the web: as yuki with the env file (root only, on an installed server).
+        ...(isRoot && existsSync(INSTALLER)
+          ? {
+              backup: {
+                running: () => run('systemctl', ['is-active', '--quiet', BACKUP_UNIT]) === 0,
+                start: () =>
+                  run('systemd-run', [
+                    `--unit=${BACKUP_UNIT}`,
+                    '--quiet',
+                    '--collect',
+                    '--uid=yuki',
+                    '--gid=yuki',
+                    '-p',
+                    'EnvironmentFile=/etc/yuki/env',
+                    '-p',
+                    'WorkingDirectory=/var/lib/yuki',
+                    process.execPath,
+                    fileURLToPath(import.meta.url),
+                    'backup',
+                    'run',
+                    '--config',
+                    file,
+                  ]) === 0,
+              },
+            }
+          : {}),
         // Voicelab runs from the web, as yuki (root only, on an installed server).
         ...(isRoot && existsSync(INSTALLER)
           ? {

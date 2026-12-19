@@ -177,7 +177,7 @@ On the server (`sudo yukictl …` switches to the right user by itself):
 | What Yuki learned about herself | `sudo yukictl self`                                                           |
 | Her persona proposals           | `sudo yukictl proposals list \| show <id> \| apply <id> \| reject <id>`       |
 | Weekly merge proposals          | `sudo yukictl merges list \| apply <id> \| reject <id>`                       |
-| Backups                         | `sudo yukictl backup status \| run`                                           |
+| Backups                         | `sudo yukictl backup status \| run`, or the web's Backup page                 |
 | Update                          | `sudo yukictl update`                                                         |
 | Remove (data kept)              | `sudo yukictl uninstall` (`--purge` deletes data too)                         |
 | Edit your persona               | the web platform's Persona page (or `sudo yukictl persona sync <dir>`)        |
@@ -371,6 +371,8 @@ Every day at 04:17, Yuki:
 3. runs `restic backup` to every target in `slowloop.backup.targets`.
 
 A failing target raises an alert, and the other targets still run. Every week, `restic check` reads 5% of the data. Every month, a restore test checks the database integrity and the export. Traces and logs are never backed up.
+
+The web platform's Backup page shows the same state as `sudo yukictl backup status` (last run, and per target the last snapshot, check and restore test) and has **Back up now**: root runs `yukictl backup run` as yuki in the background (unit `yuki-backup`, one at a time), and its lines go to the activity log like a scheduled run's. Restoring stays on the server, on purpose.
 
 - **Keep the restic password offline too.** Without it the backups cannot be read.
 - **Homelab rest-server (recommended).** On the homelab, run `rest-server --path /srv/restic --listen <tailscale-ip>:8000 --append-only --private-repos --htpasswd-file /srv/restic/.htpasswd`. Allow only the server's tailnet address to reach it. Append-only means the server can add snapshots but never delete them. Retention and prune run on the homelab only:

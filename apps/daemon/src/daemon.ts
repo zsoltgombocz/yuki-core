@@ -105,6 +105,7 @@ import { startFeedbackRecorder } from './feedback.js';
 import { createDeliveryRecorder, createTurnRunner } from './runner.js';
 import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
+import { backupStatusOf } from './backup-status.js';
 import { createBackupJobs, createRestic } from '@yuki/slowloop';
 
 /** Tool guidance appended to the core layer (moved to `@yuki/agent`, re-exported). */
@@ -879,6 +880,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           activityLog,
           status,
           personaDir: config.paths.persona_dir,
+          backup: () => backupStatusOf(jobs, config.slowloop.backup.targets),
         })
       : undefined;
   let apiAddress: { host: string; port: number } | undefined;

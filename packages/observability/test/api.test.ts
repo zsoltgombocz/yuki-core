@@ -394,6 +394,7 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/costs': 'cost-summary',
       '/api/v1/status': 'status',
       '/api/v1/persona': 'persona',
+      '/api/v1/backup': 'backup-status',
     };
     for (const r of ROUTES) {
       // The live tail is SSE and the export a gzip download (its own test).

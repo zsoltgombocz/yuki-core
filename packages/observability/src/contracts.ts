@@ -7,7 +7,7 @@ import { LOG_LEVELS, ACTIVITY_LOG_CATEGORIES, runTraceSchema } from '@yuki/memor
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.9.0';
+export const CONTRACT_VERSION = '2.10.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -520,6 +520,7 @@ export const adminActionSchema = z.enum([
   'voicelab_run',
   'persona_epoch_new',
   'persona_epoch_revert',
+  'backup_run',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -555,6 +556,7 @@ export const adminResultCodeSchema = z.enum([
   'voicelab_failed',
   'no_epoch',
   'epoch_failed',
+  'backup_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -720,6 +722,53 @@ export const personaHistorySchema = z
   .meta({ title: 'PersonaHistory' });
 
 /** The live persona for the web platform's editor (`GET /api/v1/persona`). */
+/** `GET /api/v1/backup`: the state of the backups, as the daemon's database records it. */
+export const backupStatusSchema = z
+  .strictObject({
+    lastRunAt: iso.nullable().meta({ description: 'The last backup run (scheduled or by hand).' }),
+    local: z
+      .strictObject({ exportFiles: z.number().int() })
+      .nullable()
+      .meta({ description: 'The local DB copy and export of the last run.' }),
+    jobs: z
+      .array(
+        z.strictObject({
+          name: z.enum(['backup', 'backup_check', 'restore_test']),
+          lastRunAt: iso.nullable(),
+          outcome: z.string().nullable(),
+        }),
+      )
+      .meta({ description: 'The scheduled backup, repository check and restore test jobs.' }),
+    targets: z
+      .array(
+        z.strictObject({
+          name: z.string(),
+          backup: z
+            .strictObject({
+              at: iso,
+              ok: z.boolean(),
+              snapshot: z.string().optional(),
+              files: z.number().int().optional(),
+              error: z.string().optional(),
+            })
+            .nullable(),
+          check: z
+            .strictObject({ at: iso, ok: z.boolean(), error: z.string().optional() })
+            .nullable(),
+          restoreTest: z
+            .strictObject({
+              at: iso,
+              ok: z.boolean(),
+              snapshot: z.string().optional(),
+              error: z.string().optional(),
+            })
+            .nullable(),
+        }),
+      )
+      .meta({ description: 'The restic targets by name (repository addresses are left out).' }),
+  })
+  .meta({ title: 'BackupStatus' });
+
 export const livePersonaSchema = z
   .strictObject({
     files: z
@@ -765,6 +814,7 @@ export const CONTRACTS = {
   'admin-result': adminResultSchema,
   'persona-history': personaHistorySchema,
   persona: livePersonaSchema,
+  'backup-status': backupStatusSchema,
   'update-params': updateParamsSchema,
   releases: releasesSchema,
   'voicelab-params': voicelabParamsSchema,
@@ -791,6 +841,7 @@ export type AdminResult = z.infer<typeof adminResultSchema>;
 export type AdminResultCode = z.infer<typeof adminResultCodeSchema>;
 export type PersonaHistory = z.infer<typeof personaHistorySchema>;
 export type LivePersona = z.infer<typeof livePersonaSchema>;
+export type BackupStatus = z.infer<typeof backupStatusSchema>;
 export type UpdateParams = z.infer<typeof updateParamsSchema>;
 export type Releases = z.infer<typeof releasesSchema>;
 export type VoicelabParams = z.infer<typeof voicelabParamsSchema>;

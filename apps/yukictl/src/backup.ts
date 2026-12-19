@@ -1,6 +1,12 @@
 import { join } from 'node:path';
 import { createNullLogger, createSystemClock, type Config } from '@yuki/kernel';
-import { createJobRepository, integrityCheck, openDatabase } from '@yuki/memory';
+import { activityLogEntryOf } from '@yuki/activity-log';
+import {
+  createJobRepository,
+  createNaploRepository,
+  integrityCheck,
+  openDatabase,
+} from '@yuki/memory';
 import { BACKUP_JOB, createBackupJobs, createRestic, type BackupState } from '@yuki/slowloop';
 
 /** `yukictl backup status`: last run, snapshot ids, check and restore-test results per target. */
@@ -47,6 +53,7 @@ export async function backupRun(
   const clock = createSystemClock();
   const db = openDatabase(join(config.paths.data_dir, 'yuki.db'));
   try {
+    const naplo = createNaploRepository(db, { clock });
     const b = config.slowloop.backup;
     const jobs = createBackupJobs({
       db,
@@ -67,6 +74,8 @@ export async function backupRun(
       clock,
       logger: createNullLogger(),
       notify: (n) => {
+        // The activity log gets the same lines as for a scheduled backup (codes and counts only).
+        naplo.append(activityLogEntryOf(n, {}));
         out(
           n.type === 'backup'
             ? `  ${n.target}: snapshot ${n.snapshot}`

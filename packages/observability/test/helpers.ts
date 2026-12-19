@@ -92,6 +92,23 @@ export async function startApi(
       traces: true,
     }),
     personaDir: join(REPO, 'persona'),
+    backup: () => ({
+      lastRunAt: '2026-12-12T03:00:00.000Z',
+      local: { exportFiles: 42 },
+      jobs: [
+        { name: 'backup', lastRunAt: '2026-12-12T03:00:00.000Z', outcome: 'done' },
+        { name: 'backup_check', lastRunAt: null, outcome: null },
+        { name: 'restore_test', lastRunAt: null, outcome: null },
+      ],
+      targets: [
+        {
+          name: 'homelab',
+          backup: { at: '2026-12-12T03:00:05.000Z', ok: true, snapshot: 'a1b2c3d4', files: 42 },
+          check: null,
+          restoreTest: null,
+        },
+      ],
+    }),
     ...extra,
   });
   const addr = await api.start();

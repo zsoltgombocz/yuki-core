@@ -4,6 +4,11 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- Backups from the web: `GET /api/v1/backup` (last run, the local copy, the scheduled jobs, and per restic target the last snapshot, check and restore test; repository addresses left out) and the admin action `backup_run`, which root runs as `yukictl backup run` as yuki with the env file in the background (unit `yuki-backup`; `busy` while one runs; no daemon restart). **Contract 2.10.0**: route `getBackup`, schema `backup-status`, action `backup_run`, code `backup_failed`.
+- A backup run by hand (`yukictl backup run`, or from the web) writes the same activity log lines as the scheduled one.
+
 ## [0.7.0] - 2026-12-19
 
 ### Upgrade notes

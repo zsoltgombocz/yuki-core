@@ -18,6 +18,7 @@ import {
   CONTRACT_VERSION,
   type ErrorBody,
   type LogEvent,
+  type BackupStatus,
   type Status,
   costsQuerySchema,
   emptyQuerySchema,
@@ -67,6 +68,8 @@ export type ObservabilityApiDeps = {
   status: () => Omit<Status, 'contractVersion'>;
   /** The persona dir, read for `GET /api/v1/persona`; absent: 503. */
   personaDir?: string;
+  /** The backup state for `GET /api/v1/backup`; absent: 503. */
+  backup?: () => BackupStatus;
 };
 
 /** The read-only observability API. */
@@ -570,6 +573,12 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       const r = readLivePersona(deps.personaDir);
       if (!r.ok) throw new HttpError(503, 'unavailable', `persona: ${r.error.message}`);
       return r.value;
+    },
+    getBackup: (_req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      if (deps.backup === undefined)
+        throw new HttpError(503, 'unavailable', 'backups are not available here');
+      return deps.backup();
     },
     getStatus: (_req, _res, url) => {
       parseQuery(url, emptyQuerySchema);

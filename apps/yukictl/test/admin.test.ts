@@ -37,6 +37,7 @@ function world(
     updates?: UpdateSystem;
     voicelab?: VoicelabSystem;
     personaEpoch?: AdminSystem['personaEpoch'];
+    backup?: AdminSystem['backup'];
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'yukictl-admin-'));
@@ -60,6 +61,7 @@ function world(
     ...(opts.updates ? { updates: opts.updates } : {}),
     ...(opts.voicelab ? { voicelab: opts.voicelab } : {}),
     ...(opts.personaEpoch ? { personaEpoch: opts.personaEpoch } : {}),
+    ...(opts.backup ? { backup: opts.backup } : {}),
   };
   const out: string[] = [];
   const db = openDatabase(join(paths.dataDir, 'requests.db'));
@@ -688,5 +690,44 @@ describe('persona epochs from the web', () => {
     await w.run();
     expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
     expect(w.result(unsupported)).toMatchObject({ status: 'refused', code: 'not_supported' });
+  });
+});
+
+describe('a backup from the web', () => {
+  it('starts one as yuki without restarting the daemon; busy while one runs; no params', async () => {
+    let running = false;
+    let starts = 0;
+    const w = world({
+      backup: {
+        running: () => running,
+        start: () => {
+          starts++;
+          running = true;
+          return true;
+        },
+      },
+    });
+    const id = w.insert('backup_run', {});
+    await w.run();
+    expect(w.result(id)).toMatchObject({ status: 'applied', code: 'ok' });
+    expect(w.restarts()).toBe(0);
+    const again = w.insert('backup_run', {});
+    await w.run();
+    expect(w.result(again)).toMatchObject({ status: 'refused', code: 'busy' });
+    const bad = w.insert('backup_run', { target: 'homelab' });
+    await w.run();
+    expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(starts).toBe(1);
+  });
+
+  it('a host without it says so; a failed start is reported', async () => {
+    const none = world();
+    const a = none.insert('backup_run', {});
+    await none.run();
+    expect(none.result(a)).toMatchObject({ status: 'refused', code: 'not_supported' });
+    const broken = world({ backup: { running: () => false, start: () => false } });
+    const b = broken.insert('backup_run', {});
+    await broken.run();
+    expect(broken.result(b)).toMatchObject({ status: 'failed', code: 'backup_failed' });
   });
 });

@@ -3,6 +3,7 @@ import {
   costSummarySchema,
   costsQuerySchema,
   exportDocumentSchema,
+  backupStatusSchema,
   livePersonaSchema,
   exportQuerySchema,
   emptyQuerySchema,
@@ -148,6 +149,15 @@ export const ROUTES = [
       'Read by the daemon, so the web needs no access to the persona dir. Writes go through admin requests, never through this API. 503 when the persona dir cannot be read.',
     query: emptyQuerySchema,
     response: livePersonaSchema,
+  },
+  {
+    id: 'getBackup',
+    path: '/api/v1/backup',
+    summary: 'The state of the backups (for the web platform)',
+    description:
+      'Last run, the local copy, the scheduled jobs and, per restic target, the last snapshot, repository check and restore test. Running a backup goes through an admin request (`backup_run`), never through this API.',
+    query: emptyQuerySchema,
+    response: backupStatusSchema,
   },
   {
     id: 'getStatus',

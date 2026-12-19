@@ -78,6 +78,16 @@ export type AdminSystem = {
   personaEpoch?: (
     action: { kind: 'new' } | { kind: 'revert'; epochId: string },
   ) => EpochOutcome | undefined;
+  /**
+   * A backup from the web: `yukictl backup run` as yuki with the env file, in
+   * the background (unit `yuki-backup`); absent where it cannot run.
+   */
+  backup?: {
+    /** Whether a backup started this way is still running. */
+    running(): boolean;
+    /** Start one; returns whether it started. */
+    start(): boolean;
+  };
 };
 
 /** A voicelab job's request as root writes it for yuki (see `yukictl voicelab job`). */
@@ -150,6 +160,9 @@ export type AdminError = { code: 'unsafe_db' | 'unreadable_db'; message: string 
 
 /** The installer an update runs (it replaces the code it lives in; bash keeps the old file open). */
 export const INSTALLER = '/opt/yuki-core/deploy/install.sh';
+
+/** The transient unit of a backup started from the web. */
+export const BACKUP_UNIT = 'yuki-backup';
 /** The transient systemd unit an update runs in. */
 export const UPDATE_UNIT = 'yuki-update';
 
@@ -571,8 +584,13 @@ export async function processAdminRequests(deps: {
           }
         }
       }
-      // A persona epoch changes Yuki's memories, not the installed persona: no restart.
-      if (outcome.status === 'applied' && !action.startsWith('persona_epoch_')) installed = true;
+      // A persona epoch or a backup changes no installed file: no restart.
+      if (
+        outcome.status === 'applied' &&
+        !action.startsWith('persona_epoch_') &&
+        action !== 'backup_run'
+      )
+        installed = true;
       done.push({ id, action, outcome });
     }
 
@@ -824,7 +842,8 @@ function handle(
     action !== 'voicelab_estimate' &&
     action !== 'voicelab_run' &&
     action !== 'persona_epoch_new' &&
-    action !== 'persona_epoch_revert'
+    action !== 'persona_epoch_revert' &&
+    action !== 'backup_run'
   )
     return refused('unknown_action', 'unknown action');
   const created = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
@@ -863,6 +882,24 @@ function handle(
 
   if (action === 'persona_epoch_new' || action === 'persona_epoch_revert')
     return epochRequest(action, params, ctx);
+  if (action === 'backup_run') {
+    if (params === null || typeof params !== 'object' || Object.keys(params).length > 0)
+      return refused('invalid_request', 'backup_run takes no params');
+    const backup = ctx.sys.backup;
+    if (!backup) return refused('not_supported', 'backups from the web are not available here');
+    if (backup.running()) return refused('busy', 'a backup is already running');
+    if (!backup.start())
+      return {
+        status: 'failed',
+        code: 'backup_failed',
+        message: 'the backup could not be started',
+      };
+    return {
+      status: 'applied',
+      code: 'ok',
+      message: 'backup started; its result appears on the backup page and in the activity log',
+    };
+  }
 
   const { paths, sys } = ctx;
   let live: Map<string, string>;

@@ -47,7 +47,7 @@ describe('yukictl export', () => {
     };
     expect(doc.from).toBe('2026-12-15');
     expect(doc.memories.map((m) => m.content)).toEqual(['comets are weird']);
-    expect(doc.contractVersion).toBe('2.9.0');
+    expect(doc.contractVersion).toBe('2.10.0');
     expect(
       await exportCommand(cfg, { from: '2026-12-15', to: '2026-12-01', traces: false }, deps),
     ).toBe(2);
