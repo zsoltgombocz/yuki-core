@@ -928,7 +928,9 @@ describe('observability API end to end', () => {
       logStore: true,
       traces: true,
       persona: { name: 'Yuki', epoch: null },
+      now: { running: [], research: null },
     });
+    expect((status.now as { lanes: unknown[] }).lanes.length).toBeGreaterThan(0);
     expect(s.logLines.some((l) => l.includes('"api access"'))).toBe(true);
     await s.daemon.stop();
   });

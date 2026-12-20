@@ -12,6 +12,7 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 - **API:** `GET /api/v1/search?q=&limit=`: one search over people, memories, messages, promises, runs and mind nodes, grouped, each group best match first (default 5 per group), every hit with its label; schema `search-result`.
 - **API:** `GET /api/v1/turns/stats` (how many turns match the filters of `/turns`, by kind and outcome, and their model cost) and `GET /api/v1/activity-log/stats` (lines per category for the filters of `/activity-log`); schemas `turn-stats`, `activity-log-stats`.
 - **API:** `GET /api/v1/activity-log` takes `person`: lines of a run about them, in their DM, or naming them.
+- **API:** `GET /api/v1/status` carries `now`: runs in flight (lane, kind, since), lanes with a message in the last day, the background job the scheduler is running (`jobRunning`), and the curiosity a research run is working on (`research`, recorded by the mind loop in its job state while the run is in flight).
 - **API:** turn summaries (and run details) carry `personName`, the person's display name.
 - `yukictl memory search <text> [--kind] [--person] [--json]`, `yukictl memory show <id> [--json]` (with revisions) and `yukictl memory revert <id> <rev> [--json]`.
 

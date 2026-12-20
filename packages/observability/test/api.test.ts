@@ -12,6 +12,7 @@ import {
   generateContractFiles,
   CONTRACTS,
   CONTRACT_VERSION,
+  readNow,
 } from '../src/index.js';
 import { OWNER, REPO, TOKEN, contractValidator, startApi } from './helpers.js';
 
@@ -229,6 +230,57 @@ describe('global search', () => {
     const none = (await (await s.get('/api/v1/search')).json()) as Result;
     expect(Object.values(ids(none)).flat()).toEqual([]);
     expect((await s.get(`/api/v1/search?q=${'x'.repeat(201)}`)).status).toBe(400);
+  });
+});
+
+describe('status: right now', () => {
+  it('shows runs in flight, lanes that moved today, the running job and the curiosity researched', async () => {
+    const s = await start();
+    s.db
+      .prepare(
+        "INSERT INTO runs (id, kind, lane, person_id, started_at, taint_json) VALUES ('R9', 'chat', 'discord:dm:360000000000000001', ?, '2026-12-12T11:59:00.000Z', '{\"kind\":\"public\"}')",
+      )
+      .run(OWNER);
+    // A run left unfinished long ago (a crash) is not "running now".
+    s.db
+      .prepare(
+        "INSERT INTO runs (id, kind, lane, started_at, taint_json) VALUES ('R0', 'heartbeat', NULL, '2026-12-12T08:00:00.000Z', '{\"kind\":\"public\"}')",
+      )
+      .run();
+    const status = (await (await s.get('/api/v1/status')).json()) as { now: unknown };
+    expect(status.now).toEqual({
+      running: [
+        {
+          runId: 'R9',
+          lane: 'discord:dm:360000000000000001',
+          laneName: 'discord DM with Morgan',
+          kind: 'chat',
+          since: '2026-12-12T11:59:00.000Z',
+        },
+      ],
+      lanes: [
+        {
+          lane: 'discord:dm:360000000000000001',
+          laneName: 'discord DM with Morgan',
+          lastMessageAt: '2026-12-12T10:05:02.000Z',
+        },
+        {
+          lane: 'discord:ch:300',
+          laneName: 'discord #general',
+          lastMessageAt: '2026-12-12T10:00:03.000Z',
+        },
+      ],
+      jobRunning: 'heartbeat',
+      research: { nodeId: 'N2', title: 'Morgan band' },
+    });
+    // A research node left in the job state means nothing when no job runs.
+    expect(
+      readNow(s.query, {
+        nowMs: s.clock.nowMs(),
+        jobRunning: null,
+        researchingNodeId: 'N2',
+      }).research,
+    ).toBeNull();
   });
 });
 

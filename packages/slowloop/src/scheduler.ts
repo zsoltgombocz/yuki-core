@@ -21,6 +21,8 @@ export interface Scheduler {
   runNow(name: string): Promise<string | undefined>;
   /** Pause or resume all jobs (`!pause slow`). */
   setPaused(paused: boolean): void;
+  /** The jobs running right now, the earliest started first. */
+  running(): string[];
   status(): {
     name: string;
     next: string | null;
@@ -120,6 +122,7 @@ export function createScheduler(deps: {
     setPaused(p) {
       paused = p;
     },
+    running: () => [...running],
     status() {
       const now = deps.clock.now();
       return [...parsed.values()].map(({ job, cron }) => {

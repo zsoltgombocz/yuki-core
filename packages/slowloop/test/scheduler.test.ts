@@ -147,3 +147,28 @@ describe('scheduler', () => {
     t.s.stop();
   });
 });
+
+describe('scheduler: what runs now', () => {
+  it('names the jobs running right now', async () => {
+    let release = (): void => undefined;
+    const t = setup('2026-12-12T09:00:00Z', () => [
+      {
+        name: 'nightly',
+        cron: '30 3 * * *',
+        missed: 'skip',
+        run: () =>
+          new Promise<string>((resolve) => {
+            release = () => {
+              resolve('done');
+            };
+          }),
+      },
+    ]);
+    expect(t.s.running()).toEqual([]);
+    const done = t.s.runNow('nightly');
+    expect(t.s.running()).toEqual(['nightly']);
+    release();
+    await done;
+    expect(t.s.running()).toEqual([]);
+  });
+});

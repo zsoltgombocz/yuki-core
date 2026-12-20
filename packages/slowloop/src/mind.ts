@@ -111,8 +111,20 @@ const stateSchema = z.object({
   afterConv: z.record(z.string(), z.string()).default({}),
   research: z.array(researchLogEntrySchema).default([]),
   work: z.array(z.enum(['research', 'discovery'])).default([]),
+  /**
+   * The curiosity a research run is working on while it is in flight (null
+   * otherwise); the status shows it. Left behind by a crash, it means nothing
+   * once no job runs.
+   */
+  researching: z.string().nullable().default(null),
 });
 type MindState = z.infer<typeof stateSchema>;
+
+/** The curiosity a research run is working on, as the mind loop's job state records it. */
+export function researchingNode(state: unknown): string | null {
+  const r = stateSchema.safeParse(state ?? {});
+  return r.success ? r.data.researching : null;
+}
 
 const KEEP_RESEARCH = 100;
 
@@ -367,6 +379,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
     const person =
       node.personId !== null ? { id: node.personId, name: deps.nameOf(node.personId) } : undefined;
     let result: BackgroundResult;
+    saveState({ ...readState(), researching: node.id });
     try {
       result = await deps.run({
         job: 'research',
@@ -385,6 +398,8 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
       );
       deps.notify({ type: 'mind_research', node: node.id, outcome: 'failed', count: 0 });
       return;
+    } finally {
+      saveState({ ...readState(), researching: null });
     }
     const final = lastJsonObject(result.reply);
     const outcome = applyResearch(node, audience, final?.research ?? final, result);
@@ -571,6 +586,8 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
           task: 'Roam: pick a topic from your interests, open questions or recent notes, ideally something new to you. Read at least one full article with web_fetch (not only headlines), then write a note in your own words: what it was about, what caught your attention, your opinion. If it would interest someone in particular, keep it for them with share_later.',
           json: DISCOVERY_JSON,
         };
+      // The heartbeat's run works on it now; afterWork clears it.
+      saveState({ ...s, researching: ready.id });
       return {
         kind: 'research',
         node: ready,
@@ -582,7 +599,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
 
     afterWork(work, final, result) {
       const s = readState();
-      saveState({ ...s, work: [...s.work, work.kind].slice(-KEEP_WORK) });
+      saveState({ ...s, work: [...s.work, work.kind].slice(-KEEP_WORK), researching: null });
       if (work.kind === 'research') {
         const outcome = applyResearch(work.node, work.audience, final?.research, result);
         deps.notify({

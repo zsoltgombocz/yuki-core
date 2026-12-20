@@ -224,6 +224,113 @@
         "dominant"
       ],
       "additionalProperties": false
+    },
+    "now": {
+      "description": "What is going on right now.",
+      "type": "object",
+      "properties": {
+        "running": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              },
+              "lane": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "laneName": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "required": [
+              "runId",
+              "lane",
+              "laneName",
+              "kind",
+              "since"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Runs in flight (started in the last hour), oldest first."
+        },
+        "lanes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lane": {
+                "type": "string"
+              },
+              "laneName": {
+                "type": "string"
+              },
+              "lastMessageAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "required": [
+              "lane",
+              "laneName",
+              "lastMessageAt"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Lanes with a message in the last 24 hours, the latest first (at most 20)."
+        },
+        "jobRunning": {
+          "description": "The background job running now (heartbeat, mind_tick, nightly, weekly, backup, …); null when none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "research": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "nodeId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "nodeId",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The curiosity a research run is working on now."
+        }
+      },
+      "required": [
+        "running",
+        "lanes",
+        "jobRunning",
+        "research"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

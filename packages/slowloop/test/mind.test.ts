@@ -21,6 +21,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   MIND_JOB,
+  researchingNode,
   createMindLoop,
   pickResearch,
   wantsDiscovery,
@@ -86,6 +87,8 @@ function setup(opts: Opts = {}) {
     }),
   };
   const runs: Parameters<BackgroundRun>[0][] = [];
+  /** The curiosity the job state names while each run is in flight. */
+  const during: (string | null)[] = [];
   const notices: MindNotice[] = [];
   const today: { text: string; audience: Audience }[] = [];
   const loop = createMindLoop({
@@ -96,6 +99,7 @@ function setup(opts: Opts = {}) {
     jobs,
     run: (input) => {
       runs.push(input);
+      during.push(researchingNode(jobs.get(MIND_JOB)?.state));
       return Promise.resolve({
         runId: 'R1',
         outcome: 'replied',
@@ -132,6 +136,7 @@ function setup(opts: Opts = {}) {
       ),
     ).id;
   return {
+    during,
     clock,
     db,
     mind,
@@ -261,7 +266,9 @@ describe('research', () => {
     expect(s.today).toEqual([{ text: 'read about tides [web_fetch]', audience: PUBLIC }]);
     expect(s.notices).toContainEqual(
       expect.objectContaining({ type: 'mind_research', outcome: 'answered' }),
-    );
+    ); // While the run was in flight the job state named the curiosity; afterwards it is cleared.
+    expect(s.during).toEqual([id]);
+    expect(researchingNode(s.jobs.get(MIND_JOB)?.state)).toBeNull();
   });
 
   it('an answer that is only a file path is kept as the note, not as the answer', async () => {
@@ -340,6 +347,7 @@ describe('research', () => {
     const id = s.curiosity('Ready one', 0.9);
     const work = s.loop.chooseWork();
     expect(work).toMatchObject({ kind: 'research', node: { id } });
+    expect(researchingNode(s.jobs.get(MIND_JOB)?.state)).toBe(id);
     s.loop.afterWork(
       work,
       { research: { outcome: 'progress', answer: 'some' } },
@@ -351,6 +359,7 @@ describe('research', () => {
       },
     );
     expect(s.mind.get(id, PUBLIC)?.score).toBeCloseTo(0.8, 5);
+    expect(researchingNode(s.jobs.get(MIND_JOB)?.state)).toBeNull();
     const d = setup();
     const disc = d.loop.chooseWork();
     expect(disc.kind).toBe('discovery');

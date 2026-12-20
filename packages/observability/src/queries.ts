@@ -3,7 +3,15 @@ import { localDayKey } from '@yuki/kernel';
 import type { Db } from '@yuki/memory';
 import { visibilitySchema } from '@yuki/events';
 import { z } from 'zod';
-import type { CostRow, Job, Reminder, RunDetail, TurnStats, TurnSummary } from './contracts.js';
+import type {
+  CostRow,
+  Job,
+  Reminder,
+  RunDetail,
+  StatusNow,
+  TurnStats,
+  TurnSummary,
+} from './contracts.js';
 
 /** What the read queries need besides the database. */
 export type QueryContext = {
@@ -591,6 +599,54 @@ export function queryJobs(
         state: st.success ? st.data : {},
       };
     });
+}
+
+/**
+ * What is going on right now: runs in flight, lanes that moved in the last
+ * day, the background job the scheduler is running, and the curiosity a
+ * research run works on (only while a job runs: a value left by a crash means
+ * nothing).
+ */
+export function readNow(
+  ctx: QueryContext,
+  live: { nowMs: number; jobRunning: string | null; researchingNodeId: string | null },
+): StatusNow {
+  const nameOf = (lane: string): string => {
+    const n = ctx.laneName(lane);
+    return `${n.platform} ${n.name}`;
+  };
+  const running = ctx.db
+    .prepare<[string], { id: string; lane: string | null; kind: string; started_at: string }>(
+      'SELECT id, lane, kind, started_at FROM runs WHERE outcome IS NULL AND ended_at IS NULL AND started_at >= ? ORDER BY started_at, rowid',
+    )
+    .all(new Date(live.nowMs - 3_600_000).toISOString())
+    .map((r) => ({
+      runId: r.id,
+      lane: r.lane,
+      laneName: r.lane !== null ? nameOf(r.lane) : '-',
+      kind: r.kind,
+      since: r.started_at,
+    }));
+  const lanes = ctx.db
+    .prepare<[string], { channel: string; at: string }>(
+      'SELECT channel, max(ts) AS at FROM messages WHERE ts >= ? GROUP BY channel ORDER BY at DESC LIMIT 20',
+    )
+    .all(new Date(live.nowMs - 86_400_000).toISOString())
+    .map((r) => ({ lane: r.channel, laneName: nameOf(r.channel), lastMessageAt: r.at }));
+  const node =
+    live.jobRunning !== null && live.researchingNodeId !== null
+      ? ctx.db
+          .prepare<[string], { id: string; title: string }>(
+            'SELECT id, title FROM mind_nodes WHERE id = ?',
+          )
+          .get(live.researchingNodeId)
+      : undefined;
+  return {
+    running,
+    lanes,
+    jobRunning: live.jobRunning,
+    research: node ? { nodeId: node.id, title: node.title } : null,
+  };
 }
 
 /** The configured primary model of a role (fallback detection). */

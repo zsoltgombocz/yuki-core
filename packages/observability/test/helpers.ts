@@ -22,7 +22,12 @@ import {
 } from '@yuki/memory';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { createObservabilityApi, type ObservabilityApiDeps } from '../src/index.js';
+import {
+  createObservabilityApi,
+  readNow,
+  type ObservabilityApiDeps,
+  type QueryContext,
+} from '../src/index.js';
 
 export const TOKEN = 'test-token-0123456789-abcdefghijklmnop';
 export const OWNER = 'discord:360000000000000001';
@@ -59,19 +64,20 @@ export async function startApi(
     channelNames: new Map([['300', 'general']]),
     personName: (id) => (id === OWNER ? 'Morgan' : undefined),
   });
+  const query: QueryContext = {
+    db,
+    laneName,
+    primaryModel: (role) => (role === 'chat' ? 'fake/chat' : undefined),
+    hasTrace: (id) => traces.exists(id),
+    timezone: 'Europe/Budapest',
+    ownerId: OWNER,
+  };
   const api = createObservabilityApi({
     config: { ...base.observability.api, enabled: true, host: '127.0.0.1', port: 0, ...over },
     token: TOKEN,
     clock,
     logger: logger.child({ module: 'api' }),
-    query: {
-      db,
-      laneName,
-      primaryModel: (role) => (role === 'chat' ? 'fake/chat' : undefined),
-      hasTrace: (id) => traces.exists(id),
-      timezone: 'Europe/Budapest',
-      ownerId: OWNER,
-    },
+    query,
     traces,
     logs,
     subscribeLogs: (l) => {
@@ -96,6 +102,11 @@ export async function startApi(
         counts: { promise: 7, roam: 1, inner: 0, rest: 0 },
         dominant: { kind: 'promise', percent: 88 },
       },
+      now: readNow(query, {
+        nowMs: clock.nowMs(),
+        jobRunning: 'heartbeat',
+        researchingNodeId: 'N2',
+      }),
     }),
     personaDir: join(REPO, 'persona'),
     promises: () => [
@@ -141,7 +152,7 @@ export async function startApi(
       ...(init.method !== undefined ? { method: init.method } : {}),
       headers: { ...(token !== null ? { authorization: `Bearer ${token}` } : {}), ...init.headers },
     });
-  return { api, addr, url, get, db, clock, logger, lines, logs, activityLog, traces };
+  return { api, addr, url, get, db, clock, logger, lines, logs, activityLog, traces, query };
 }
 
 function trace(runId: string, visibility: RunTrace['visibility']): RunTrace {

@@ -299,8 +299,41 @@ export const statusSchema = z
       })
       .optional()
       .meta({ description: 'The balance of the last 24 hours of heartbeats.' }),
+    now: z
+      .strictObject({
+        running: z
+          .array(
+            z.strictObject({
+              runId: z.string(),
+              lane: z.string().nullable(),
+              laneName: z.string(),
+              kind: z.string(),
+              since: iso,
+            }),
+          )
+          .meta({ description: 'Runs in flight (started in the last hour), oldest first.' }),
+        lanes: z
+          .array(z.strictObject({ lane: z.string(), laneName: z.string(), lastMessageAt: iso }))
+          .meta({
+            description:
+              'Lanes with a message in the last 24 hours, the latest first (at most 20).',
+          }),
+        jobRunning: z.string().nullable().meta({
+          description:
+            'The background job running now (heartbeat, mind_tick, nightly, weekly, backup, …); null when none.',
+        }),
+        research: z
+          .strictObject({ nodeId: z.string(), title: z.string() })
+          .nullable()
+          .meta({ description: 'The curiosity a research run is working on now.' }),
+      })
+      .optional()
+      .meta({ description: 'What is going on right now.' }),
   })
   .meta({ title: 'Status' });
+
+/** What is going on right now (`now` in the status). */
+export type StatusNow = NonNullable<Status['now']>;
 
 /** A cursor page of items. */
 export function pageSchema<T extends z.ZodType>(item: T, title: string) {

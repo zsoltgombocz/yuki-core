@@ -69,6 +69,8 @@ import {
 } from '@yuki/context';
 import {
   HEARTBEAT_JOB,
+  MIND_JOB,
+  researchingNode,
   createFactExtractor,
   createSegmenter,
   heartbeatBalance,
@@ -105,7 +107,13 @@ import {
   type DiscordGateway,
   type FrontAdapter,
 } from '@yuki/adapters-discord';
-import { createObservabilityApi, primaryModelOf, type Status } from '@yuki/observability';
+import {
+  createObservabilityApi,
+  primaryModelOf,
+  readNow,
+  type QueryContext,
+  type Status,
+} from '@yuki/observability';
 import {
   createNaploPublisher,
   createNaploSummaries,
@@ -900,6 +908,14 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       return undefined;
     }
   })();
+  const queryContext: QueryContext = {
+    db,
+    laneName,
+    primaryModel: (role) => primaryModelOf(config, role),
+    hasTrace: (runId) => traces?.exists(runId) ?? false,
+    timezone: tz,
+    ownerId: config.owner.person_id,
+  };
   const status = (): Omit<Status, 'contractVersion'> => {
     const o = orch.status();
     const b = budget.status();
@@ -930,6 +946,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         clock.nowMs(),
         config.slowloop.heartbeat.imbalance_warn_share,
       ),
+      now: readNow(queryContext, {
+        nowMs: clock.nowMs(),
+        jobRunning: slowLoop.running()[0] ?? null,
+        researchingNodeId: researchingNode(jobs.get(MIND_JOB)?.state),
+      }),
     };
   };
   const apiConfig = config.observability.api;
@@ -941,14 +962,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           token: secrets.apiToken ?? '',
           clock,
           logger: log('api'),
-          query: {
-            db,
-            laneName,
-            primaryModel: (role) => primaryModelOf(config, role),
-            hasTrace: (runId) => traces?.exists(runId) ?? false,
-            timezone: tz,
-            ownerId: config.owner.person_id,
-          },
+          query: queryContext,
           ...(traces ? { traces } : {}),
           ...(logStore ? { logs: logStore } : {}),
           subscribeLogs: (l) => {
