@@ -166,25 +166,26 @@ It shows only its own steps. `--verbose` shows everything; output always goes to
 
 On the server (`sudo yukictl …` switches to the right user by itself):
 
-| What                            | Command                                                                           |
-| ------------------------------- | --------------------------------------------------------------------------------- |
-| Installed version               | `cat /opt/yuki-core/.yuki-core-version`                                           |
-| Check the installation          | `sudo yukictl doctor` (`--quiet`: only problems)                                  |
-| One line per reply or job       | `sudo yukictl logs --since 2h` (`--lane general`, `--limit n`)                    |
-| Everything about one reply      | `sudo yukictl trace --last`, or `trace <run id or Discord message id>`            |
-| A day or a range as one file    | `sudo yukictl export --from 2026-12-14 [--to …] [--traces]` (gzip JSON, 0600)     |
-| Service log                     | `journalctl -u yuki-core -o cat -f \| npx pino-pretty`                            |
-| What Yuki learned about herself | `sudo yukictl self`                                                               |
-| Her persona proposals           | `sudo yukictl proposals list \| show <id> \| apply <id> \| reject <id>`           |
-| Weekly merge proposals          | `sudo yukictl merges list \| apply <id> \| reject <id>`                           |
-| Backups                         | `sudo yukictl backup status \| run`, or the web's Backup page                     |
-| Open promises                   | `sudo yukictl promise list \| done <id> \| drop <id>`, or the web's Promises page |
-| Heartbeat balance (last 24 h)   | `sudo yukictl heartbeats`                                                         |
-| Update                          | `sudo yukictl update`                                                             |
-| Remove (data kept)              | `sudo yukictl uninstall` (`--purge` deletes data too)                             |
-| Edit your persona               | the web platform's Persona page (or `sudo yukictl persona sync <dir>`)            |
-| Clean start for a new persona   | `sudo yukictl persona new-epoch` (`epochs`, `revert-epoch`), or the web           |
-| Settings / secrets / persona    | `sudoedit /etc/yuki/config.yaml`, `/etc/yuki/env`, `/etc/yuki/persona/<file>`     |
+| What                            | Command                                                                                                             |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Installed version               | `cat /opt/yuki-core/.yuki-core-version`                                                                             |
+| Check the installation          | `sudo yukictl doctor` (`--quiet`: only problems)                                                                    |
+| One line per reply or job       | `sudo yukictl logs --since 2h` (`--lane general`, `--limit n`)                                                      |
+| Everything about one reply      | `sudo yukictl trace --last`, or `trace <run id or Discord message id>`                                              |
+| A day or a range as one file    | `sudo yukictl export --from 2026-12-14 [--to …] [--traces]` (gzip JSON, 0600)                                       |
+| Service log                     | `journalctl -u yuki-core -o cat -f \| npx pino-pretty`                                                              |
+| What Yuki learned about herself | `sudo yukictl self`                                                                                                 |
+| Her persona proposals           | `sudo yukictl proposals list \| show <id> \| apply <id> \| reject <id>`                                             |
+| Weekly merge proposals          | `sudo yukictl merges list \| apply <id> \| reject <id>`                                                             |
+| Backups                         | `sudo yukictl backup status \| run`, or the web's Backup page                                                       |
+| Open promises                   | `sudo yukictl promise list \| done <id> \| drop <id>`, or the web's Promises page                                   |
+| Heartbeat balance (last 24 h)   | `sudo yukictl heartbeats`                                                                                           |
+| Memories and their history      | `sudo yukictl memory search <text> [--kind] [--person]`, `memory show <id>`, `memory revert <id> <rev>`, or the web |
+| Update                          | `sudo yukictl update`                                                                                               |
+| Remove (data kept)              | `sudo yukictl uninstall` (`--purge` deletes data too)                                                               |
+| Edit your persona               | the web platform's Persona page (or `sudo yukictl persona sync <dir>`)                                              |
+| Clean start for a new persona   | `sudo yukictl persona new-epoch` (`epochs`, `revert-epoch`), or the web                                             |
+| Settings / secrets / persona    | `sudoedit /etc/yuki/config.yaml`, `/etc/yuki/env`, `/etc/yuki/persona/<file>`                                       |
 
 After changing settings, secrets or the persona, run `sudo systemctl restart yuki-core`.
 
@@ -305,7 +306,7 @@ or a "NOT LIKE THIS / LIKE THIS" pair. `persona check` and web edits refuse an e
 
 - **Traces.** Every run writes a trace to `/var/lib/yuki/traces`, kept for 14 days. It holds what the model saw (layer by layer), every request and raw response, the tool results, and why things were decided. A trace contains private content and is for the owner only. Traces are never backed up or posted. Open one with `yukictl trace`; in Discord, Copy Message ID works too.
 - **Logs.** pino JSON goes to journald, and the same lines go to a queryable store (`/var/lib/yuki/logs/logs.db`, 14 days). Each run ends with an `agent run finished` line: model, fallback, latency, tokens, cost and tools.
-- **Read-only API.** Off by default. It serves turns, runs, traces, message→run lookups, logs (also live, as SSE), the activity log, costs, reminders, jobs and status. To turn it on:
+- **Read-only API.** Off by default. It serves turns (and their counts), runs, traces, message→run lookups, logs (also live, as SSE), the activity log (and its counts per category), costs, reminders, jobs, status (with what is going on right now), memories with their revisions, people with what Yuki keeps about them, her mind, open promises, and one search over all of it. Private content is included with its label: the token is the owner's. To turn it on:
   1. Put `YUKI_API_TOKEN=$(openssl rand -hex 32)` into `/etc/yuki/env`.
   2. Set `observability.api.enabled: true` (or `web.enabled: true`, which needs it). `host` stays `127.0.0.1` unless you have a reason: any single IP address of the host is accepted, wildcards are refused, and `yukictl doctor` warns about anything but loopback, because the API is plain HTTP with a bearer token.
   3. Restart.
@@ -314,6 +315,7 @@ or a "NOT LIKE THIS / LIKE THIS" pair. `persona check` and web edits refuse an e
   ```bash
   curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/api/v1/status | jq
   curl -s -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:8787/api/v1/turns?lane=general&limit=5' | jq
+  curl -s -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:8787/api/v1/search?q=guitar' | jq
   curl -N -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:8787/api/v1/logs/stream?level=warn'
   # A day (or a range of up to 31 local days) as one gzip JSON download; traces only on request.
   curl -OJ -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:8787/api/v1/export?from=2026-12-14&to=2026-12-15'
