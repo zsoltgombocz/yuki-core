@@ -315,6 +315,13 @@
             "type": "boolean",
             "description": "No progress for `slowloop.promises.stale_days`: it is worth closing or dropping."
           },
+          "runId": {
+            "description": "The run that made the promise, when recorded.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "visibility": {
             "oneOf": [
               {
@@ -365,6 +372,7 @@
           "progressAt",
           "heartbeatAt",
           "stale",
+          "runId",
           "visibility"
         ],
         "additionalProperties": false

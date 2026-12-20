@@ -30,6 +30,7 @@ import {
   type LogEvent,
   type BackupStatus,
   type OpenPromiseItem,
+  type ClosedPromiseItem,
   type Status,
   costsQuerySchema,
   emptyQuerySchema,
@@ -61,6 +62,7 @@ import {
 } from './cursor.js';
 import {
   queryCosts,
+  queryCostsByOrigin,
   queryJobs,
   queryReminders,
   queryTurns,
@@ -95,6 +97,8 @@ export type ObservabilityApiDeps = {
   backup?: () => BackupStatus;
   /** Every open promise for `GET /api/v1/promises`; absent: 503. */
   promises?: () => OpenPromiseItem[];
+  /** Promises closed or dropped in the last 7 days, for the same route. */
+  closedPromises?: () => ClosedPromiseItem[];
 };
 
 /** The read-only observability API. */
@@ -528,7 +532,14 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         page,
         offset + limit < all.length,
         (r) => encodeCursor({ o: offset + page.indexOf(r) + 1 }),
-        { totals, budget: deps.status().budget },
+        {
+          totals,
+          budget: deps.status().budget,
+          byOrigin: queryCostsByOrigin(deps.query, {
+            since: q.since ?? new Date(deps.clock.nowMs() - 30 * 86_400_000).toISOString(),
+            ...(q.until !== undefined ? { until: q.until } : {}),
+          }),
+        },
       );
     },
     listReminders: (_req, _res, url) => {
@@ -720,7 +731,10 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       parseQuery(url, emptyQuerySchema);
       if (deps.promises === undefined)
         throw new HttpError(503, 'unavailable', 'promises are not available here');
-      return { items: deps.promises() };
+      return {
+        items: deps.promises(),
+        ...(deps.closedPromises ? { recentlyClosed: deps.closedPromises() } : {}),
+      };
     },
     listMemories: (_req, _res, url) => {
       const q = parseQuery(url, memoriesQuerySchema);

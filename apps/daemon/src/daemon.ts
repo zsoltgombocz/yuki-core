@@ -76,6 +76,7 @@ import {
   heartbeatBalance,
   heartbeatLog,
   listOpenPromises,
+  listClosedPromises,
   type Segmenter,
 } from '@yuki/slowloop';
 import { loadExpressions, loadPersona } from '@yuki/persona';
@@ -934,7 +935,13 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       running: o.running,
       pendingProactive: o.pendingProactive,
       outboxPending: outboxStore.pending().length,
-      budget: { day: b.day, spentUsd: b.spentUsd, dailyUsd: b.dailyUsd, level: b.level },
+      budget: {
+        day: b.day,
+        spentUsd: b.spentUsd,
+        dailyUsd: b.dailyUsd,
+        level: b.level,
+        innerLife: b.innerLife,
+      },
       logStore: logStore !== undefined,
       traces: traces !== undefined,
       persona: {
@@ -973,6 +980,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           status,
           personaDir: config.paths.persona_dir,
           backup: () => backupStatusOf(jobs, config.slowloop.backup.targets),
+          closedPromises: () =>
+            listClosedPromises(
+              { memories, persons },
+              new Date(clock.nowMs() - 7 * 86_400_000).toISOString(),
+            ),
           promises: () =>
             listOpenPromises(
               { memories, persons, states: promiseStates },

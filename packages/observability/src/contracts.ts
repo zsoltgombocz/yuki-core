@@ -199,11 +199,29 @@ export const costSummarySchema = z
     items: z.array(costRowSchema),
     nextCursor: z.string().nullable(),
     totals: z.strictObject({ calls: z.number().int(), costUsd: z.number() }),
+    byOrigin: z
+      .array(
+        z.strictObject({
+          day: z.string(),
+          origin: z.enum(['chat', 'inner_life', 'upkeep']),
+          calls: z.number().int(),
+          costUsd: z.number(),
+        }),
+      )
+      .optional()
+      .meta({
+        description:
+          'Spend per local day by origin: inner_life (thought ticks, research, heartbeats), upkeep (nightly and weekly jobs, segment summaries and facts), chat (everything else: replies, outreach, classifiers).',
+      }),
     budget: z.strictObject({
       day: z.string(),
       spentUsd: z.number(),
       dailyUsd: z.number(),
       level: z.string(),
+      innerLife: z.strictObject({ spentUsd: z.number(), capUsd: z.number() }).optional().meta({
+        description:
+          "Today's spend of the inner life (thought ticks, research, heartbeats) and its cap (llm.budget.inner_life_share of the day).",
+      }),
     }),
   })
   .meta({ title: 'CostSummary' });
@@ -264,6 +282,10 @@ export const statusSchema = z
       spentUsd: z.number(),
       dailyUsd: z.number(),
       level: z.string(),
+      innerLife: z.strictObject({ spentUsd: z.number(), capUsd: z.number() }).optional().meta({
+        description:
+          "Today's spend of the inner life (thought ticks, research, heartbeats) and its cap (llm.budget.inner_life_share of the day).",
+      }),
     }),
     logStore: z.boolean(),
     traces: z.boolean(),
@@ -994,12 +1016,33 @@ export const openPromiseSchema = z
       description:
         'No progress for `slowloop.promises.stale_days`: it is worth closing or dropping.',
     }),
+    runId: z
+      .string()
+      .nullable()
+      .meta({ description: 'The run that made the promise, when recorded.' }),
   })
   .meta({ title: 'OpenPromise' });
 
 /** `GET /api/v1/promises`: every open promise, oldest first. */
+export const closedPromiseSchema = z
+  .strictObject({
+    id: z.string(),
+    content: z.string(),
+    person: z.strictObject({ id: z.string(), name: z.string() }).nullable(),
+    status: z.enum(['done', 'dropped']),
+    closedAt: iso,
+    runId: z.string().nullable(),
+  })
+  .meta({ title: 'ClosedPromise' });
+
 export const openPromiseListSchema = z
-  .strictObject({ items: z.array(openPromiseSchema) })
+  .strictObject({
+    items: z.array(openPromiseSchema),
+    recentlyClosed: z
+      .array(closedPromiseSchema)
+      .optional()
+      .meta({ description: 'Promises closed (done) or dropped in the last 7 days, newest first.' }),
+  })
   .meta({ title: 'OpenPromiseList' });
 
 /** `promise_close` / `promise_drop` params: the promise the owner closes (done) or drops. */
@@ -1301,6 +1344,7 @@ export const CONTRACTS = {
   persona: livePersonaSchema,
   'backup-status': backupStatusSchema,
   'open-promises': openPromiseListSchema,
+  'closed-promise': closedPromiseSchema,
   'mind-graph': mindGraphSchema,
   'mind-event': mindEventSchema,
   'mind-node-detail': mindNodeDetailSchema,
@@ -1341,6 +1385,8 @@ export type AdminResultCode = z.infer<typeof adminResultCodeSchema>;
 export type PersonaHistory = z.infer<typeof personaHistorySchema>;
 export type LivePersona = z.infer<typeof livePersonaSchema>;
 export type BackupStatus = z.infer<typeof backupStatusSchema>;
+/** A recently closed promise. */
+export type ClosedPromiseItem = z.infer<typeof closedPromiseSchema>;
 /** Mind API types. */
 export type MindGraph = z.infer<typeof mindGraphSchema>;
 export type MindEvent = z.infer<typeof mindEventSchema>;

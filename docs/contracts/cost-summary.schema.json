@@ -87,6 +87,41 @@
       ],
       "additionalProperties": false
     },
+    "byOrigin": {
+      "description": "Spend per local day by origin: inner_life (thought ticks, research, heartbeats), upkeep (nightly and weekly jobs, segment summaries and facts), chat (everything else: replies, outreach, classifiers).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "inner_life",
+              "upkeep"
+            ]
+          },
+          "calls": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "costUsd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "day",
+          "origin",
+          "calls",
+          "costUsd"
+        ],
+        "additionalProperties": false
+      }
+    },
     "budget": {
       "type": "object",
       "properties": {
@@ -101,6 +136,23 @@
         },
         "level": {
           "type": "string"
+        },
+        "innerLife": {
+          "description": "Today's spend of the inner life (thought ticks, research, heartbeats) and its cap (llm.budget.inner_life_share of the day).",
+          "type": "object",
+          "properties": {
+            "spentUsd": {
+              "type": "number"
+            },
+            "capUsd": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "spentUsd",
+            "capUsd"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

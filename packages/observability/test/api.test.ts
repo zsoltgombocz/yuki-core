@@ -13,6 +13,7 @@ import {
   CONTRACTS,
   CONTRACT_VERSION,
   readNow,
+  costOrigin,
 } from '../src/index.js';
 import { OWNER, REPO, TOKEN, contractValidator, startApi } from './helpers.js';
 
@@ -281,6 +282,29 @@ describe('status: right now', () => {
         researchingNodeId: 'N2',
       }).research,
     ).toBeNull();
+  });
+});
+
+describe('costs by origin and promises with their runs', () => {
+  it('sorts spend into inner life, upkeep and chat, and lists recently closed promises', async () => {
+    expect(costOrigin('mind_tick', true)).toBe('inner_life');
+    expect(costOrigin('nightly-public', false)).toBe('upkeep');
+    expect(costOrigin('segment_facts', false)).toBe('upkeep');
+    expect(costOrigin('reply', false)).toBe('chat');
+    const s = await start();
+    const costs = (await (await s.get('/api/v1/costs?since=2026-12-01T00:00:00Z')).json()) as {
+      byOrigin: { origin: string; costUsd: number }[];
+    };
+    expect(costs.byOrigin.every((r) => r.origin === 'chat')).toBe(true);
+    expect(costs.byOrigin.reduce((a, r) => a + r.costUsd, 0)).toBeCloseTo(0.003, 6);
+    const promises = (await (await s.get('/api/v1/promises')).json()) as {
+      items: { runId: string | null }[];
+      recentlyClosed: { id: string; status: string; runId: string | null }[];
+    };
+    expect(promises.items[0]?.runId).toBe('R1');
+    expect(promises.recentlyClosed).toEqual([
+      expect.objectContaining({ id: 'MEM6', status: 'done', runId: 'R2' }),
+    ]);
   });
 });
 

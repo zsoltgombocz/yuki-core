@@ -6,47 +6,48 @@ Contract version: **2.13.0** (also in every schema as `x-contract-version`, in `
 
 ## Files
 
-| File                                      | What it describes                                                                        |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `openapi.json`                            | OpenAPI 3.1: every endpoint, parameter and response. Generate the client from this.      |
-| `turn-summary.schema.json`                | One agent run as a list row (`GET /turns` items).                                        |
-| `run-detail.schema.json`                  | `GET /runs/{id}`: summary, taint, model calls, tool calls, messages, links.              |
-| `trace.schema.json`                       | `GET /runs/{id}/trace`: the full run trace (`schemaVersion` is the trace's own version). |
-| `message-run.schema.json`                 | `GET /messages/{id}/run`.                                                                |
-| `log-event.schema.json`                   | `GET /logs` items and every SSE `data:` of `GET /logs/stream`.                           |
-| `activity-log-entry.schema.json`          | `GET /activity-log` items.                                                               |
-| `cost-summary.schema.json`                | `GET /costs`.                                                                            |
-| `reminder.schema.json`, `job.schema.json` | `GET /reminders`, `GET /jobs` items.                                                     |
-| `status.schema.json`                      | `GET /status`.                                                                           |
-| `error.schema.json`                       | Every non-2xx body: `{ "error": { "code", "message", "issues"? } }`.                     |
-| `export.schema.json`                      | The JSON document inside the gzip download of `GET /export`.                             |
-| `admin-request.schema.json`               | One row of the web platform's admin request DB (`params` parsed), as root re-reads it.   |
-| `persona-apply-params.schema.json`        | `params` of a `persona_apply` request.                                                   |
-| `persona-rollback-params.schema.json`     | `params` of a `persona_rollback` request.                                                |
-| `admin-result.schema.json`                | Root's result of one admin request (`<admin_dir>/results/<id>.json`).                    |
-| `persona-history.schema.json`             | `<admin_dir>/persona-history/index.json`: saved persona versions, newest first.          |
-| `persona.schema.json`                     | `GET /persona`: the live persona files with hashes, for the web editor.                  |
-| `backup-status.schema.json`               | `GET /backup`: last run, jobs and per-target snapshot, check and restore test.           |
-| `update-params.schema.json`               | `params` of an `update` request (`{ tag }`).                                             |
-| `releases.schema.json`                    | `<admin_dir>/releases.json`: the core releases root fetched itself.                      |
-| `voicelab-params.schema.json`             | `params` of a `voicelab_estimate` / `voicelab_run` request (a replay of the owner's DM). |
-| `voicelab-variants.schema.json`           | `<admin_dir>/voicelab/variants.json`: the variants a web voicelab run may use.           |
-| `persona-epoch-new-params.schema.json`    | `persona_epoch_new` params: the persona name the owner confirmed.                        |
-| `persona-epoch-revert-params.schema.json` | `persona_epoch_revert` params: the epoch the owner chose to revert.                      |
-| `open-promises.schema.json`               | `GET /promises`: every open promise with its person, state, due time and staleness.      |
-| `promise-action-params.schema.json`       | `promise_close` / `promise_drop` params: the promise id.                                 |
-| `mind-graph.schema.json`                  | `GET /mind/graph`: her mind's nodes, links and person anchors, now or at a past time.    |
-| `mind-event.schema.json`                  | `GET /mind/events` items and every SSE `data:` of `GET /mind/stream`.                    |
-| `mind-node-detail.schema.json`            | `GET /mind/nodes/{id}`: one node's history, links, thoughts and runs with cost.          |
-| `thought.schema.json`                     | `GET /mind/thoughts` items.                                                              |
-| `memory-item.schema.json`                 | `GET /memories` items: one memory with its person, label and revision count.             |
-| `memory-detail.schema.json`               | `GET /memories/{id}`: one memory and its revisions, newest first.                        |
-| `memory-revert-params.schema.json`        | `memory_revert` params: the memory id and the revision to restore.                       |
-| `person-summary.schema.json`              | `GET /people` items: a person with outreach, last DM, last message and counts.           |
-| `person-detail.schema.json`               | `GET /people/{id}`: threads, promises, curiosities, facts, mind nodes and recent turns.  |
-| `search-result.schema.json`               | `GET /search`: grouped hits (people, memories, messages, promises, runs, mind nodes).    |
-| `turn-stats.schema.json`                  | `GET /turns/stats`: how many turns match, by kind and outcome, and their cost.           |
-| `activity-log-stats.schema.json`          | `GET /activity-log/stats`: how many lines match, per category.                           |
+| File                                      | What it describes                                                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `openapi.json`                            | OpenAPI 3.1: every endpoint, parameter and response. Generate the client from this.                                 |
+| `turn-summary.schema.json`                | One agent run as a list row (`GET /turns` items).                                                                   |
+| `run-detail.schema.json`                  | `GET /runs/{id}`: summary, taint, model calls, tool calls, messages, links.                                         |
+| `trace.schema.json`                       | `GET /runs/{id}/trace`: the full run trace (`schemaVersion` is the trace's own version).                            |
+| `message-run.schema.json`                 | `GET /messages/{id}/run`.                                                                                           |
+| `log-event.schema.json`                   | `GET /logs` items and every SSE `data:` of `GET /logs/stream`.                                                      |
+| `activity-log-entry.schema.json`          | `GET /activity-log` items.                                                                                          |
+| `cost-summary.schema.json`                | `GET /costs`.                                                                                                       |
+| `reminder.schema.json`, `job.schema.json` | `GET /reminders`, `GET /jobs` items.                                                                                |
+| `status.schema.json`                      | `GET /status`.                                                                                                      |
+| `error.schema.json`                       | Every non-2xx body: `{ "error": { "code", "message", "issues"? } }`.                                                |
+| `export.schema.json`                      | The JSON document inside the gzip download of `GET /export`.                                                        |
+| `admin-request.schema.json`               | One row of the web platform's admin request DB (`params` parsed), as root re-reads it.                              |
+| `persona-apply-params.schema.json`        | `params` of a `persona_apply` request.                                                                              |
+| `persona-rollback-params.schema.json`     | `params` of a `persona_rollback` request.                                                                           |
+| `admin-result.schema.json`                | Root's result of one admin request (`<admin_dir>/results/<id>.json`).                                               |
+| `persona-history.schema.json`             | `<admin_dir>/persona-history/index.json`: saved persona versions, newest first.                                     |
+| `persona.schema.json`                     | `GET /persona`: the live persona files with hashes, for the web editor.                                             |
+| `backup-status.schema.json`               | `GET /backup`: last run, jobs and per-target snapshot, check and restore test.                                      |
+| `update-params.schema.json`               | `params` of an `update` request (`{ tag }`).                                                                        |
+| `releases.schema.json`                    | `<admin_dir>/releases.json`: the core releases root fetched itself.                                                 |
+| `voicelab-params.schema.json`             | `params` of a `voicelab_estimate` / `voicelab_run` request (a replay of the owner's DM).                            |
+| `voicelab-variants.schema.json`           | `<admin_dir>/voicelab/variants.json`: the variants a web voicelab run may use.                                      |
+| `persona-epoch-new-params.schema.json`    | `persona_epoch_new` params: the persona name the owner confirmed.                                                   |
+| `persona-epoch-revert-params.schema.json` | `persona_epoch_revert` params: the epoch the owner chose to revert.                                                 |
+| `open-promises.schema.json`               | `GET /promises`: every open promise with its person, state, due time and staleness.                                 |
+| `closed-promise.schema.json`              | `GET /promises` `recentlyClosed` items: promises closed or dropped in the last 7 days, with the run that made them. |
+| `promise-action-params.schema.json`       | `promise_close` / `promise_drop` params: the promise id.                                                            |
+| `mind-graph.schema.json`                  | `GET /mind/graph`: her mind's nodes, links and person anchors, now or at a past time.                               |
+| `mind-event.schema.json`                  | `GET /mind/events` items and every SSE `data:` of `GET /mind/stream`.                                               |
+| `mind-node-detail.schema.json`            | `GET /mind/nodes/{id}`: one node's history, links, thoughts and runs with cost.                                     |
+| `thought.schema.json`                     | `GET /mind/thoughts` items.                                                                                         |
+| `memory-item.schema.json`                 | `GET /memories` items: one memory with its person, label and revision count.                                        |
+| `memory-detail.schema.json`               | `GET /memories/{id}`: one memory and its revisions, newest first.                                                   |
+| `memory-revert-params.schema.json`        | `memory_revert` params: the memory id and the revision to restore.                                                  |
+| `person-summary.schema.json`              | `GET /people` items: a person with outreach, last DM, last message and counts.                                      |
+| `person-detail.schema.json`               | `GET /people/{id}`: threads, promises, curiosities, facts, mind nodes and recent turns.                             |
+| `search-result.schema.json`               | `GET /search`: grouped hits (people, memories, messages, promises, runs, mind nodes).                               |
+| `turn-stats.schema.json`                  | `GET /turns/stats`: how many turns match, by kind and outcome, and their cost.                                      |
+| `activity-log-stats.schema.json`          | `GET /activity-log/stats`: how many lines match, per category.                                                      |
 
 ## Connecting
 

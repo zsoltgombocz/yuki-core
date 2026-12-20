@@ -6,6 +6,7 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ### Added
 
+- **API (contract 2.13.0):** `GET /api/v1/promises` gives each promise the run that made it (`runId`) and lists `recentlyClosed` (closed or dropped in the last 7 days, schema `closed-promise`); `GET /api/v1/costs` adds `byOrigin` (spend per day split into inner life, upkeep and chat); the status budget adds `innerLife` (today's inner-life spend and its cap).
 - **API (contract 2.13.0, additive):** `GET /api/v1/memories` (full-text search with `q`, else newest first; filters `kind`, `person`, `status`; deleted entries never listed) and `GET /api/v1/memories/{id}` (the entry and its revisions, newest first); schemas `memory-item`, `memory-detail`.
 - **Memory revert from the web:** the admin action `memory_revert` (`{ id, rev }`, schema `memory-revert-params`) runs `yukictl memory revert` as yuki. The revert is itself a new revision (reason "reverted to rev N by the owner") and a `memory_reverted` activity log line (ids only). New admin result codes `unknown_memory` and `memory_failed` (a refusal of the memory store carries its code in the message).
 - **API:** `GET /api/v1/people` (every person, the most recent DM first, with effective outreach, last DM, last message, counts of open threads, promises, curiosities, facts and mind nodes) and `GET /api/v1/people/{id}` (their open threads, promises with state and staleness, curiosity memories, newest 50 facts, mind nodes and last 20 turns, each item labelled); schemas `person-summary`, `person-detail`.

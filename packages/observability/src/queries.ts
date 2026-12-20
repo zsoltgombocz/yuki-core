@@ -493,6 +493,48 @@ export function queryCosts(
     );
 }
 
+/** Purposes of upkeep calls: the nightly and weekly jobs and conversation bookkeeping. */
+const UPKEEP_PURPOSES = new Set(['segment_summary', 'segment_facts', 'summary', 'weekly']);
+
+/** Where a model call's cost belongs: the inner life, upkeep, or chat (everything else). */
+export function costOrigin(purpose: string, innerLife: boolean): 'chat' | 'inner_life' | 'upkeep' {
+  if (innerLife) return 'inner_life';
+  if (purpose.startsWith('nightly') || UPKEEP_PURPOSES.has(purpose)) return 'upkeep';
+  return 'chat';
+}
+
+/** Spend per local day and origin (inner life, upkeep, chat), newest day first. */
+export function queryCostsByOrigin(
+  ctx: QueryContext,
+  f: { since: string; until?: string },
+): { day: string; origin: 'chat' | 'inner_life' | 'upkeep'; calls: number; costUsd: number }[] {
+  const rows = ctx.db
+    .prepare<
+      [number, number],
+      { ts: string; purpose: string; inner_life: number; cost_usd: number }
+    >('SELECT ts, purpose, inner_life, cost_usd FROM llm_calls WHERE ts_ms >= ? AND ts_ms < ?')
+    .all(
+      Date.parse(f.since),
+      f.until !== undefined ? Date.parse(f.until) : Number.MAX_SAFE_INTEGER,
+    );
+  const by = new Map<
+    string,
+    { day: string; origin: 'chat' | 'inner_life' | 'upkeep'; calls: number; costUsd: number }
+  >();
+  for (const r of rows) {
+    const day = localDayKey(new Date(r.ts), ctx.timezone);
+    const origin = costOrigin(r.purpose, r.inner_life === 1);
+    const key = `${day}\u0000${origin}`;
+    const row = by.get(key) ?? { day, origin, calls: 0, costUsd: 0 };
+    row.calls++;
+    row.costUsd += r.cost_usd;
+    by.set(key, row);
+  }
+  return [...by.values()]
+    .map((r) => ({ ...r, costUsd: Math.round(r.costUsd * 1e6) / 1e6 }))
+    .sort((a, b) => b.day.localeCompare(a.day) || a.origin.localeCompare(b.origin));
+}
+
 /** Reminders, soonest due first within the range. */
 export function queryReminders(
   ctx: QueryContext,

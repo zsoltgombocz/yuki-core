@@ -120,6 +120,17 @@ export async function startApi(
         progressAt: '2026-12-08T10:00:00.000Z',
         heartbeatAt: '2026-12-12T09:13:00.000Z',
         stale: true,
+        runId: 'R1',
+      },
+    ],
+    closedPromises: () => [
+      {
+        id: 'MEM6',
+        content: 'read the lyrics',
+        person: { id: OWNER, name: 'Morgan' },
+        status: 'done',
+        closedAt: '2026-12-11T20:00:00.000Z',
+        runId: 'R2',
       },
     ],
     backup: () => ({

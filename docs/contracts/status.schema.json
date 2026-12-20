@@ -87,6 +87,23 @@
         },
         "level": {
           "type": "string"
+        },
+        "innerLife": {
+          "description": "Today's spend of the inner life (thought ticks, research, heartbeats) and its cap (llm.budget.inner_life_share of the day).",
+          "type": "object",
+          "properties": {
+            "spentUsd": {
+              "type": "number"
+            },
+            "capUsd": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "spentUsd",
+            "capUsd"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
