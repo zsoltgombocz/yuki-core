@@ -4,6 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-20
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). It brings yuki-web 0.7.3: the Mind graph keeps its dots on open, links end on the nodes, the layout settles and stops, the camera moves smoothly and nodes can be dragged.
+
+### Changed
+
+- The web platform release installed with this core is yuki-web 0.7.3.
+
 ### Fixed
 
 - A research run that put its note's file path where the answer goes ("research/tides.md") stored the path as the curiosity's answer; the path is now kept as the linked note, and the run is asked for the answer in its own words.
@@ -481,7 +491,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.3...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.4...HEAD
+[0.10.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.0...v0.10.1
