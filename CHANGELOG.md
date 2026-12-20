@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-20
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). It brings yuki-web 0.6.0 with the Promises page (close or drop open promises) and the heartbeat balance warning.
+- After the update, check the open promises (`sudo yukictl promise list`, or the Promises page): close or drop any that only you could move and that you no longer want. The defaults for `slowloop.promises` and `slowloop.heartbeat.imbalance_warn_share` need no config change.
+
 ### Added
 
 - Promise states: a promise can wait on someone else (`waiting_on_other`) and have a due time. New tool `promise_update` (mark it waiting or open again, set a due time, keep it, or drop it when the person says so); `promise_add` takes `waiting_on_other` and `due`. The states live in a new table (migration 15), beside the memory.
@@ -416,7 +423,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.5.1...v0.6.0
