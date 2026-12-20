@@ -947,6 +947,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
             primaryModel: (role) => primaryModelOf(config, role),
             hasTrace: (runId) => traces?.exists(runId) ?? false,
             timezone: tz,
+            ownerId: config.owner.person_id,
           },
           ...(traces ? { traces } : {}),
           ...(logStore ? { logs: logStore } : {}),

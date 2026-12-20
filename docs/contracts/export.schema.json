@@ -143,6 +143,13 @@
               "null"
             ]
           },
+          "personName": {
+            "description": "The person's display name, when known.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "outcome": {
             "type": "string",
             "description": "replied | no_reply | llm_error | step_limit | time_limit | crashed | running | …"
@@ -314,6 +321,13 @@
               },
               "person": {
                 "description": "Turn author or subject (PersonId).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "personName": {
+                "description": "The person's display name, when known.",
                 "type": [
                   "string",
                   "null"

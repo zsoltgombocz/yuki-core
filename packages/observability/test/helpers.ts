@@ -70,6 +70,7 @@ export async function startApi(
       primaryModel: (role) => (role === 'chat' ? 'fake/chat' : undefined),
       hasTrace: (id) => traces.exists(id),
       timezone: 'Europe/Budapest',
+      ownerId: OWNER,
     },
     traces,
     logs,
@@ -99,9 +100,9 @@ export async function startApi(
     personaDir: join(REPO, 'persona'),
     promises: () => [
       {
-        id: 'P1',
-        content: 'send the article',
-        person: { id: 'discord:1', name: 'Morgan' },
+        id: 'MEM5',
+        content: 'send the band article',
+        person: { id: OWNER, name: 'Morgan' },
         createdAt: '2026-12-08T10:00:00.000Z',
         status: 'waiting_on_other',
         dueAt: null,
@@ -169,6 +170,9 @@ function seed(db: ReturnType<typeof openDatabase>): void {
   x(
     "INSERT INTO persons (id, display_name, created_at) VALUES (?, 'Morgan', '2026-12-01T00:00:00Z')",
     OWNER,
+  );
+  x(
+    "INSERT INTO persons (id, display_name, created_at, settings_json) VALUES ('discord:360000000000000002', 'Taylor', '2026-12-02T00:00:00Z', '{\"outreach\":\"reduced\"}')",
   );
   x(
     "INSERT INTO sessions (id, channel, day, started_at) VALUES ('s1', 'discord:ch:300', '2026-12-12', '2026-12-12T10:00:00Z')",

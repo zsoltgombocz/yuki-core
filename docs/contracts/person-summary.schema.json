@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/person-summary.schema.json",
+  "x-contract-version": "2.13.0",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "PersonId (discord:…)."
+    },
+    "name": {
+      "type": "string"
+    },
+    "isOwner": {
+      "type": "boolean"
+    },
+    "outreach": {
+      "type": "string",
+      "enum": [
+        "enabled",
+        "reduced",
+        "disabled"
+      ],
+      "description": "Self-initiated messages in effect: the stored setting, else enabled for the owner and disabled for others."
+    },
+    "lastDmAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The last message in a DM with them."
+    },
+    "lastHeardAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The last message they wrote anywhere."
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "openThreads": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "openPromises": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "curiosities": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Open curiosity memories about them."
+        },
+        "facts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Open person facts."
+        }
+      },
+      "required": [
+        "openThreads",
+        "openPromises",
+        "curiosities",
+        "facts"
+      ],
+      "additionalProperties": false
+    },
+    "mindNodes": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
+      "description": "Nodes of her mind about them."
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "isOwner",
+    "outreach",
+    "lastDmAt",
+    "lastHeardAt",
+    "counts",
+    "mindNodes"
+  ],
+  "additionalProperties": false,
+  "title": "PersonSummary"
+}

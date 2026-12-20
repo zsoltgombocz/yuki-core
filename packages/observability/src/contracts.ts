@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { visibilitySchema } from '@yuki/events';
-import { LOG_LEVELS, ACTIVITY_LOG_CATEGORIES, MEMORY_KINDS, runTraceSchema } from '@yuki/memory';
+import {
+  LOG_LEVELS,
+  ACTIVITY_LOG_CATEGORIES,
+  MEMORY_KINDS,
+  OUTREACH_LEVELS,
+  runTraceSchema,
+} from '@yuki/memory';
 
 /**
  * Version of the observability data contracts. A breaking change
@@ -63,6 +69,11 @@ export const turnSummarySchema = z
       .string()
       .meta({ description: 'Readable lane: "discord #general", "discord DM with Morgan".' }),
     person: z.string().nullable().meta({ description: 'Turn author or subject (PersonId).' }),
+    personName: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: "The person's display name, when known." }),
     outcome: z.string().meta({
       description:
         'replied | no_reply | llm_error | step_limit | time_limit | crashed | running | …',
@@ -1018,6 +1029,59 @@ export const memoryRevertParamsSchema = z
   })
   .meta({ title: 'MemoryRevertParams' });
 
+// ── people ──
+
+/** One person Yuki knows (`GET /api/v1/people` items). */
+export const personSummarySchema = z
+  .strictObject({
+    id: z.string().meta({ description: 'PersonId (discord:…).' }),
+    name: z.string(),
+    isOwner: z.boolean(),
+    outreach: z.enum(OUTREACH_LEVELS).meta({
+      description:
+        'Self-initiated messages in effect: the stored setting, else enabled for the owner and disabled for others.',
+    }),
+    lastDmAt: iso.nullable().meta({ description: 'The last message in a DM with them.' }),
+    lastHeardAt: iso.nullable().meta({ description: 'The last message they wrote anywhere.' }),
+    counts: z.strictObject({
+      openThreads: z.number().int(),
+      openPromises: z.number().int(),
+      curiosities: z.number().int().meta({ description: 'Open curiosity memories about them.' }),
+      facts: z.number().int().meta({ description: 'Open person facts.' }),
+    }),
+    mindNodes: z.number().int().meta({ description: 'Nodes of her mind about them.' }),
+  })
+  .meta({ title: 'PersonSummary' });
+
+/** `GET /api/v1/people`: every known person, the most recent DM first. */
+export const personListSchema = z
+  .strictObject({ items: z.array(personSummarySchema) })
+  .meta({ title: 'PersonList' });
+
+/** `GET /api/v1/people/{id}`: one person with what Yuki keeps about them. */
+export const personDetailSchema = z
+  .strictObject({
+    person: personSummarySchema,
+    threads: z.array(memoryItemSchema).meta({ description: 'Open threads.' }),
+    promises: z
+      .array(openPromiseSchema.extend({ visibility: visibilitySchema }))
+      .meta({ description: 'Open promises made to them, oldest first.' }),
+    curiosities: z.array(memoryItemSchema).meta({ description: 'Open curiosity memories.' }),
+    facts: z.array(memoryItemSchema).meta({ description: 'Open person facts, newest 50.' }),
+    mindNodes: z.array(
+      z.strictObject({
+        id: z.string(),
+        type: z.string(),
+        title: z.string(),
+        status: z.string(),
+        score: z.number().nullable(),
+        visibility: visibilitySchema,
+      }),
+    ),
+    runs: z.array(turnSummarySchema).meta({ description: 'Their last 20 turns, newest first.' }),
+  })
+  .meta({ title: 'PersonDetail' });
+
 /** The live persona for the web platform's editor (`GET /api/v1/persona`). */
 /** `GET /api/v1/backup`: the state of the backups, as the daemon's database records it. */
 export const backupStatusSchema = z
@@ -1127,6 +1191,8 @@ export const CONTRACTS = {
   'memory-item': memoryItemSchema,
   'memory-detail': memoryDetailSchema,
   'memory-revert-params': memoryRevertParamsSchema,
+  'person-summary': personSummarySchema,
+  'person-detail': personDetailSchema,
 } as const;
 
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
@@ -1162,3 +1228,7 @@ export type VoicelabParams = z.infer<typeof voicelabParamsSchema>;
 export type MemoryItem = z.infer<typeof memoryItemSchema>;
 /** One memory with its revisions. */
 export type MemoryDetail = z.infer<typeof memoryDetailSchema>;
+/** One person as `GET /api/v1/people` lists them. */
+export type PersonSummary = z.infer<typeof personSummarySchema>;
+/** One person with what Yuki keeps about them. */
+export type PersonDetail = z.infer<typeof personDetailSchema>;

@@ -32,7 +32,8 @@ const concrete = (path: string): string =>
     .replace('/runs/{id}', '/runs/R1')
     .replace('/messages/{id}', '/messages/700001')
     .replace('/mind/nodes/{id}', '/mind/nodes/N1')
-    .replace('/memories/{id}', '/memories/MEM1');
+    .replace('/memories/{id}', '/memories/MEM1')
+    .replace('/people/{id}', `/people/${OWNER}`);
 
 describe('mind', () => {
   it('serves the graph now and as it was, the events, one node with its run cost, and the thoughts', async () => {
@@ -119,6 +120,61 @@ describe('memories', () => {
     ]);
     expect((await s.get('/api/v1/memories/MEM3')).status).toBe(404);
     expect((await s.get('/api/v1/memories/NOPE')).status).toBe(404);
+  });
+});
+
+describe('people', () => {
+  it('lists every person, the most recent DM first, with outreach and counts', async () => {
+    const s = await start();
+    const body = (await (await s.get('/api/v1/people')).json()) as {
+      items: Record<string, unknown>[];
+    };
+    expect(body.items).toEqual([
+      {
+        id: OWNER,
+        name: 'Morgan',
+        isOwner: true,
+        outreach: 'enabled',
+        lastDmAt: '2026-12-12T10:05:02.000Z',
+        lastHeardAt: '2026-12-12T10:04:59.000Z',
+        counts: { openThreads: 1, openPromises: 1, curiosities: 1, facts: 1 },
+        mindNodes: 1,
+      },
+      {
+        id: 'discord:360000000000000002',
+        name: 'Taylor',
+        isOwner: false,
+        outreach: 'reduced',
+        lastDmAt: null,
+        lastHeardAt: null,
+        counts: { openThreads: 0, openPromises: 0, curiosities: 0, facts: 0 },
+        mindNodes: 0,
+      },
+    ]);
+  });
+
+  it('shows one person with threads, promises, curiosities, facts, mind nodes and turns, each labelled', async () => {
+    const s = await start();
+    const d = (await (await s.get(`/api/v1/people/${encodeURIComponent(OWNER)}`)).json()) as {
+      threads: { id: string }[];
+      promises: { id: string; stale: boolean; visibility: unknown }[];
+      curiosities: { id: string }[];
+      facts: { id: string; visibility: unknown }[];
+      mindNodes: { id: string; visibility: unknown }[];
+      runs: { runId: string; personName: string }[];
+    };
+    expect(d.threads.map((m) => m.id)).toEqual(['MEM4']);
+    expect(d.promises).toMatchObject([
+      { id: 'MEM5', stale: true, visibility: { kind: 'private', audience: [OWNER] } },
+    ]);
+    expect(d.curiosities.map((m) => m.id)).toEqual(['MEM6']);
+    expect(d.facts.map((m) => m.id)).toEqual(['MEM1']);
+    expect(d.mindNodes).toMatchObject([
+      { id: 'N2', visibility: { kind: 'private', audience: [OWNER] } },
+    ]);
+    expect(d.runs.map((r) => r.runId)).toEqual(['R3', 'R2', 'R1']);
+    expect(d.runs[0]?.personName).toBe('Morgan');
+    expect((await s.get('/api/v1/people/discord:404')).status).toBe(404);
   });
 });
 
@@ -482,6 +538,7 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/reminders': 'reminder',
       '/api/v1/jobs': 'job',
       '/api/v1/memories': 'memory-item',
+      '/api/v1/people': 'person-summary',
     };
     const bodyContract: Record<string, keyof typeof CONTRACTS> = {
       '/api/v1/runs/{id}': 'run-detail',
@@ -494,6 +551,7 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/mind/graph': 'mind-graph',
       '/api/v1/mind/nodes/{id}': 'mind-node-detail',
       '/api/v1/memories/{id}': 'memory-detail',
+      '/api/v1/people/{id}': 'person-detail',
     };
     for (const r of ROUTES) {
       // The live tail is SSE and the export a gzip download (its own test).

@@ -44,6 +44,7 @@ import {
   memoriesQuerySchema,
 } from './contracts.js';
 import { queryMemories, readMemoryDetail } from './memory-queries.js';
+import { listPeople, readPersonDetail } from './people-queries.js';
 import {
   decodeCursor,
   encodeCursor,
@@ -704,6 +705,16 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       parseQuery(url, emptyQuerySchema);
       const d = readMemoryDetail(deps.query.db, params.id ?? '');
       if (!d) throw new HttpError(404, 'not_found', 'no such memory');
+      return d;
+    },
+    listPeople: (_req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      return { items: listPeople(deps.query, deps.promises?.()) };
+    },
+    getPerson: (_req, _res, url, params) => {
+      parseQuery(url, emptyQuerySchema);
+      const d = readPersonDetail(deps.query, params.id ?? '', deps.promises?.());
+      if (!d) throw new HttpError(404, 'not_found', 'no such person');
       return d;
     },
     getStatus: (_req, _res, url) => {

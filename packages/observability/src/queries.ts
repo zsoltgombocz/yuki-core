@@ -14,6 +14,8 @@ export type QueryContext = {
   /** Whether a run has a trace (cheap; reads no content). */
   hasTrace: (runId: string) => boolean;
   timezone: string;
+  /** The owner's PersonId (people: `isOwner`, effective outreach). */
+  ownerId?: string;
 };
 
 /** Filter of {@link queryTurns}. */
@@ -181,6 +183,14 @@ function summarize(ctx: QueryContext, r: RunRow): TurnSummary {
     lane: r.lane,
     laneName: named ? `${named.platform} ${named.name}` : '-',
     person: r.person_id,
+    personName:
+      r.person_id !== null
+        ? (db
+            .prepare<[string], { display_name: string }>(
+              'SELECT display_name FROM persons WHERE id = ?',
+            )
+            .get(r.person_id)?.display_name ?? null)
+        : null,
     outcome: r.outcome ?? 'running',
     models,
     fallback: own.some((c) => {

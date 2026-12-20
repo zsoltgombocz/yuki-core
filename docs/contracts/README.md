@@ -42,6 +42,8 @@ Contract version: **2.13.0** (also in every schema as `x-contract-version`, in `
 | `memory-item.schema.json`                 | `GET /memories` items: one memory with its person, label and revision count.             |
 | `memory-detail.schema.json`               | `GET /memories/{id}`: one memory and its revisions, newest first.                        |
 | `memory-revert-params.schema.json`        | `memory_revert` params: the memory id and the revision to restore.                       |
+| `person-summary.schema.json`              | `GET /people` items: a person with outreach, last DM, last message and counts.           |
+| `person-detail.schema.json`               | `GET /people/{id}`: threads, promises, curiosities, facts, mind nodes and recent turns.  |
 
 ## Connecting
 

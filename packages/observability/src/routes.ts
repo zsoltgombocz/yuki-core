@@ -36,10 +36,14 @@ import {
   memoriesQuerySchema,
   memoryDetailSchema,
   memoryPageSchema,
+  personListSchema,
+  personDetailSchema,
 } from './contracts.js';
 
 /** A run id path parameter. */
 export const runIdParam = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+/** A PersonId path parameter (`discord:…`). */
+export const personIdParam = z.string().regex(/^[A-Za-z0-9_:.-]{1,100}$/);
 /** A Discord message id (snowflake) or an internal message id. */
 export const messageIdParam = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
@@ -237,6 +241,25 @@ export const ROUTES = [
     params: { id: runIdParam },
     query: emptyQuerySchema,
     response: memoryDetailSchema,
+    notFound: true,
+  },
+  {
+    id: 'listPeople',
+    path: '/api/v1/people',
+    summary: 'Every person Yuki knows, the most recent DM first',
+    description:
+      'With effective outreach, last DM and last message, and counts of open threads, promises, curiosities, facts and mind nodes about them.',
+    query: emptyQuerySchema,
+    response: personListSchema,
+  },
+  {
+    id: 'getPerson',
+    path: '/api/v1/people/{id}',
+    summary: 'One person: open threads, promises, curiosities, facts, mind nodes and recent turns',
+    description: 'Every item with its visibility label (owner only). `id` is a PersonId.',
+    params: { id: personIdParam },
+    query: emptyQuerySchema,
+    response: personDetailSchema,
     notFound: true,
   },
   {
