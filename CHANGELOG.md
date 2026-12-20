@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- **API (contract 2.13.0, additive):** `GET /api/v1/memories` (full-text search with `q`, else newest first; filters `kind`, `person`, `status`; deleted entries never listed) and `GET /api/v1/memories/{id}` (the entry and its revisions, newest first); schemas `memory-item`, `memory-detail`.
+- **Memory revert from the web:** the admin action `memory_revert` (`{ id, rev }`, schema `memory-revert-params`) runs `yukictl memory revert` as yuki. The revert is itself a new revision (reason "reverted to rev N by the owner") and a `memory_reverted` activity log line (ids only). New admin result codes `unknown_memory` and `memory_failed` (a refusal of the memory store carries its code in the message).
+- `yukictl memory search <text> [--kind] [--person] [--json]`, `yukictl memory show <id> [--json]` (with revisions) and `yukictl memory revert <id> <rev> [--json]`.
+
 ## [0.10.5] - 2026-12-20
 
 ### Upgrade notes

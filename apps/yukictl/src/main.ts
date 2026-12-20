@@ -46,6 +46,7 @@ import { epochOutcomeSchema, personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
 import { mindCommand } from './mind.js';
 import { heartbeatsCommand, promiseCommand, promiseOutcomeSchema } from './promises.js';
+import { memoryCommand, memoryOutcomeSchema } from './memory.js';
 import { createInterface } from 'node:readline/promises';
 
 const USAGE = `Config: --config <file>, else $YUKI_CONFIG, else /etc/yuki/config.yaml, else config/local.yaml.
@@ -81,6 +82,11 @@ usage:
   yukictl promise list | done <id> | drop <id> [--json] [--config <file>]
       Open promises (who, whether they wait on someone, due time, stale); done closes one
       as kept, drop archives one that is no longer wanted. Both write an activity log line.
+  yukictl memory search <text> [--kind <kind>] [--person <id|name>] [--json] [--config <file>]
+  yukictl memory show <id> [--json] [--config <file>]
+  yukictl memory revert <id> <rev> [--json] [--config <file>]
+      Every memory (all compartments, with their labels): full-text search, one entry with its
+      revisions, and restoring a revision (the revert is a new revision and an activity log line).
   yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] [--config <file>]
       Her mind: open curiosities with their itch, the thought stream, one node's history and cost.
   yukictl heartbeats [--json] [--config <file>]
@@ -152,6 +158,8 @@ function main(): number | Promise<number> {
       traces: { type: 'boolean' },
       out: { type: 'string' },
       epoch: { type: 'string' },
+      kind: { type: 'string' },
+      person: { type: 'string' },
     },
   });
   const cmd = positionals[0];
@@ -170,6 +178,7 @@ function main(): number | Promise<number> {
       cmd !== 'web' &&
       cmd !== 'admin' &&
       cmd !== 'promise' &&
+      cmd !== 'memory' &&
       cmd !== 'heartbeats' &&
       cmd !== 'mind' &&
       cmd !== 'doctor')
@@ -444,6 +453,33 @@ function main(): number | Promise<number> {
             return undefined;
           }
         },
+        // Memory reverts from the web: the memory command as yuki (on a server), else as this user.
+        memoryRevert: (id, rev) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'memory',
+            'revert',
+            id,
+            String(rev),
+            '--json',
+            '--config',
+            file,
+          ];
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = memoryOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
         // Backups from the web: as yuki with the env file (root only, on an installed server).
         ...(isRoot && existsSync(INSTALLER)
           ? {
@@ -570,6 +606,22 @@ function main(): number | Promise<number> {
       positionals[1],
       positionals[2],
       { json: values.json === true },
+      {
+        clock: createSystemClock(),
+        out: (l) => {
+          console.log(l);
+        },
+      },
+    );
+  if (cmd === 'memory')
+    return memoryCommand(
+      config,
+      positionals.slice(1),
+      {
+        json: values.json === true,
+        ...(values.kind !== undefined ? { kind: values.kind } : {}),
+        ...(values.person !== undefined ? { person: values.person } : {}),
+      },
       {
         clock: createSystemClock(),
         out: (l) => {

@@ -31,7 +31,8 @@ const concrete = (path: string): string =>
   path
     .replace('/runs/{id}', '/runs/R1')
     .replace('/messages/{id}', '/messages/700001')
-    .replace('/mind/nodes/{id}', '/mind/nodes/N1');
+    .replace('/mind/nodes/{id}', '/mind/nodes/N1')
+    .replace('/memories/{id}', '/memories/MEM1');
 
 describe('mind', () => {
   it('serves the graph now and as it was, the events, one node with its run cost, and the thoughts', async () => {
@@ -71,6 +72,53 @@ describe('mind', () => {
       items: { text: string }[];
     };
     expect(th.items.map((t) => t.text)).toEqual(['Purring might be healing.']);
+  });
+});
+
+describe('memories', () => {
+  type Page = {
+    items: { id: string; personName: string | null; revisions: number; visibility: unknown }[];
+    nextCursor: string | null;
+  };
+  it('lists every live memory newest first with labels, searches the text, filters, and pages', async () => {
+    const s = await start();
+    const ids = async (q: string) =>
+      ((await (await s.get(`/api/v1/memories${q}`)).json()) as Page).items.map((m) => m.id);
+    expect(await ids('')).toEqual(['MEM2', 'MEM6', 'MEM5', 'MEM4', 'MEM1']);
+    const all = (await (await s.get('/api/v1/memories')).json()) as Page;
+    expect(all.items.find((m) => m.id === 'MEM1')).toMatchObject({
+      personName: 'Morgan',
+      revisions: 1,
+      visibility: { kind: 'private', audience: [OWNER] },
+    });
+    // Deleted entries never come back, not even by search.
+    expect(await ids('?q=drums')).toEqual([]);
+    expect(await ids('?q=bass%20band')).toEqual(['MEM1', 'MEM5']);
+    expect(await ids('?kind=lore')).toEqual(['MEM2']);
+    expect(await ids('?person=Morgan&kind=person_fact')).toEqual(['MEM1']);
+    expect(await ids('?status=done')).toEqual([]);
+    expect(await ids('?q=%2A%2A')).toEqual([]);
+    const p1 = (await (await s.get('/api/v1/memories?limit=3')).json()) as Page;
+    expect(p1.items).toHaveLength(3);
+    const p2 = (await (
+      await s.get(`/api/v1/memories?limit=3&cursor=${String(p1.nextCursor)}`)
+    ).json()) as Page;
+    expect(p2.items.map((m) => m.id)).toEqual(['MEM4', 'MEM1']);
+    expect(p2.nextCursor).toBeNull();
+  });
+
+  it('shows one memory with its revisions newest first; 404 when deleted or unknown', async () => {
+    const s = await start();
+    const d = (await (await s.get('/api/v1/memories/MEM1')).json()) as {
+      memory: { content: string };
+      revisions: { rev: number; content: string; changedByRunId: string; reason: string }[];
+    };
+    expect(d.memory.content).toBe('Morgan plays bass in a band.');
+    expect(d.revisions).toMatchObject([
+      { rev: 1, content: 'Morgan plays guitar.', changedByRunId: 'R2', reason: 'corrected' },
+    ]);
+    expect((await s.get('/api/v1/memories/MEM3')).status).toBe(404);
+    expect((await s.get('/api/v1/memories/NOPE')).status).toBe(404);
   });
 });
 
@@ -433,6 +481,7 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/activity-log': 'activity-log-entry',
       '/api/v1/reminders': 'reminder',
       '/api/v1/jobs': 'job',
+      '/api/v1/memories': 'memory-item',
     };
     const bodyContract: Record<string, keyof typeof CONTRACTS> = {
       '/api/v1/runs/{id}': 'run-detail',
@@ -444,6 +493,7 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/backup': 'backup-status',
       '/api/v1/mind/graph': 'mind-graph',
       '/api/v1/mind/nodes/{id}': 'mind-node-detail',
+      '/api/v1/memories/{id}': 'memory-detail',
     };
     for (const r of ROUTES) {
       // The live tail is SSE and the export a gzip download (its own test).

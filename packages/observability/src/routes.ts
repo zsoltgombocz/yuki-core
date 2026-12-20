@@ -33,6 +33,9 @@ import {
   turnPageSchema,
   turnsQuerySchema,
   logEventSchema,
+  memoriesQuerySchema,
+  memoryDetailSchema,
+  memoryPageSchema,
 } from './contracts.js';
 
 /** A run id path parameter. */
@@ -216,6 +219,25 @@ export const ROUTES = [
     summary: 'Her stream of thoughts, newest first',
     query: thoughtsQuerySchema,
     response: thoughtPageSchema,
+  },
+  {
+    id: 'listMemories',
+    path: '/api/v1/memories',
+    summary: 'Memories: full-text search, or newest first',
+    description:
+      'Every compartment, each entry with its visibility label (owner only). Deleted entries are never listed. Reverting one goes through an admin request (`memory_revert`).',
+    query: memoriesQuerySchema,
+    response: memoryPageSchema,
+  },
+  {
+    id: 'getMemory',
+    path: '/api/v1/memories/{id}',
+    summary: 'One memory with its revisions, newest first',
+    description: 'Each revision is the state before one change. 404 when unknown or deleted.',
+    params: { id: runIdParam },
+    query: emptyQuerySchema,
+    response: memoryDetailSchema,
+    notFound: true,
   },
   {
     id: 'getStatus',

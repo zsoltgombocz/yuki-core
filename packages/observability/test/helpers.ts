@@ -362,6 +362,94 @@ function seed(db: ReturnType<typeof openDatabase>): void {
     pub,
   );
   ev('2026-12-12T09:10:00.000Z', 'N1', 'thought', { thought: 'TH1', nodes: ['N1'] }, pub, null);
+  // Memories (the day before, outside the export's day): a private fact about the owner with one
+  // revision, a public lore entry, a deleted fact, an open thread, promise and curiosity.
+  const mem = (
+    seq: number,
+    id: string,
+    kind: string,
+    person: string | null,
+    content: string,
+    status: string,
+    vis: string,
+    at: string,
+  ) =>
+    x(
+      'INSERT INTO memories (seq, id, kind, person_id, title, content, visibility_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)',
+      seq,
+      id,
+      kind,
+      person,
+      content,
+      vis,
+      status,
+      at,
+      at,
+    );
+  mem(
+    1,
+    'MEM1',
+    'person_fact',
+    OWNER,
+    'Morgan plays bass in a band.',
+    'open',
+    priv,
+    '2026-12-11T09:40:00.000Z',
+  );
+  mem(
+    2,
+    'MEM2',
+    'lore',
+    null,
+    'The album drops on friday.',
+    'open',
+    pub,
+    '2026-12-11T09:50:00.000Z',
+  );
+  mem(
+    3,
+    'MEM3',
+    'person_fact',
+    OWNER,
+    'Morgan once played drums.',
+    'deleted',
+    priv,
+    '2026-12-11T09:55:00.000Z',
+  );
+  mem(
+    4,
+    'MEM4',
+    'thread',
+    OWNER,
+    'Morgan is moving flats next week.',
+    'open',
+    priv,
+    '2026-12-11T09:45:00.000Z',
+  );
+  mem(
+    5,
+    'MEM5',
+    'promise',
+    OWNER,
+    'send the band article',
+    'open',
+    priv,
+    '2026-12-11T09:46:00.000Z',
+  );
+  mem(
+    6,
+    'MEM6',
+    'curiosity',
+    OWNER,
+    'What does Morgan rehearse?',
+    'open',
+    priv,
+    '2026-12-11T09:47:00.000Z',
+  );
+  x(
+    "INSERT INTO memory_revisions (id, memory_id, rev, content, title, status, visibility_json, changed_by_run_id, reason, ts) VALUES ('MR1', 'MEM1', 1, 'Morgan plays guitar.', NULL, 'open', ?, 'R2', 'corrected', '2026-12-11T09:40:00.000Z')",
+    pub,
+  );
 }
 
 /** ajv over the published files in docs/contracts. */

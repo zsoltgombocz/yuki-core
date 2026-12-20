@@ -39,6 +39,7 @@ function world(
     personaEpoch?: AdminSystem['personaEpoch'];
     backup?: AdminSystem['backup'];
     promise?: AdminSystem['promise'];
+    memoryRevert?: AdminSystem['memoryRevert'];
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'yukictl-admin-'));
@@ -64,6 +65,7 @@ function world(
     ...(opts.personaEpoch ? { personaEpoch: opts.personaEpoch } : {}),
     ...(opts.backup ? { backup: opts.backup } : {}),
     ...(opts.promise ? { promise: opts.promise } : {}),
+    ...(opts.memoryRevert ? { memoryRevert: opts.memoryRevert } : {}),
   };
   const out: string[] = [];
   const db = openDatabase(join(paths.dataDir, 'requests.db'));
@@ -764,5 +766,58 @@ describe('promises from the web', () => {
     const n = none.insert('promise_close', { id: 'P1' });
     await none.run();
     expect(none.result(n)).toMatchObject({ status: 'refused', code: 'not_supported' });
+  });
+});
+
+describe('memory reverts from the web', () => {
+  it('reverts as yuki without restarting the daemon; unknown ones and store refusals are refused with their code', async () => {
+    const calls: [string, number][] = [];
+    const w = world({
+      memoryRevert: (id, rev) => {
+        calls.push([id, rev]);
+        if (id === 'M1') return { ok: true, id, rev, revisions: 3 };
+        if (id === 'L1')
+          return {
+            ok: false,
+            code: 'failed',
+            message: 'the new content leaves out 1 distinct statement(s)',
+            cause: 'rewrite_loses_lessons',
+          };
+        return { ok: false, code: 'unknown_memory', message: `no memory ${id}` };
+      },
+    });
+    const ok = w.insert('memory_revert', { id: 'M1', rev: 2 });
+    const unknown = w.insert('memory_revert', { id: 'M9', rev: 1 });
+    const lesson = w.insert('memory_revert', { id: 'L1', rev: 1 });
+    const bad = w.insert('memory_revert', { id: 'M1', rev: 0 });
+    const bad2 = w.insert('memory_revert', { id: '../x', rev: 1 });
+    await w.run();
+    expect(w.result(ok)).toMatchObject({
+      status: 'applied',
+      code: 'ok',
+      message: 'memory M1 reverted to rev 2',
+    });
+    expect(w.result(unknown)).toMatchObject({ status: 'refused', code: 'unknown_memory' });
+    expect(w.result(lesson)).toMatchObject({
+      status: 'refused',
+      code: 'memory_failed',
+      message: expect.stringContaining('rewrite_loses_lessons') as unknown,
+    });
+    expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.result(bad2)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.restarts()).toBe(0);
+    expect([...calls].sort()).toEqual([
+      ['L1', 1],
+      ['M1', 2],
+      ['M9', 1],
+    ]);
+    const none = world();
+    const n = none.insert('memory_revert', { id: 'M1', rev: 1 });
+    const crashed = world({ memoryRevert: () => undefined });
+    const c = crashed.insert('memory_revert', { id: 'M1', rev: 1 });
+    await none.run();
+    await crashed.run();
+    expect(none.result(n)).toMatchObject({ status: 'refused', code: 'not_supported' });
+    expect(crashed.result(c)).toMatchObject({ status: 'failed', code: 'memory_failed' });
   });
 });

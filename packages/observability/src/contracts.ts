@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import { visibilitySchema } from '@yuki/events';
-import { LOG_LEVELS, ACTIVITY_LOG_CATEGORIES, runTraceSchema } from '@yuki/memory';
+import { LOG_LEVELS, ACTIVITY_LOG_CATEGORIES, MEMORY_KINDS, runTraceSchema } from '@yuki/memory';
 
 /**
  * Version of the observability data contracts. A breaking change
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.12.0';
+export const CONTRACT_VERSION = '2.13.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -545,6 +545,7 @@ export const adminActionSchema = z.enum([
   'backup_run',
   'promise_close',
   'promise_drop',
+  'memory_revert',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -583,6 +584,8 @@ export const adminResultCodeSchema = z.enum([
   'backup_failed',
   'unknown_promise',
   'promise_failed',
+  'unknown_memory',
+  'memory_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -949,6 +952,72 @@ export const promiseActionParamsSchema = z
   .strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) })
   .meta({ title: 'PromiseActionParams' });
 
+// ── memories ──
+
+const memoryStatus = z.enum(['open', 'done', 'archived']);
+
+/** One memory entry as the owner's lists show it (never a deleted one). */
+export const memoryItemSchema = z
+  .strictObject({
+    id: z.string(),
+    kind: z.string().meta({ description: `One of ${MEMORY_KINDS.join(', ')}.` }),
+    personId: z.string().nullable().meta({ description: 'Who it is about (PersonId).' }),
+    personName: z.string().nullable().meta({ description: 'Their display name, when known.' }),
+    title: z.string().nullable(),
+    section: z
+      .string()
+      .nullable()
+      .meta({ description: 'journal: recent_days | lessons | how_i_changed.' }),
+    content: z.string(),
+    status: memoryStatus,
+    visibility: visibilitySchema,
+    createdAt: iso,
+    updatedAt: iso,
+    revisions: z.number().int().meta({ description: 'How many earlier states are kept.' }),
+  })
+  .meta({ title: 'MemoryItem' });
+
+/** One earlier state of a memory: what it was before one change. */
+export const memoryRevisionSchema = z
+  .strictObject({
+    rev: z.number().int().positive(),
+    content: z.string(),
+    title: z.string().nullable(),
+    status: z.string(),
+    visibility: visibilitySchema,
+    changedByRunId: z.string().nullable().meta({ description: 'The run that made the change.' }),
+    reason: z.string().nullable(),
+    ts: iso.meta({ description: 'When the change was made.' }),
+  })
+  .meta({ title: 'MemoryRevision' });
+
+/** `GET /api/v1/memories/{id}`: one memory with its revisions, newest first. */
+export const memoryDetailSchema = z
+  .strictObject({ memory: memoryItemSchema, revisions: z.array(memoryRevisionSchema) })
+  .meta({ title: 'MemoryDetail' });
+
+export const memoryPageSchema = pageSchema(memoryItemSchema, 'MemoryPage');
+
+/** Query of `GET /memories`. */
+export const memoriesQuerySchema = z.strictObject({
+  q: common.q.meta({
+    description: 'Full-text search (best match first); without it, newest first.',
+  }),
+  kind: z.enum(MEMORY_KINDS).optional(),
+  ...person,
+  status: memoryStatus.optional(),
+  cursor: common.cursor,
+  limit: common.limit,
+});
+
+/** `memory_revert` params: the memory and the revision to restore. */
+export const memoryRevertParamsSchema = z
+  .strictObject({
+    id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    rev: z.number().int().min(1).max(1_000_000),
+  })
+  .meta({ title: 'MemoryRevertParams' });
+
 /** The live persona for the web platform's editor (`GET /api/v1/persona`). */
 /** `GET /api/v1/backup`: the state of the backups, as the daemon's database records it. */
 export const backupStatusSchema = z
@@ -1055,6 +1124,9 @@ export const CONTRACTS = {
   'persona-epoch-new-params': personaEpochNewParamsSchema,
   'persona-epoch-revert-params': personaEpochRevertParamsSchema,
   'promise-action-params': promiseActionParamsSchema,
+  'memory-item': memoryItemSchema,
+  'memory-detail': memoryDetailSchema,
+  'memory-revert-params': memoryRevertParamsSchema,
 } as const;
 
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
@@ -1086,3 +1158,7 @@ export type OpenPromiseItem = z.infer<typeof openPromiseSchema>;
 export type UpdateParams = z.infer<typeof updateParamsSchema>;
 export type Releases = z.infer<typeof releasesSchema>;
 export type VoicelabParams = z.infer<typeof voicelabParamsSchema>;
+/** One memory as the owner's API lists it. */
+export type MemoryItem = z.infer<typeof memoryItemSchema>;
+/** One memory with its revisions. */
+export type MemoryDetail = z.infer<typeof memoryDetailSchema>;

@@ -33,6 +33,7 @@ import {
   personaEpochNewParamsSchema,
   personaEpochRevertParamsSchema,
   promiseActionParamsSchema,
+  memoryRevertParamsSchema,
   personaHistorySchema,
   personaRollbackParamsSchema,
   updateParamsSchema,
@@ -45,6 +46,7 @@ import {
 import { loadPersona } from '@yuki/persona';
 import type { EpochOutcome } from './persona-epoch.js';
 import type { PromiseOutcome } from './promises.js';
+import type { MemoryOutcome } from './memory.js';
 import { checkPersonaFiles } from './persona-sync.js';
 import { isNewer, readReleases, RELEASES_MAX_AGE_MS, writeReleases } from './releases.js';
 
@@ -95,6 +97,11 @@ export type AdminSystem = {
    * drop <id> --json` as yuki and returns its outcome; absent where it cannot run.
    */
   promise?: (action: 'done' | 'drop', id: string) => PromiseOutcome | undefined;
+  /**
+   * Reverting a memory from the web: runs `yukictl memory revert <id> <rev>
+   * --json` as yuki and returns its outcome; absent where it cannot run.
+   */
+  memoryRevert?: (id: string, rev: number) => MemoryOutcome | undefined;
 };
 
 /** A voicelab job's request as root writes it for yuki (see `yukictl voicelab job`). */
@@ -591,11 +598,12 @@ export async function processAdminRequests(deps: {
           }
         }
       }
-      // A persona epoch, a backup or a promise changes no installed file: no restart.
+      // A persona epoch, a backup, a promise or a memory changes no installed file: no restart.
       if (
         outcome.status === 'applied' &&
         !action.startsWith('persona_epoch_') &&
         !action.startsWith('promise_') &&
+        !action.startsWith('memory_') &&
         action !== 'backup_run'
       )
         installed = true;
@@ -853,7 +861,8 @@ function handle(
     action !== 'persona_epoch_revert' &&
     action !== 'backup_run' &&
     action !== 'promise_close' &&
-    action !== 'promise_drop'
+    action !== 'promise_drop' &&
+    action !== 'memory_revert'
   )
     return refused('unknown_action', 'unknown action');
   const created = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
@@ -908,6 +917,28 @@ function handle(
       status: 'applied',
       code: 'ok',
       message: `promise ${o.id} ${o.action === 'done' ? 'closed' : 'dropped'}`,
+    };
+  }
+  if (action === 'memory_revert') {
+    const p = memoryRevertParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match memory_revert');
+    const run = ctx.sys.memoryRevert;
+    if (!run) return refused('not_supported', 'memories cannot be reverted from the web here');
+    const o = run(p.data.id, p.data.rev);
+    if (!o)
+      return { status: 'failed', code: 'memory_failed', message: 'the memory command failed' };
+    // The memory store refusing the revert (its code first in the message) is a refusal too.
+    if (!o.ok)
+      return o.code === 'failed'
+        ? refused(
+            'memory_failed',
+            `${o.cause !== undefined ? `${o.cause}: ` : ''}${o.message}`.slice(0, 300),
+          )
+        : refused('unknown_memory', o.message.slice(0, 300));
+    return {
+      status: 'applied',
+      code: 'ok',
+      message: `memory ${o.id} reverted to rev ${String(o.rev)}`,
     };
   }
   if (action === 'backup_run') {

@@ -40,6 +40,7 @@ const CATEGORY: Record<string, ActivityLogCategory> = {
   admin_request: 'result',
   persona_epoch: 'memory',
   promise_closed: 'memory',
+  memory_reverted: 'memory',
   mind_research: 'memory',
   mind_tick_cap: 'heartbeat',
   // Everything else (fallback, budget_*, reply_held, output_held, delivery_failed,
@@ -122,6 +123,8 @@ const SAFE_KEYS = [
   'percent',
   'total',
   'node',
+  'memory',
+  'rev',
 ];
 // A key listed twice would print twice: keep SAFE_KEYS unique (checked by a test).
 

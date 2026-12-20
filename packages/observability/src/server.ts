@@ -41,7 +41,9 @@ import {
   mindEventsQuerySchema,
   mindStreamQuerySchema,
   thoughtsQuerySchema,
+  memoriesQuerySchema,
 } from './contracts.js';
+import { queryMemories, readMemoryDetail } from './memory-queries.js';
 import {
   decodeCursor,
   encodeCursor,
@@ -677,6 +679,32 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       if (deps.promises === undefined)
         throw new HttpError(503, 'unavailable', 'promises are not available here');
       return { items: deps.promises() };
+    },
+    listMemories: (_req, _res, url) => {
+      const q = parseQuery(url, memoriesQuerySchema);
+      const limit = limitOf(q.limit);
+      const offset = cursorOr(q.cursor, offsetCursorSchema)?.o ?? 0;
+      const rows = queryMemories(
+        deps.query.db,
+        {
+          ...(q.q !== undefined ? { q: q.q } : {}),
+          ...(q.kind !== undefined ? { kind: q.kind } : {}),
+          ...(q.status !== undefined ? { status: q.status } : {}),
+          ...(q.person !== undefined ? { persons: resolvePersons(deps.query.db, q.person) } : {}),
+        },
+        offset,
+        limit + 1,
+      );
+      const page = rows.slice(0, limit);
+      return fitPage(page, rows.length > limit, (r) =>
+        encodeCursor({ o: offset + page.indexOf(r) + 1 }),
+      );
+    },
+    getMemory: (_req, _res, url, params) => {
+      parseQuery(url, emptyQuerySchema);
+      const d = readMemoryDetail(deps.query.db, params.id ?? '');
+      if (!d) throw new HttpError(404, 'not_found', 'no such memory');
+      return d;
     },
     getStatus: (_req, _res, url) => {
       parseQuery(url, emptyQuerySchema);

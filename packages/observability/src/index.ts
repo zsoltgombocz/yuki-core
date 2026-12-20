@@ -16,3 +16,4 @@ export * from './openapi.js';
 export * from './export.js';
 export * from './persona-files.js';
 export * from './mind-queries.js';
+export * from './memory-queries.js';
