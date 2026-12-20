@@ -3,7 +3,7 @@ import { localDayKey } from '@yuki/kernel';
 import type { Db } from '@yuki/memory';
 import { visibilitySchema } from '@yuki/events';
 import { z } from 'zod';
-import type { CostRow, Job, Reminder, RunDetail, TurnSummary } from './contracts.js';
+import type { CostRow, Job, Reminder, RunDetail, TurnStats, TurnSummary } from './contracts.js';
 
 /** What the read queries need besides the database. */
 export type QueryContext = {
@@ -82,12 +82,8 @@ export function resolvePersons(db: Db, input: string): string[] {
   return rows.length > 0 ? rows.map((r) => r.id) : [input];
 }
 
-/** Turns (agent runs), newest first; `limit + 1` rows tell whether there is a next page. */
-export function queryTurns(
-  ctx: QueryContext,
-  f: TurnFilter,
-  limit: number,
-): { summary: TurnSummary; key: { t: string; r: number } }[] {
+/** The WHERE clause of a turn filter (over `runs`, unaliased). */
+function turnWhere(f: TurnFilter): { sql: string; args: (string | number)[] } {
   const parts: string[] = [];
   const args: (string | number)[] = [];
   const add = (sql: string, ...a: (string | number)[]): void => {
@@ -113,13 +109,47 @@ export function queryTurns(
         WHERE u.role = 'user' AND u.session_id = y.session_id AND ue.value = ye.value AND u.text LIKE ? ESCAPE '\\'))))`);
     args.push(like, like, like);
   }
+  return { sql: parts.length > 0 ? `WHERE ${parts.join(' AND ')}` : '', args };
+}
+
+/** Turns (agent runs), newest first; `limit + 1` rows tell whether there is a next page. */
+export function queryTurns(
+  ctx: QueryContext,
+  f: TurnFilter,
+  limit: number,
+): { summary: TurnSummary; key: { t: string; r: number } }[] {
+  const w = turnWhere(f);
   const rows = ctx.db
     .prepare<(string | number)[], RunRow>(
       `SELECT rowid, id, kind, lane, person_id, started_at, ended_at, outcome, error, taint_json FROM runs
-       ${parts.length > 0 ? `WHERE ${parts.join(' AND ')}` : ''} ORDER BY started_at DESC, rowid DESC LIMIT ?`,
+       ${w.sql} ORDER BY started_at DESC, rowid DESC LIMIT ?`,
     )
-    .all(...args, limit);
+    .all(...w.args, limit);
   return rows.map((r) => ({ summary: summarize(ctx, r), key: { t: r.started_at, r: r.rowid } }));
+}
+
+/** How many turns match a filter, by kind and by outcome, and what their model calls cost. */
+export function turnStats(ctx: QueryContext, f: Omit<TurnFilter, 'before'>): TurnStats {
+  const w = turnWhere(f);
+  const byKind: Record<string, number> = {};
+  const byOutcome: Record<string, number> = {};
+  let total = 0;
+  for (const r of ctx.db
+    .prepare<(string | number)[], { kind: string; outcome: string; n: number }>(
+      `SELECT kind, coalesce(outcome, 'running') AS outcome, count(*) AS n FROM runs ${w.sql} GROUP BY 1, 2`,
+    )
+    .all(...w.args)) {
+    total += r.n;
+    byKind[r.kind] = (byKind[r.kind] ?? 0) + r.n;
+    byOutcome[r.outcome] = (byOutcome[r.outcome] ?? 0) + r.n;
+  }
+  const cost =
+    ctx.db
+      .prepare<(string | number)[], { c: number | null }>(
+        `SELECT sum(cost_usd) AS c FROM llm_calls WHERE run_id IN (SELECT id FROM runs ${w.sql})`,
+      )
+      .get(...w.args)?.c ?? 0;
+  return { total, byKind, byOutcome, costUsd: Math.round(cost * 1e6) / 1e6 };
 }
 
 /** One run row as a {@link TurnSummary}. */

@@ -37,6 +37,11 @@ export type ActivityLogFilter = {
   lane?: string;
   category?: ActivityLogCategory;
   runId?: string;
+  /**
+   * Lines about these people (PersonIds): of a run about them, in a DM lane
+   * they wrote in, or naming them (`person <id>`).
+   */
+  persons?: readonly string[];
   q?: string;
   beforeId?: number;
 };
@@ -46,6 +51,8 @@ export interface ActivityLogRepository {
   append(e: Omit<ActivityLogEntry, 'id' | 'time'>): ActivityLogEntry;
   /** Newest first. */
   query(filter: ActivityLogFilter, limit: number): ActivityLogEntry[];
+  /** How many lines match, per category (every category, 0 when none). */
+  counts(filter: Omit<ActivityLogFilter, 'beforeId'>): Record<ActivityLogCategory, number>;
   prune(days: number): number;
   /** Entries with an id above `afterId`, oldest first (for delivery). */
   after(afterId: number, limit: number): ActivityLogEntry[];
@@ -78,6 +85,45 @@ function toEntry(r: Row): ActivityLogEntry {
     text: r.text,
     link: r.link,
   };
+}
+
+const escape = (q: string): string => q.replace(/[\\%_]/g, (c) => `\\${c}`);
+const like = (q: string): string => `%${escape(q)}%`;
+
+/** The WHERE clause of a filter. */
+function where(f: ActivityLogFilter): { sql: string; args: (string | number)[] } {
+  const parts: string[] = [];
+  const args: (string | number)[] = [];
+  const add = (sql: string, ...a: (string | number)[]): void => {
+    parts.push(sql);
+    args.push(...a);
+  };
+  if (f.since !== undefined) add('ts_ms >= ?', Date.parse(f.since));
+  if (f.until !== undefined) add('ts_ms < ?', Date.parse(f.until));
+  if (f.lane !== undefined) add('lane = ?', f.lane);
+  if (f.category !== undefined) add('category = ?', f.category);
+  if (f.runId !== undefined) add('run_id = ?', f.runId);
+  if (f.beforeId !== undefined) add('id < ?', f.beforeId);
+  if (f.q !== undefined && f.q !== '') add("text LIKE ? ESCAPE '\\'", like(f.q));
+  if (f.persons !== undefined) {
+    if (f.persons.length === 0) parts.push('0');
+    else {
+      const ph = f.persons.map(() => '?').join(',');
+      // `person <id>` as a whole field of the line: followed by the separator or at the end.
+      const named = f.persons
+        .map(() => "text LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\'")
+        .join(' OR ');
+      parts.push(`(run_id IN (SELECT id FROM runs WHERE person_id IN (${ph}))
+        OR lane IN (SELECT channel FROM messages WHERE person_id IN (${ph}) AND channel LIKE '%:dm:%')
+        OR ${named})`);
+      args.push(
+        ...f.persons,
+        ...f.persons,
+        ...f.persons.flatMap((p) => [`%person ${escape(p)} · %`, `%person ${escape(p)}`]),
+      );
+    }
+  }
+  return { sql: parts.length > 0 ? `WHERE ${parts.join(' AND ')}` : '', args };
 }
 
 /** The activity log repository over `activity_log_entries` (migration 0005) and `activity_log_delivery` (0007). */
@@ -129,25 +175,26 @@ export function createNaploRepository(db: Db, deps: { clock: Clock }): ActivityL
       ).run(target, lastId);
     },
     query(f, limit) {
-      const parts: string[] = [];
-      const args: (string | number)[] = [];
-      const add = (sql: string, ...a: (string | number)[]): void => {
-        parts.push(sql);
-        args.push(...a);
-      };
-      if (f.since !== undefined) add('ts_ms >= ?', Date.parse(f.since));
-      if (f.until !== undefined) add('ts_ms < ?', Date.parse(f.until));
-      if (f.lane !== undefined) add('lane = ?', f.lane);
-      if (f.category !== undefined) add('category = ?', f.category);
-      if (f.runId !== undefined) add('run_id = ?', f.runId);
-      if (f.beforeId !== undefined) add('id < ?', f.beforeId);
-      if (f.q !== undefined && f.q !== '')
-        add("text LIKE ? ESCAPE '\\'", `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
-      const sql = `SELECT * FROM activity_log_entries ${parts.length > 0 ? `WHERE ${parts.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`;
+      const w = where(f);
+      const sql = `SELECT * FROM activity_log_entries ${w.sql} ORDER BY id DESC LIMIT ?`;
       return db
         .prepare<(string | number)[], Row>(sql)
-        .all(...args, limit)
+        .all(...w.args, limit)
         .map(toEntry);
+    },
+    counts(f) {
+      const w = where(f);
+      const out = Object.fromEntries(ACTIVITY_LOG_CATEGORIES.map((c) => [c, 0])) as Record<
+        ActivityLogCategory,
+        number
+      >;
+      for (const r of db
+        .prepare<(string | number)[], { category: ActivityLogCategory; n: number }>(
+          `SELECT category, count(*) AS n FROM activity_log_entries ${w.sql} GROUP BY category`,
+        )
+        .all(...w.args))
+        if (r.category in out) out[r.category] = r.n;
+      return out;
     },
     prune(days) {
       return db

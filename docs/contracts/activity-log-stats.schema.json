@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/activity-log-stats.schema.json",
+  "x-contract-version": "2.13.0",
+  "type": "object",
+  "properties": {
+    "total": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "byCategory": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "heartbeat",
+          "result",
+          "decision",
+          "memory",
+          "tools",
+          "user_tools",
+          "cost",
+          "alert",
+          "nightly",
+          "backup"
+        ]
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "required": [
+        "heartbeat",
+        "result",
+        "decision",
+        "memory",
+        "tools",
+        "user_tools",
+        "cost",
+        "alert",
+        "nightly",
+        "backup"
+      ],
+      "description": "Every category, 0 when none."
+    }
+  },
+  "required": [
+    "total",
+    "byCategory"
+  ],
+  "additionalProperties": false,
+  "title": "ActivityLogStats"
+}

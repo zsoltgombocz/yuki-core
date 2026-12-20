@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/turn-stats.schema.json",
+  "x-contract-version": "2.13.0",
+  "type": "object",
+  "properties": {
+    "total": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "byKind": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      }
+    },
+    "byOutcome": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "description": "Unfinished runs count as `running`."
+    },
+    "costUsd": {
+      "type": "number",
+      "description": "Model spend of the matching runs."
+    }
+  },
+  "required": [
+    "total",
+    "byKind",
+    "byOutcome",
+    "costUsd"
+  ],
+  "additionalProperties": false,
+  "title": "TurnStats"
+}

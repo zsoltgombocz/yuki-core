@@ -439,6 +439,67 @@ describe('filters', () => {
     expect(p2).toMatchObject({ items: [{ runId: 'R1' }], nextCursor: null });
   });
 
+  it('counts turns for the same filters as /turns, by kind and outcome, with their cost', async () => {
+    const s = await start();
+    const stats = async (q: string) => await (await s.get(`/api/v1/turns/stats${q}`)).json();
+    expect(await stats('')).toEqual({
+      total: 3,
+      byKind: { chat: 3 },
+      byOutcome: { replied: 2, llm_error: 1 },
+      costUsd: 0.003,
+    });
+    expect(await stats('?lane=%23general')).toMatchObject({ total: 2, costUsd: 0.001 });
+    expect(await stats('?person=Morgan&outcome=replied&q=album')).toMatchObject({ total: 1 });
+    expect(await stats('?kind=heartbeat')).toEqual({
+      total: 0,
+      byKind: {},
+      byOutcome: {},
+      costUsd: 0,
+    });
+  });
+
+  it('filters the activity log by person and counts lines per category', async () => {
+    const s = await start();
+    const line = (category: 'result' | 'decision' | 'memory', runId: string | null, text: string) =>
+      s.activityLog.append({ category, type: 't', lane: null, runId, text, link: null });
+    line('result', 'R2', '📝 reply sent · run R2');
+    line('decision', null, `🧭 outreach decision · person ${OWNER}`);
+    line('decision', null, `🧭 outreach decision · person ${OWNER}9`);
+    line('memory', 'R1', '🧠 notes write · run R1');
+    s.activityLog.append({
+      category: 'result',
+      type: 't',
+      lane: 'discord:dm:360000000000000001',
+      runId: null,
+      text: '📝 delivery recovered',
+      link: null,
+    });
+    const page = (await (
+      await s.get(`/api/v1/activity-log?person=${encodeURIComponent(OWNER)}`)
+    ).json()) as { items: { text: string }[] };
+    // R1 is a public channel run, but its person is the owner too: the run counts.
+    expect(page.items.map((e) => e.text)).toEqual([
+      '📝 delivery recovered',
+      '🧠 notes write · run R1',
+      `🧭 outreach decision · person ${OWNER}`,
+      '📝 reply sent · run R2',
+    ]);
+    const none = (await (
+      await s.get('/api/v1/activity-log?person=discord:360000000000000002')
+    ).json()) as { items: unknown[] };
+    expect(none.items).toEqual([]);
+    const stats = (await (await s.get('/api/v1/activity-log/stats?person=Morgan')).json()) as {
+      total: number;
+      byCategory: Record<string, number>;
+    };
+    expect(stats.total).toBe(4);
+    expect(stats.byCategory).toMatchObject({ result: 2, decision: 1, memory: 1, alert: 0 });
+    const all = (await (await s.get('/api/v1/activity-log/stats?category=decision')).json()) as {
+      total: number;
+    };
+    expect(all.total).toBe(2);
+  });
+
   it('resolves Discord message ids to runs', async () => {
     const s = await start();
     expect(await (await s.get('/api/v1/messages/700002/run')).json()).toEqual({
@@ -607,6 +668,8 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/memories/{id}': 'memory-detail',
       '/api/v1/people/{id}': 'person-detail',
       '/api/v1/search': 'search-result',
+      '/api/v1/turns/stats': 'turn-stats',
+      '/api/v1/activity-log/stats': 'activity-log-stats',
     };
     for (const r of ROUTES) {
       // The live tail is SSE and the export a gzip download (its own test).

@@ -10,6 +10,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 - **Memory revert from the web:** the admin action `memory_revert` (`{ id, rev }`, schema `memory-revert-params`) runs `yukictl memory revert` as yuki. The revert is itself a new revision (reason "reverted to rev N by the owner") and a `memory_reverted` activity log line (ids only). New admin result codes `unknown_memory` and `memory_failed` (a refusal of the memory store carries its code in the message).
 - **API:** `GET /api/v1/people` (every person, the most recent DM first, with effective outreach, last DM, last message, counts of open threads, promises, curiosities, facts and mind nodes) and `GET /api/v1/people/{id}` (their open threads, promises with state and staleness, curiosity memories, newest 50 facts, mind nodes and last 20 turns, each item labelled); schemas `person-summary`, `person-detail`.
 - **API:** `GET /api/v1/search?q=&limit=`: one search over people, memories, messages, promises, runs and mind nodes, grouped, each group best match first (default 5 per group), every hit with its label; schema `search-result`.
+- **API:** `GET /api/v1/turns/stats` (how many turns match the filters of `/turns`, by kind and outcome, and their model cost) and `GET /api/v1/activity-log/stats` (lines per category for the filters of `/activity-log`); schemas `turn-stats`, `activity-log-stats`.
+- **API:** `GET /api/v1/activity-log` takes `person`: lines of a run about them, in their DM, or naming them.
 - **API:** turn summaries (and run details) carry `personName`, the person's display name.
 - `yukictl memory search <text> [--kind] [--person] [--json]`, `yukictl memory show <id> [--json]` (with revisions) and `yukictl memory revert <id> <rev> [--json]`.
 

@@ -40,6 +40,10 @@ import {
   personDetailSchema,
   searchQuerySchema,
   searchResultSchema,
+  turnStatsQuerySchema,
+  turnStatsSchema,
+  activityLogStatsQuerySchema,
+  activityLogStatsSchema,
 } from './contracts.js';
 
 /** A run id path parameter. */
@@ -71,6 +75,13 @@ export const ROUTES = [
       'Filter `kind` to list other runs (heartbeat, nightly, …). `q` searches the question, the reply and the error.',
     query: turnsQuerySchema,
     response: turnPageSchema,
+  },
+  {
+    id: 'getTurnStats',
+    path: '/api/v1/turns/stats',
+    summary: 'How many turns match the filters of /turns, by kind and outcome, and their cost',
+    query: turnStatsQuerySchema,
+    response: turnStatsSchema,
   },
   {
     id: 'getRun',
@@ -126,6 +137,13 @@ export const ROUTES = [
     summary: 'Activity log lines, newest first',
     query: activityLogQuerySchema,
     response: activityLogPageSchema,
+  },
+  {
+    id: 'getActivityLogStats',
+    path: '/api/v1/activity-log/stats',
+    summary: 'How many activity log lines match the filters of /activity-log, per category',
+    query: activityLogStatsQuerySchema,
+    response: activityLogStatsSchema,
   },
   {
     id: 'getCosts',

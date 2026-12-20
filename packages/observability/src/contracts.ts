@@ -395,6 +395,10 @@ export const logStreamQuerySchema = logsQuerySchema
 export const activityLogQuerySchema = z.strictObject({
   ...common,
   ...lane,
+  person: person.person.meta({
+    description:
+      'PersonId or display name: lines of a run about them, in their DM, or naming them.',
+  }),
   category: z.enum(ACTIVITY_LOG_CATEGORIES).optional(),
   run_id: z
     .string()
@@ -414,6 +418,13 @@ export const remindersQuerySchema = z.strictObject({
 });
 export const jobsQuerySchema = z.strictObject({ ...common, outcome: token.optional() });
 export const emptyQuerySchema = z.strictObject({});
+/** Query of `GET /turns/stats`: the filters of `GET /turns`, without paging. */
+export const turnStatsQuerySchema = turnsQuerySchema.omit({ cursor: true, limit: true });
+/** Query of `GET /activity-log/stats`: the filters of `GET /activity-log`, without paging. */
+export const activityLogStatsQuerySchema = activityLogQuerySchema.omit({
+  cursor: true,
+  limit: true,
+});
 
 // ── export ──
 
@@ -1138,6 +1149,30 @@ export const searchQuerySchema = z.strictObject({
     .meta({ description: 'Hits per group (default 5).' }),
 });
 
+// ── counts ──
+
+/** `GET /api/v1/turns/stats`: counts for the filters of `GET /turns`. */
+export const turnStatsSchema = z
+  .strictObject({
+    total: z.number().int(),
+    byKind: z.record(z.string(), z.number().int()),
+    byOutcome: z
+      .record(z.string(), z.number().int())
+      .meta({ description: 'Unfinished runs count as `running`.' }),
+    costUsd: z.number().meta({ description: 'Model spend of the matching runs.' }),
+  })
+  .meta({ title: 'TurnStats' });
+
+/** `GET /api/v1/activity-log/stats`: counts for the filters of `GET /activity-log`. */
+export const activityLogStatsSchema = z
+  .strictObject({
+    total: z.number().int(),
+    byCategory: z
+      .record(z.enum(ACTIVITY_LOG_CATEGORIES), z.number().int())
+      .meta({ description: 'Every category, 0 when none.' }),
+  })
+  .meta({ title: 'ActivityLogStats' });
+
 /** The live persona for the web platform's editor (`GET /api/v1/persona`). */
 /** `GET /api/v1/backup`: the state of the backups, as the daemon's database records it. */
 export const backupStatusSchema = z
@@ -1250,6 +1285,8 @@ export const CONTRACTS = {
   'person-summary': personSummarySchema,
   'person-detail': personDetailSchema,
   'search-result': searchResultSchema,
+  'turn-stats': turnStatsSchema,
+  'activity-log-stats': activityLogStatsSchema,
 } as const;
 
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
@@ -1289,6 +1326,10 @@ export type MemoryDetail = z.infer<typeof memoryDetailSchema>;
 export type PersonSummary = z.infer<typeof personSummarySchema>;
 /** One person with what Yuki keeps about them. */
 export type PersonDetail = z.infer<typeof personDetailSchema>;
+/** Counts of matching turns. */
+export type TurnStats = z.infer<typeof turnStatsSchema>;
+/** Counts of matching activity log lines. */
+export type ActivityLogStats = z.infer<typeof activityLogStatsSchema>;
 /** A global search result. */
 export type GlobalSearchResult = z.infer<typeof searchResultSchema>;
 /** One row of a global search result. */

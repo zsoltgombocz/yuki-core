@@ -13,7 +13,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import type { Clock, Config, Logger } from '@yuki/kernel';
 import { isAllowedApiHost, toError } from '@yuki/kernel';
+import { ACTIVITY_LOG_CATEGORIES } from '@yuki/memory';
 import type {
+  ActivityLogCategory,
+  ActivityLogFilter,
   LogFilter,
   LogStore,
   ActivityLogRepository,
@@ -43,6 +46,8 @@ import {
   thoughtsQuerySchema,
   memoriesQuerySchema,
   searchQuerySchema,
+  turnStatsQuerySchema,
+  activityLogStatsQuerySchema,
 } from './contracts.js';
 import { queryMemories, readMemoryDetail } from './memory-queries.js';
 import { listPeople, readPersonDetail } from './people-queries.js';
@@ -59,6 +64,7 @@ import {
   queryJobs,
   queryReminders,
   queryTurns,
+  turnStats,
   readRunDetail,
   resolveLanes,
   resolvePersons,
@@ -80,7 +86,7 @@ export type ObservabilityApiDeps = {
   logs?: Pick<LogStore, 'query' | 'tail' | 'lastId'>;
   /** Called after new log events are stored; returns an unsubscribe function. */
   subscribeLogs?: (listener: () => void) => () => void;
-  activityLog: Pick<ActivityLogRepository, 'query'>;
+  activityLog: Pick<ActivityLogRepository, 'query' | 'counts'>;
   /** Live status without the contract version. */
   status: () => Omit<Status, 'contractVersion'>;
   /** The persona dir, read for `GET /api/v1/persona`; absent: 503. */
@@ -298,6 +304,15 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     return deps.logs;
   };
 
+  const activityFilter = (q: z.infer<typeof activityLogStatsQuerySchema>): ActivityLogFilter => ({
+    ...(q.since !== undefined ? { since: q.since } : {}),
+    ...(q.until !== undefined ? { until: q.until } : {}),
+    ...(q.category !== undefined ? { category: q.category } : {}),
+    ...(q.run_id !== undefined ? { runId: q.run_id } : {}),
+    ...(q.person !== undefined ? { persons: resolvePersons(deps.query.db, q.person) } : {}),
+    ...(q.q !== undefined ? { q: q.q } : {}),
+  });
+
   type Handler = (
     req: IncomingMessage,
     res: ServerResponse,
@@ -333,6 +348,20 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         rows.length > limit,
         (s) => encodeCursor(keys.get(s) ?? { t: '', r: 0 }),
       );
+    },
+    getTurnStats: (_req, _res, url) => {
+      const q = parseQuery(url, turnStatsQuerySchema);
+      const lanes = lanesOf(q);
+      return turnStats(deps.query, {
+        ...(q.since !== undefined ? { since: q.since } : {}),
+        ...(q.until !== undefined ? { until: q.until } : {}),
+        ...(lanes ? { lanes } : {}),
+        ...(q.person !== undefined ? { persons: resolvePersons(deps.query.db, q.person) } : {}),
+        ...(q.outcome !== undefined ? { outcome: q.outcome } : {}),
+        ...(q.kind !== undefined ? { kind: q.kind } : {}),
+        ...(q.q !== undefined ? { q: q.q } : {}),
+        turnsOnly: true,
+      });
     },
     getRun: (_req, _res, url, params) => {
       parseQuery(url, emptyQuerySchema);
@@ -454,11 +483,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       const before = cursorOr(q.cursor, idCursorSchema);
       const lanes = lanesOf(q);
       const base = {
-        ...(q.since !== undefined ? { since: q.since } : {}),
-        ...(q.until !== undefined ? { until: q.until } : {}),
-        ...(q.category !== undefined ? { category: q.category } : {}),
-        ...(q.run_id !== undefined ? { runId: q.run_id } : {}),
-        ...(q.q !== undefined ? { q: q.q } : {}),
+        ...activityFilter(q),
         ...(before ? { beforeId: before.i } : {}),
       };
       const rows = (lanes ? lanes.map((lane) => ({ ...base, lane })) : [base])
@@ -466,6 +491,20 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         .sort((a, b) => b.id - a.id)
         .slice(0, limit + 1);
       return fitPage(rows.slice(0, limit), rows.length > limit, (e) => encodeCursor({ i: e.id }));
+    },
+    getActivityLogStats: (_req, _res, url) => {
+      const q = parseQuery(url, activityLogStatsQuerySchema);
+      const lanes = lanesOf(q);
+      const base = activityFilter(q);
+      const byCategory = Object.fromEntries(ACTIVITY_LOG_CATEGORIES.map((c) => [c, 0])) as Record<
+        ActivityLogCategory,
+        number
+      >;
+      for (const f of lanes ? lanes.map((lane) => ({ ...base, lane })) : [base]) {
+        const c = deps.activityLog.counts(f);
+        for (const k of ACTIVITY_LOG_CATEGORIES) byCategory[k] += c[k];
+      }
+      return { total: Object.values(byCategory).reduce((a, n) => a + n, 0), byCategory };
     },
     getCosts: (_req, _res, url) => {
       const q = parseQuery(url, costsQuerySchema);
