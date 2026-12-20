@@ -4,6 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-20
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). It brings yuki-web 0.7.2: on the Mind page the hovered or selected node gets a dark label instead of a white box, and the toolbar controls match the design.
+
+### Changed
+
+- The web platform release installed with this core is yuki-web 0.7.2.
+
 ## [0.10.2] - 2026-12-20
 
 ### Upgrade notes
@@ -467,7 +477,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.2...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.3...HEAD
+[0.10.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.9.0...v0.10.0
