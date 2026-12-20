@@ -4,6 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.10.5] - 2026-12-20
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). It brings yuki-web 0.8.0, the new console look: a grouped sidebar with badges, an alert strip when something is wrong, ⌘K, a redesigned Overview, Runs with a run drawer (the whole row opens it) and a run page that tells the run in order, and an Activity feed by day.
+
+### Changed
+
+- The web platform release installed with this core is yuki-web 0.8.0.
+
 ## [0.10.4] - 2026-12-20
 
 ### Upgrade notes
@@ -491,7 +501,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.4...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.5...HEAD
+[0.10.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.4...v0.10.5
 [0.10.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.1...v0.10.2
