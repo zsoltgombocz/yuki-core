@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.13.0';
+export const CONTRACT_VERSION = '2.14.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -995,6 +995,152 @@ export const thoughtPageSchema = z
   })
   .meta({ title: 'ThoughtPage' });
 
+// ── mind export ──
+
+/** Query of `GET /mind/export`. */
+export const mindExportQuerySchema = z.strictObject({
+  from: localDay.meta({ description: 'First local day (config timezone), inclusive.' }),
+  to: localDay
+    .optional()
+    .meta({ description: 'Last local day, inclusive (default: from). At most export_max_days.' }),
+});
+
+/** One change of a node in the range, as its history lists it. */
+export const mindHistoryEntrySchema = z
+  .strictObject({
+    id: z.number().int().meta({ description: 'The event id (see `events`).' }),
+    ts: iso,
+    type: z.string(),
+    data: z
+      .record(z.string(), z.unknown())
+      .meta({ description: 'The new values, with the earlier ones under `prev`.' }),
+    reason: z.string().nullable(),
+    runId: z.string().nullable(),
+    visibility: visibilitySchema,
+  })
+  .meta({ title: 'MindHistoryEntry' });
+
+/** One node created or touched in the range: its record now, its changes and its score over time. */
+export const mindExportNodeSchema = mindNodeSchema
+  .extend({
+    createdInRange: z.boolean(),
+    history: z
+      .array(mindHistoryEntrySchema)
+      .meta({ description: 'Its events in the range, in order.' }),
+    scoreSeries: z.array(z.strictObject({ ts: iso, score: z.number().nullable() })).meta({
+      description:
+        'The score (itch for a curiosity) at the start of the range (when the node existed then), at every change, and at the end.',
+    }),
+  })
+  .meta({ title: 'MindExportNode' });
+
+/** One run that worked on the mind in the range. */
+export const mindExportRunSchema = z
+  .strictObject({
+    runId: z.string(),
+    startedAt: iso,
+    endedAt: iso.nullable(),
+    kind: z
+      .string()
+      .meta({ description: 'The recorded run kind (heartbeat for background runs).' }),
+    purpose: z
+      .string()
+      .meta({ description: 'The background job: research | heartbeat | … (from the lane).' }),
+    outcome: z.string(),
+    curiosity: z
+      .strictObject({ id: z.string(), title: z.string() })
+      .nullable()
+      .meta({ description: 'The curiosity the run researched, if any.' }),
+    nodeIds: z.array(z.string()).meta({ description: 'Every node the run changed or created.' }),
+    research: z
+      .strictObject({
+        nodeId: z.string(),
+        outcome: z.enum(['answered', 'progress', 'no_progress', 'failed']),
+        reason: z.string().nullable(),
+      })
+      .nullable()
+      .meta({ description: "The research outcome, from the curiosity's research event." }),
+    tools: z.array(z.strictObject({ name: z.string(), ok: z.boolean() })),
+    models: z.array(z.string()),
+    inputTokens: z.number().int(),
+    outputTokens: z.number().int(),
+    cachedTokens: z.number().int(),
+    costUsd: z.number(),
+    error: z.string().nullable(),
+    visibility: visibilitySchema.meta({ description: "The run's final taint." }),
+  })
+  .meta({ title: 'MindExportRun' });
+
+/** One local day of the range: thought ticks and the inner life's spend. */
+export const mindExportDaySchema = z
+  .strictObject({
+    day: localDay,
+    ticks: z
+      .number()
+      .int()
+      .meta({ description: 'Thought ticks (first model calls of purpose mind_tick).' }),
+    tickCostUsd: z.number(),
+    thoughts: z.number().int(),
+    innerLifeCalls: z.number().int(),
+    innerLifeCostUsd: z.number(),
+    innerLifeCapUsd: z.number().nullable().meta({
+      description:
+        'llm.budget.daily_usd × inner_life_share of the current config; null when unknown.',
+    }),
+  })
+  .meta({ title: 'MindExportDay' });
+
+/** The mind export document (`yuki-mind-<from>_<to>.json.gz`). */
+export const mindExportDocumentSchema = z
+  .strictObject({
+    exportVersion: z.literal(1),
+    contractVersion: z.string(),
+    timezone: z.string(),
+    from: localDay,
+    to: localDay,
+    generatedAt: iso,
+    graphAtStart: mindGraphSchema.meta({ description: 'The graph at the start of `from`.' }),
+    graphAtEnd: mindGraphSchema.meta({
+      description: 'The graph at the end of `to` (now when the range reaches today).',
+    }),
+    nodes: z.array(mindExportNodeSchema),
+    edges: z.array(mindEdgeSchema).meta({ description: 'Links created in the range.' }),
+    events: z
+      .array(mindEventSchema)
+      .meta({ description: 'Every mind event in the range, in order.' }),
+    thoughts: z.array(thoughtSchema).meta({
+      description:
+        'Every thought in the range still kept (old thoughts are pruned after mind.thoughts.keep_days).',
+    }),
+    runs: z.array(mindExportRunSchema),
+    ticks: z.array(mindExportDaySchema).meta({ description: 'Every local day of the range.' }),
+    stats: z
+      .strictObject({
+        atEnd: z
+          .record(z.string(), z.record(z.string(), z.number().int()))
+          .meta({ description: 'Nodes at the end: type → status → count.' }),
+        nodesCreated: z.number().int(),
+        answered: z.number().int(),
+        dropped: z.strictObject({
+          bored: z.number().int(),
+          crowdedOut: z.number().int(),
+          other: z.number().int(),
+        }),
+        research: z.strictObject({
+          answered: z.number().int(),
+          progress: z.number().int(),
+          noProgress: z.number().int(),
+          failed: z.number().int(),
+        }),
+        followUpsCreated: z.number().int(),
+        thoughts: z.number().int(),
+        ticks: z.number().int(),
+        costUsd: z.strictObject({ runs: z.number(), ticks: z.number(), total: z.number() }),
+      })
+      .meta({ title: 'MindExportStats' }),
+  })
+  .meta({ title: 'MindExport' });
+
 /** One open promise (`GET /api/v1/promises`). Owner only, like every route. */
 export const openPromiseSchema = z
   .strictObject({
@@ -1348,6 +1494,7 @@ export const CONTRACTS = {
   'mind-graph': mindGraphSchema,
   'mind-event': mindEventSchema,
   'mind-node-detail': mindNodeDetailSchema,
+  'mind-export': mindExportDocumentSchema,
   thought: thoughtSchema,
   'update-params': updateParamsSchema,
   releases: releasesSchema,
@@ -1392,6 +1539,8 @@ export type MindGraph = z.infer<typeof mindGraphSchema>;
 export type MindEvent = z.infer<typeof mindEventSchema>;
 export type MindNodeDetail = z.infer<typeof mindNodeDetailSchema>;
 export type ThoughtItem = z.infer<typeof thoughtSchema>;
+/** The mind export document. */
+export type MindExportDocument = z.infer<typeof mindExportDocumentSchema>;
 /** One open promise as `GET /api/v1/promises` lists it. */
 export type OpenPromiseItem = z.infer<typeof openPromiseSchema>;
 export type UpdateParams = z.infer<typeof updateParamsSchema>;

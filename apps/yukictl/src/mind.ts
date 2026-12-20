@@ -90,7 +90,9 @@ export function mindCommand(
       for (const r of d.runs) deps.out(`  run ${r.runId} $${r.costUsd.toFixed(4)}`);
       return 0;
     }
-    deps.out('usage: yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json]');
+    deps.out(
+      'usage: yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] | export [--from] [--to] [--out]',
+    );
     return 2;
   } finally {
     db.close();

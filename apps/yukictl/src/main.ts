@@ -45,6 +45,7 @@ import { formatDoctor, realSystem, runDoctor } from './doctor.js';
 import { epochOutcomeSchema, personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
 import { mindCommand } from './mind.js';
+import { mindExportCommand } from './mind-export.js';
 import { heartbeatsCommand, promiseCommand, promiseOutcomeSchema } from './promises.js';
 import { memoryCommand, memoryOutcomeSchema } from './memory.js';
 import { createInterface } from 'node:readline/promises';
@@ -89,6 +90,11 @@ usage:
       revisions, and restoring a revision (the revert is a new revision and an activity log line).
   yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] [--config <file>]
       Her mind: open curiosities with their itch, the thought stream, one node's history and cost.
+  yukictl mind export [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--out <file>] [--config <file>]
+      What her mind did in a day (default today) or a range of local days, for analysis: the graph
+      at the start and the end, every node's history and itch over time, events, thoughts, runs
+      with cost, daily ticks and counts. gzip JSON (plain JSON when --out ends with .json),
+      written 0600. The same document as GET /api/v1/mind/export.
   yukictl heartbeats [--json] [--config <file>]
       The last 24 hours of heartbeats by kind (promise, roam, inner, rest) and whether one dominates.
   yukictl doctor [--quiet] [--json] [--config <file>]
@@ -600,6 +606,25 @@ function main(): number | Promise<number> {
     console.log(value);
     return 0;
   }
+  if (cmd === 'mind' && positionals[1] === 'export')
+    return mindExportCommand(
+      config,
+      {
+        ...(values.from !== undefined ? { from: values.from } : {}),
+        ...(values.to !== undefined ? { to: values.to } : {}),
+        ...(values.out !== undefined ? { out: values.out } : {}),
+      },
+      {
+        clock,
+        cwd: process.cwd(),
+        out: (l) => {
+          console.log(l);
+        },
+        err: (l) => {
+          console.error(l);
+        },
+      },
+    );
   if (cmd === 'mind')
     return mindCommand(
       config,

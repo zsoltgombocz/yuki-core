@@ -44,6 +44,7 @@ import {
   mindGraphQuerySchema,
   mindEventsQuerySchema,
   mindStreamQuerySchema,
+  mindExportQuerySchema,
   thoughtsQuerySchema,
   memoriesQuerySchema,
   searchQuerySchema,
@@ -75,6 +76,7 @@ import {
 } from './queries.js';
 import { ROUTES, type RouteDef, type RouteId } from './routes.js';
 import { buildExport, exportFileName } from './export.js';
+import { buildMindExport, mindExportFileName } from './mind-export.js';
 
 /** Dependencies of {@link createObservabilityApi}. */
 export type ObservabilityApiDeps = {
@@ -99,6 +101,8 @@ export type ObservabilityApiDeps = {
   promises?: () => OpenPromiseItem[];
   /** Promises closed or dropped in the last 7 days, for the same route. */
   closedPromises?: () => ClosedPromiseItem[];
+  /** The inner life's daily cap in USD, for the mind export's days; absent: null there. */
+  innerLifeCapUsd?: number;
 };
 
 /** The read-only observability API. */
@@ -201,6 +205,44 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     });
     res.end(req.method === 'HEAD' ? undefined : text);
     return Buffer.byteLength(text);
+  };
+
+  /** Send a JSON document as a gzip download, compressed off the main thread; the response goes out when it is ready. */
+  const sendDownload = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    text: string,
+    fileName: string,
+    what: string,
+    fields: Record<string, unknown>,
+  ): void => {
+    void gzipAsync(Buffer.from(text, 'utf8')).then(
+      (body) => {
+        res.writeHead(200, {
+          ...baseHeaders,
+          ...corsHeaders(req),
+          'content-type': 'application/gzip',
+          'content-length': String(body.byteLength),
+          'content-disposition': `attachment; filename="${fileName}"`,
+        });
+        res.end(req.method === 'HEAD' ? undefined : body);
+        log.info(
+          {
+            module: 'api',
+            ...fields,
+            bytes: Buffer.byteLength(text),
+            gzipBytes: body.byteLength,
+          },
+          what,
+        );
+      },
+      (e: unknown) => {
+        log.error({ module: 'api', err: toError(e) }, `${what} failed`);
+        if (!res.headersSent)
+          sendJson(req, res, 500, { error: { code: 'internal', message: 'export failed' } });
+        else res.destroy();
+      },
+    );
   };
 
   /** A page that fits `max_response_bytes`: items are dropped from the end, the cursor follows the last kept one. */
@@ -605,36 +647,32 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
           built.error.code === 'too_large' ? 'too_large' : 'bad_request',
           built.error.message,
         );
-      // Compressed off the main thread; the response goes out when it is ready.
-      void gzipAsync(Buffer.from(built.value, 'utf8')).then(
-        (body) => {
-          res.writeHead(200, {
-            ...baseHeaders,
-            ...corsHeaders(req),
-            'content-type': 'application/gzip',
-            'content-length': String(body.byteLength),
-            'content-disposition': `attachment; filename="${exportFileName(request)}"`,
-          });
-          res.end(req.method === 'HEAD' ? undefined : body);
-          log.info(
-            {
-              module: 'api',
-              from: request.from,
-              to: request.to,
-              traces: request.traces,
-              bytes: Buffer.byteLength(built.value),
-              gzipBytes: body.byteLength,
-            },
-            'api export',
-          );
+      sendDownload(req, res, built.value, exportFileName(request), 'api export', {
+        from: request.from,
+        to: request.to,
+        traces: request.traces,
+      });
+      return STREAMING;
+    },
+    getMindExport: (req, res, url) => {
+      const q = parseQuery(url, mindExportQuerySchema);
+      const request = { from: q.from, to: q.to ?? q.from };
+      const built = buildMindExport(
+        {
+          query: deps.query,
+          ...(deps.innerLifeCapUsd !== undefined ? { innerLifeCapUsd: deps.innerLifeCapUsd } : {}),
         },
-        (e: unknown) => {
-          log.error({ module: 'api', err: toError(e) }, 'api export failed');
-          if (!res.headersSent)
-            sendJson(req, res, 500, { error: { code: 'internal', message: 'export failed' } });
-          else res.destroy();
-        },
+        request,
+        { maxDays: cfg.export_max_days, maxBytes: cfg.export_max_bytes },
+        deps.clock.now(),
       );
+      if (!built.ok)
+        throw new HttpError(
+          built.error.code === 'too_large' ? 413 : 400,
+          built.error.code === 'too_large' ? 'too_large' : 'bad_request',
+          built.error.message,
+        );
+      sendDownload(req, res, built.value, mindExportFileName(request), 'api mind export', request);
       return STREAMING;
     },
     getPersona: (_req, _res, url) => {

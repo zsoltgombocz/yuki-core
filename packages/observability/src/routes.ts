@@ -12,6 +12,8 @@ import {
   mindEventSchema,
   mindStreamQuerySchema,
   mindNodeDetailSchema,
+  mindExportDocumentSchema,
+  mindExportQuerySchema,
   thoughtPageSchema,
   thoughtsQuerySchema,
   livePersonaSchema,
@@ -243,6 +245,15 @@ export const ROUTES = [
     summary: 'Her stream of thoughts, newest first',
     query: thoughtsQuerySchema,
     response: thoughtPageSchema,
+  },
+  {
+    id: 'getMindExport',
+    path: '/api/v1/mind/export',
+    summary: 'Export what her mind did in a date range as a gzip JSON download',
+    description:
+      'Local days, inclusive, at most `export_max_days`: the graph at the start and at the end, every node created or touched with its history and score over time, new links, the raw event log, thoughts, the runs that worked on the mind with their cost, thought ticks and inner-life spend per day, and counts. Every item with its label (owner only). 413 when the document would exceed `export_max_bytes`. Not paged.',
+    query: mindExportQuerySchema,
+    response: { download: mindExportDocumentSchema },
   },
   {
     id: 'listMemories',

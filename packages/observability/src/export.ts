@@ -48,6 +48,55 @@ const parseDay = (d: string): { year: number; month: number; day: number } | und
     : undefined;
 };
 
+/** A validated local-day range: its UTC bounds and its days in order. */
+export type DayRange = {
+  /** Start of the first day (inclusive), ISO UTC. */
+  since: string;
+  /** Start of the day after the last one (exclusive), ISO UTC. */
+  until: string;
+  /** Every local day of the range with its bounds, oldest first. */
+  days: { day: string; since: string; until: string }[];
+};
+
+/**
+ * Check a range of local days (valid days, `to` not before `from`, at most
+ * `maxDays`) and resolve its bounds in the timezone. Shared by every export.
+ */
+export function resolveDayRange(
+  req: { from: string; to: string },
+  tz: string,
+  maxDays: number,
+): Result<DayRange, ExportError> {
+  const a = parseDay(req.from);
+  const b = parseDay(req.to);
+  if (!a || !b)
+    return err({ code: 'bad_range', message: 'from and to must be valid YYYY-MM-DD days' });
+  const count = Math.round(
+    (Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day)) / 86_400_000,
+  );
+  if (count < 0) return err({ code: 'bad_range', message: 'to is before from' });
+  if (count + 1 > maxDays)
+    return err({
+      code: 'bad_range',
+      message: `the range is ${String(count + 1)} days; at most ${String(maxDays)}`,
+    });
+  const days: DayRange['days'] = [];
+  for (let i = 0; i <= count; i++) {
+    const d = new Date(Date.UTC(a.year, a.month - 1, a.day + i));
+    const day = d.toISOString().slice(0, 10);
+    days.push({
+      day,
+      since: zonedToUtc({ ...a, day: a.day + i }, tz).toISOString(),
+      until: zonedToUtc({ ...a, day: a.day + i + 1 }, tz).toISOString(),
+    });
+  }
+  return ok({
+    since: zonedToUtc(a, tz).toISOString(),
+    until: zonedToUtc({ ...b, day: b.day + 1 }, tz).toISOString(),
+    days,
+  });
+}
+
 /** The file name of an export download. */
 export function exportFileName(req: Pick<ExportRequest, 'from' | 'to'>): string {
   return `yuki-export-${req.from}_${req.to}.json.gz`;
@@ -69,21 +118,9 @@ export function buildExport(
   now: Date,
 ): Result<string, ExportError> {
   const tz = src.query.timezone;
-  const a = parseDay(req.from);
-  const b = parseDay(req.to);
-  if (!a || !b)
-    return err({ code: 'bad_range', message: 'from and to must be valid YYYY-MM-DD days' });
-  const days = Math.round(
-    (Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day)) / 86_400_000,
-  );
-  if (days < 0) return err({ code: 'bad_range', message: 'to is before from' });
-  if (days + 1 > limits.maxDays)
-    return err({
-      code: 'bad_range',
-      message: `the range is ${String(days + 1)} days; at most ${String(limits.maxDays)}`,
-    });
-  const since = zonedToUtc(a, tz).toISOString();
-  const until = zonedToUtc({ ...b, day: b.day + 1 }, tz).toISOString();
+  const range = resolveDayRange(req, tz, limits.maxDays);
+  if (!range.ok) return range;
+  const { since, until } = range.value;
   const db = src.query.db;
 
   let bytes = 0;

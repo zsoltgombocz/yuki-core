@@ -4,6 +4,11 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- **Mind export (contract 2.14.0, additive):** `GET /api/v1/mind/export?from=&to=` downloads what her mind did in a range of local days as one gzip JSON file (schema `mind-export`; same day validation and limits as `/export`, private content with its labels): the graph at the start and at the end of the range, every node created or touched with its full record, its events and its score (itch) over time, links created, the raw event log, thoughts, the runs that worked on the mind (research and heartbeat runs, with the curiosity, research outcome, tools, models, tokens and cost), thought ticks and inner-life spend per day with the day's cap, and counts (nodes by type and status, created, answered, dropped, research outcomes, follow-ups, thoughts, cost). Two exports of the same data are identical apart from `generatedAt`.
+- `yukictl mind export [--from <day>] [--to <day>] [--out <file>]` writes the same document from the same code (gzip; plain JSON when `--out` ends with `.json`; 0600).
+
 ## [0.11.0] - 2026-12-20
 
 ### Upgrade notes

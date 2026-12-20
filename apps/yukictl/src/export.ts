@@ -11,10 +11,40 @@ import {
   createPersonRepository,
   createTraceStore,
   openDatabase,
+  type Db,
 } from '@yuki/memory';
-import { buildExport, exportFileName, primaryModelOf } from '@yuki/observability';
+import {
+  buildExport,
+  exportFileName,
+  primaryModelOf,
+  type QueryContext,
+} from '@yuki/observability';
 
 const gzipAsync = promisify(gzip);
+
+/** The API's query context over a database opened by the CLI. */
+export function queryContextFor(
+  config: Config,
+  db: Db,
+  clock: Clock,
+  hasTrace: (runId: string) => boolean,
+): QueryContext {
+  const persons = createPersonRepository(db, { clock });
+  return {
+    db,
+    laneName: createLaneNamer({
+      channelNames: new Map(
+        config.discord.channels.flatMap((c) =>
+          c.name !== undefined ? [[c.id, c.name] as const] : [],
+        ),
+      ),
+      personName: (id) => persons.get(id)?.displayName,
+    }),
+    primaryModel: (role) => primaryModelOf(config, role),
+    hasTrace,
+    timezone: config.timezone,
+  };
+}
 
 /** Options of `yukictl export`. */
 export type ExportOptions = {
@@ -40,15 +70,6 @@ export async function exportCommand(
   const logsFile = join(config.paths.data_dir, 'logs', 'logs.db');
   const logDb = existsSync(logsFile) ? openDatabase(logsFile) : undefined;
   try {
-    const persons = createPersonRepository(db, { clock: deps.clock });
-    const laneName = createLaneNamer({
-      channelNames: new Map(
-        config.discord.channels.flatMap((c) =>
-          c.name !== undefined ? [[c.id, c.name] as const] : [],
-        ),
-      ),
-      personName: (id) => persons.get(id)?.displayName,
-    });
     const traces = createTraceStore({
       dir: join(config.paths.data_dir, 'traces'),
       retentionDays: config.debug.trace_retention_days,
@@ -57,13 +78,7 @@ export async function exportCommand(
     });
     const built = buildExport(
       {
-        query: {
-          db,
-          laneName,
-          primaryModel: (role) => primaryModelOf(config, role),
-          hasTrace: (runId) => traces.exists(runId),
-          timezone: config.timezone,
-        },
+        query: queryContextFor(config, db, deps.clock, (runId) => traces.exists(runId)),
         activityLog: createNaploRepository(db, { clock: deps.clock }),
         ...(logDb ? { logs: createLogStore(logDb, { clock: deps.clock }) } : {}),
         traces,

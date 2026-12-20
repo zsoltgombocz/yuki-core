@@ -748,8 +748,14 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/activity-log/stats': 'activity-log-stats',
     };
     for (const r of ROUTES) {
-      // The live tail is SSE and the export a gzip download (its own test).
-      if (r.id === 'streamLogs' || r.id === 'streamMind' || r.id === 'getExport') continue;
+      // The live tails are SSE and the exports gzip downloads (their own tests).
+      if (
+        r.id === 'streamLogs' ||
+        r.id === 'streamMind' ||
+        r.id === 'getExport' ||
+        r.id === 'getMindExport'
+      )
+        continue;
       const path =
         r.path === '/api/v1/runs/{id}/trace' ? '/api/v1/runs/R2/trace' : concrete(r.path);
       const res = await s.get(path);
