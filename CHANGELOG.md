@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-20
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). It brings yuki-web 0.7.0 with the Mind page: her mind as a live graph, the thought stream, replay and node details.
+- The mind loop starts on its own (`mind.enabled: true`); its chat lines stay off until you set `mind.inner_state: true`. It may use up to 30 % of the daily budget (`llm.budget.inner_life_share`). To keep it off for now: `mind: { enabled: false }`.
+
 ### Added
 
 - **The mind loop** (phase 1): her own open questions, short thoughts between conversations, and research when a question itches enough. It is a background layer: conversations and live fronts always come first.
@@ -439,7 +446,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.6.0...v0.7.0
