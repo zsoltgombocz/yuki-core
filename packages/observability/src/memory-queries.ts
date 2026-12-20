@@ -13,6 +13,8 @@ export type MemoryQuery = {
   /** Full-text search; best match first. Without it, newest first. */
   q?: string;
   kind?: string;
+  /** Kinds left out. */
+  excludeKinds?: string[];
   /** Person ids (already resolved from names). */
   persons?: string[];
   status?: 'open' | 'done' | 'archived';
@@ -84,6 +86,8 @@ export function queryMemories(db: Db, f: MemoryQuery, offset: number, limit: num
   };
   if (f.kind !== undefined) add('m.kind = ?', f.kind);
   if (f.status !== undefined) add('m.status = ?', f.status);
+  if (f.excludeKinds && f.excludeKinds.length > 0)
+    add(`m.kind NOT IN (${f.excludeKinds.map(() => '?').join(',')})`, ...f.excludeKinds);
   if (f.persons) add(`m.person_id IN (${f.persons.map(() => '?').join(',')})`, ...f.persons);
   if (f.q !== undefined) {
     const match = toFtsQuery(f.q);

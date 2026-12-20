@@ -178,6 +178,60 @@ describe('people', () => {
   });
 });
 
+describe('global search', () => {
+  type Hit = { id: string; kind: string; visibility: unknown; personName: string | null };
+  type Result = Record<
+    'people' | 'memories' | 'messages' | 'promises' | 'runs' | 'mindNodes',
+    Hit[]
+  >;
+  const ids = (r: Result) =>
+    Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.map((h) => h.id)]));
+
+  it('finds people, memories, messages, promises, runs and mind nodes, grouped and labelled', async () => {
+    const s = await start();
+    const res = await s.get('/api/v1/search?q=band');
+    const body = (await res.json()) as Result;
+    const ajv = contractValidator();
+    const schema = JSON.parse(
+      readFileSync(join(REPO, 'docs', 'contracts', 'search-result.schema.json'), 'utf8'),
+    ) as object;
+    expect(ajv.validate(schema, body), ajv.errorsText()).toBe(true);
+    expect(ids(body)).toEqual({
+      people: [],
+      memories: ['MEM1'],
+      messages: [],
+      promises: ['MEM5'],
+      runs: [],
+      mindNodes: ['N2'],
+    });
+    expect(body.memories[0]).toMatchObject({
+      kind: 'person_fact',
+      personName: 'Morgan',
+      visibility: { kind: 'private', audience: [OWNER] },
+    });
+    const morgan = (await (await s.get('/api/v1/search?q=morgan&limit=1')).json()) as Result;
+    expect(morgan.people).toMatchObject([{ id: OWNER, kind: 'person', visibility: null }]);
+    expect(morgan.memories).toHaveLength(1);
+    const album = (await (await s.get('/api/v1/search?q=album')).json()) as Result;
+    expect(album.messages).toMatchObject([{ id: 'M1', kind: 'user', personName: 'Morgan' }]);
+    expect(album.runs.map((h) => h.id)).toEqual(['R1']);
+    expect(album.memories.map((h) => h.id)).toEqual(['MEM2']);
+    const run = (await (await s.get('/api/v1/search?q=R2')).json()) as Result;
+    expect(run.runs[0]).toMatchObject({ id: 'R2', visibility: { kind: 'private' } });
+  });
+
+  it('escapes LIKE wildcards and survives punctuation-only queries; no q is empty', async () => {
+    const s = await start();
+    const pct = (await (await s.get('/api/v1/search?q=%25')).json()) as Result;
+    expect(Object.values(ids(pct)).flat()).toEqual([]);
+    const stars = await s.get('/api/v1/search?q=%22%2A%29(');
+    expect(stars.status).toBe(200);
+    const none = (await (await s.get('/api/v1/search')).json()) as Result;
+    expect(Object.values(ids(none)).flat()).toEqual([]);
+    expect((await s.get(`/api/v1/search?q=${'x'.repeat(201)}`)).status).toBe(400);
+  });
+});
+
 describe('binding', () => {
   it('listens only on the configured address', async () => {
     const s = await start();
@@ -552,6 +606,7 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/mind/nodes/{id}': 'mind-node-detail',
       '/api/v1/memories/{id}': 'memory-detail',
       '/api/v1/people/{id}': 'person-detail',
+      '/api/v1/search': 'search-result',
     };
     for (const r of ROUTES) {
       // The live tail is SSE and the export a gzip download (its own test).

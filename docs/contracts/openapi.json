@@ -14482,6 +14482,1027 @@
         }
       }
     },
+    "/api/v1/search": {
+      "get": {
+        "operationId": "search",
+        "summary": "Search everything: people, memories, messages, promises, runs and mind nodes",
+        "description": "Grouped hits, each group best match first and capped by `limit`. Full-text search for memories and messages; names, run text and mind nodes by substring. Every hit with its label (owner only).",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "What to look for (at most 200 characters); without it, every group is empty.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Hits per group (default 5).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "PersonId, memory id, message id, run id or mind node id, as the group says."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "description": "person; the memory kind; user | yuki (messages); promise; the run kind; the mind node type."
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "snippet": {
+                            "description": "A short excerpt, at most 200 characters.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "when": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Last heard from (people), last change (memories, promises, mind nodes), sent (messages), started (runs)."
+                          },
+                          "visibility": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "public"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "private"
+                                      },
+                                      "audience": {
+                                        "minItems": 1,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "pattern": "^[a-z]+:[^\\s:]+$"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "audience"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The label of the item; null for a person (people carry none)."
+                          },
+                          "runId": {
+                            "description": "The run of a run or of a message by Yuki.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "title",
+                          "snippet",
+                          "personId",
+                          "personName",
+                          "when",
+                          "visibility",
+                          "runId"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SearchHit"
+                      }
+                    },
+                    "memories": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "PersonId, memory id, message id, run id or mind node id, as the group says."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "description": "person; the memory kind; user | yuki (messages); promise; the run kind; the mind node type."
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "snippet": {
+                            "description": "A short excerpt, at most 200 characters.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "when": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Last heard from (people), last change (memories, promises, mind nodes), sent (messages), started (runs)."
+                          },
+                          "visibility": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "public"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "private"
+                                      },
+                                      "audience": {
+                                        "minItems": 1,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "pattern": "^[a-z]+:[^\\s:]+$"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "audience"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The label of the item; null for a person (people carry none)."
+                          },
+                          "runId": {
+                            "description": "The run of a run or of a message by Yuki.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "title",
+                          "snippet",
+                          "personId",
+                          "personName",
+                          "when",
+                          "visibility",
+                          "runId"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SearchHit"
+                      },
+                      "description": "Every kind but promises."
+                    },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "PersonId, memory id, message id, run id or mind node id, as the group says."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "description": "person; the memory kind; user | yuki (messages); promise; the run kind; the mind node type."
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "snippet": {
+                            "description": "A short excerpt, at most 200 characters.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "when": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Last heard from (people), last change (memories, promises, mind nodes), sent (messages), started (runs)."
+                          },
+                          "visibility": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "public"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "private"
+                                      },
+                                      "audience": {
+                                        "minItems": 1,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "pattern": "^[a-z]+:[^\\s:]+$"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "audience"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The label of the item; null for a person (people carry none)."
+                          },
+                          "runId": {
+                            "description": "The run of a run or of a message by Yuki.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "title",
+                          "snippet",
+                          "personId",
+                          "personName",
+                          "when",
+                          "visibility",
+                          "runId"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SearchHit"
+                      }
+                    },
+                    "promises": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "PersonId, memory id, message id, run id or mind node id, as the group says."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "description": "person; the memory kind; user | yuki (messages); promise; the run kind; the mind node type."
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "snippet": {
+                            "description": "A short excerpt, at most 200 characters.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "when": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Last heard from (people), last change (memories, promises, mind nodes), sent (messages), started (runs)."
+                          },
+                          "visibility": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "public"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "private"
+                                      },
+                                      "audience": {
+                                        "minItems": 1,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "pattern": "^[a-z]+:[^\\s:]+$"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "audience"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The label of the item; null for a person (people carry none)."
+                          },
+                          "runId": {
+                            "description": "The run of a run or of a message by Yuki.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "title",
+                          "snippet",
+                          "personId",
+                          "personName",
+                          "when",
+                          "visibility",
+                          "runId"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SearchHit"
+                      }
+                    },
+                    "runs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "PersonId, memory id, message id, run id or mind node id, as the group says."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "description": "person; the memory kind; user | yuki (messages); promise; the run kind; the mind node type."
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "snippet": {
+                            "description": "A short excerpt, at most 200 characters.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "when": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Last heard from (people), last change (memories, promises, mind nodes), sent (messages), started (runs)."
+                          },
+                          "visibility": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "public"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "private"
+                                      },
+                                      "audience": {
+                                        "minItems": 1,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "pattern": "^[a-z]+:[^\\s:]+$"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "audience"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The label of the item; null for a person (people carry none)."
+                          },
+                          "runId": {
+                            "description": "The run of a run or of a message by Yuki.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "title",
+                          "snippet",
+                          "personId",
+                          "personName",
+                          "when",
+                          "visibility",
+                          "runId"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SearchHit"
+                      }
+                    },
+                    "mindNodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "PersonId, memory id, message id, run id or mind node id, as the group says."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "description": "person; the memory kind; user | yuki (messages); promise; the run kind; the mind node type."
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "snippet": {
+                            "description": "A short excerpt, at most 200 characters.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "when": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Last heard from (people), last change (memories, promises, mind nodes), sent (messages), started (runs)."
+                          },
+                          "visibility": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "public"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "private"
+                                      },
+                                      "audience": {
+                                        "minItems": 1,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "pattern": "^[a-z]+:[^\\s:]+$"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "audience"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The label of the item; null for a person (people carry none)."
+                          },
+                          "runId": {
+                            "description": "The run of a run or of a message by Yuki.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "title",
+                          "snippet",
+                          "personId",
+                          "personName",
+                          "when",
+                          "visibility",
+                          "runId"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SearchHit"
+                      }
+                    }
+                  },
+                  "required": [
+                    "people",
+                    "memories",
+                    "messages",
+                    "promises",
+                    "runs",
+                    "mindNodes"
+                  ],
+                  "additionalProperties": false,
+                  "title": "SearchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filters (unknown parameter, bad value, bad cursor).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A single object larger than max_response_bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/status": {
       "get": {
         "operationId": "getStatus",

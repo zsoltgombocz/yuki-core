@@ -42,9 +42,11 @@ import {
   mindStreamQuerySchema,
   thoughtsQuerySchema,
   memoriesQuerySchema,
+  searchQuerySchema,
 } from './contracts.js';
 import { queryMemories, readMemoryDetail } from './memory-queries.js';
 import { listPeople, readPersonDetail } from './people-queries.js';
+import { globalSearch } from './search-queries.js';
 import {
   decodeCursor,
   encodeCursor,
@@ -716,6 +718,10 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       const d = readPersonDetail(deps.query, params.id ?? '', deps.promises?.());
       if (!d) throw new HttpError(404, 'not_found', 'no such person');
       return d;
+    },
+    search: (_req, _res, url) => {
+      const q = parseQuery(url, searchQuerySchema);
+      return globalSearch(deps.query, q.q, q.limit ?? 5);
     },
     getStatus: (_req, _res, url) => {
       parseQuery(url, emptyQuerySchema);

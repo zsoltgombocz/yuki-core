@@ -25,6 +25,8 @@ export type TurnFilter = {
   /** Lane ids (already resolved from names). */
   lanes?: string[];
   persons?: string[];
+  /** Only these runs. */
+  runIds?: string[];
   outcome?: string;
   kind?: string;
   q?: string;
@@ -50,7 +52,8 @@ type RunRow = {
 const PREVIEW = 300;
 const preview = (s: string | undefined): string | null =>
   s === undefined ? null : s.length > PREVIEW ? `${s.slice(0, PREVIEW)}…` : s;
-const likeArg = (q: string): string => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+/** A LIKE pattern for a substring, its wildcards escaped (use with `ESCAPE '\\'`). */
+export const likeArg = (q: string): string => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 /** Lane ids matching an id or a readable name (`#general`, `general`, `DM with Morgan`). */
 export function resolveLanes(db: Db, laneName: LaneNamer, input: string): string[] {
@@ -95,6 +98,7 @@ export function queryTurns(
   if (f.until !== undefined) add('started_at < ?', new Date(f.until).toISOString());
   if (f.lanes) add(`lane IN (${f.lanes.map(() => '?').join(',')})`, ...f.lanes);
   if (f.persons) add(`person_id IN (${f.persons.map(() => '?').join(',')})`, ...f.persons);
+  if (f.runIds) add(`id IN (${f.runIds.map(() => '?').join(',')})`, ...f.runIds);
   if (f.outcome === 'running') add('outcome IS NULL');
   else if (f.outcome !== undefined) add('outcome = ?', f.outcome);
   if (f.kind !== undefined) add('kind = ?', f.kind);

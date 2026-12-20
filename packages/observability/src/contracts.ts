@@ -1082,6 +1082,62 @@ export const personDetailSchema = z
   })
   .meta({ title: 'PersonDetail' });
 
+// ── global search ──
+
+/** One row of a global search result. */
+export const searchHitSchema = z
+  .strictObject({
+    id: z.string().meta({
+      description: 'PersonId, memory id, message id, run id or mind node id, as the group says.',
+    }),
+    kind: z.string().meta({
+      description:
+        'person; the memory kind; user | yuki (messages); promise; the run kind; the mind node type.',
+    }),
+    title: z.string(),
+    snippet: z
+      .string()
+      .nullable()
+      .meta({ description: 'A short excerpt, at most 200 characters.' }),
+    personId: z.string().nullable(),
+    personName: z.string().nullable(),
+    when: iso.nullable().meta({
+      description:
+        'Last heard from (people), last change (memories, promises, mind nodes), sent (messages), started (runs).',
+    }),
+    visibility: visibilitySchema
+      .nullable()
+      .meta({ description: 'The label of the item; null for a person (people carry none).' }),
+    runId: z.string().nullable().meta({ description: 'The run of a run or of a message by Yuki.' }),
+  })
+  .meta({ title: 'SearchHit' });
+
+/** `GET /api/v1/search`: hits grouped by what they are, each group best match first. */
+export const searchResultSchema = z
+  .strictObject({
+    people: z.array(searchHitSchema),
+    memories: z.array(searchHitSchema).meta({ description: 'Every kind but promises.' }),
+    messages: z.array(searchHitSchema),
+    promises: z.array(searchHitSchema),
+    runs: z.array(searchHitSchema),
+    mindNodes: z.array(searchHitSchema),
+  })
+  .meta({ title: 'SearchResult' });
+
+/** Query of `GET /search`. */
+export const searchQuerySchema = z.strictObject({
+  q: z.string().min(1).max(200).optional().meta({
+    description: 'What to look for (at most 200 characters); without it, every group is empty.',
+  }),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(20)
+    .optional()
+    .meta({ description: 'Hits per group (default 5).' }),
+});
+
 /** The live persona for the web platform's editor (`GET /api/v1/persona`). */
 /** `GET /api/v1/backup`: the state of the backups, as the daemon's database records it. */
 export const backupStatusSchema = z
@@ -1193,6 +1249,7 @@ export const CONTRACTS = {
   'memory-revert-params': memoryRevertParamsSchema,
   'person-summary': personSummarySchema,
   'person-detail': personDetailSchema,
+  'search-result': searchResultSchema,
 } as const;
 
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
@@ -1232,3 +1289,7 @@ export type MemoryDetail = z.infer<typeof memoryDetailSchema>;
 export type PersonSummary = z.infer<typeof personSummarySchema>;
 /** One person with what Yuki keeps about them. */
 export type PersonDetail = z.infer<typeof personDetailSchema>;
+/** A global search result. */
+export type GlobalSearchResult = z.infer<typeof searchResultSchema>;
+/** One row of a global search result. */
+export type GlobalSearchHit = z.infer<typeof searchHitSchema>;

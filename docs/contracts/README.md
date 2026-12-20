@@ -44,6 +44,7 @@ Contract version: **2.13.0** (also in every schema as `x-contract-version`, in `
 | `memory-revert-params.schema.json`        | `memory_revert` params: the memory id and the revision to restore.                       |
 | `person-summary.schema.json`              | `GET /people` items: a person with outreach, last DM, last message and counts.           |
 | `person-detail.schema.json`               | `GET /people/{id}`: threads, promises, curiosities, facts, mind nodes and recent turns.  |
+| `search-result.schema.json`               | `GET /search`: grouped hits (people, memories, messages, promises, runs, mind nodes).    |
 
 ## Connecting
 

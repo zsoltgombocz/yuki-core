@@ -38,6 +38,8 @@ import {
   memoryPageSchema,
   personListSchema,
   personDetailSchema,
+  searchQuerySchema,
+  searchResultSchema,
 } from './contracts.js';
 
 /** A run id path parameter. */
@@ -261,6 +263,15 @@ export const ROUTES = [
     query: emptyQuerySchema,
     response: personDetailSchema,
     notFound: true,
+  },
+  {
+    id: 'search',
+    path: '/api/v1/search',
+    summary: 'Search everything: people, memories, messages, promises, runs and mind nodes',
+    description:
+      'Grouped hits, each group best match first and capped by `limit`. Full-text search for memories and messages; names, run text and mind nodes by substring. Every hit with its label (owner only).',
+    query: searchQuerySchema,
+    response: searchResultSchema,
   },
   {
     id: 'getStatus',
