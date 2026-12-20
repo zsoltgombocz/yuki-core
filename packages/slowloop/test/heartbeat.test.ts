@@ -19,6 +19,7 @@ import {
   type GateConfig,
   type HeartbeatLogEntry,
   type HeartbeatNotice,
+  type HeartbeatDeps,
   heartbeatBalance,
   pickPromise,
   type Initiative,
@@ -184,6 +185,7 @@ function harness(opts: {
   people?: { id: string; name: string; hoursSinceLastMessage: number; lastHeardAt?: string }[];
   quiet?: boolean;
   taint?: Audience;
+  mind?: HeartbeatDeps['mind'];
 }) {
   const clock = createFakeClock('2026-12-12T09:13:00Z');
   const db = openDatabase(':memory:');
@@ -217,6 +219,7 @@ function harness(opts: {
     people: () => opts.people ?? [{ id: 'discord:1', name: 'Morgan', hoursSinceLastMessage: 5 }],
     openPromises: () => opts.promises ?? [],
     markPromiseHeartbeat: (id) => marked.push(id),
+    ...(opts.mind ? { mind: opts.mind } : {}),
     initiative,
     openThreads: () => opts.threads ?? [],
     sharePool: {
@@ -651,6 +654,49 @@ describe('heartbeat run', () => {
     h.clock.advance(3_600_000);
     await h.hb.run();
     expect(h.notices.filter((n) => n.type === 'heartbeat_imbalance')).toHaveLength(1);
+  });
+
+  it('a research hour of the mind loop never gets the shell', async () => {
+    const node = {
+      id: 'C1',
+      type: 'curiosity' as const,
+      title: 'Tides',
+      body: 'Tides',
+      status: 'open',
+      score: 0.9,
+      data: {},
+      visibility: PUBLIC,
+      origin: 'reading' as const,
+      personId: null,
+      runId: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+      lastTouchedAt: NOW,
+    };
+    const after: string[] = [];
+    const h = harness({
+      reply: '{"today": "t"}',
+      config: { roam_probability: 1 },
+      mind: {
+        chooseWork: () => ({
+          kind: 'research',
+          node,
+          audience: PUBLIC,
+          task: 'Research Tides.',
+          json: '"research": {}',
+        }),
+        afterWork: (w) => after.push(w.kind),
+      },
+    });
+    expect(await h.hb.run()).toBe('research');
+    expect(h.runs[0]?.excludeTools).toEqual([
+      'today_log',
+      'send_message',
+      'shell',
+      'run_user_tool',
+      'tools_reload',
+    ]);
+    expect(after).toEqual(['research']);
   });
 
   it('her reason goes with the request labelled by the run taint; a failed run sends nothing', async () => {

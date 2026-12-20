@@ -4,6 +4,11 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Changed
+
+- **Mind-loop research runs never get the shell.** They read arbitrary web pages on their own several times a day, so an extra research run is offered only `web_search`, `web_fetch`, `notes_read` and `notes_write` (any other call is refused), and a heartbeat hour spent on research has no `shell`, `run_user_tool` or `tools_reload`. Something that needs a script becomes a note or a question for a run that has the shell (your DM and the other slow-loop runs keep it). New agent option `onlyTools`.
+- The installer no longer falls back to building the git clone when the release download fails (that was for the time the repository was private): it stops with a clear message; `--from-source` still builds a checkout on purpose.
+
 ## [0.10.0] - 2026-12-20
 
 ### Upgrade notes

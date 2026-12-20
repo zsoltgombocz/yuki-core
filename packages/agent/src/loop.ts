@@ -96,6 +96,12 @@ export type AgentRunInput = {
   noTools?: boolean;
   /** Tools not offered in this run; a call to one anyway is refused (e.g. `today_log` in a heartbeat). */
   excludeTools?: readonly string[];
+  /**
+   * Only these tools are offered (with `excludeTools` still applied); a call to
+   * any other is refused. A research run that reads arbitrary pages gets only
+   * search, fetch and notes.
+   */
+  onlyTools?: readonly string[];
 };
 
 /** The agent loop. */
@@ -170,7 +176,12 @@ export function createAgent(deps: AgentDeps): Agent {
           }
         : undefined;
       const toolCalls: { name: string; ok: boolean }[] = [];
-      const excluded = new Set(input.excludeTools ?? []);
+      const excludedSet = new Set(input.excludeTools ?? []);
+      const only = input.onlyTools ? new Set(input.onlyTools) : undefined;
+      const excluded = {
+        has: (name: string): boolean =>
+          excludedSet.has(name) || (only !== undefined && !only.has(name)),
+      };
       const tools =
         input.noTools === true
           ? []

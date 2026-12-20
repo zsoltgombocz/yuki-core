@@ -265,10 +265,10 @@ fetch_release() { # sets SRC and TAG, or returns 1
   say "   release $tag from github.com/$REPO (checksum ok)"
 }
 
+# Releases are public: a failed download is a network or GitHub problem, not a reason to
+# build something else quietly. --from-source builds a checkout on purpose.
 if [ "$MODE" = release ] && ! fetch_release; then
-  [ -n "$CLONE" ] || die "no release could be downloaded from github.com/$REPO and no clone is known: run ./install.sh from a git clone"
-  say "   no downloadable release (private repository?): building the clone $CLONE instead"
-  MODE=source
+  die "no release could be downloaded from github.com/$REPO (network or GitHub down?): try again later, or build a checkout on purpose with --from-source"
 fi
 
 if [ "$MODE" != release ]; then

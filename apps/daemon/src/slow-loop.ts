@@ -154,6 +154,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       },
       ...(input.noTools === true ? { noTools: true } : {}),
       ...(input.excludeTools ? { excludeTools: input.excludeTools } : {}),
+      ...(input.onlyTools ? { onlyTools: input.onlyTools } : {}),
     });
     const t = taint.current();
     return {

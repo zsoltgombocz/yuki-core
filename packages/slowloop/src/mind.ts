@@ -115,6 +115,16 @@ const stateSchema = z.object({
 type MindState = z.infer<typeof stateSchema>;
 
 const KEEP_RESEARCH = 100;
+
+/**
+ * The tools of a research run, which reads arbitrary web pages several times a
+ * day on its own: search, fetch and notes. Anything that needs a script
+ * becomes a note or a question for a run that has the shell.
+ */
+export const RESEARCH_TOOLS = ['web_search', 'web_fetch', 'notes_read', 'notes_write'] as const;
+
+/** Tools a heartbeat hour of research never gets (the shell and what runs code). */
+export const RESEARCH_NO_SHELL = ['shell', 'run_user_tool', 'tools_reload'] as const;
 const KEEP_WORK = 20;
 const MAX_FOLLOW_UPS = 3;
 
@@ -238,7 +248,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
     return [
       `Research one of your own open questions (id ${node.id}): "${d.question ?? node.body}".`,
       `It itches (${(node.score ?? 0).toFixed(2)}); you have researched it ${String(d.researchRuns)} time(s) before${d.answer ? `, and found: ${d.answer.slice(0, 300)}` : ''}.`,
-      'Search and read at least one full source with web_fetch, think about it, and write a note in your own words if it is worth keeping. If someone in particular would enjoy what you found, keep it for them with share_later.',
+      'Search and read at least one full source with web_fetch, think about it, and write a note in your own words if it is worth keeping. If answering it would need a script or a command, say so in a note or a follow-up question instead: this run has no shell.',
     ].join(' ');
   };
 
@@ -353,10 +363,9 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         instruction: `${researchTask(node)}\nFinish with one JSON object on the last line: {"today": "<one sentence: what you did and thought>", ${RESEARCH_JSON}}`,
         audience,
         ...(person ? { person } : {}),
-        excludeTools:
-          audience.kind === 'public'
-            ? ['today_log', 'send_message']
-            : ['today_log', 'send_message', 'notes_write'],
+        // It reads arbitrary pages on its own: search, fetch and notes only, never the shell.
+        onlyTools: RESEARCH_TOOLS,
+        excludeTools: audience.kind === 'public' ? [] : ['notes_write'],
       });
     } catch (e) {
       deps.logger.warn(

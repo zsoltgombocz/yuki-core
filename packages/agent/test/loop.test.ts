@@ -161,6 +161,18 @@ describe('agent loop', () => {
     expect(s.memories.list(privateTo(MORGAN.id), { kinds: ['today'] })).toEqual([]);
   });
 
+  it('onlyTools: only those are offered, and a call to any other is refused', async () => {
+    const s = setup();
+    s.fake.enqueue(
+      { toolCalls: [{ name: 'remember', arguments: '{"kind":"note","content":"x"}' }] },
+      'ok',
+    );
+    const r = await s.agent.run(chatInput({ onlyTools: ['web_search', 'web_fetch'] }));
+    expect(r.toolCalls).toEqual([{ name: 'remember', ok: false }]);
+    const offered = (s.fake.requests[0]?.request.tools ?? []).map((t) => t.name).sort();
+    expect(offered).toEqual(['web_fetch', 'web_search']);
+  });
+
   it('ignores malformed mood tags', async () => {
     const s = setup();
     s.fake.enqueue('[mood: furious]\nhey');

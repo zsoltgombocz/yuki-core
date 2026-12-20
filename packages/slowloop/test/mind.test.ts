@@ -242,7 +242,13 @@ describe('research', () => {
     const id = s.curiosity('What causes tides?', 0.8);
     await s.loop.tick();
     expect(s.runs).toHaveLength(1);
-    expect(s.runs[0]).toMatchObject({ job: 'research', origin: 'mind', audience: PUBLIC });
+    // A research run reads arbitrary pages on its own: search, fetch and notes only, no shell.
+    expect(s.runs[0]).toMatchObject({
+      job: 'research',
+      origin: 'mind',
+      audience: PUBLIC,
+      onlyTools: ['web_search', 'web_fetch', 'notes_read', 'notes_write'],
+    });
     expect(s.mind.get(id, PUBLIC)).toMatchObject({ status: 'answered', score: 0.1 });
     const follow = s.mind.list(PUBLIC, { statuses: ['open'] });
     expect(follow.map((n) => n.title)).toEqual(['Why two tides a day?']);
@@ -277,7 +283,8 @@ describe('research', () => {
     await q.loop.tick();
     expect(q.runs[0]).toMatchObject({
       audience: privateTo(MORGAN),
-      excludeTools: ['today_log', 'send_message', 'notes_write'],
+      onlyTools: ['web_search', 'web_fetch', 'notes_read', 'notes_write'],
+      excludeTools: ['notes_write'],
     });
   });
 

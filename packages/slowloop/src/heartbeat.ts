@@ -10,7 +10,7 @@ import {
   type GateDecision,
 } from './gate.js';
 import type { Initiative } from './initiative.js';
-import type { MindLoop, MindWork } from './mind.js';
+import { RESEARCH_NO_SHELL, type MindLoop, type MindWork } from './mind.js';
 import {
   KEEP_OUTREACH_HISTORY,
   OUTREACH_KINDS,
@@ -583,10 +583,13 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
           // The today line is written by code from the run's tool records, never by the model.
           // Notes are public: a private run (a promise or people_threads) cannot write them.
           // Heartbeats never message anyone directly: outreach goes out as a request.
-          excludeTools:
-            audience.kind === 'public'
-              ? ['today_log', 'send_message']
-              : ['today_log', 'send_message', 'notes_write'],
+          // A research hour reads arbitrary pages for her own question: no shell (RESEARCH_NO_SHELL).
+          excludeTools: [
+            'today_log',
+            'send_message',
+            ...(audience.kind === 'public' ? [] : ['notes_write']),
+            ...(work?.kind === 'research' ? RESEARCH_NO_SHELL : []),
+          ],
         });
         runId = result.runId;
         const final = lastJsonObject(result.reply);

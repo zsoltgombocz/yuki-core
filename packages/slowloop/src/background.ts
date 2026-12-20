@@ -17,6 +17,8 @@ export type BackgroundRun = (input: {
   noTools?: boolean;
   /** Tools not offered in this run (code does that step itself, e.g. the heartbeat's today line). */
   excludeTools?: readonly string[];
+  /** Only these tools are offered (research runs: search, fetch and notes). */
+  onlyTools?: readonly string[];
   /** `mind` for the inner life's own runs (research): they count toward its budget share. */
   origin?: 'mind';
 }) => Promise<BackgroundResult>;
