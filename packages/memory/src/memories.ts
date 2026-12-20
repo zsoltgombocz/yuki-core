@@ -234,7 +234,9 @@ export interface MemoryRepository {
   history(id: MemoryId, audience: Audience): MemoryRevision[];
   /**
    * Restore the content, title and status of revision `rev`. The revert is a
-   * revision too; the label never becomes looser than the current one.
+   * revision too; the label never becomes looser than the current one. A
+   * lesson (or a journal `lessons` / `how_i_changed` entry) is never reverted
+   * to a content that leaves out a statement it holds now (`rewrite_loses_lessons`).
    */
   revert(
     id: MemoryId,
@@ -604,6 +606,15 @@ export function createMemoryRepository(
       const status = target.status;
       if (status === 'deleted')
         return err({ code: 'revision_not_found', message: 'cannot revert to a deleted state' });
+      // Lessons only ever grow: a revert to an older content may not drop a statement either.
+      if (isLessonLike(existing)) {
+        const check = checkMerge([existing.content], target.content);
+        if (check.lost.length > 0)
+          return err({
+            code: 'rewrite_loses_lessons',
+            message: `reverting to rev ${String(rev)} would leave out ${String(check.lost.length)} distinct statement(s); lessons are never rewritten`,
+          });
+      }
       const current = taint.current();
       if (!current.ok) return current;
       const j1 = joinTaint(existing.visibility, target.visibility);

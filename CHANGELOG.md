@@ -16,6 +16,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 - **API:** turn summaries (and run details) carry `personName`, the person's display name.
 - `yukictl memory search <text> [--kind] [--person] [--json]`, `yukictl memory show <id> [--json]` (with revisions) and `yukictl memory revert <id> <rev> [--json]`.
 
+### Changed
+
+- A lesson (or a journal lessons / how-I-changed entry) is never reverted to an older content that leaves out one of its statements, from the web or `yukictl memory revert`: lessons only ever grow (`rewrite_loses_lessons`).
+
 ## [0.10.5] - 2026-12-20
 
 ### Upgrade notes

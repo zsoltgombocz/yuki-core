@@ -32,6 +32,24 @@ describe('memory revisions', () => {
     expect(unwrap(memories.revert(id, 2, PUBLIC, pub())).content).toBe('wrong');
   });
 
+  it('a lesson is never reverted to a content that drops one of its statements', () => {
+    const { memories } = setupDb();
+    const { id } = unwrap(
+      memories.write({ kind: 'lesson', content: 'Short replies land better.' }, pub()),
+    );
+    unwrap(
+      memories.update(
+        id,
+        { content: 'Short replies land better.\nAsk before teasing about work.' },
+        PUBLIC,
+        pub(),
+      ),
+    );
+    const r = memories.revert(id, 1, PUBLIC, pub());
+    expect(r.ok ? '' : r.error.code).toBe('rewrite_loses_lessons');
+    expect(memories.get(id, PUBLIC)?.content).toContain('Ask before teasing');
+  });
+
   it('a revert never loosens the label', () => {
     const { memories } = setupDb();
     const { id } = unwrap(memories.write({ kind: 'thread', content: 'public' }, pub()));
