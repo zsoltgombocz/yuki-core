@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-20
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). Nothing to configure.
+
 ### Changed
 
 - **Mind-loop research runs never get the shell.** They read arbitrary web pages on their own several times a day, so an extra research run is offered only `web_search`, `web_fetch`, `notes_read` and `notes_write` (any other call is refused), and a heartbeat hour spent on research has no `shell`, `run_user_tool` or `tools_reload`. Something that needs a script becomes a note or a question for a run that has the shell (your DM and the other slow-loop runs keep it). New agent option `onlyTools`.
@@ -451,7 +457,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.7.0...v0.8.0
