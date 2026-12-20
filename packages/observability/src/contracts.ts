@@ -7,7 +7,7 @@ import { LOG_LEVELS, ACTIVITY_LOG_CATEGORIES, runTraceSchema } from '@yuki/memor
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.10.0';
+export const CONTRACT_VERSION = '2.11.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -266,6 +266,28 @@ export const statusSchema = z
         }),
       })
       .optional(),
+    heartbeat: z
+      .strictObject({
+        total: z.number().int().meta({ description: 'Heartbeats in the last 24 hours.' }),
+        counts: z.strictObject({
+          promise: z.number().int(),
+          roam: z.number().int(),
+          inner: z.number().int(),
+          rest: z.number().int(),
+        }),
+        dominant: z
+          .strictObject({
+            kind: z.enum(['promise', 'roam', 'inner', 'rest']),
+            percent: z.number().int(),
+          })
+          .nullable()
+          .meta({
+            description:
+              'A kind above `slowloop.heartbeat.imbalance_warn_share` of the last 24 hours (warn the owner); null when balanced or too few heartbeats.',
+          }),
+      })
+      .optional()
+      .meta({ description: 'The balance of the last 24 hours of heartbeats.' }),
   })
   .meta({ title: 'Status' });
 
@@ -521,6 +543,8 @@ export const adminActionSchema = z.enum([
   'persona_epoch_new',
   'persona_epoch_revert',
   'backup_run',
+  'promise_close',
+  'promise_drop',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -557,6 +581,8 @@ export const adminResultCodeSchema = z.enum([
   'no_epoch',
   'epoch_failed',
   'backup_failed',
+  'unknown_promise',
+  'promise_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -721,6 +747,40 @@ export const personaHistorySchema = z
   })
   .meta({ title: 'PersonaHistory' });
 
+/** One open promise (`GET /api/v1/promises`). Owner only, like every route. */
+export const openPromiseSchema = z
+  .strictObject({
+    id: z.string(),
+    content: z.string(),
+    person: z
+      .strictObject({ id: z.string(), name: z.string() })
+      .nullable()
+      .meta({ description: 'Who it was made to; null for a promise to nobody in particular.' }),
+    createdAt: iso,
+    status: z.enum(['open', 'waiting_on_other']).meta({
+      description:
+        '`waiting_on_other`: it waits on the person or someone else; no heartbeat works on it.',
+    }),
+    dueAt: iso.nullable().meta({ description: 'Not before this time.' }),
+    progressAt: iso.meta({ description: 'When it last moved.' }),
+    heartbeatAt: iso.nullable().meta({ description: 'When a heartbeat last worked on it.' }),
+    stale: z.boolean().meta({
+      description:
+        'No progress for `slowloop.promises.stale_days`: it is worth closing or dropping.',
+    }),
+  })
+  .meta({ title: 'OpenPromise' });
+
+/** `GET /api/v1/promises`: every open promise, oldest first. */
+export const openPromiseListSchema = z
+  .strictObject({ items: z.array(openPromiseSchema) })
+  .meta({ title: 'OpenPromiseList' });
+
+/** `promise_close` / `promise_drop` params: the promise the owner closes (done) or drops. */
+export const promiseActionParamsSchema = z
+  .strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) })
+  .meta({ title: 'PromiseActionParams' });
+
 /** The live persona for the web platform's editor (`GET /api/v1/persona`). */
 /** `GET /api/v1/backup`: the state of the backups, as the daemon's database records it. */
 export const backupStatusSchema = z
@@ -815,12 +875,14 @@ export const CONTRACTS = {
   'persona-history': personaHistorySchema,
   persona: livePersonaSchema,
   'backup-status': backupStatusSchema,
+  'open-promises': openPromiseListSchema,
   'update-params': updateParamsSchema,
   releases: releasesSchema,
   'voicelab-params': voicelabParamsSchema,
   'voicelab-variants': voicelabVariantsSchema,
   'persona-epoch-new-params': personaEpochNewParamsSchema,
   'persona-epoch-revert-params': personaEpochRevertParamsSchema,
+  'promise-action-params': promiseActionParamsSchema,
 } as const;
 
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
@@ -842,6 +904,8 @@ export type AdminResultCode = z.infer<typeof adminResultCodeSchema>;
 export type PersonaHistory = z.infer<typeof personaHistorySchema>;
 export type LivePersona = z.infer<typeof livePersonaSchema>;
 export type BackupStatus = z.infer<typeof backupStatusSchema>;
+/** One open promise as `GET /api/v1/promises` lists it. */
+export type OpenPromiseItem = z.infer<typeof openPromiseSchema>;
 export type UpdateParams = z.infer<typeof updateParamsSchema>;
 export type Releases = z.infer<typeof releasesSchema>;
 export type VoicelabParams = z.infer<typeof voicelabParamsSchema>;

@@ -32,6 +32,7 @@ import {
   personaApplyParamsSchema,
   personaEpochNewParamsSchema,
   personaEpochRevertParamsSchema,
+  promiseActionParamsSchema,
   personaHistorySchema,
   personaRollbackParamsSchema,
   updateParamsSchema,
@@ -43,6 +44,7 @@ import {
 } from '@yuki/observability';
 import { loadPersona } from '@yuki/persona';
 import type { EpochOutcome } from './persona-epoch.js';
+import type { PromiseOutcome } from './promises.js';
 import { checkPersonaFiles } from './persona-sync.js';
 import { isNewer, readReleases, RELEASES_MAX_AGE_MS, writeReleases } from './releases.js';
 
@@ -88,6 +90,11 @@ export type AdminSystem = {
     /** Start one; returns whether it started. */
     start(): boolean;
   };
+  /**
+   * Closing or dropping a promise from the web: runs `yukictl promise done |
+   * drop <id> --json` as yuki and returns its outcome; absent where it cannot run.
+   */
+  promise?: (action: 'done' | 'drop', id: string) => PromiseOutcome | undefined;
 };
 
 /** A voicelab job's request as root writes it for yuki (see `yukictl voicelab job`). */
@@ -584,10 +591,11 @@ export async function processAdminRequests(deps: {
           }
         }
       }
-      // A persona epoch or a backup changes no installed file: no restart.
+      // A persona epoch, a backup or a promise changes no installed file: no restart.
       if (
         outcome.status === 'applied' &&
         !action.startsWith('persona_epoch_') &&
+        !action.startsWith('promise_') &&
         action !== 'backup_run'
       )
         installed = true;
@@ -843,7 +851,9 @@ function handle(
     action !== 'voicelab_run' &&
     action !== 'persona_epoch_new' &&
     action !== 'persona_epoch_revert' &&
-    action !== 'backup_run'
+    action !== 'backup_run' &&
+    action !== 'promise_close' &&
+    action !== 'promise_drop'
   )
     return refused('unknown_action', 'unknown action');
   const created = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
@@ -882,6 +892,24 @@ function handle(
 
   if (action === 'persona_epoch_new' || action === 'persona_epoch_revert')
     return epochRequest(action, params, ctx);
+  if (action === 'promise_close' || action === 'promise_drop') {
+    const p = promiseActionParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', `params do not match ${action}`);
+    const run = ctx.sys.promise;
+    if (!run) return refused('not_supported', 'promises cannot be changed from the web here');
+    const o = run(action === 'promise_close' ? 'done' : 'drop', p.data.id);
+    if (!o)
+      return { status: 'failed', code: 'promise_failed', message: 'the promise command failed' };
+    if (!o.ok)
+      return o.code === 'unknown_promise'
+        ? refused('unknown_promise', o.message)
+        : { status: 'failed', code: 'promise_failed', message: o.message.slice(0, 300) };
+    return {
+      status: 'applied',
+      code: 'ok',
+      message: `promise ${o.id} ${o.action === 'done' ? 'closed' : 'dropped'}`,
+    };
+  }
   if (action === 'backup_run') {
     if (params === null || typeof params !== 'object' || Object.keys(params).length > 0)
       return refused('invalid_request', 'backup_run takes no params');

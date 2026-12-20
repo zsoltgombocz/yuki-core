@@ -45,6 +45,8 @@ type Broken = Partial<{
   webIncompatible: boolean;
   /** Admin requests: the results/history dir's owner and mode. */
   adminDirMode: string;
+  /** The heartbeat log as `yukictl heartbeats --json` reports it: one kind dominating. */
+  heartbeatsDominant: boolean;
 }>;
 
 /** A shared host: another agent user with passwordless sudo, a uid-0 alias, a root-run agent. */
@@ -113,6 +115,18 @@ function host(broken: Broken = {}, uid = 0): DoctorSystem {
         return args[3] === 'hermes'
           ? { ...ok, stdout: 'User hermes may run:\n    (ALL) NOPASSWD: ALL\n' }
           : { ...ok, stdout: `User ${args[3] ?? ''} may run:\n    (ALL : ALL) ALL\n` };
+      if (args.includes('heartbeats'))
+        return u === 'yuki'
+          ? {
+              ...ok,
+              stdout: JSON.stringify({
+                total: 14,
+                counts: { promise: 12, roam: 0, inner: 0, rest: 2 },
+                dominant:
+                  broken.heartbeatsDominant === true ? { kind: 'promise', percent: 86 } : null,
+              }),
+            }
+          : no;
       if (cmd === 'ps') return { ...ok, stdout: broken.coHost === true ? PS : 'root 1 /sbin/init' };
       if (cmd === 'cat' || cmd === 'ls') {
         if (args[0] === '/var/lib/yuki-web') return u === broken.webDataReadable ? ok : no;
@@ -267,6 +281,19 @@ describe('yukictl doctor', () => {
         .filter((r) => !r.ok)
         .map((r) => r.name),
     ).toContain('persona and presets are outside the code tree');
+  });
+
+  it('warns, without failing, when one kind of heartbeat dominates the last day', () => {
+    const results = runDoctor(config, host({ heartbeatsDominant: true }));
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(results.filter((r) => r.warn === true)).toEqual([
+      {
+        name: 'heartbeat kinds are balanced over the last 24 hours',
+        ok: true,
+        warn: true,
+        detail: 'promise took 86% of the last 14 heartbeats: see sudo yukictl promise list',
+      },
+    ]);
   });
 
   it('a shared host gets warnings, not failures: passwordless sudoers and root-run agents', () => {

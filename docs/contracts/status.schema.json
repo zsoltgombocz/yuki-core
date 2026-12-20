@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/status.schema.json",
-  "x-contract-version": "2.10.0",
+  "x-contract-version": "2.11.0",
   "type": "object",
   "properties": {
     "contractVersion": {
@@ -140,6 +140,88 @@
       "required": [
         "name",
         "epoch"
+      ],
+      "additionalProperties": false
+    },
+    "heartbeat": {
+      "description": "The balance of the last 24 hours of heartbeats.",
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Heartbeats in the last 24 hours."
+        },
+        "counts": {
+          "type": "object",
+          "properties": {
+            "promise": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "roam": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "inner": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "rest": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "promise",
+            "roam",
+            "inner",
+            "rest"
+          ],
+          "additionalProperties": false
+        },
+        "dominant": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "promise",
+                    "roam",
+                    "inner",
+                    "rest"
+                  ]
+                },
+                "percent": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "kind",
+                "percent"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A kind above `slowloop.heartbeat.imbalance_warn_share` of the last 24 hours (warn the owner); null when balanced or too few heartbeats."
+        }
+      },
+      "required": [
+        "total",
+        "counts",
+        "dominant"
       ],
       "additionalProperties": false
     }

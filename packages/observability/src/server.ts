@@ -19,6 +19,7 @@ import {
   type ErrorBody,
   type LogEvent,
   type BackupStatus,
+  type OpenPromiseItem,
   type Status,
   costsQuerySchema,
   emptyQuerySchema,
@@ -70,6 +71,8 @@ export type ObservabilityApiDeps = {
   personaDir?: string;
   /** The backup state for `GET /api/v1/backup`; absent: 503. */
   backup?: () => BackupStatus;
+  /** Every open promise for `GET /api/v1/promises`; absent: 503. */
+  promises?: () => OpenPromiseItem[];
 };
 
 /** The read-only observability API. */
@@ -579,6 +582,12 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       if (deps.backup === undefined)
         throw new HttpError(503, 'unavailable', 'backups are not available here');
       return deps.backup();
+    },
+    listPromises: (_req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      if (deps.promises === undefined)
+        throw new HttpError(503, 'unavailable', 'promises are not available here');
+      return { items: deps.promises() };
     },
     getStatus: (_req, _res, url) => {
       parseQuery(url, emptyQuerySchema);

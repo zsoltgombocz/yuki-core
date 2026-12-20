@@ -230,20 +230,20 @@ Yuki behaves like a discreet person. She may know that something was said privat
   - A near-copy of her previous reply in the lane is regenerated once.
 - **Built-in tools:**
 
-  | Tools                                                       | Purpose                                                                   |
-  | ----------------------------------------------------------- | ------------------------------------------------------------------------- |
-  | `web_search`, `web_fetch`                                   | the web: HTML, PDF, and JavaScript pages through the browser; screenshots |
-  | `memory_search`, `remember`, `memory_update`, `forget`      | memory                                                                    |
-  | `conversation_lookup`                                       | read another conversation the speaker took part in                        |
-  | `promise_add`, `promise_done`, `today_log`, `journal_write` | promises, today and the journal                                           |
-  | `notes_read`, `notes_write`                                 | her notes; public, so not offered in private runs                         |
-  | `schedule_once`, `schedule_list`, `schedule_cancel`         | reminders and wake-ups                                                    |
-  | `send_message`                                              | ask the orchestrator to message someone                                   |
-  | `share_later`                                               | keep something for a person's share pool (slow loop only)                 |
-  | `propose_change`                                            | propose exact edits to a persona file                                     |
-  | `shell`, `run_user_tool`, `tools_reload`                    | the shell runner and her own tools                                        |
-  | `time_now`                                                  | the current local time                                                    |
-  | `my_appearance`                                             | her appearance notes (`appearance.md`), read from disk on each call       |
+  | Tools                                                                         | Purpose                                                                   |
+  | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+  | `web_search`, `web_fetch`                                                     | the web: HTML, PDF, and JavaScript pages through the browser; screenshots |
+  | `memory_search`, `remember`, `memory_update`, `forget`                        | memory                                                                    |
+  | `conversation_lookup`                                                         | read another conversation the speaker took part in                        |
+  | `promise_add`, `promise_update`, `promise_done`, `today_log`, `journal_write` | promises (waiting, due, kept, dropped), today and the journal             |
+  | `notes_read`, `notes_write`                                                   | her notes; public, so not offered in private runs                         |
+  | `schedule_once`, `schedule_list`, `schedule_cancel`                           | reminders and wake-ups                                                    |
+  | `send_message`                                                                | ask the orchestrator to message someone                                   |
+  | `share_later`                                                                 | keep something for a person's share pool (slow loop only)                 |
+  | `propose_change`                                                              | propose exact edits to a persona file                                     |
+  | `shell`, `run_user_tool`, `tools_reload`                                      | the shell runner and her own tools                                        |
+  | `time_now`                                                                    | the current local time                                                    |
+  | `my_appearance`                                                               | her appearance notes (`appearance.md`), read from disk on each call       |
 
 - **Tool calls.** Arguments are validated with zod (JSON Schema is sent to the model). Results are capped and wrapped as data. Every call is recorded in `tool_calls` with redacted arguments, duration and outcome.
 - **User tools.** Yuki can extend herself with `workspace/tools/<name>/manifest.json` and an entry script. The manifest holds a name, a description and a JSON Schema for the arguments. Tools run through the shell runner with the arguments as JSON on stdin. New or changed tools are posted to the activity log, and the core is never modified.
@@ -283,7 +283,8 @@ An in-process cron scheduler, in local time. A job never overlaps itself. Missed
 
 - **Heartbeat** (hourly, 08:13–21:13).
   - **The gate is deterministic and idempotent per hour.** It picks roaming (with a minimum gap), inner time (a weighted activity: reflect, people threads, voice check, connect two notes, my day, own question, creative) or rest.
-  - **An open promise comes first.**
+  - **An open promise she can act on comes first, within limits.** Not one waiting on someone else (`waiting_on_other`) or not yet due; at most once per promise every few hours; promise heartbeats stay within about a third of the last 24 hours, so a promise that cannot move never starves roaming. A run that finds it cannot act marks the promise waiting. A promise without progress for a few days is raised in the next conversation with its person (keep or drop).
+  - **The balance is watched.** A kind (promise, roam, inner, rest) above the warning share of the last 24 hours raises an activity log alert once a day, shows in the status and in the doctor.
   - **The today line** is written by code from the run's tool records, so she never claims something no tool did.
 - **Outreach.** Every heartbeat, whatever its kind (rest included), ends with her decision whether to write to someone first, and why.
   - She sees each person she may write to (outreach not `disabled`): how long since they last talked, how many open threads she has not followed up, whether something is kept to share, and which kinds are allowed. Thread and pool texts are not in the prompt (the run may be public); code attaches them to the request.

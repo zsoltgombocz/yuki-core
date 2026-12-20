@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
 import { unknownToolMentions } from '@yuki/agent';
 import { containsSecret, isLoopbackHost, type Config } from '@yuki/kernel';
 import { PERSONA_TARGETS } from '@yuki/persona';
@@ -26,6 +28,12 @@ export interface DoctorSystem {
  * true): it reports something the owner decides about.
  */
 export type DoctorResult = { name: string; ok: boolean; warn?: boolean; detail?: string };
+
+/** `yukictl heartbeats --json`, as far as the doctor reads it. */
+const heartbeatBalanceJson = z.object({
+  total: z.number(),
+  dominant: z.object({ kind: z.string(), percent: z.number() }).nullable(),
+});
 
 /** Names of agent programs worth reporting when they run as root on the same host. */
 const AGENT_RE =
@@ -451,6 +459,24 @@ export function runDoctor(config: Config, sys: DoctorSystem): DoctorResult[] {
       !(api.enabled || config.web.enabled) ||
       isLoopbackHost(api.host) ||
       `listens on ${api.host}: plain HTTP with a bearer token; expose it through a VPN, a TLS proxy or an SSH tunnel instead`
+    );
+  });
+  // The heartbeat balance: one kind (e.g. a promise that cannot move) taking most of the day.
+  warn('heartbeat kinds are balanced over the last 24 hours', () => {
+    const r = as('yuki', process.execPath, [
+      fileURLToPath(new URL('./main.js', import.meta.url)),
+      'heartbeats',
+      '--json',
+      '--config',
+      cfgPath,
+    ]);
+    if (r.code !== 0) return 'could not read the heartbeat log';
+    const b = heartbeatBalanceJson.safeParse(JSON.parse(r.stdout.trim().split('\n').at(-1) ?? ''));
+    if (!b.success) return 'could not read the heartbeat log';
+    const d = b.data.dominant;
+    return (
+      d === null ||
+      `${d.kind} took ${String(d.percent)}% of the last ${String(b.data.total)} heartbeats${d.kind === 'promise' ? ': see sudo yukictl promise list' : ''}`
     );
   });
   // A shared host (README.md, Running next to other services): who else could read the secrets.

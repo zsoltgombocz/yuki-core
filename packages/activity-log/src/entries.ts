@@ -39,6 +39,7 @@ const CATEGORY: Record<string, ActivityLogCategory> = {
   enrichment_dropped: 'decision',
   admin_request: 'result',
   persona_epoch: 'memory',
+  promise_closed: 'memory',
   // Everything else (fallback, budget_*, reply_held, output_held, delivery_failed,
   // send_failed, run_failed, turn_failed, reminder_failed, promise_unrecorded,
   // context_reduced, reasoning_forced, …) is an alert.
@@ -115,6 +116,9 @@ const SAFE_KEYS = [
   'shares',
   'notes',
   'request',
+  'promise',
+  'percent',
+  'total',
 ];
 // A key listed twice would print twice: keep SAFE_KEYS unique (checked by a test).
 

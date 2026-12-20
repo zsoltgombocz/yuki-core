@@ -6,6 +6,7 @@
 #   sudo yukictl uninstall     back up, then remove Yuki (data kept; --purge removes it)
 #   sudo yukictl persona sync <dir>   install persona files (validated, diff, asks); with the web, edit there
 #   sudo yukictl persona new-epoch    a clean start for a new persona (revert-epoch undoes it)
+#   sudo yukictl promise list         open promises; done <id> / drop <id> closes one
 #   sudo yukictl web enable --from <tarball> | setup   the web platform
 set -e
 APP=/opt/yuki-core

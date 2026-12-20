@@ -45,6 +45,14 @@ export type HeartbeatNotice =
       runId?: string;
     }
   | {
+      /** One kind of heartbeat took more than the warning share of the last 24 hours. */
+      type: 'heartbeat_imbalance';
+      kind: HeartbeatGroup;
+      /** Percent of the window's heartbeats. */
+      percent: number;
+      total: number;
+    }
+  | {
       type: 'outreach_decision';
       runId: string;
       hour: string;
@@ -65,11 +73,115 @@ export type OpenPromise = {
   id: string;
   content: string;
   person: { id: PersonId; name: string } | null;
+  /** It waits on the person or someone else: only a conversation with them moves it. */
+  waitingOnOther?: boolean;
+  /** Not before this time (ISO). */
+  dueAt?: string;
+  /** When a heartbeat last worked on it (ISO). */
+  heartbeatAt?: string;
 };
+
+/** The coarse kind of a heartbeat, as the balance counts it. */
+export type HeartbeatGroup = 'promise' | 'roam' | 'inner' | 'rest';
+
+/** One heartbeat in the balance log. */
+export const heartbeatLogEntrySchema = z.object({
+  at: z.string(),
+  kind: z.string(),
+  group: z.enum(['promise', 'roam', 'inner', 'rest']),
+});
+/** One heartbeat in the balance log. */
+export type HeartbeatLogEntry = z.infer<typeof heartbeatLogEntrySchema>;
+
+/** The heartbeats of the last 24 hours by kind, and the one that dominates them, if any. */
+export type HeartbeatBalance = {
+  total: number;
+  counts: Record<HeartbeatGroup, number>;
+  dominant: { kind: HeartbeatGroup; percent: number } | null;
+};
+
+const DAY_MS = 86_400_000;
+/** Fewer heartbeats than this in 24 hours are too few to call one kind dominant. */
+const BALANCE_MIN_HEARTBEATS = 6;
+/** Heartbeats kept in the balance log (more than a day's worth). */
+const KEEP_KINDS_LOG = 72;
+
+/** The heartbeat balance log in the job state (missing or broken: empty). */
+export function heartbeatLog(state: unknown): HeartbeatLogEntry[] {
+  const raw = (state as { kinds_log?: unknown } | undefined)?.kinds_log;
+  const r = z.array(heartbeatLogEntrySchema).safeParse(raw ?? []);
+  return r.success ? r.data : [];
+}
+
+/**
+ * Count the last 24 hours' heartbeats by kind; a kind above `warnShare` of
+ * them (with at least a few heartbeats in the window) dominates.
+ */
+export function heartbeatBalance(
+  log: readonly HeartbeatLogEntry[],
+  nowMs: number,
+  warnShare: number,
+): HeartbeatBalance {
+  const counts: Record<HeartbeatGroup, number> = { promise: 0, roam: 0, inner: 0, rest: 0 };
+  let total = 0;
+  for (const e of log) {
+    const age = nowMs - Date.parse(e.at);
+    if (!(age >= 0 && age < DAY_MS)) continue;
+    counts[e.group]++;
+    total++;
+  }
+  let dominant: HeartbeatBalance['dominant'] = null;
+  if (total >= BALANCE_MIN_HEARTBEATS)
+    for (const k of Object.keys(counts) as HeartbeatGroup[])
+      if (counts[k] / total > warnShare)
+        dominant = { kind: k, percent: Math.round((counts[k] / total) * 100) };
+  return { total, counts, dominant };
+}
+
+/** Settings of the promise heartbeats (`slowloop.promises`). */
+export type PromiseHeartbeatConfig = {
+  heartbeat_gap_hours: number;
+  heartbeat_max_share: number;
+};
+
+/**
+ * The promise a heartbeat should work on now, if any. Only one she can act on
+ * herself (not waiting on someone else, its due time reached), not worked on
+ * by a heartbeat in the last `heartbeat_gap_hours`, and only while promise
+ * heartbeats stay within about `heartbeat_max_share` of the last 24 hours'
+ * heartbeats, so roaming and inner time are never starved by a promise that
+ * cannot move. The oldest eligible promise wins.
+ */
+export function pickPromise(
+  promises: readonly OpenPromise[],
+  log: readonly HeartbeatLogEntry[],
+  nowMs: number,
+  config: PromiseHeartbeatConfig,
+): OpenPromise | undefined {
+  const recent = log.filter((e) => {
+    const age = nowMs - Date.parse(e.at);
+    return age >= 0 && age < DAY_MS;
+  });
+  const done = recent.filter((e) => e.group === 'promise').length;
+  // Counting this heartbeat; the first one of a day may always go to a promise.
+  const allowed = Math.max(1, Math.floor(config.heartbeat_max_share * (recent.length + 1)));
+  if (done >= allowed) return undefined;
+  const gapMs = config.heartbeat_gap_hours * 3_600_000;
+  return promises.find(
+    (p) =>
+      p.waitingOnOther !== true &&
+      (p.dueAt === undefined || Date.parse(p.dueAt) <= nowMs) &&
+      (p.heartbeatAt === undefined || nowMs - Date.parse(p.heartbeatAt) >= gapMs),
+  );
+}
 
 /** Dependencies of {@link createHeartbeat}. */
 export type HeartbeatDeps = {
-  config: { timezone: string; heartbeat: GateConfig };
+  config: {
+    timezone: string;
+    heartbeat: GateConfig & { imbalance_warn_share: number };
+    promises: PromiseHeartbeatConfig;
+  };
   jobs: Pick<JobRepository, 'get' | 'saveState'>;
   /**
    * People Yuki may write to first (outreach not disabled), the hours since their last DM
@@ -81,7 +193,10 @@ export type HeartbeatDeps = {
     hoursSinceLastMessage: number;
     lastHeardAt?: string;
   }[];
+  /** Open promises, oldest first, with how far each can go on its own. */
   openPromises: () => OpenPromise[];
+  /** Record that a heartbeat worked on a promise now. */
+  markPromiseHeartbeat: (id: string) => void;
   initiative: Initiative;
   /** Open, unexpired threads of a person, newest first, as the person may see them. */
   openThreads: (person: PersonId) => { id: string; text: string }[];
@@ -261,7 +376,8 @@ export function groundedTodayLine(
 
 /**
  * The hourly heartbeat: the gate decides the hour's work (once
- * per hour), an open promise takes priority over roaming and inner time, then
+ * per hour), an open promise she can act on now takes priority over roaming
+ * and inner time within its share of the day ({@link pickPromise}), then
  * a background run does the work and, every time, decides whether to write to
  * someone. Code enforces the mandatory steps: the `today` line
  * is written by code, grounded in the run's tool records
@@ -343,6 +459,33 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
       };
     });
   };
+  /**
+   * Add this heartbeat to the balance log, and warn once a day when one kind
+   * has taken more than the warning share of the last 24 hours.
+   */
+  const recordKind = (kind: string, group: HeartbeatGroup, nowMs: number): void => {
+    const latest = stateObject(deps.jobs.get(HEARTBEAT_JOB)?.state);
+    const log = [...heartbeatLog(latest), { at: new Date(nowMs).toISOString(), kind, group }].slice(
+      -KEEP_KINDS_LOG,
+    );
+    const balance = heartbeatBalance(log, nowMs, deps.config.heartbeat.imbalance_warn_share);
+    const warnedAt =
+      typeof latest.imbalance_warned_at === 'string' ? Date.parse(latest.imbalance_warned_at) : NaN;
+    const warn =
+      balance.dominant !== null && !(nowMs - warnedAt < DAY_MS) ? balance.dominant : undefined;
+    deps.jobs.saveState(HEARTBEAT_JOB, {
+      ...latest,
+      kinds_log: log,
+      ...(warn ? { imbalance_warned_at: new Date(nowMs).toISOString() } : {}),
+    });
+    if (warn)
+      deps.notify({
+        type: 'heartbeat_imbalance',
+        kind: warn.kind,
+        percent: warn.percent,
+        total: balance.total,
+      });
+  };
   return {
     async run() {
       const now = deps.clock.now();
@@ -359,16 +502,21 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
         random: deps.random,
       });
       const decision: GateDecision = gate.decision;
-      const prev = raw as { outreach?: unknown[]; outreach_kinds?: unknown } | undefined;
-      deps.jobs.saveState(HEARTBEAT_JOB, {
-        ...gate.state,
-        outreach: prev?.outreach ?? [],
-        ...(prev?.outreach_kinds !== undefined ? { outreach_kinds: prev.outreach_kinds } : {}),
-      });
+      const nowMs = now.getTime();
+      // What to do: a promise she can act on now, within its share of the day, else the gate's mode.
+      const promise =
+        decision.mode === 'rest'
+          ? undefined
+          : pickPromise(deps.openPromises(), heartbeatLog(raw), nowMs, deps.config.promises);
+      // A promise taking a roam hour is no roam: the roam gap does not start from it.
+      const gateState =
+        promise && decision.mode === 'roam' && !gate.reused
+          ? { ...gate.state, lastRoamAt: state.lastRoamAt }
+          : gate.state;
+      deps.jobs.saveState(HEARTBEAT_JOB, { ...stateObject(raw), ...gateState });
+      if (promise) deps.markPromiseHeartbeat(promise.id);
       const people = candidates();
 
-      // What to do: an open promise first, else the gate's mode.
-      const promise = decision.mode === 'rest' ? undefined : deps.openPromises()[0];
       let kind: string =
         decision.mode === 'inner' ? (decision.activity ?? 'reflect') : decision.mode;
       let audience: Audience = PUBLIC;
@@ -379,7 +527,7 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
         person = promise.person ?? undefined;
         audience = person ? privateTo(person.id) : PUBLIC;
         // The id is given so promise_done can close it (run 01M9QZDR4EAKTF1649JBG46K7J had none to use).
-        task = `Open promise first (id ${promise.id}): "${promise.content}". If you can do it now on your own (for example read something), do it, then mark it with promise_done and id ${promise.id}. If it needs the person, leave it open.${person ? ' This run is private to them: keep what you found with remember (kind note or person_fact), not in notes.' : ''}`;
+        task = `Open promise first (id ${promise.id}): "${promise.content}". If you can do it now on your own (for example read something), do it, then mark it with promise_done and id ${promise.id}. If it waits on ${person ? person.name : 'someone'} or anyone else (an answer, a decision, something they must do first), mark it with promise_update, id ${promise.id}, status waiting_on_other: it comes back when you talk with them, and your hours stay your own.${person ? ' This run is private to them: keep what you found with remember (kind note or person_fact), not in notes.' : ''}`;
       } else if (decision.mode === 'roam') {
         task =
           'Roam: pick a topic from your interests, open curiosities or recent notes. Read at least one full article with web_fetch (not only headlines), then write a note in your own words: what it was about, what caught your attention, your opinion. If it would interest someone in particular, keep it for them with share_later.';
@@ -499,10 +647,18 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
           kind,
           ...(runId !== undefined ? { runId } : {}),
         });
+        recordKind(kind, promise ? 'promise' : decision.mode, nowMs);
       }
       return `${kind}${gate.reused ? ' (reused)' : ''}`;
     },
   };
+}
+
+/** The job state as an object (anything else: empty). */
+function stateObject(raw: unknown): Record<string, unknown> {
+  return raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : {};
 }
 
 /** Code's verdict on her outreach choice: who, what, or why not. */

@@ -13,7 +13,7 @@ import {
   ok,
 } from '@yuki/kernel';
 import type { FrontSource, OutreachMeta, Visibility } from '@yuki/events';
-import { effectiveOutreach } from '@yuki/memory';
+import { effectiveOutreach, isStalePromise, type PromiseState } from '@yuki/memory';
 import type { ImagePart, LlmMessage, TextPart } from '@yuki/llm';
 import type {
   Audience,
@@ -141,6 +141,8 @@ export type BuiltContext = {
     historySegmentIds: string[];
     todayMessageIds: string[];
     recallMessageIds: string[];
+    /** Stale promises she was told to ask about in this context. */
+    stalePromiseIds: MemoryId[];
   };
   dropped: { recall: number; today: number; history: number };
   /** The total budget used (the role's, or the model clamp when lower). */
@@ -200,6 +202,15 @@ export type ContextBuilderDeps = {
    * an earlier persona's way of talking does not prime the current one.
    */
   epoch?: () => { startedAt: string } | undefined;
+  /**
+   * How far each promise can go on its own: a promise waiting on someone, or
+   * not yet due, says so; one without progress for `staleDays` (and not asked
+   * about since) tells her to ask the person whether to keep or drop it.
+   */
+  promises?: {
+    states: (ids: readonly string[]) => ReadonlyMap<string, PromiseState>;
+    staleDays: number;
+  };
 };
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -393,6 +404,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
       const now = deps.clock.now();
       const dayStart = startOfLocalDay(now, tz).toISOString();
       const included: MemoryRecord[] = [];
+      const stalePromiseIds: MemoryId[] = [];
       const join = (v: Visibility): Result<void, TaintError> => {
         const r = req.taint.join(v);
         return r.ok ? ok() : r;
@@ -439,9 +451,40 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         const header = `Person: ${speaker.name}${person && req.audience.kind === 'private' ? ` (outreach: ${effectiveOutreach(person.settings, person.id, deps.config.owner.person_id)})` : ''}`;
         let remaining = budgets.person - est.estimate(header) - 40;
         const bodyParts: string[] = [header];
+        const promiseList = byKind('promise', true);
+        const promiseStates = deps.promises?.states(promiseList.map((m) => m.id));
+        /** A promise line with what code knows about it: waiting, not due yet, or stale. */
+        const promiseLine = (m: MemoryRecord): string => {
+          const st = promiseStates?.get(m.id);
+          const notes: string[] = [];
+          if (st?.waitingOnOther === true) notes.push('waiting on them or someone else');
+          if (st?.dueAt != null && Date.parse(st.dueAt) > now.getTime())
+            notes.push(`not before ${date(st.dueAt)} ${hhmm(st.dueAt)}`);
+          const progressAt = st?.progressAt ?? m.updatedAt;
+          if (
+            deps.promises &&
+            isStalePromise(
+              progressAt,
+              st?.staleAskedAt ?? null,
+              now.getTime(),
+              deps.promises.staleDays,
+            )
+          ) {
+            const days = Math.floor((now.getTime() - Date.parse(progressAt)) / DAY_MS);
+            notes.push(
+              `no progress for ${String(days)} days: ask ${speaker.name} once, when it fits, whether to keep it or drop it, then call promise_update (no change to keep it, status dropped to drop it)`,
+            );
+            stalePromiseIds.push(m.id);
+          }
+          const line = memoryLine(m);
+          return notes.length === 0 ? line : `${line} [${notes.join('; ')}]`;
+        };
         for (const [title, list] of sections) {
           if (list.length === 0) continue;
-          const lines = fit(list.map(memoryLine), remaining - est.estimate(title));
+          const lines = fit(
+            list.map((m) => (m.kind === 'promise' ? promiseLine(m) : memoryLine(m))),
+            remaining - est.estimate(title),
+          );
           if (lines.length === 0) continue;
           remaining -= est.estimate(title) + lines.reduce((s, l) => s + est.estimate(l) + 1, 0);
           bodyParts.push(`${title}:`, ...lines);
@@ -978,6 +1021,8 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           historySegmentIds: segUnits.map((u) => u.segmentId),
           todayMessageIds: today.flatMap((t) => t.messageIds),
           recallMessageIds: recall.flatMap((r) => (r.kind === 'message' ? [r.message.id] : [])),
+          // Only the lines that fitted the person layer.
+          stalePromiseIds: stalePromiseIds.filter((id) => included.some((m) => m.id === id)),
         },
         dropped: { recall: droppedRecall, today: droppedToday, history: droppedHistory },
         layers,

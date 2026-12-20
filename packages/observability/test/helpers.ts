@@ -90,8 +90,26 @@ export async function startApi(
       budget: { day: '2026-12-12', spentUsd: 0.01, dailyUsd: 2, level: 'ok' },
       logStore: true,
       traces: true,
+      heartbeat: {
+        total: 8,
+        counts: { promise: 7, roam: 1, inner: 0, rest: 0 },
+        dominant: { kind: 'promise', percent: 88 },
+      },
     }),
     personaDir: join(REPO, 'persona'),
+    promises: () => [
+      {
+        id: 'P1',
+        content: 'send the article',
+        person: { id: 'discord:1', name: 'Morgan' },
+        createdAt: '2026-12-08T10:00:00.000Z',
+        status: 'waiting_on_other',
+        dueAt: null,
+        progressAt: '2026-12-08T10:00:00.000Z',
+        heartbeatAt: '2026-12-12T09:13:00.000Z',
+        stale: true,
+      },
+    ],
     backup: () => ({
       lastRunAt: '2026-12-12T03:00:00.000Z',
       local: { exportFiles: 42 },

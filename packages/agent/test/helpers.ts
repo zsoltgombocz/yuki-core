@@ -13,6 +13,7 @@ import { createBudgetGuard, createFakeLlm, createLlmClient } from '@yuki/llm';
 import {
   createLlmCallRepository,
   createMemoryRepository,
+  createPromiseStateRepository,
   createMessageRepository,
   createPersonRepository,
   createProposalRepository,
@@ -138,6 +139,7 @@ export function setup(
       })
     : createNullLogger();
   const memories = createMemoryRepository(db, { clock, ids });
+  const promiseStates = createPromiseStateRepository(db, { clock });
   const persons = createPersonRepository(db, { clock });
   persons.ensure(MORGAN.id, MORGAN.name);
   persons.ensure(TAYLOR.id, TAYLOR.name);
@@ -201,6 +203,7 @@ export function setup(
     memories,
     persons,
     reminders,
+    promiseStates,
     proposals: createProposalRepository(db, { clock, ids }),
     publisher: bus,
     events,
@@ -281,6 +284,7 @@ export function setup(
     clock,
     ids,
     db,
+    promiseStates,
     bus,
     published,
     fake,

@@ -53,6 +53,8 @@ export type TurnRunnerDeps = {
   notify: (n: RunnerNotice) => void;
   /** Notable events for the Today layer. */
   dayEvents?: Pick<DayEventRepository, 'record'>;
+  /** Record that a reply was written with these stale promises to ask about. */
+  markPromisesAsked?: (ids: readonly string[]) => void;
   /**
    * The context limit of the chat role's primary model (`max_context − max_output − 10%`),
    * undefined when its window is not configured.
@@ -514,6 +516,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             signal,
           });
         let result = await runAgent(turn.kind === 'message' ? 'reply' : turn.kind, messages0);
+        // She was told to ask about these stale promises: not again for a while.
+        const stale = built.value.included.stalePromiseIds;
+        if (result.outcome === 'replied' && stale.length > 0) deps.markPromisesAsked?.(stale);
         trace(result.runId, {
           turn: turnTrace,
           context: contextTrace,

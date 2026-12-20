@@ -225,6 +225,38 @@ describe('layers and rules', () => {
     );
   });
 
+  it('says when a promise waits on someone or is not due, and asks about a stale one', () => {
+    const s = setup({ promises: true });
+    s.clock.set('2026-12-05T08:00:00Z');
+    const stale = s.remember(audiences.morgan, {
+      kind: 'promise',
+      personId: MORGAN.id,
+      content: 'read the decree once it is out',
+    });
+    s.clock.set('2026-12-10T08:00:00Z');
+    const waiting = s.remember(audiences.morgan, {
+      kind: 'promise',
+      personId: MORGAN.id,
+      content: 'send the photos',
+    });
+    s.promiseStates.update(waiting, { waitingOnOther: true, dueAt: '2026-12-12T17:00:00Z' });
+    s.clock.set('2026-12-11T09:00:00Z');
+    const built = build(s, dmRequest(s, 'hi'));
+    const text = render(built.messages);
+    expect(text).toContain(
+      'send the photos [waiting on them or someone else; not before 2026-12-12 18:00]',
+    );
+    expect(text).toContain(
+      'read the decree once it is out [no progress for 6 days: ask Morgan once, when it fits, whether to keep it or drop it',
+    );
+    expect(built.included.stalePromiseIds).toEqual([stale]);
+    // Once asked, not again until another stale period has passed.
+    s.promiseStates.markStaleAsked([stale]);
+    const later = build(s, dmRequest(s, 'hi again'));
+    expect(render(later.messages)).not.toContain('no progress for');
+    expect(later.included.stalePromiseIds).toEqual([]);
+  });
+
   it('shows old person items only while open', () => {
     const s = setup();
     s.clock.set('2026-10-01T08:00:00Z');

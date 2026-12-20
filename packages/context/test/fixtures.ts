@@ -4,6 +4,7 @@ import {
   PUBLIC,
   createDayEventRepository,
   createMemoryRepository,
+  createPromiseStateRepository,
   createSegmentRepository,
   createMessageRepository,
   createPersonRepository,
@@ -114,6 +115,8 @@ export function setup(
     moodTags?: boolean;
     /** The active persona epoch, as the daemon reads it. */
     epoch?: () => { startedAt: string } | undefined;
+    /** Promise states, as the daemon passes them. */
+    promises?: boolean;
   } = {},
 ) {
   const clock = createFakeClock('2026-09-01T00:00:00Z');
@@ -140,6 +143,7 @@ export function setup(
   };
   const segments = createSegmentRepository(db, { clock, ids, messages, memories });
   const dayEvents = createDayEventRepository(db, { clock, ids });
+  const promiseStates = createPromiseStateRepository(db, { clock });
   const builder = createContextBuilder({
     config,
     segments,
@@ -155,6 +159,9 @@ export function setup(
           : { platform: 'discord', name: ch },
     persona: { ...PERSONA, ...opts.persona },
     ...(opts.epoch ? { epoch: opts.epoch } : {}),
+    ...(opts.promises === true
+      ? { promises: { states: (ids: readonly string[]) => promiseStates.get(ids), staleDays: 3 } }
+      : {}),
     ...(opts.moodTags !== undefined ? { moodTags: opts.moodTags } : {}),
     toolInstructions: '## Tools\n\nUse tools when they help.',
     ...(opts.toolSchemas !== undefined ? { toolSchemas: opts.toolSchemas } : {}),
@@ -222,6 +229,7 @@ export function setup(
     persons,
     segments,
     dayEvents,
+    promiseStates,
     builder,
     remember,
     say,

@@ -494,7 +494,23 @@ export const configSchema = z
             'at least one activity needs a weight',
           )
           .prefault({}),
+        /**
+         * Warn (activity log, status, doctor) when one kind of heartbeat (promise,
+         * roam, inner, rest) takes more than this share of the last 24 hours.
+         */
+        imbalance_warn_share: ratio.default(0.7),
       }),
+      /** How open promises take heartbeats and when a stuck one is asked about. */
+      promises: z
+        .strictObject({
+          /** At most one heartbeat per promise in this many hours. */
+          heartbeat_gap_hours: z.number().positive().default(6),
+          /** Promise heartbeats take at most about this share of the last 24 hours' heartbeats. */
+          heartbeat_max_share: ratio.default(0.34),
+          /** After this many days without progress, the next conversation asks whether to keep or drop it. */
+          stale_days: z.number().positive().default(3),
+        })
+        .prefault({}),
       /** Outreach kinds and the share pool. */
       outreach: z
         .strictObject({

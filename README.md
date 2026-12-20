@@ -166,23 +166,25 @@ It shows only its own steps. `--verbose` shows everything; output always goes to
 
 On the server (`sudo yukictl …` switches to the right user by itself):
 
-| What                            | Command                                                                       |
-| ------------------------------- | ----------------------------------------------------------------------------- |
-| Installed version               | `cat /opt/yuki-core/.yuki-core-version`                                       |
-| Check the installation          | `sudo yukictl doctor` (`--quiet`: only problems)                              |
-| One line per reply or job       | `sudo yukictl logs --since 2h` (`--lane general`, `--limit n`)                |
-| Everything about one reply      | `sudo yukictl trace --last`, or `trace <run id or Discord message id>`        |
-| A day or a range as one file    | `sudo yukictl export --from 2026-12-14 [--to …] [--traces]` (gzip JSON, 0600) |
-| Service log                     | `journalctl -u yuki-core -o cat -f \| npx pino-pretty`                        |
-| What Yuki learned about herself | `sudo yukictl self`                                                           |
-| Her persona proposals           | `sudo yukictl proposals list \| show <id> \| apply <id> \| reject <id>`       |
-| Weekly merge proposals          | `sudo yukictl merges list \| apply <id> \| reject <id>`                       |
-| Backups                         | `sudo yukictl backup status \| run`, or the web's Backup page                 |
-| Update                          | `sudo yukictl update`                                                         |
-| Remove (data kept)              | `sudo yukictl uninstall` (`--purge` deletes data too)                         |
-| Edit your persona               | the web platform's Persona page (or `sudo yukictl persona sync <dir>`)        |
-| Clean start for a new persona   | `sudo yukictl persona new-epoch` (`epochs`, `revert-epoch`), or the web       |
-| Settings / secrets / persona    | `sudoedit /etc/yuki/config.yaml`, `/etc/yuki/env`, `/etc/yuki/persona/<file>` |
+| What                            | Command                                                                           |
+| ------------------------------- | --------------------------------------------------------------------------------- |
+| Installed version               | `cat /opt/yuki-core/.yuki-core-version`                                           |
+| Check the installation          | `sudo yukictl doctor` (`--quiet`: only problems)                                  |
+| One line per reply or job       | `sudo yukictl logs --since 2h` (`--lane general`, `--limit n`)                    |
+| Everything about one reply      | `sudo yukictl trace --last`, or `trace <run id or Discord message id>`            |
+| A day or a range as one file    | `sudo yukictl export --from 2026-12-14 [--to …] [--traces]` (gzip JSON, 0600)     |
+| Service log                     | `journalctl -u yuki-core -o cat -f \| npx pino-pretty`                            |
+| What Yuki learned about herself | `sudo yukictl self`                                                               |
+| Her persona proposals           | `sudo yukictl proposals list \| show <id> \| apply <id> \| reject <id>`           |
+| Weekly merge proposals          | `sudo yukictl merges list \| apply <id> \| reject <id>`                           |
+| Backups                         | `sudo yukictl backup status \| run`, or the web's Backup page                     |
+| Open promises                   | `sudo yukictl promise list \| done <id> \| drop <id>`, or the web's Promises page |
+| Heartbeat balance (last 24 h)   | `sudo yukictl heartbeats`                                                         |
+| Update                          | `sudo yukictl update`                                                             |
+| Remove (data kept)              | `sudo yukictl uninstall` (`--purge` deletes data too)                             |
+| Edit your persona               | the web platform's Persona page (or `sudo yukictl persona sync <dir>`)            |
+| Clean start for a new persona   | `sudo yukictl persona new-epoch` (`epochs`, `revert-epoch`), or the web           |
+| Settings / secrets / persona    | `sudoedit /etc/yuki/config.yaml`, `/etc/yuki/env`, `/etc/yuki/persona/<file>`     |
 
 After changing settings, secrets or the persona, run `sudo systemctl restart yuki-core`.
 
@@ -279,6 +281,8 @@ me: one more, says everyone at 3am
 or a "NOT LIKE THIS / LIKE THIS" pair. `persona check` and web edits refuse an empty section, a dialogue with another kind of line, or a dialogue without `me:`.
 
 **A new persona (clean start).** After you install a new character in the web editor, start a persona epoch: on the Persona page (with a TOTP code), or `sudo yukictl persona new-epoch`. It archives, never deletes, what the old persona built for herself: her `self` memories, journal, lessons, notes and lore entries, day log, her own curiosities, unused share pool items, and her notes folder (moved to `archive/persona-epochs/<time>/notes` in the workspace). Person facts, threads, promises, episodes and the shared history stay. Open conversation sessions close, and from then on her earlier messages reach the model only as segment summaries, never verbatim, so the old way of talking does not prime the new one. Summaries of earlier segments mark her lines as an earlier persona's, and those lines never become new `self` memories. An activity log line records it. `sudo yukictl persona epochs` lists them, and `revert-epoch` (or the web's Revert) undoes the active one: archived memories, share items and notes come back (a note whose path is taken again stays in the archive, listed).
+
+**Promises.** When Yuki promises something, a heartbeat works on it only while she can act on it herself: not when it waits on the person or someone else (she marks it `waiting_on_other` with `promise_update`, and it comes back in her next conversation with them), not before its due time, at most once per promise every `slowloop.promises.heartbeat_gap_hours`, and promise heartbeats stay within about a third of the day's heartbeats, so a promise that cannot move never crowds out roaming. After `stale_days` without progress, the next conversation with the person asks once whether to keep or drop it. You can close (done) or drop (archived, not deleted) any open promise with `sudo yukictl promise` or on the web's Promises page. When one kind of heartbeat (promise, roam, inner, rest) takes more than `slowloop.heartbeat.imbalance_warn_share` of the last 24 hours, the activity log gets an alert (once a day), `GET /api/v1/status` reports it, and `sudo yukictl doctor` warns.
 
 ## Watching and debugging
 

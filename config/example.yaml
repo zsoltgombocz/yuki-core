@@ -411,6 +411,19 @@ slowloop:
       own_question: 1
       # Write or make something.
       creative: 1
+    # Warn (activity log, web status, doctor) when one kind of heartbeat (promise,
+    # roam, inner, rest) takes more than this share of the last 24 hours.
+    imbalance_warn_share: 0.7
+  # Open promises. A heartbeat works on a promise only when she can act on it now
+  # (not waiting on someone else, due time reached), so roaming is never starved.
+  promises:
+    # At most one heartbeat per promise in this many hours.
+    heartbeat_gap_hours: 6
+    # Promise heartbeats take at most about this share of the last 24 hours' heartbeats.
+    heartbeat_max_share: 0.34
+    # After this many days without progress, the next conversation with the person
+    # asks whether to keep or drop it.
+    stale_days: 3
   # Outreach: roaming fills a per-person share pool; code picks the kind of each
   # outreach (follow_up / check_in / ask_opinion / share).
   outreach:

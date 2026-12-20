@@ -44,6 +44,7 @@ import { selfCommand } from './self.js';
 import { formatDoctor, realSystem, runDoctor } from './doctor.js';
 import { epochOutcomeSchema, personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
+import { heartbeatsCommand, promiseCommand, promiseOutcomeSchema } from './promises.js';
 import { createInterface } from 'node:readline/promises';
 
 const USAGE = `Config: --config <file>, else $YUKI_CONFIG, else /etc/yuki/config.yaml, else config/local.yaml.
@@ -76,6 +77,11 @@ usage:
       Last backup, snapshot ids, check and restore-test results per restic target.
   yukictl backup run [--config <file>]
       Run the daily backup now (DB copy, export, restic to every target).
+  yukictl promise list | done <id> | drop <id> [--json] [--config <file>]
+      Open promises (who, whether they wait on someone, due time, stale); done closes one
+      as kept, drop archives one that is no longer wanted. Both write an activity log line.
+  yukictl heartbeats [--json] [--config <file>]
+      The last 24 hours of heartbeats by kind (promise, roam, inner, rest) and whether one dominates.
   yukictl doctor [--quiet] [--json] [--config <file>]
       Check the installation (run as root): permissions, sandbox isolation, egress rules,
       services, secrets. Green/red per line; exits non-zero when a check fails.
@@ -160,6 +166,8 @@ function main(): number | Promise<number> {
       cmd !== 'export' &&
       cmd !== 'web' &&
       cmd !== 'admin' &&
+      cmd !== 'promise' &&
+      cmd !== 'heartbeats' &&
       cmd !== 'doctor')
   ) {
     console.log(USAGE);
@@ -406,6 +414,32 @@ function main(): number | Promise<number> {
             return undefined;
           }
         },
+        // Promises from the web: the promise command as yuki (on a server), else as this user.
+        promise: (action, id) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'promise',
+            action,
+            id,
+            '--json',
+            '--config',
+            file,
+          ];
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = promiseOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
         // Backups from the web: as yuki with the env file (root only, on an installed server).
         ...(isRoot && existsSync(INSTALLER)
           ? {
@@ -525,6 +559,23 @@ function main(): number | Promise<number> {
     }
     console.log(value);
     return 0;
+  }
+  if (cmd === 'promise' || cmd === 'heartbeats') {
+    const promiseDeps = {
+      clock: createSystemClock(),
+      out: (l: string) => {
+        console.log(l);
+      },
+    };
+    return cmd === 'promise'
+      ? promiseCommand(
+          config,
+          positionals[1],
+          positionals[2],
+          { json: values.json === true },
+          promiseDeps,
+        )
+      : heartbeatsCommand(config, { json: values.json === true }, promiseDeps);
   }
   if (cmd === 'proposals')
     return proposalsCommand(config, positionals.slice(1), (l) => {

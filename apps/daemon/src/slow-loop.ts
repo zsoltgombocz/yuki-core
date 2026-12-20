@@ -20,6 +20,7 @@ import {
   type JobRepository,
   type MergeProposalRepository,
   type SharePoolRepository,
+  type PromiseStateRepository,
   type MemoryRepository,
   type MessageRepository,
   type ActivityLogRepository,
@@ -36,6 +37,7 @@ import {
   type BackgroundRun,
   type Compartment,
   type OpenPromise,
+  listOpenPromises,
   type ScheduledJob,
   type Scheduler,
   type SessionMaterial,
@@ -52,6 +54,8 @@ export type SlowLoopDeps = {
   sessions: SessionRepository;
   segments: SegmentRepository;
   jobs: JobRepository;
+  /** How far each open promise can go on its own. */
+  promiseStates: Pick<PromiseStateRepository, 'get' | 'markHeartbeat'>;
   /** The per-person share pool. */
   sharePool: Pick<SharePoolRepository, 'nextFor' | 'markUsed' | 'purgeExpired'>;
   proposals: Pick<MergeProposalRepository, 'propose'>;
@@ -170,24 +174,19 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         };
       });
 
-  const openPromises = (): OpenPromise[] => {
-    const out: (OpenPromise & { at: string })[] = [];
-    for (const m of deps.memories.list(PUBLIC, { kinds: ['promise'], statuses: ['open'] }))
-      out.push({ id: m.id, content: m.content, person: null, at: m.createdAt });
-    for (const p of deps.persons.list()) {
-      const audience = privateTo(p.id);
-      for (const m of deps.memories.list(audience, { kinds: ['promise'], statuses: ['open'] })) {
-        if (!sameLabel(m.visibility, audience)) continue;
-        out.push({
-          id: m.id,
-          content: m.content,
-          person: { id: p.id, name: p.displayName },
-          at: m.createdAt,
-        });
-      }
-    }
-    return out.sort((a, b) => a.at.localeCompare(b.at));
-  };
+  const openPromises = (): OpenPromise[] =>
+    listOpenPromises(
+      { memories: deps.memories, persons: deps.persons, states: deps.promiseStates },
+      clock.nowMs(),
+      config.slowloop.promises.stale_days,
+    ).map((p) => ({
+      id: p.id,
+      content: p.content,
+      person: p.person,
+      ...(p.status === 'waiting_on_other' ? { waitingOnOther: true } : {}),
+      ...(p.dueAt !== null ? { dueAt: p.dueAt } : {}),
+      ...(p.heartbeatAt !== null ? { heartbeatAt: p.heartbeatAt } : {}),
+    }));
 
   const compartments = (): Compartment[] => {
     const out: Compartment[] = [{ audience: PUBLIC }];
@@ -270,10 +269,17 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
   });
 
   const heartbeat = createHeartbeat({
-    config: { timezone: tz, heartbeat: config.slowloop.heartbeat },
+    config: {
+      timezone: tz,
+      heartbeat: config.slowloop.heartbeat,
+      promises: config.slowloop.promises,
+    },
     jobs: deps.jobs,
     people,
     openPromises,
+    markPromiseHeartbeat: (id) => {
+      deps.promiseStates.markHeartbeat(id);
+    },
     initiative,
     // Threads as the person may see them, still valid, newest first.
     openThreads: (person) =>

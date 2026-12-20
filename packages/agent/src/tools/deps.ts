@@ -6,6 +6,7 @@ import type {
   ProposalRepository,
   ReminderRepository,
   SharePoolRepository,
+  PromiseStateRepository,
 } from '@yuki/memory';
 import type { WebFetcher } from '../web/fetch.js';
 import type { WebSearchProvider } from '../web/search.js';
@@ -72,6 +73,8 @@ export type BuiltinDeps = {
   userTools?: UserToolCatalog;
   /** Enables `conversation_lookup`. */
   conversations?: ConversationDeps;
+  /** How far each promise can go on its own (`promise_update`, `promise_add`); absent: only dropping works. */
+  promiseStates?: Pick<PromiseStateRepository, 'update'>;
   /** Enables `share_later`: the per-person share pool and its expiry in days. */
   sharePool?: Pick<SharePoolRepository, 'add'> & { days: number };
   /** `{workspace_dir}/notes`. */

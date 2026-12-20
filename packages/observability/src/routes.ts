@@ -4,6 +4,7 @@ import {
   costsQuerySchema,
   exportDocumentSchema,
   backupStatusSchema,
+  openPromiseListSchema,
   livePersonaSchema,
   exportQuerySchema,
   emptyQuerySchema,
@@ -158,6 +159,15 @@ export const ROUTES = [
       'Last run, the local copy, the scheduled jobs and, per restic target, the last snapshot, repository check and restore test. Running a backup goes through an admin request (`backup_run`), never through this API.',
     query: emptyQuerySchema,
     response: backupStatusSchema,
+  },
+  {
+    id: 'listPromises',
+    path: '/api/v1/promises',
+    summary: 'Open promises, oldest first (for the web platform)',
+    description:
+      'Every open promise with its person, whether it waits on someone, its due time and whether it is stale. Closing or dropping one goes through an admin request (`promise_close`, `promise_drop`).',
+    query: emptyQuerySchema,
+    response: openPromiseListSchema,
   },
   {
     id: 'getStatus',

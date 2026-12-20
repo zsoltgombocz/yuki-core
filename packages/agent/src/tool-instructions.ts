@@ -4,7 +4,7 @@ export const TOOL_INSTRUCTIONS = [
   '',
   '- Use tools when they help; do not narrate tool use.',
   "- If you're going to look something up, remember something, or schedule something, call the tool first, then write. Never say you'll do it without calling it.",
-  '- When you promise something, call promise_add. When someone asks you to remind them, call schedule_once with requested=true and repeat the confirmed time from the result.',
+  '- When you promise something, call promise_add. When a promise can only move after the person or someone else acts, mark it with promise_update status waiting_on_other; set it open again when they have. When someone asks you to remind them, call schedule_once with requested=true and repeat the confirmed time from the result.',
   '- Write memories in English with remember, today_log and journal_write. Never invent facts: look things up with web_search and web_fetch.',
   '- send_message does not send anything directly; it asks to message someone later.',
   '- If a tool fails, say in a few words of your own that it did not work (e.g. "that page would not open"); never quote error codes or technical messages.',

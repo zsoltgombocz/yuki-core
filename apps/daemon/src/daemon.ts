@@ -36,6 +36,7 @@ import {
   createTraceStore,
   createSegmentRepository,
   createPersonaEpochRepository,
+  createPromiseStateRepository,
   createTaint,
   privateTo,
   createSessionRepository,
@@ -64,7 +65,15 @@ import {
   createLaneNamer,
   type LaneNamer,
 } from '@yuki/context';
-import { createFactExtractor, createSegmenter, type Segmenter } from '@yuki/slowloop';
+import {
+  HEARTBEAT_JOB,
+  createFactExtractor,
+  createSegmenter,
+  heartbeatBalance,
+  heartbeatLog,
+  listOpenPromises,
+  type Segmenter,
+} from '@yuki/slowloop';
 import { loadExpressions, loadPersona } from '@yuki/persona';
 import {
   createAgent,
@@ -328,11 +337,13 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     notify,
   });
   const sharePool = createSharePoolRepository(db, { clock, ids });
+  const promiseStates = createPromiseStateRepository(db, { clock });
   const tools = createBuiltinTools({
     config,
     memories,
     persons,
     reminders,
+    promiseStates,
     sharePool: {
       add: (item) => sharePool.add(item),
       days: config.slowloop.outreach.share_pool_days,
@@ -400,6 +411,10 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     config,
     persona: persona.value,
     epoch,
+    promises: {
+      states: (ids) => promiseStates.get(ids),
+      staleDays: config.slowloop.promises.stale_days,
+    },
     toolInstructions: TOOL_INSTRUCTIONS,
     toolSchemas,
     // A post_classify chat model gets no mood-tag instruction.
@@ -558,6 +573,9 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const runner = createTurnRunner({
     ownerId: config.owner.person_id,
     clock,
+    markPromisesAsked: (ids) => {
+      promiseStates.markStaleAsked(ids);
+    },
     logger: log('runner'),
     sessions,
     messages,
@@ -715,6 +733,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     sessions,
     segments,
     jobs,
+    promiseStates,
     proposals: createMergeProposalRepository(db, { clock, ids }),
     activityLog,
     bus,
@@ -853,6 +872,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         name: selfName,
         epoch: ((e) => (e ? { id: e.id, startedAt: e.startedAt } : null))(personaEpochs.active()),
       },
+      heartbeat: heartbeatBalance(
+        heartbeatLog(jobs.get(HEARTBEAT_JOB)?.state),
+        clock.nowMs(),
+        config.slowloop.heartbeat.imbalance_warn_share,
+      ),
     };
   };
   const apiConfig = config.observability.api;
@@ -881,6 +905,12 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           status,
           personaDir: config.paths.persona_dir,
           backup: () => backupStatusOf(jobs, config.slowloop.backup.targets),
+          promises: () =>
+            listOpenPromises(
+              { memories, persons, states: promiseStates },
+              clock.nowMs(),
+              config.slowloop.promises.stale_days,
+            ),
         })
       : undefined;
   let apiAddress: { host: string; port: number } | undefined;

@@ -38,6 +38,7 @@ function world(
     voicelab?: VoicelabSystem;
     personaEpoch?: AdminSystem['personaEpoch'];
     backup?: AdminSystem['backup'];
+    promise?: AdminSystem['promise'];
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'yukictl-admin-'));
@@ -62,6 +63,7 @@ function world(
     ...(opts.voicelab ? { voicelab: opts.voicelab } : {}),
     ...(opts.personaEpoch ? { personaEpoch: opts.personaEpoch } : {}),
     ...(opts.backup ? { backup: opts.backup } : {}),
+    ...(opts.promise ? { promise: opts.promise } : {}),
   };
   const out: string[] = [];
   const db = openDatabase(join(paths.dataDir, 'requests.db'));
@@ -729,5 +731,38 @@ describe('a backup from the web', () => {
     const b = broken.insert('backup_run', {});
     await broken.run();
     expect(broken.result(b)).toMatchObject({ status: 'failed', code: 'backup_failed' });
+  });
+});
+
+describe('promises from the web', () => {
+  it('closes or drops a promise as yuki without restarting the daemon; an unknown one is refused', async () => {
+    const calls: [string, string][] = [];
+    const w = world({
+      promise: (action, id) => {
+        calls.push([action, id]);
+        return id === 'P1'
+          ? { ok: true, action, id }
+          : { ok: false, code: 'unknown_promise', message: `no open promise ${id}` };
+      },
+    });
+    const close = w.insert('promise_close', { id: 'P1' });
+    const drop = w.insert('promise_drop', { id: 'P1' });
+    const unknown = w.insert('promise_drop', { id: 'P9' });
+    const bad = w.insert('promise_close', { id: '../x' });
+    await w.run();
+    expect(w.result(close)).toMatchObject({ status: 'applied', message: 'promise P1 closed' });
+    expect(w.result(drop)).toMatchObject({ status: 'applied', message: 'promise P1 dropped' });
+    expect(w.result(unknown)).toMatchObject({ status: 'refused', code: 'unknown_promise' });
+    expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.restarts()).toBe(0);
+    expect([...calls].sort()).toEqual([
+      ['done', 'P1'],
+      ['drop', 'P1'],
+      ['drop', 'P9'],
+    ]);
+    const none = world();
+    const n = none.insert('promise_close', { id: 'P1' });
+    await none.run();
+    expect(none.result(n)).toMatchObject({ status: 'refused', code: 'not_supported' });
   });
 });

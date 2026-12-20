@@ -61,13 +61,43 @@ describe('promises, today, journal, memory_update', () => {
     const id = /\((\w+)\)/.exec(added.content)?.[1] ?? '';
     const wrong = await s.call('promise_done', { id: 'promise_1' }, s.dmCtx());
     expect(wrong.content).toContain('no promise promise_1');
-    expect(wrong.content).toContain(`Open promises you can close here: ${id} (read the lyrics)`);
+    expect(wrong.content).toContain(`Open promises you can change here: ${id} (read the lyrics)`);
     // A public run cannot see a private promise, nor learn its id from the error.
     const pub = await s.call('promise_done', { id }, s.ctx(PUBLIC));
-    expect(pub.content).toContain('There are no open promises you can close here.');
+    expect(pub.content).toContain('There are no open promises you can change here.');
     expect(pub.content).not.toContain('lyrics');
     await s.call('promise_done', { id: `[${id}]` }, s.dmCtx());
     expect(s.memories.get(id, privateTo(MORGAN.id))?.status).toBe('done');
+  });
+
+  it('promise_update marks a promise waiting, gives it a due time, keeps or drops it', async () => {
+    const s = setup();
+    const added = await s.call(
+      'promise_add',
+      { what: 'send the photos', waiting_on_other: true },
+      s.dmCtx(),
+    );
+    const id = /\((\w+)\)/.exec(added.content)?.[1] ?? '';
+    expect(s.promiseStates.get([id]).get(id)).toMatchObject({ waitingOnOther: true, dueAt: null });
+    s.clock.advance(3_600_000);
+    const open = await s.call(
+      'promise_update',
+      { id, status: 'open', due: '2026-12-12T18:00:00+01:00' },
+      s.dmCtx(),
+    );
+    expect(open.content).toContain('open: you can act on it');
+    expect(s.promiseStates.get([id]).get(id)).toMatchObject({
+      waitingOnOther: false,
+      dueAt: '2026-12-12T17:00:00.000Z',
+      progressAt: '2026-12-11T10:00:00.000Z',
+    });
+    // A public run cannot change a private promise.
+    const pub = await s.call('promise_update', { id, status: 'dropped' }, s.ctx(PUBLIC));
+    expect(pub.content).toContain(`no promise ${id}`);
+    await s.call('promise_update', { id, status: 'dropped' }, s.dmCtx());
+    expect(s.memories.get(id, privateTo(MORGAN.id))?.status).toBe('archived');
+    const again = await s.call('promise_update', { id }, s.dmCtx());
+    expect(again.content).toContain('is archived, not open');
   });
 
   it("prefixes today's lines with the local time", async () => {

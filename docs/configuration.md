@@ -77,22 +77,26 @@ A public channel requires `output_guard.ngram: true`.
 
 ## `slowloop`
 
-| Key                                   | Default         | Meaning                                                                          |
-| ------------------------------------- | --------------- | -------------------------------------------------------------------------------- |
-| `heartbeat.cron`                      | `13 8-21 * * *` | when the heartbeat runs                                                          |
-| `heartbeat.roam_probability`          | `0.45`          | chance to roam                                                                   |
-| `heartbeat.inner_probability`         | `0.55`          | chance of inner time when not roaming                                            |
-| `heartbeat.initiative_min_hours`      | `2`             | hours since the last DM message before Yuki is offered to write first            |
-| `heartbeat.activity_weights`          |                 | weights of the inner-time activities (0 disables)                                |
-| `outreach.share_pool_days`            | `3`             | share pool items expire after this                                               |
-| `outreach.share_max_ratio`            | `0.25`          | shares among the last `share_window` outreaches to a person                      |
-| `outreach.checkin_after_hours`        | `6`             | from this much silence the heartbeat leans towards a check-in (her call)         |
-| `nightly.cron`                        | `30 3 * * *`    | nightly reflection                                                               |
-| `weekly.cron`                         | `50 23 * * 0`   | weekly consolidation                                                             |
-| `weekly.merge_mode`                   | `propose`       | `propose` (you approve with `yukictl merges`) or `apply`                         |
-| `backup.cron`                         | `17 4 * * *`    | daily backup                                                                     |
-| `backup.targets[]`                    | `[]`            | restic targets: `name`, `repository`, `password_env`, optional `credentials_env` |
-| `backup.check`, `backup.restore_test` | weekly, monthly | integrity check and restore test schedules                                       |
+| Key                                   | Default         | Meaning                                                                                      |
+| ------------------------------------- | --------------- | -------------------------------------------------------------------------------------------- |
+| `heartbeat.cron`                      | `13 8-21 * * *` | when the heartbeat runs                                                                      |
+| `heartbeat.roam_probability`          | `0.45`          | chance to roam                                                                               |
+| `heartbeat.inner_probability`         | `0.55`          | chance of inner time when not roaming                                                        |
+| `heartbeat.initiative_min_hours`      | `2`             | hours since the last DM message before Yuki is offered to write first                        |
+| `heartbeat.activity_weights`          |                 | weights of the inner-time activities (0 disables)                                            |
+| `heartbeat.imbalance_warn_share`      | `0.7`           | warn when one heartbeat kind (promise, roam, inner, rest) takes more of the last 24 h        |
+| `promises.heartbeat_gap_hours`        | `6`             | at most one heartbeat per promise in this many hours                                         |
+| `promises.heartbeat_max_share`        | `0.34`          | promise heartbeats take at most about this share of the last 24 h                            |
+| `promises.stale_days`                 | `3`             | after this many days without progress, the next conversation asks whether to keep or drop it |
+| `outreach.share_pool_days`            | `3`             | share pool items expire after this                                                           |
+| `outreach.share_max_ratio`            | `0.25`          | shares among the last `share_window` outreaches to a person                                  |
+| `outreach.checkin_after_hours`        | `6`             | from this much silence the heartbeat leans towards a check-in (her call)                     |
+| `nightly.cron`                        | `30 3 * * *`    | nightly reflection                                                                           |
+| `weekly.cron`                         | `50 23 * * 0`   | weekly consolidation                                                                         |
+| `weekly.merge_mode`                   | `propose`       | `propose` (you approve with `yukictl merges`) or `apply`                                     |
+| `backup.cron`                         | `17 4 * * *`    | daily backup                                                                                 |
+| `backup.targets[]`                    | `[]`            | restic targets: `name`, `repository`, `password_env`, optional `credentials_env`             |
+| `backup.check`, `backup.restore_test` | weekly, monthly | integrity check and restore test schedules                                                   |
 
 ## `tools`
 

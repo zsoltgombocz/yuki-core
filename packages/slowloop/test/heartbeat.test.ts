@@ -17,7 +17,10 @@ import {
   type Activity,
   type BackgroundRun,
   type GateConfig,
+  type HeartbeatLogEntry,
   type HeartbeatNotice,
+  heartbeatBalance,
+  pickPromise,
   type Initiative,
   type OpenPromise,
   type OutreachPlan,
@@ -168,13 +171,14 @@ describe('heartbeat gate', () => {
 });
 
 type RunCall = Parameters<BackgroundRun>[0];
+const NOW = '2026-12-12T09:13:00Z';
 
 function harness(opts: {
   reply?: string;
   toolCalls?: { name: string; ok: boolean }[];
   throws?: boolean;
   promises?: OpenPromise[];
-  config?: Partial<GateConfig>;
+  config?: Partial<GateConfig & { imbalance_warn_share: number }>;
   threads?: { id: string; text: string }[];
   share?: { id: string; item: string; why: string };
   people?: { id: string; name: string; hoursSinceLastMessage: number; lastHeardAt?: string }[];
@@ -191,6 +195,7 @@ function harness(opts: {
   const submitted: { person: string; hour: string; hint?: string; hintVisibility?: unknown }[] = [];
   const plans: (OutreachPlan | undefined)[] = [];
   const usedShares: string[] = [];
+  const marked: string[] = [];
   const initiative: Initiative = {
     submit(person, hour, hint, plan) {
       submitted.push({
@@ -203,10 +208,15 @@ function harness(opts: {
     },
   };
   const hb = createHeartbeat({
-    config: { timezone: 'Europe/Budapest', heartbeat: { ...CONFIG, ...opts.config } },
+    config: {
+      timezone: 'Europe/Budapest',
+      heartbeat: { ...CONFIG, imbalance_warn_share: 0.7, ...opts.config },
+      promises: { heartbeat_gap_hours: 6, heartbeat_max_share: 0.34 },
+    },
     jobs,
     people: () => opts.people ?? [{ id: 'discord:1', name: 'Morgan', hoursSinceLastMessage: 5 }],
     openPromises: () => opts.promises ?? [],
+    markPromiseHeartbeat: (id) => marked.push(id),
     initiative,
     openThreads: () => opts.threads ?? [],
     sharePool: {
@@ -236,8 +246,42 @@ function harness(opts: {
     random: seededRandom(5),
     logger: createNullLogger(),
   });
-  return { hb, runs, today, notices, submitted, plans, usedShares, jobs, clock };
+  return { hb, runs, today, notices, submitted, plans, usedShares, jobs, clock, marked };
 }
+
+describe('promise heartbeats and the balance', () => {
+  const now = Date.parse('2026-12-12T12:00:00Z');
+  const ago = (h: number) => new Date(now - h * 3_600_000).toISOString();
+  const log = (groups: HeartbeatLogEntry['group'][]): HeartbeatLogEntry[] =>
+    groups.map((group, i) => ({ at: ago(i + 1), kind: group, group }));
+  const cfg = { heartbeat_gap_hours: 6, heartbeat_max_share: 0.34 };
+  const p: OpenPromise = { id: 'P', content: 'x', person: null };
+
+  it('lets the first heartbeat of a day go to a promise, then about one in three', () => {
+    expect(pickPromise([p], [], now, cfg)?.id).toBe('P');
+    expect(pickPromise([p], log(['promise']), now, cfg)).toBeUndefined();
+    expect(pickPromise([p], log(['promise', 'roam', 'inner', 'rest', 'roam']), now, cfg)?.id).toBe(
+      'P',
+    );
+    // A day-old heartbeat no longer counts.
+    expect(
+      pickPromise([p], [{ at: ago(25), kind: 'promise', group: 'promise' }], now, cfg)?.id,
+    ).toBe('P');
+  });
+
+  it('calls a kind dominant above the share, with enough heartbeats', () => {
+    const b = heartbeatBalance(log(['rest', 'rest', 'rest', 'rest', 'rest', 'roam']), now, 0.7);
+    expect(b).toEqual({
+      total: 6,
+      counts: { promise: 0, roam: 1, inner: 0, rest: 5 },
+      dominant: { kind: 'rest', percent: 83 },
+    });
+    expect(heartbeatBalance(log(['rest', 'rest', 'rest']), now, 0.7).dominant).toBeNull();
+    expect(
+      heartbeatBalance(log(['rest', 'rest', 'rest', 'roam', 'roam', 'inner']), now, 0.7).dominant,
+    ).toBeNull();
+  });
+});
 
 describe('heartbeat run', () => {
   it('always leaves a today line and an outreach decision with a reason', async () => {
@@ -547,6 +591,66 @@ describe('heartbeat run', () => {
     expect(h.runs[0]?.instruction).toContain('promise_done and id P1');
     expect(h.runs[0]?.excludeTools).toEqual(['today_log', 'send_message', 'notes_write']);
     expect(h.runs[0]?.audience).toEqual(privateTo('discord:1'));
+  });
+
+  it('a promise waiting on someone, not due yet, or worked on within the gap leaves the hour to roaming', async () => {
+    const at = (hoursAgo: number) => new Date(Date.parse(NOW) - hoursAgo * 3_600_000).toISOString();
+    const morgan = { id: 'discord:1' as const, name: 'Morgan' };
+    const cases: OpenPromise[] = [
+      { id: 'W', content: 'wait for the decree', person: morgan, waitingOnOther: true },
+      { id: 'D', content: 'later', person: morgan, dueAt: at(-3) },
+      { id: 'G', content: 'recent', person: morgan, heartbeatAt: at(2) },
+    ];
+    for (const p of cases) {
+      const h = harness({
+        reply: '{"today": "t"}',
+        config: { roam_probability: 1 },
+        promises: [p],
+      });
+      expect(await h.hb.run()).toBe('roam');
+      expect(h.marked).toEqual([]);
+    }
+    const ready = harness({
+      reply: '{"today": "t"}',
+      config: { roam_probability: 1 },
+      promises: [
+        cases[0]!,
+        { id: 'R', content: 'due now', person: morgan, dueAt: at(1), heartbeatAt: at(7) },
+      ],
+    });
+    expect(await ready.hb.run()).toBe('promise');
+    expect(ready.marked).toEqual(['R']);
+    expect(ready.runs[0]?.instruction).toContain('promise_update, id R, status waiting_on_other');
+    // The roam the promise displaced does not start the roam gap.
+    const state = gateStateSchema.parse(ready.jobs.get('heartbeat')?.state);
+    expect(state.lastRoamAt).toBeNull();
+  });
+
+  it('promise heartbeats keep to about a third of the day, and a dominant kind is reported once a day', async () => {
+    const h = harness({
+      reply: '{"today": "t"}',
+      config: { roam_probability: 1 },
+      promises: [{ id: 'P', content: 'something', person: null }],
+    });
+    const at = (hoursAgo: number) => new Date(Date.parse(NOW) - hoursAgo * 3_600_000).toISOString();
+    // Seven promise heartbeats in the last day (the loop before the cap).
+    h.jobs.saveState('heartbeat', {
+      kinds_log: [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+        at: at(n),
+        kind: 'promise',
+        group: 'promise',
+      })),
+    });
+    expect(await h.hb.run()).toBe('roam');
+    expect(h.notices).toContainEqual({
+      type: 'heartbeat_imbalance',
+      kind: 'promise',
+      percent: 88,
+      total: 8,
+    });
+    h.clock.advance(3_600_000);
+    await h.hb.run();
+    expect(h.notices.filter((n) => n.type === 'heartbeat_imbalance')).toHaveLength(1);
   });
 
   it('her reason goes with the request labelled by the run taint; a failed run sends nothing', async () => {

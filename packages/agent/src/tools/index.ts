@@ -25,6 +25,7 @@ export const BUILTIN_TOOL_NAMES = [
   'memory_update',
   'forget',
   'promise_add',
+  'promise_update',
   'promise_done',
   'today_log',
   'journal_write',

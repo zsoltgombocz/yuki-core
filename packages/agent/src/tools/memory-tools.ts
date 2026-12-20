@@ -2,7 +2,13 @@ import { z } from 'zod';
 import { err, ok, formatHhMm } from '@yuki/kernel';
 import { dataBlock, visibilityAttr } from '@yuki/context';
 import { JOURNAL_SECTIONS, MEMORY_KINDS, privateTo, type MemoryKind } from '@yuki/memory';
-import { defineTool, toolError, type AnyTool } from '../tool.js';
+import {
+  defineTool,
+  toolError,
+  type AnyTool,
+  type ToolContext,
+  type ToolFailure,
+} from '../tool.js';
 import { resolvePerson, type BuiltinDeps } from './deps.js';
 
 /** Most entries one forget call may remove. */
@@ -18,7 +24,26 @@ const REMEMBER_KINDS = [
   'self',
 ] as const;
 
-/** memory_search, remember, memory_update, forget, promise_add, promise_done, today_log, journal_write. */
+/** A promise's due time: ISO 8601 with an offset, like schedule_once. */
+const dueSchema = z.iso
+  .datetime({
+    offset: true,
+    error: 'due must be ISO 8601 with an offset, e.g. 2026-12-11T18:00:00+01:00',
+  })
+  .describe('Not before this time (ISO 8601 with an offset).');
+
+/** No such promise here: say which ids exist, so a second try can succeed. */
+function noPromise(deps: BuiltinDeps, ctx: ToolContext, id: string): ToolFailure {
+  const open = deps.memories
+    .list(ctx.audience, { kinds: ['promise'], statuses: ['open'], limit: 10 })
+    .map((m) => `${m.id} (${m.content.slice(0, 60)})`);
+  return toolError(
+    'not_found',
+    `no promise ${id}. ${open.length > 0 ? `Open promises you can change here: ${open.join('; ')}` : 'There are no open promises you can change here.'}`,
+  );
+}
+
+/** memory_search, remember, memory_update, forget, promise_add, promise_update, promise_done, today_log, journal_write. */
 export function memoryTools(deps: BuiltinDeps): AnyTool[] {
   return [
     defineTool({
@@ -154,6 +179,13 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
           .string()
           .optional()
           .describe('Name of the person you promised it to (default: who you are talking to).'),
+        waiting_on_other: z
+          .boolean()
+          .optional()
+          .describe(
+            'True when it can only move after them or someone else (an answer, a decision, something they must do first).',
+          ),
+        due: dueSchema.optional(),
       }),
       timeoutMs: 5000,
       resultCap: 300,
@@ -170,7 +202,65 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
           ctx.taint,
         );
         if (!r.ok) return Promise.resolve(err(toolError(r.error.code, r.error.message)));
+        if (args.waiting_on_other === true || args.due !== undefined)
+          deps.promiseStates?.update(r.value.id, {
+            ...(args.waiting_on_other === true ? { waitingOnOther: true } : {}),
+            ...(args.due !== undefined ? { dueAt: new Date(args.due).toISOString() } : {}),
+          });
         return Promise.resolve(ok(`Promise to ${p.value.name} recorded (${r.value.id}).`));
+      },
+    }),
+
+    defineTool({
+      name: 'promise_update',
+      description:
+        'Change an open promise by its id. status waiting_on_other: it waits on the person or someone else, so your own hours stop going to it until you set it open again; open: you can act on it again; dropped: the person told you to drop it, or you agreed it is no longer wanted. due: not before this time. Any call also counts as progress, so use it (with no other change) to keep a promise the person wants kept.',
+      schema: z.strictObject({
+        id: z.string().min(1),
+        status: z.enum(['open', 'waiting_on_other', 'dropped']).optional(),
+        due: dueSchema.nullable().optional(),
+      }),
+      timeoutMs: 5000,
+      resultCap: 300,
+      execute(args, ctx) {
+        const id = args.id.trim().replace(/^\[|\]$/g, '');
+        const existing = deps.memories.get(id, ctx.audience);
+        if (existing?.kind !== 'promise') return Promise.resolve(err(noPromise(deps, ctx, id)));
+        if (existing.status !== 'open')
+          return Promise.resolve(
+            err(toolError('invalid_state', `promise ${id} is ${existing.status}, not open`)),
+          );
+        if (args.status === 'dropped') {
+          const r = deps.memories.update(id, { status: 'archived' }, ctx.audience, ctx.taint, {
+            runId: ctx.runId,
+            reason: 'promise dropped',
+          });
+          if (!r.ok) return Promise.resolve(err(toolError(r.error.code, r.error.message)));
+          return Promise.resolve(ok(`Promise ${id} dropped.`));
+        }
+        if (!deps.promiseStates)
+          return Promise.resolve(
+            err(toolError('not_supported', 'promise states are not available here')),
+          );
+        deps.promiseStates.update(id, {
+          ...(args.status !== undefined
+            ? { waitingOnOther: args.status === 'waiting_on_other' }
+            : {}),
+          ...(args.due !== undefined
+            ? { dueAt: args.due === null ? null : new Date(args.due).toISOString() }
+            : {}),
+        });
+        const what =
+          args.status === 'waiting_on_other'
+            ? 'waiting on someone else; no heartbeat works on it until you set it open'
+            : args.status === 'open'
+              ? 'open: you can act on it'
+              : 'kept';
+        return Promise.resolve(
+          ok(
+            `Promise ${id} ${what}${args.due ? `, due ${args.due}` : args.due === null ? ', no due time' : ''}.`,
+          ),
+        );
       },
     }),
 
@@ -184,20 +274,7 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
         // Models sometimes pass the id with its brackets, as the context shows it.
         const id = args.id.trim().replace(/^\[|\]$/g, '');
         const existing = deps.memories.get(id, ctx.audience);
-        if (existing?.kind !== 'promise') {
-          // Say which ids exist here, so a second try can succeed.
-          const open = deps.memories
-            .list(ctx.audience, { kinds: ['promise'], statuses: ['open'], limit: 10 })
-            .map((m) => `${m.id} (${m.content.slice(0, 60)})`);
-          return Promise.resolve(
-            err(
-              toolError(
-                'not_found',
-                `no promise ${id}. ${open.length > 0 ? `Open promises you can close here: ${open.join('; ')}` : 'There are no open promises you can close here.'}`,
-              ),
-            ),
-          );
-        }
+        if (existing?.kind !== 'promise') return Promise.resolve(err(noPromise(deps, ctx, id)));
         const r = deps.memories.update(id, { status: 'done' }, ctx.audience, ctx.taint, {
           runId: ctx.runId,
         });

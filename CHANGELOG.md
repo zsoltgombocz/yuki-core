@@ -4,6 +4,19 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- Promise states: a promise can wait on someone else (`waiting_on_other`) and have a due time. New tool `promise_update` (mark it waiting or open again, set a due time, keep it, or drop it when the person says so); `promise_add` takes `waiting_on_other` and `due`. The states live in a new table (migration 15), beside the memory.
+- A promise that has made no progress for `slowloop.promises.stale_days` (default 3) is marked in the next conversation with its person: she asks once whether to keep or drop it, and is not reminded again for another such period.
+- `yukictl promise list | done <id> | drop <id>`: the open promises with their person, state, due time and staleness; close one as done or drop it (archived, never deleted), each with an activity log line.
+- `yukictl heartbeats`: the last 24 hours of heartbeats by kind (promise, roam, inner, rest). When one kind takes more than `slowloop.heartbeat.imbalance_warn_share` (default 0.7), the activity log gets an alert once a day, `GET /api/v1/status` reports it under `heartbeat`, and `yukictl doctor` warns (a warning, never a failure).
+- Promises from the web: `GET /api/v1/promises` and the admin actions `promise_close` / `promise_drop`, which root runs as `yukictl promise done | drop` as yuki (no daemon restart). **Contract 2.11.0**: route `listPromises`, schemas `open-promises` and `promise-action-params`, status field `heartbeat`, codes `unknown_promise`, `promise_failed`.
+
+### Fixed
+
+- A promise that only the person could move (for example one waiting on their decision) took every heartbeat for days, so Yuki stopped roaming, read nothing and had nothing to share. A heartbeat now works only on a promise she can act on now (not waiting on someone else, its due time reached), at most once per promise every `slowloop.promises.heartbeat_gap_hours` (default 6), and promise heartbeats stay within about `slowloop.promises.heartbeat_max_share` (default 0.34) of the last 24 hours' heartbeats. When a promise heartbeat finds it cannot act, it marks the promise waiting instead of leaving it open.
+- A promise that took a roam hour no longer counts as a roam, so the roam gap does not start from it.
+
 ## [0.8.0] - 2026-12-19
 
 ### Upgrade notes
