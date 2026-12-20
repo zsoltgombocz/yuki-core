@@ -6,6 +6,7 @@ import {
   createIdGenerator,
   createSystemClock,
   formatHhMm,
+  startOfLocalDay,
   ok,
   type Clock,
   type Config,
@@ -37,6 +38,7 @@ import {
   createSegmentRepository,
   createPersonaEpochRepository,
   createPromiseStateRepository,
+  createMindRepository,
   createTaint,
   privateTo,
   createSessionRepository,
@@ -84,6 +86,7 @@ import {
   createUserToolCatalog,
   TOOL_INSTRUCTIONS,
   createLlmPromiseChecker,
+  createLlmQueryCheck,
   createLlmClosingClassifier,
   createLlmMoodClassifier,
   createReminderService,
@@ -338,12 +341,14 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   });
   const sharePool = createSharePoolRepository(db, { clock, ids });
   const promiseStates = createPromiseStateRepository(db, { clock });
+  const mindStore = createMindRepository(db, { clock, ids });
   const tools = createBuiltinTools({
     config,
     memories,
     persons,
     reminders,
     promiseStates,
+    queryCheck: createLlmQueryCheck(llm),
     sharePool: {
       add: (item) => sharePool.add(item),
       days: config.slowloop.outreach.share_pool_days,
@@ -415,6 +420,31 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       states: (ids) => promiseStates.get(ids),
       staleDays: config.slowloop.promises.stale_days,
     },
+    // Her inner life in the chat inner state: off until the owner turns it on.
+    ...(config.mind.enabled && config.mind.inner_state
+      ? {
+          mind: {
+            latestThought: (audience) => {
+              const t = mindStore.recentThoughts(audience, 1)[0];
+              return t ? { text: t.text, ts: t.ts, visibility: t.visibility } : undefined;
+            },
+            latestFinding: (audience, sinceMs) => {
+              const n = mindStore
+                .list(audience, {
+                  types: ['curiosity'],
+                  statuses: ['answered'],
+                  order: 'touched',
+                  limit: 1,
+                })
+                .find((x) => Date.parse(x.lastTouchedAt) >= sinceMs);
+              const answer = typeof n?.data.answer === 'string' ? n.data.answer : undefined;
+              return n && answer
+                ? { text: `you found out about "${n.title}": ${answer}`, visibility: n.visibility }
+                : undefined;
+            },
+          },
+        }
+      : {}),
     toolInstructions: TOOL_INSTRUCTIONS,
     toolSchemas,
     // A post_classify chat model gets no mood-tag instruction.
@@ -712,7 +742,30 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     notify,
   });
   // The slow loop: heartbeat, nightly, weekly and the backups on a cron scheduler.
+  const foregroundSince = db.prepare<[string], { last: string | null }>(
+    "SELECT max(ts) AS last FROM messages WHERE ts >= ? AND (role = 'yuki' OR channel LIKE 'discord:dm:%')",
+  );
+  const tickSpend = db.prepare<[number], { usd: number | null }>(
+    "SELECT sum(cost_usd) AS usd FROM llm_calls WHERE purpose = 'mind_tick' AND ts_ms >= ?",
+  );
+  const lastPublicMood = db.prepare<[], { mood: string | null }>(
+    "SELECT mood FROM messages WHERE role = 'yuki' AND mood IS NOT NULL AND json_extract(visibility_json, '$.kind') = 'public' ORDER BY ts DESC LIMIT 1",
+  );
   const slowLoop = createSlowLoop({
+    mind: {
+      store: mindStore,
+      llm,
+      // Foreground: a lane she took part in lately (her own message, or a DM to her), or a turn running.
+      foreground: () => {
+        if ((orchestratorRef.current?.status().running ?? 0) > 0) return true;
+        const since = new Date(
+          clock.nowMs() - config.mind.foreground_minutes * 60_000,
+        ).toISOString();
+        return foregroundSince.get(since)?.last != null;
+      },
+      tickSpendToday: () => tickSpend.get(startOfLocalDay(clock.now(), tz).getTime())?.usd ?? 0,
+      mood: () => lastPublicMood.get()?.mood ?? undefined,
+    },
     sharePool,
     extraJobs: [
       { name: 'backup', cron: backupCfg.cron, missed: 'catch_up_12h', run: backupJobs.backup },

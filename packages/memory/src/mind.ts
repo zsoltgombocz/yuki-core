@@ -1,0 +1,618 @@
+import {
+  err,
+  ok,
+  type AppError,
+  type Clock,
+  type IdGenerator,
+  type PersonId,
+  type Result,
+} from '@yuki/kernel';
+import { visibilitySchema, type Visibility } from '@yuki/events';
+import type { Db } from './db.js';
+import { parseJsonColumn } from './json.js';
+import {
+  canSee,
+  joinTaint,
+  visibilitySql,
+  type Audience,
+  type Taint,
+  type TaintError,
+} from './visibility.js';
+import { z } from 'zod';
+
+/** Node types of the mind graph. */
+export const MIND_NODE_TYPES = [
+  'curiosity',
+  'opinion',
+  'project',
+  'habit',
+  'spark',
+  'note',
+] as const;
+/** A node type. */
+export type MindNodeType = (typeof MIND_NODE_TYPES)[number];
+
+/** Edge kinds of the mind graph. */
+export const MIND_EDGE_KINDS = [
+  'spawned_from',
+  'related_to',
+  'revised_by',
+  'triggered_by',
+  'answered_by',
+  'about_person',
+] as const;
+/** An edge kind. */
+export type MindEdgeKind = (typeof MIND_EDGE_KINDS)[number];
+
+/** Where a node came from. */
+export type MindOrigin =
+  'conversation' | 'reading' | 'own_thought' | 'spark' | 'owner' | 'builtin' | 'migrated';
+
+/** One node, as read through an audience. */
+export type MindNode = {
+  id: string;
+  type: MindNodeType;
+  title: string;
+  body: string;
+  status: string;
+  /** Itch, confidence or strength (0–1); null where the type has none. */
+  score: number | null;
+  data: Record<string, unknown>;
+  visibility: Visibility;
+  origin: MindOrigin;
+  personId: PersonId | null;
+  runId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lastTouchedAt: string;
+};
+
+/** One edge, as read through an audience. */
+export type MindEdge = {
+  id: string;
+  fromId: string;
+  toId: string;
+  kind: MindEdgeKind;
+  uses: number;
+  visibility: Visibility;
+  createdAt: string;
+  lastUsedAt: string;
+};
+
+/** One short thought of the inner stream. */
+export type Thought = {
+  id: string;
+  ts: string;
+  text: string;
+  mood: string | null;
+  nodeIds: string[];
+  runId: string | null;
+  visibility: Visibility;
+};
+
+/** A new node. Its label is the run's taint: never looser than what it was made from. */
+export type NewMindNode = {
+  type: MindNodeType;
+  title: string;
+  body?: string;
+  status: string;
+  score?: number | null;
+  data?: Record<string, unknown>;
+  origin: MindOrigin;
+  personId?: PersonId;
+  runId?: string;
+};
+
+/** A change to a node; the event keeps the previous values. */
+export type MindNodePatch = {
+  title?: string;
+  body?: string;
+  status?: string;
+  score?: number | null;
+  data?: Record<string, unknown>;
+};
+
+/** Who changed a node and why. */
+export type MindChangeMeta = {
+  runId?: string;
+  reason?: string;
+  /** The event type (default `updated`; `score` / `status` when only that changed). */
+  event?: string;
+};
+
+/** Errors of the mind store. */
+export type MindError = TaintError | AppError<'not_found'>;
+
+/**
+ * The mind graph store: nodes, edges, the append-only event log and the
+ * thoughts. Every read takes an {@link Audience}; every write takes the run's
+ * taint (a node's label can only get stricter). Every node change is an event
+ * holding the new and the previous values, so it can be reverted and replayed.
+ */
+export interface MindRepository {
+  /** Create a node; returns its id (read it back through an audience). */
+  createNode(input: NewMindNode, taint: Taint): Result<{ id: string }, MindError>;
+  updateNode(
+    id: string,
+    patch: MindNodePatch,
+    audience: Audience,
+    taint: Taint,
+    meta?: MindChangeMeta,
+  ): Result<MindNode, MindError>;
+  get(id: string, audience: Audience): MindNode | undefined;
+  list(
+    audience: Audience,
+    filter?: {
+      types?: readonly MindNodeType[];
+      statuses?: readonly string[];
+      personId?: PersonId | null;
+      order?: 'score' | 'touched' | 'created';
+      limit?: number;
+    },
+  ): MindNode[];
+  /** Link two nodes (idempotent: an existing link is used once more). */
+  link(
+    fromId: string,
+    toId: string,
+    kind: MindEdgeKind,
+    taint: Taint,
+    runId?: string,
+  ): { id: string };
+  /** Edges touching any of `ids` that the audience may see. */
+  edgesOf(ids: readonly string[], audience: Audience): MindEdge[];
+  /** Write a thought with the run's taint. */
+  addThought(
+    input: { text: string; mood?: string; nodeIds?: readonly string[]; runId?: string },
+    taint: Taint,
+  ): Result<{ id: string }, TaintError>;
+  /** The newest thoughts the audience may see, newest first. */
+  recentThoughts(audience: Audience, limit: number, sinceMs?: number): Thought[];
+  /** Delete thoughts older than `beforeMs`; returns how many. */
+  pruneThoughts(beforeMs: number): number;
+  /**
+   * Maintenance over every compartment (no content leaves the store): set each
+   * node of `type` and `status` to the score `next` returns (null: unchanged),
+   * each change an event with the reason. Returns how many changed.
+   */
+  rescore(
+    type: MindNodeType,
+    status: string,
+    next: (n: {
+      score: number | null;
+      data: Record<string, unknown>;
+      lastTouchedAt: string;
+    }) => number | null,
+    reason: string,
+  ): number;
+  /**
+   * Keep at most `max` nodes of `type` with status `open` (per compartment
+   * label): the lowest-scored beyond it get `status` with the reason. Returns how many.
+   */
+  trimOpen(type: MindNodeType, max: number, status: string, reason: string): number;
+}
+
+type NodeRow = {
+  id: string;
+  type: MindNodeType;
+  title: string;
+  body: string;
+  status: string;
+  score: number | null;
+  data_json: string;
+  visibility_json: string;
+  origin: MindOrigin;
+  person_id: string | null;
+  run_id: string | null;
+  created_at: string;
+  updated_at: string;
+  last_touched_at: string;
+};
+
+type EdgeRow = {
+  id: string;
+  from_id: string;
+  to_id: string;
+  kind: MindEdgeKind;
+  uses: number;
+  visibility_json: string;
+  created_at: string;
+  last_used_at: string;
+};
+
+type ThoughtRow = {
+  id: string;
+  ts: string;
+  text: string;
+  mood: string | null;
+  node_ids_json: string;
+  run_id: string | null;
+  visibility_json: string;
+};
+
+const dataSchema = z.record(z.string(), z.unknown());
+const idsSchema = z.array(z.string());
+
+const toNode = (r: NodeRow): MindNode => ({
+  id: r.id,
+  type: r.type,
+  title: r.title,
+  body: r.body,
+  status: r.status,
+  score: r.score,
+  data: parseJsonColumn(dataSchema, r.data_json, 'mind_nodes.data_json'),
+  visibility: parseJsonColumn(visibilitySchema, r.visibility_json, 'mind_nodes.visibility_json'),
+  origin: r.origin,
+  personId: r.person_id,
+  runId: r.run_id,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+  lastTouchedAt: r.last_touched_at,
+});
+
+const toEdge = (r: EdgeRow): MindEdge => ({
+  id: r.id,
+  fromId: r.from_id,
+  toId: r.to_id,
+  kind: r.kind,
+  uses: r.uses,
+  visibility: parseJsonColumn(visibilitySchema, r.visibility_json, 'mind_edges.visibility_json'),
+  createdAt: r.created_at,
+  lastUsedAt: r.last_used_at,
+});
+
+const toThought = (r: ThoughtRow): Thought => ({
+  id: r.id,
+  ts: r.ts,
+  text: r.text,
+  mood: r.mood,
+  nodeIds: parseJsonColumn(idsSchema, r.node_ids_json, 'thoughts.node_ids_json'),
+  runId: r.run_id,
+  visibility: parseJsonColumn(visibilitySchema, r.visibility_json, 'thoughts.visibility_json'),
+});
+
+const clampScore = (s: number | null | undefined): number | null =>
+  s === undefined || s === null ? null : Math.min(1, Math.max(0, s));
+
+/** Create the SQLite {@link MindRepository}. */
+export function createMindRepository(
+  db: Db,
+  deps: { clock: Clock; ids: IdGenerator },
+): MindRepository {
+  const now = (): { iso: string; ms: number } => {
+    const ms = deps.clock.nowMs();
+    return { iso: new Date(ms).toISOString(), ms };
+  };
+  const event = db.prepare(
+    'INSERT INTO mind_events (ts, ts_ms, node_id, type, data_json, run_id, visibility_json) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  );
+  const rowOf = db.prepare<[string], NodeRow>('SELECT * FROM mind_nodes WHERE id = ?');
+  const edgeRow = db.prepare<[string, string, string], EdgeRow>(
+    'SELECT * FROM mind_edges WHERE from_id = ? AND to_id = ? AND kind = ?',
+  );
+
+  return {
+    createNode(input, taint) {
+      const label = taint.current();
+      if (!label.ok) return label;
+      const t = now();
+      const id = deps.ids();
+      const score = clampScore(input.score);
+      const vis = JSON.stringify(label.value);
+      db.transaction(() => {
+        db.prepare(
+          `INSERT INTO mind_nodes (id, type, title, body, status, score, data_json, visibility_json, origin,
+             person_id, run_id, created_at, updated_at, last_touched_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          id,
+          input.type,
+          input.title.slice(0, 120),
+          (input.body ?? '').slice(0, 2000),
+          input.status,
+          score,
+          JSON.stringify(input.data ?? {}),
+          vis,
+          input.origin,
+          input.personId ?? null,
+          input.runId ?? null,
+          t.iso,
+          t.iso,
+          t.iso,
+        );
+        event.run(
+          t.iso,
+          t.ms,
+          id,
+          'created',
+          JSON.stringify({
+            type: input.type,
+            title: input.title.slice(0, 120),
+            status: input.status,
+            score,
+          }),
+          input.runId ?? null,
+          vis,
+        );
+      })();
+      return ok({ id });
+    },
+
+    updateNode(id, patch, audience, taint, meta = {}) {
+      const row = rowOf.get(id);
+      if (!row) return err({ code: 'not_found', message: `no node ${id}` });
+      const before = toNode(row);
+      if (!canSee(before.visibility, audience))
+        return err({ code: 'not_found', message: `no node ${id}` });
+      const runLabel = taint.current();
+      if (!runLabel.ok) return runLabel;
+      const label = joinTaint(before.visibility, runLabel.value);
+      if (!label.ok) return label;
+      const next = {
+        title: patch.title?.slice(0, 120) ?? before.title,
+        body: patch.body?.slice(0, 2000) ?? before.body,
+        status: patch.status ?? before.status,
+        score: patch.score === undefined ? before.score : clampScore(patch.score),
+        data: patch.data ?? before.data,
+      };
+      const changed: Record<string, unknown> = {};
+      const prev: Record<string, unknown> = {};
+      for (const k of ['title', 'body', 'status', 'score'] as const)
+        if (next[k] !== before[k]) {
+          changed[k] = next[k];
+          prev[k] = before[k];
+        }
+      if (patch.data !== undefined && JSON.stringify(patch.data) !== JSON.stringify(before.data)) {
+        changed.data = patch.data;
+        prev.data = before.data;
+      }
+      const t = now();
+      const vis = JSON.stringify(label.value);
+      const keys = Object.keys(changed);
+      const type =
+        meta.event ??
+        (keys.length === 1 && (keys[0] === 'score' || keys[0] === 'status') ? keys[0] : 'updated');
+      db.transaction(() => {
+        db.prepare(
+          `UPDATE mind_nodes SET title = ?, body = ?, status = ?, score = ?, data_json = ?, visibility_json = ?,
+             updated_at = ?, last_touched_at = ? WHERE id = ?`,
+        ).run(
+          next.title,
+          next.body,
+          next.status,
+          next.score,
+          JSON.stringify(next.data),
+          vis,
+          t.iso,
+          t.iso,
+          id,
+        );
+        if (keys.length > 0)
+          event.run(
+            t.iso,
+            t.ms,
+            id,
+            type,
+            JSON.stringify({
+              ...changed,
+              prev,
+              ...(meta.reason ? { reason: meta.reason.slice(0, 300) } : {}),
+            }),
+            meta.runId ?? null,
+            vis,
+          );
+      })();
+      const after = rowOf.get(id);
+      if (!after) return err({ code: 'not_found', message: `node ${id} vanished` });
+      return ok(toNode(after));
+    },
+
+    get(id, audience) {
+      const row = rowOf.get(id);
+      if (!row) return undefined;
+      const n = toNode(row);
+      return canSee(n.visibility, audience) ? n : undefined;
+    },
+
+    list(audience, filter = {}) {
+      const v = visibilitySql('visibility_json', audience);
+      const where = [v.sql];
+      const params: (string | number)[] = [...v.params];
+      if (filter.types && filter.types.length > 0) {
+        where.push(`type IN (${filter.types.map(() => '?').join(',')})`);
+        params.push(...filter.types);
+      }
+      if (filter.statuses && filter.statuses.length > 0) {
+        where.push(`status IN (${filter.statuses.map(() => '?').join(',')})`);
+        params.push(...filter.statuses);
+      }
+      if (filter.personId !== undefined) {
+        if (filter.personId === null) where.push('person_id IS NULL');
+        else {
+          where.push('person_id = ?');
+          params.push(filter.personId);
+        }
+      }
+      const order =
+        filter.order === 'touched'
+          ? 'last_touched_at DESC'
+          : filter.order === 'created'
+            ? 'created_at ASC'
+            : 'score DESC, last_touched_at DESC';
+      params.push(filter.limit ?? 200);
+      return db
+        .prepare<(string | number)[], NodeRow>(
+          `SELECT * FROM mind_nodes WHERE ${where.join(' AND ')} ORDER BY ${order}, rowid LIMIT ?`,
+        )
+        .all(...params)
+        .map(toNode);
+    },
+
+    link(fromId, toId, kind, taint, runId) {
+      const t = now();
+      const existing = edgeRow.get(fromId, toId, kind);
+      if (existing) {
+        db.prepare('UPDATE mind_edges SET uses = uses + 1, last_used_at = ? WHERE id = ?').run(
+          t.iso,
+          existing.id,
+        );
+        return { id: existing.id };
+      }
+      // An edge is as strict as its stricter end and the run.
+      const ends = [rowOf.get(fromId), rowOf.get(toId)]
+        .filter((r): r is NodeRow => r !== undefined)
+        .map((r) => toNode(r).visibility);
+      let label: Visibility = { kind: 'public' };
+      const run = taint.current();
+      for (const l of [...ends, ...(run.ok ? [run.value] : [])]) {
+        const j = joinTaint(label, l);
+        if (j.ok) label = j.value;
+      }
+      const id = deps.ids();
+      const vis = JSON.stringify(label);
+      db.transaction(() => {
+        db.prepare(
+          'INSERT INTO mind_edges (id, from_id, to_id, kind, uses, visibility_json, created_at, last_used_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)',
+        ).run(id, fromId, toId, kind, vis, t.iso, t.iso);
+        event.run(
+          t.iso,
+          t.ms,
+          fromId,
+          'linked',
+          JSON.stringify({ to: toId, kind }),
+          runId ?? null,
+          vis,
+        );
+      })();
+      return { id };
+    },
+
+    edgesOf(ids, audience) {
+      if (ids.length === 0) return [];
+      const v = visibilitySql('visibility_json', audience);
+      const marks = ids.map(() => '?').join(',');
+      return db
+        .prepare<string[], EdgeRow>(
+          `SELECT * FROM mind_edges WHERE (from_id IN (${marks}) OR to_id IN (${marks})) AND ${v.sql}`,
+        )
+        .all(...ids, ...ids, ...v.params)
+        .map(toEdge);
+    },
+
+    addThought(input, taint) {
+      const label = taint.current();
+      if (!label.ok) return label;
+      const t = now();
+      const id = deps.ids();
+      const vis = JSON.stringify(label.value);
+      const nodeIds = [...(input.nodeIds ?? [])];
+      db.transaction(() => {
+        db.prepare(
+          'INSERT INTO thoughts (id, ts, ts_ms, text, mood, node_ids_json, run_id, visibility_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        ).run(
+          id,
+          t.iso,
+          t.ms,
+          input.text.slice(0, 400),
+          input.mood ?? null,
+          JSON.stringify(nodeIds),
+          input.runId ?? null,
+          vis,
+        );
+        event.run(
+          t.iso,
+          t.ms,
+          nodeIds[0] ?? null,
+          'thought',
+          JSON.stringify({ thought: id, nodes: nodeIds }),
+          input.runId ?? null,
+          vis,
+        );
+      })();
+      return ok({ id });
+    },
+
+    recentThoughts(audience, limit, sinceMs) {
+      const v = visibilitySql('visibility_json', audience);
+      return db
+        .prepare<(string | number)[], ThoughtRow>(
+          `SELECT * FROM thoughts WHERE ${v.sql} AND ts_ms >= ? ORDER BY ts_ms DESC, rowid DESC LIMIT ?`,
+        )
+        .all(...v.params, sinceMs ?? 0, limit)
+        .map(toThought);
+    },
+
+    pruneThoughts(beforeMs) {
+      return db.prepare('DELETE FROM thoughts WHERE ts_ms < ?').run(beforeMs).changes;
+    },
+
+    rescore(type, status, next, reason) {
+      const rows = db
+        .prepare<[string, string], NodeRow>(
+          'SELECT * FROM mind_nodes WHERE type = ? AND status = ?',
+        )
+        .all(type, status);
+      const t = now();
+      let changed = 0;
+      db.transaction(() => {
+        for (const r of rows) {
+          const n = toNode(r);
+          const v = next({ score: n.score, data: n.data, lastTouchedAt: n.lastTouchedAt });
+          if (v === null) continue;
+          const score = clampScore(v);
+          if (score === n.score) continue;
+          // Maintenance does not count as touching the node.
+          db.prepare('UPDATE mind_nodes SET score = ?, updated_at = ? WHERE id = ?').run(
+            score,
+            t.iso,
+            n.id,
+          );
+          event.run(
+            t.iso,
+            t.ms,
+            n.id,
+            'score',
+            JSON.stringify({ score, prev: { score: n.score }, reason }),
+            null,
+            r.visibility_json,
+          );
+          changed++;
+        }
+      })();
+      return changed;
+    },
+
+    trimOpen(type, max, status, reason) {
+      const rows = db
+        .prepare<[string], NodeRow>(
+          "SELECT * FROM mind_nodes WHERE type = ? AND status = 'open' ORDER BY score DESC, last_touched_at DESC, rowid",
+        )
+        .all(type);
+      const byLabel = new Map<string, number>();
+      const t = now();
+      let trimmed = 0;
+      db.transaction(() => {
+        for (const r of rows) {
+          const n = (byLabel.get(r.visibility_json) ?? 0) + 1;
+          byLabel.set(r.visibility_json, n);
+          if (n <= max) continue;
+          db.prepare('UPDATE mind_nodes SET status = ?, updated_at = ? WHERE id = ?').run(
+            status,
+            t.iso,
+            r.id,
+          );
+          event.run(
+            t.iso,
+            t.ms,
+            r.id,
+            'status',
+            JSON.stringify({ status, prev: { status: 'open' }, reason }),
+            null,
+            r.visibility_json,
+          );
+          trimmed++;
+        }
+      })();
+      return trimmed;
+    },
+  };
+}

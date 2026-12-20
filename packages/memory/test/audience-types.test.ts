@@ -7,6 +7,8 @@ import type {
   TraceStore,
   Audience,
   MemoryRepository,
+  MindRepository,
+  NewMindNode,
   MessageRepository,
   NewMemory,
 } from '../src/index.js';
@@ -64,6 +66,11 @@ describe('audience-scoped repositories (type level)', () => {
 
   it('TraceStore has no unscoped read (the operator reader is explicit)', () => {
     expectTypeOf<Violations<TraceStore>>().toEqualTypeOf<never>();
+  });
+
+  it('MindRepository has no unscoped read, and a new node cannot carry its own label', () => {
+    expectTypeOf<Violations<MindRepository>>().toEqualTypeOf<never>();
+    expectTypeOf<NewMindNode>().not.toHaveProperty('visibility');
   });
 
   it('the guard itself catches an unscoped read', () => {

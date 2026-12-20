@@ -127,6 +127,15 @@ export type LlmClientDeps = {
 };
 
 /**
+ * Whether a call belongs to the inner life: the mind loop (`mind`) and the
+ * hourly heartbeat. They share `budget.inner_life_share` of the day's budget;
+ * replies, nightly upkeep and utility calls do not count.
+ */
+export function isInnerLife(opts: Pick<CallOptions, 'origin' | 'purpose'>): boolean {
+  return opts.origin === 'mind' || (opts.origin === 'slow_loop' && opts.purpose === 'heartbeat');
+}
+
+/**
  * The guarded client: budget guard → role fallback chain → retries with
  * jittered exponential backoff honoring `Retry-After` → recording every
  * attempt in `llm_calls`. This is the only {@link LlmProvider}.
@@ -282,6 +291,7 @@ export function createLlmClient(deps: LlmClientDeps): LlmProvider {
       latencyMs,
       outcome: result.ok ? 'ok' : result.error.code,
       ...(result.ok ? {} : { error: result.error.message }),
+      ...(isInnerLife(opts) ? { innerLife: true } : {}),
     });
     return usd;
   };
@@ -294,7 +304,7 @@ export function createLlmClient(deps: LlmClientDeps): LlmProvider {
   };
 
   const decide = (opts: CallOptions): Result<ModelRole, LlmError> => {
-    const d = deps.budget.decide(opts.role, opts.origin);
+    const d = deps.budget.decide(opts.role, opts.origin, isInnerLife(opts));
     if (!d.allow) return err(llmError('budget_exceeded', d.reason, { retryable: false }));
     if (d.downgraded) deps.logger.info({ from: opts.role, to: d.role }, 'budget: role downgraded');
     return ok(d.role);

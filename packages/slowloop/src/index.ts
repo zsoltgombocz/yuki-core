@@ -23,3 +23,5 @@ export * from './backup/restic.js';
 export * from './backup/jobs.js';
 export * from './outreach.js';
 export * from './promises.js';
+export * from './mind-rules.js';
+export * from './mind.js';

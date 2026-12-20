@@ -7,7 +7,7 @@ import { LOG_LEVELS, ACTIVITY_LOG_CATEGORIES, runTraceSchema } from '@yuki/memor
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.11.0';
+export const CONTRACT_VERSION = '2.12.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -747,6 +747,174 @@ export const personaHistorySchema = z
   })
   .meta({ title: 'PersonaHistory' });
 
+// ── mind ──
+
+const mindNodeType = z.enum(['curiosity', 'opinion', 'project', 'habit', 'spark', 'note']);
+const mindEdgeKind = z.enum([
+  'spawned_from',
+  'related_to',
+  'revised_by',
+  'triggered_by',
+  'answered_by',
+  'about_person',
+]);
+
+/** One node of her mind (a curiosity for now; opinions, projects, habits, sparks later). */
+export const mindNodeSchema = z
+  .strictObject({
+    id: z.string(),
+    type: mindNodeType,
+    title: z.string(),
+    body: z.string(),
+    status: z.string().meta({ description: 'curiosity: open | answered | dropped | archived.' }),
+    score: z
+      .number()
+      .nullable()
+      .meta({ description: 'Itch (curiosity), confidence (opinion) or strength (habit), 0–1.' }),
+    data: z.record(z.string(), z.unknown()).meta({
+      description:
+        'Type payload, e.g. a curiosity: question, answer, topic, noProgress, researchRuns.',
+    }),
+    visibility: visibilitySchema,
+    origin: z.string(),
+    personId: z.string().nullable(),
+    createdAt: iso,
+    updatedAt: iso,
+    lastTouchedAt: iso,
+  })
+  .meta({ title: 'MindNode' });
+
+/** One link between two nodes. */
+export const mindEdgeSchema = z
+  .strictObject({
+    id: z.string(),
+    from: z.string(),
+    to: z.string(),
+    kind: mindEdgeKind,
+    uses: z.number().int().meta({ description: 'How often the link was used (edge thickness).' }),
+    visibility: visibilitySchema,
+    createdAt: iso,
+    lastUsedAt: iso,
+  })
+  .meta({ title: 'MindEdge' });
+
+/** One short thought of her inner stream. */
+export const thoughtSchema = z
+  .strictObject({
+    id: z.string(),
+    ts: iso,
+    text: z.string(),
+    mood: z.string().nullable(),
+    nodeIds: z.array(z.string()),
+    runId: z.string().nullable(),
+    visibility: visibilitySchema,
+  })
+  .meta({ title: 'Thought' });
+
+/** `GET /api/v1/mind/graph`: the graph at a time (now by default), rebuilt from the event log for a past time. */
+export const mindGraphSchema = z
+  .strictObject({
+    at: iso,
+    nodes: z.array(mindNodeSchema),
+    edges: z.array(mindEdgeSchema),
+    people: z
+      .array(z.strictObject({ id: z.string(), name: z.string() }))
+      .meta({ description: 'Person anchors: people the nodes are about.' }),
+    lastEventId: z
+      .number()
+      .int()
+      .meta({ description: 'Follow from here with /mind/events or /mind/stream.' }),
+  })
+  .meta({ title: 'MindGraph' });
+
+/** One change of her mind; `data` holds the new values and `prev` the earlier ones. */
+export const mindEventSchema = z
+  .strictObject({
+    id: z.number().int(),
+    ts: iso,
+    nodeId: z.string().nullable(),
+    type: z.string().meta({
+      description: 'created | updated | score | status | linked | thought | research | reverted',
+    }),
+    data: z.record(z.string(), z.unknown()),
+    runId: z.string().nullable(),
+    visibility: visibilitySchema,
+    thought: thoughtSchema.optional().meta({ description: 'The thought, for a `thought` event.' }),
+  })
+  .meta({ title: 'MindEvent' });
+
+/** `GET /api/v1/mind/nodes/{id}`: one node with its history, thoughts and the runs that worked on it. */
+export const mindNodeDetailSchema = z
+  .strictObject({
+    node: mindNodeSchema,
+    events: z.array(mindEventSchema),
+    edges: z.array(mindEdgeSchema),
+    thoughts: z.array(thoughtSchema),
+    runs: z.array(
+      z.strictObject({
+        runId: z.string(),
+        at: iso,
+        costUsd: z.number(),
+      }),
+    ),
+  })
+  .meta({ title: 'MindNodeDetail' });
+
+/** Query of `GET /mind/graph`. */
+export const mindGraphQuerySchema = z.strictObject({
+  to: iso.optional().meta({ description: 'The graph as it was at this time (default now).' }),
+  types: z
+    .string()
+    .regex(/^[a-z_,]+$/)
+    .optional()
+    .meta({ description: 'Comma-separated node types.' }),
+});
+
+/** Query of `GET /mind/events`. */
+export const mindEventsQuerySchema = z.strictObject({
+  after: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .meta({ description: 'Events after this id (oldest first).' }),
+  limit: z.coerce.number().int().min(1).max(5000).optional(),
+});
+
+/** Query of `GET /mind/stream`. */
+export const mindStreamQuerySchema = z.strictObject({
+  after_id: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .meta({ description: 'Resume after this event id (or send Last-Event-ID).' }),
+});
+
+/** Query of `GET /mind/thoughts`. */
+export const thoughtsQuerySchema = z.strictObject({
+  before: iso.optional().meta({ description: 'Thoughts before this time (newest first).' }),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+
+export const mindEventPageSchema = z
+  .strictObject({
+    items: z.array(mindEventSchema),
+    nextAfter: z
+      .number()
+      .int()
+      .nullable()
+      .meta({ description: 'Pass as `after` for more; null at the end.' }),
+  })
+  .meta({ title: 'MindEventPage' });
+
+export const thoughtPageSchema = z
+  .strictObject({
+    items: z.array(thoughtSchema),
+    nextBefore: iso.nullable(),
+  })
+  .meta({ title: 'ThoughtPage' });
+
 /** One open promise (`GET /api/v1/promises`). Owner only, like every route. */
 export const openPromiseSchema = z
   .strictObject({
@@ -876,6 +1044,10 @@ export const CONTRACTS = {
   persona: livePersonaSchema,
   'backup-status': backupStatusSchema,
   'open-promises': openPromiseListSchema,
+  'mind-graph': mindGraphSchema,
+  'mind-event': mindEventSchema,
+  'mind-node-detail': mindNodeDetailSchema,
+  thought: thoughtSchema,
   'update-params': updateParamsSchema,
   releases: releasesSchema,
   'voicelab-params': voicelabParamsSchema,
@@ -904,6 +1076,11 @@ export type AdminResultCode = z.infer<typeof adminResultCodeSchema>;
 export type PersonaHistory = z.infer<typeof personaHistorySchema>;
 export type LivePersona = z.infer<typeof livePersonaSchema>;
 export type BackupStatus = z.infer<typeof backupStatusSchema>;
+/** Mind API types. */
+export type MindGraph = z.infer<typeof mindGraphSchema>;
+export type MindEvent = z.infer<typeof mindEventSchema>;
+export type MindNodeDetail = z.infer<typeof mindNodeDetailSchema>;
+export type ThoughtItem = z.infer<typeof thoughtSchema>;
 /** One open promise as `GET /api/v1/promises` lists it. */
 export type OpenPromiseItem = z.infer<typeof openPromiseSchema>;
 export type UpdateParams = z.infer<typeof updateParamsSchema>;

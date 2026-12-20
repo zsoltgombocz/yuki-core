@@ -69,7 +69,12 @@ const LLM = {
     vision: 'none' as const,
   },
   prices: {},
-  budget: { daily_usd: 100, soft_ratio: 0.8, on_exceeded: 'downgrade' as const },
+  budget: {
+    daily_usd: 100,
+    soft_ratio: 0.8,
+    on_exceeded: 'downgrade' as const,
+    inner_life_share: 0.3,
+  },
 };
 
 const transcriptOf = (req: LlmRequest): string => {

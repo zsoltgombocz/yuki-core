@@ -4,6 +4,7 @@ import type { EventBus, EventFactory, Visibility } from '@yuki/events';
 import {
   redactSecrets,
   toError,
+  localDayKey,
   zonedParts,
   type Clock,
   type Config,
@@ -27,10 +28,13 @@ import {
   type PersonRepository,
   type SegmentRepository,
   type SessionRepository,
+  type MindRepository,
 } from '@yuki/memory';
+import type { LlmProvider } from '@yuki/llm';
 import {
   createHeartbeat,
   createInitiative,
+  createMindLoop,
   createNightly,
   createScheduler,
   createWeekly,
@@ -72,6 +76,17 @@ export type SlowLoopDeps = {
   dmLaneFor: (person: PersonId) => string | undefined;
   /** Extra jobs (the backup). */
   extraJobs?: ScheduledJob[];
+  /** The mind loop's store, model client and daemon-side readings; absent: no mind loop. */
+  mind?: {
+    store: MindRepository;
+    llm: LlmProvider;
+    /** A front is in the foreground (a lane she took part in lately, a running turn). */
+    foreground: () => boolean;
+    /** USD spent on thought ticks today. */
+    tickSpendToday: () => number;
+    /** Her latest public mood. */
+    mood: () => string | undefined;
+  };
   clock: Clock;
   logger: Logger;
   notify: (n: { type: string } & Record<string, unknown>) => void;
@@ -127,7 +142,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     const r = await deps.agent.run({
       kind: 'slow',
       role: input.role ?? 'background',
-      origin: 'slow_loop',
+      origin: input.origin ?? 'slow_loop',
       purpose: input.job,
       recordAs,
       messages: built.value.messages,
@@ -268,7 +283,59 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     notify: deps.notify,
   });
 
+  const mindLoop =
+    deps.mind && config.mind.enabled
+      ? createMindLoop({
+          config: { timezone: tz, mind: config.mind },
+          mind: deps.mind.store,
+          memories: deps.memories,
+          llm: deps.mind.llm,
+          jobs: deps.jobs,
+          run,
+          inQuietHours: () => inQuietHours(quietHours, clock.now(), tz),
+          foreground: deps.mind.foreground,
+          tickSpendToday: deps.mind.tickSpendToday,
+          mood: deps.mind.mood,
+          conversations: () => {
+            const day = today();
+            const out: { person: { id: PersonId; name: string }; lastAt: string }[] = [];
+            for (const p of deps.persons.list()) {
+              const lane = deps.dmLaneFor(p.id);
+              const last = lane ? deps.messages.lastActivity(lane) : undefined;
+              if (last !== undefined && localDayKey(new Date(last), tz) === day)
+                out.push({ person: { id: p.id, name: p.displayName }, lastAt: last });
+            }
+            return out;
+          },
+          // The last lines of today's DM, her earlier persona's lines left out.
+          gist: (person) => {
+            const lane = deps.dmLaneFor(person);
+            if (!lane) return '';
+            const cutoff = deps.epoch?.()?.startedAt;
+            return deps.messages
+              .listChannel(lane, privateTo(person), { limit: 16 })
+              .filter((m) => m.role !== 'yuki' || cutoff === undefined || m.ts >= cutoff)
+              .map(
+                (m) =>
+                  `${m.role === 'yuki' ? (deps.selfName ?? 'Yuki') : deps.nameOf(m.personId)}: ${m.text.slice(0, 240)}`,
+              )
+              .join('\n');
+          },
+          nameOf: (id) => deps.nameOf(id),
+          writeToday: (text, audience) => {
+            const r = deps.memories.write({ kind: 'today', content: text }, createTaint(audience));
+            if (!r.ok) log.warn({ code: r.error.code }, 'research today line not stored');
+          },
+          notify: deps.notify,
+          clock,
+          logger: log,
+          ...(deps.selfName !== undefined ? { selfName: deps.selfName } : {}),
+          ...(deps.epoch ? { epoch: deps.epoch } : {}),
+        })
+      : undefined;
+
   const heartbeat = createHeartbeat({
+    ...(mindLoop ? { mind: mindLoop } : {}),
     config: {
       timezone: tz,
       heartbeat: config.slowloop.heartbeat,
@@ -469,6 +536,16 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         missed: 'catch_up_12h',
         run: weekly.run,
       },
+      ...(mindLoop
+        ? [
+            {
+              name: 'mind_tick',
+              cron: `*/${String(config.mind.tick_minutes)} * * * *`,
+              missed: 'skip' as const,
+              run: () => mindLoop.tick(),
+            },
+          ]
+        : []),
       ...(deps.extraJobs ?? []),
     ],
     repo: deps.jobs,

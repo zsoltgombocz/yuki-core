@@ -10,6 +10,7 @@ import {
   type GateDecision,
 } from './gate.js';
 import type { Initiative } from './initiative.js';
+import type { MindLoop, MindWork } from './mind.js';
 import {
   KEEP_OUTREACH_HISTORY,
   OUTREACH_KINDS,
@@ -198,6 +199,8 @@ export type HeartbeatDeps = {
   /** Record that a heartbeat worked on a promise now. */
   markPromiseHeartbeat: (id: string) => void;
   initiative: Initiative;
+  /** The mind loop: a roam hour becomes its mind work (research a ready question, or discover). */
+  mind?: Pick<MindLoop, 'chooseWork' | 'afterWork'>;
   /** Open, unexpired threads of a person, newest first, as the person may see them. */
   openThreads: (person: PersonId) => { id: string; text: string }[];
   /** The person's share pool. */
@@ -339,12 +342,14 @@ export function outreachStep(
   return lines.join('\n');
 }
 
-/** The final JSON line of a heartbeat. */
-const FINAL_JSON = [
-  '3. Finish with one JSON object on the last line, nothing after it:',
-  '{"today": "<one or two sentences: what you did in this run with your tools and what you thought>", "reason": "<why you kept something for someone or did not>", "outreach": {"person": "<a name from the list>", "kind": "follow_up|check_in|ask_opinion|share", "reason": "<why you want to write to them now>"} or null}',
-  'Never describe an activity you did not do in this run with a tool: no reading, writing, walks, habits or plans that no tool call shows. Your today line is written by code from this.',
-].join('\n');
+/** The final JSON line of a heartbeat; `extra` adds the mind work's fields. */
+function finalJson(extra?: string): string {
+  return [
+    '3. Finish with one JSON object on the last line, nothing after it:',
+    `{"today": "<one or two sentences: what you did in this run with your tools and what you thought>", "reason": "<why you kept something for someone or did not>", "outreach": {"person": "<a name from the list>", "kind": "follow_up|check_in|ask_opinion|share", "reason": "<why you want to write to them now>"} or null${extra ? `, ${extra}` : ''}}`,
+    'Never describe an activity you did not do in this run with a tool: no reading, writing, walks, habits or plans that no tool call shows. Your today line is written by code from this.',
+  ].join('\n');
+}
 
 const SHARE_STEP =
   '1. If you found something a particular person would genuinely enjoy, keep it for them with share_later (it is not sent now; you may share it when you next reach out to them). The question is "would they like this?", not "is it urgent?".';
@@ -522,12 +527,25 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
       let audience: Audience = PUBLIC;
       let person: { id: PersonId; name: string } | undefined;
       let task: string;
+      let work: MindWork | undefined;
       if (promise) {
         kind = 'promise';
         person = promise.person ?? undefined;
         audience = person ? privateTo(person.id) : PUBLIC;
         // The id is given so promise_done can close it (run 01M9QZDR4EAKTF1649JBG46K7J had none to use).
         task = `Open promise first (id ${promise.id}): "${promise.content}". If you can do it now on your own (for example read something), do it, then mark it with promise_done and id ${promise.id}. If it waits on ${person ? person.name : 'someone'} or anyone else (an answer, a decision, something they must do first), mark it with promise_update, id ${promise.id}, status waiting_on_other: it comes back when you talk with them, and your hours stay your own.${person ? ' This run is private to them: keep what you found with remember (kind note or person_fact), not in notes.' : ''}`;
+      } else if (decision.mode === 'roam' && deps.mind) {
+        work = deps.mind.chooseWork();
+        task = work.task;
+        audience = work.audience;
+        if (work.kind === 'research') {
+          kind = 'research';
+          const about = work.node.personId;
+          if (about !== null && audience.kind === 'private') {
+            const p = deps.people().find((x) => x.id === about);
+            if (p) person = { id: p.id, name: p.name };
+          }
+        }
       } else if (decision.mode === 'roam') {
         task =
           'Roam: pick a topic from your interests, open curiosities or recent notes. Read at least one full article with web_fetch (not only headlines), then write a note in your own words: what it was about, what caught your attention, your opinion. If it would interest someone in particular, keep it for them with share_later.';
@@ -552,7 +570,7 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
         'Mandatory, every time:',
         SHARE_STEP,
         outreachStep(people, deps.outreach.checkin_after_hours, now.getTime()),
-        FINAL_JSON,
+        finalJson(work?.json),
       ].join('\n');
 
       let runId: string | undefined;
@@ -580,6 +598,7 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
           ),
           audience,
         );
+        if (work && deps.mind) deps.mind.afterWork(work, final, result);
         const pooled = result.toolCalls.some((c) => c.name === 'share_later' && c.ok);
         const reason =
           typeof final?.reason === 'string' && final.reason.trim() !== ''

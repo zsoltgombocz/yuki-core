@@ -114,6 +114,36 @@ export function createPersonaEpochRepository(
           item.run(id, 'memory', m.id, m.status);
           archive.run(now, m.id);
         }
+        // Her mind goes too, except curiosities about a person (they belong to that person's thread).
+        const nodes = db
+          .prepare<[], { id: string; status: string; visibility_json: string }>(
+            "SELECT id, status, visibility_json FROM mind_nodes WHERE status <> 'archived' AND NOT (type = 'curiosity' AND person_id IS NOT NULL)",
+          )
+          .all();
+        const mindItem = db.prepare(
+          'INSERT INTO persona_epoch_mind (epoch_id, node_id, prev) VALUES (?, ?, ?)',
+        );
+        const mindArchive = db.prepare(
+          "UPDATE mind_nodes SET status = 'archived', updated_at = ? WHERE id = ?",
+        );
+        const mindEvent = db.prepare(
+          "INSERT INTO mind_events (ts, ts_ms, node_id, type, data_json, run_id, visibility_json) VALUES (?, ?, ?, 'status', ?, NULL, ?)",
+        );
+        for (const n of nodes) {
+          mindItem.run(id, n.id, n.status);
+          mindArchive.run(now, n.id);
+          mindEvent.run(
+            now,
+            Date.parse(now),
+            n.id,
+            JSON.stringify({
+              status: 'archived',
+              prev: { status: n.status },
+              reason: 'persona epoch',
+            }),
+            n.visibility_json,
+          );
+        }
         const shares = db
           .prepare<[string], { id: string; expires_at: string }>(
             'SELECT id, expires_at FROM share_pool WHERE used_at IS NULL AND expires_at > ?',
@@ -132,7 +162,7 @@ export function createPersonaEpochRepository(
             notesArchive: input.notesArchive,
             revertedAt: null,
           },
-          counts: { memories: mems.length, shares: shares.length },
+          counts: { memories: mems.length + nodes.length, shares: shares.length },
         };
       })();
     },
@@ -166,6 +196,32 @@ export function createPersonaEpochRepository(
               )
               .run(it.prev, it.item_id, epoch.started_at).changes;
           }
+        }
+        const mind = db
+          .prepare<[string], { node_id: string; prev: string }>(
+            'SELECT node_id, prev FROM persona_epoch_mind WHERE epoch_id = ?',
+          )
+          .all(id);
+        for (const m of mind) {
+          const changed = db
+            .prepare(
+              "UPDATE mind_nodes SET status = ?, updated_at = ? WHERE id = ? AND status = 'archived' AND updated_at = ?",
+            )
+            .run(m.prev, now, m.node_id, epoch.started_at).changes;
+          if (changed > 0)
+            db.prepare(
+              "INSERT INTO mind_events (ts, ts_ms, node_id, type, data_json, run_id, visibility_json) SELECT ?, ?, id, 'status', ?, NULL, visibility_json FROM mind_nodes WHERE id = ?",
+            ).run(
+              now,
+              Date.parse(now),
+              JSON.stringify({
+                status: m.prev,
+                prev: { status: 'archived' },
+                reason: 'persona epoch reverted',
+              }),
+              m.node_id,
+            );
+          memories += changed;
         }
         db.prepare('UPDATE persona_epochs SET reverted_at = ? WHERE id = ?').run(now, id);
         return { memories, shares };

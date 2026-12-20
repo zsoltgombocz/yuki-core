@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ok } from '@yuki/kernel';
 import { PUBLIC, createTaint, privateTo } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
 import { TAYLOR, PISTA, MORGAN, setup } from './helpers.js';
@@ -41,6 +42,37 @@ describe('remember', () => {
     await s.call('memory_search', { query: 'gold reserve' }, c);
     await s.call('remember', { kind: 'note', content: 'thought about deadlines' }, c);
     expect(s.memories.list(PUBLIC, { kinds: ['note'] })).toEqual([]);
+  });
+});
+
+describe('web_search in a private background run', () => {
+  it('refuses a query the check finds personal, and lets general ones through', async () => {
+    const searched: string[] = [];
+    const s = setup({
+      queryCheck: (q) => Promise.resolve(!q.includes('Morgan')),
+      search: {
+        search: (q) => {
+          searched.push(q);
+          return Promise.resolve(ok([]));
+        },
+      },
+    });
+    const slowPrivate = s.ctx(privateTo(MORGAN.id), { runKind: 'slow' });
+    const refused = await s.call(
+      'web_search',
+      { query: 'Morgan exam results Budapest' },
+      slowPrivate,
+    );
+    expect(refused.content).toContain('personal_query');
+    await s.call('web_search', { query: 'how do schools grade without numbers' }, slowPrivate);
+    // A chat run or a public background run is not checked.
+    await s.call('web_search', { query: 'Morgan band' }, s.dmCtx());
+    await s.call('web_search', { query: 'Morgan band' }, s.ctx(PUBLIC, { runKind: 'slow' }));
+    expect(searched).toEqual([
+      'how do schools grade without numbers',
+      'Morgan band',
+      'Morgan band',
+    ]);
   });
 });
 

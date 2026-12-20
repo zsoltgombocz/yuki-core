@@ -44,6 +44,7 @@ import { selfCommand } from './self.js';
 import { formatDoctor, realSystem, runDoctor } from './doctor.js';
 import { epochOutcomeSchema, personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
+import { mindCommand } from './mind.js';
 import { heartbeatsCommand, promiseCommand, promiseOutcomeSchema } from './promises.js';
 import { createInterface } from 'node:readline/promises';
 
@@ -80,6 +81,8 @@ usage:
   yukictl promise list | done <id> | drop <id> [--json] [--config <file>]
       Open promises (who, whether they wait on someone, due time, stale); done closes one
       as kept, drop archives one that is no longer wanted. Both write an activity log line.
+  yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] [--config <file>]
+      Her mind: open curiosities with their itch, the thought stream, one node's history and cost.
   yukictl heartbeats [--json] [--config <file>]
       The last 24 hours of heartbeats by kind (promise, roam, inner, rest) and whether one dominates.
   yukictl doctor [--quiet] [--json] [--config <file>]
@@ -168,6 +171,7 @@ function main(): number | Promise<number> {
       cmd !== 'admin' &&
       cmd !== 'promise' &&
       cmd !== 'heartbeats' &&
+      cmd !== 'mind' &&
       cmd !== 'doctor')
   ) {
     console.log(USAGE);
@@ -560,6 +564,19 @@ function main(): number | Promise<number> {
     console.log(value);
     return 0;
   }
+  if (cmd === 'mind')
+    return mindCommand(
+      config,
+      positionals[1],
+      positionals[2],
+      { json: values.json === true },
+      {
+        clock: createSystemClock(),
+        out: (l) => {
+          console.log(l);
+        },
+      },
+    );
   if (cmd === 'promise' || cmd === 'heartbeats') {
     const promiseDeps = {
       clock: createSystemClock(),

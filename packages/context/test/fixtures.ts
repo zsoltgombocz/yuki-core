@@ -5,6 +5,7 @@ import {
   createDayEventRepository,
   createMemoryRepository,
   createPromiseStateRepository,
+  createMindRepository,
   createSegmentRepository,
   createMessageRepository,
   createPersonRepository,
@@ -13,6 +14,7 @@ import {
   migrate,
   openDatabase,
   privateTo,
+  type Audience,
   type NewMemory,
 } from '@yuki/memory';
 import type { Visibility } from '@yuki/events';
@@ -117,6 +119,8 @@ export function setup(
     epoch?: () => { startedAt: string } | undefined;
     /** Promise states, as the daemon passes them. */
     promises?: boolean;
+    /** Her inner life in the inner state (`mind.inner_state` on). */
+    mind?: boolean;
   } = {},
 ) {
   const clock = createFakeClock('2026-09-01T00:00:00Z');
@@ -144,6 +148,7 @@ export function setup(
   const segments = createSegmentRepository(db, { clock, ids, messages, memories });
   const dayEvents = createDayEventRepository(db, { clock, ids });
   const promiseStates = createPromiseStateRepository(db, { clock });
+  const mind = createMindRepository(db, { clock, ids });
   const builder = createContextBuilder({
     config,
     segments,
@@ -161,6 +166,14 @@ export function setup(
     ...(opts.epoch ? { epoch: opts.epoch } : {}),
     ...(opts.promises === true
       ? { promises: { states: (ids: readonly string[]) => promiseStates.get(ids), staleDays: 3 } }
+      : {}),
+    ...(opts.mind === true
+      ? {
+          mind: {
+            latestThought: (a: Audience) => mind.recentThoughts(a, 1)[0],
+            latestFinding: () => undefined,
+          },
+        }
       : {}),
     ...(opts.moodTags !== undefined ? { moodTags: opts.moodTags } : {}),
     toolInstructions: '## Tools\n\nUse tools when they help.',
@@ -230,6 +243,7 @@ export function setup(
     segments,
     dayEvents,
     promiseStates,
+    mind,
     builder,
     remember,
     say,

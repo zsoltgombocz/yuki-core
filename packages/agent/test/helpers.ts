@@ -101,7 +101,12 @@ export const LLM = {
     vision: 'none' as const,
   },
   prices: {},
-  budget: { daily_usd: 100, soft_ratio: 0.8, on_exceeded: 'downgrade' as const },
+  budget: {
+    daily_usd: 100,
+    soft_ratio: 0.8,
+    on_exceeded: 'downgrade' as const,
+    inner_life_share: 0.3,
+  },
 };
 
 export function setup(
@@ -119,6 +124,8 @@ export function setup(
     userTools?: UserToolCatalog;
     /** The persona directory for `my_appearance`. */
     personaDir?: string;
+    /** The private-run search query check. */
+    queryCheck?: (query: string) => Promise<boolean>;
     /** Capture log lines (parsed JSON) instead of discarding them. */
     captureLogs?: boolean;
   } = {},
@@ -222,6 +229,9 @@ export function setup(
     },
     notesDir,
     ...(opts.personaDir !== undefined ? { personaDir: opts.personaDir } : {}),
+    ...(opts.queryCheck
+      ? { queryCheck: (q: string) => (opts.queryCheck ?? (() => Promise.resolve(true)))(q) }
+      : {}),
     onReminderCreated: () => {
       reminderService.refresh();
     },

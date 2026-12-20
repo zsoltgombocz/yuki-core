@@ -2,7 +2,7 @@
 
 This folder is everything a separate viewer app needs to talk to a yuki-core daemon. The `*.schema.json` files and `openapi.json` are **generated** from the zod schemas in `packages/observability/src/contracts.ts` (`pnpm contracts`); do not edit them by hand.
 
-Contract version: **2.11.0** (also in every schema as `x-contract-version`, in `GET /api/v1/status` as `contractVersion`, and in the `X-Yuki-Contract` response header). Breaking changes bump the major version and are listed in `CHANGELOG.md`; additions bump the minor version, so clients should ignore unknown fields.
+Contract version: **2.12.0** (also in every schema as `x-contract-version`, in `GET /api/v1/status` as `contractVersion`, and in the `X-Yuki-Contract` response header). Breaking changes bump the major version and are listed in `CHANGELOG.md`; additions bump the minor version, so clients should ignore unknown fields.
 
 ## Files
 
@@ -35,6 +35,10 @@ Contract version: **2.11.0** (also in every schema as `x-contract-version`, in `
 | `persona-epoch-revert-params.schema.json` | `persona_epoch_revert` params: the epoch the owner chose to revert.                      |
 | `open-promises.schema.json`               | `GET /promises`: every open promise with its person, state, due time and staleness.      |
 | `promise-action-params.schema.json`       | `promise_close` / `promise_drop` params: the promise id.                                 |
+| `mind-graph.schema.json`                  | `GET /mind/graph`: her mind's nodes, links and person anchors, now or at a past time.    |
+| `mind-event.schema.json`                  | `GET /mind/events` items and every SSE `data:` of `GET /mind/stream`.                    |
+| `mind-node-detail.schema.json`            | `GET /mind/nodes/{id}`: one node's history, links, thoughts and runs with cost.          |
+| `thought.schema.json`                     | `GET /mind/thoughts` items.                                                              |
 
 ## Connecting
 

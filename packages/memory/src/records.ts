@@ -30,10 +30,13 @@ export type LlmCallInput = {
   latencyMs: number;
   outcome: string;
   error?: string;
+  /** A call of the inner life (ticks, research, heartbeats): counts toward its budget share. */
+  innerLife?: boolean;
 };
 
 /** Spend in USD since an instant, total and by role. */
-export type Spend = { total: number; byRole: Record<string, number> };
+/** Spend in USD: in all, by role, and of the inner life. */
+export type Spend = { total: number; byRole: Record<string, number>; innerLife: number };
 
 /** The `llm_calls` table. */
 export interface LlmCallRepository {
@@ -106,7 +109,7 @@ export function createLlmCallRepository(
       const now = deps.clock.now();
       db.prepare(
         `INSERT INTO llm_calls (id, run_id, role, model, purpose, attempt, input_tokens, cached_tokens, output_tokens,
-          cost_usd, latency_ms, outcome, error, ts, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          cost_usd, latency_ms, outcome, error, ts, ts_ms, inner_life) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         c.runId ?? null,
@@ -123,22 +126,25 @@ export function createLlmCallRepository(
         c.error ?? null,
         now.toISOString(),
         now.getTime(),
+        c.innerLife === true ? 1 : 0,
       );
       return id;
     },
     spendSince(sinceMs) {
       const rows = db
-        .prepare<[number], { role: string; cost: number }>(
-          'SELECT role, sum(cost_usd) AS cost FROM llm_calls WHERE ts_ms >= ? GROUP BY role',
+        .prepare<[number], { role: string; cost: number; inner: number }>(
+          'SELECT role, sum(cost_usd) AS cost, sum(CASE WHEN inner_life = 1 THEN cost_usd ELSE 0 END) AS inner FROM llm_calls WHERE ts_ms >= ? GROUP BY role',
         )
         .all(sinceMs);
       const byRole: Record<string, number> = {};
       let total = 0;
+      let innerLife = 0;
       for (const r of rows) {
         byRole[r.role] = r.cost;
         total += r.cost;
+        innerLife += r.inner;
       }
-      return { total, byRole };
+      return { total, byRole, innerLife };
     },
   };
 }

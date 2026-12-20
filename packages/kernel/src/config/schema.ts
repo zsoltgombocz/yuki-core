@@ -252,6 +252,11 @@ export const configSchema = z
           daily_usd: z.number().positive(),
           soft_ratio: ratio.default(0.8),
           on_exceeded: z.enum(['downgrade', 'pause_slow_loop', 'stop']).default('downgrade'),
+          /**
+           * The inner life (thought ticks, research, heartbeats) may use at most this
+           * share of `daily_usd` per local day, so conversations are never starved.
+           */
+          inner_life_share: ratio.default(0.3),
         }),
       })
       .superRefine((llm, ctx) => {
@@ -570,6 +575,53 @@ export const configSchema = z
       }),
     }),
 
+    /** The mind loop: her own curiosities, short thoughts between conversations, research. */
+    mind: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        /** Show her latest thought and finding in the chat inner state. */
+        inner_state: z.boolean().default(false),
+        /** Minutes between thought ticks (outside quiet hours); must divide 60. */
+        tick_minutes: z
+          .number()
+          .int()
+          .refine((m) => m > 0 && m <= 60 && 60 % m === 0, 'must divide 60')
+          .default(20),
+        /** A lane she took part in within this many minutes is in the foreground. */
+        foreground_minutes: z.number().positive().default(15),
+        /** Minutes between ticks while a front is in the foreground; 0 pauses them. */
+        foreground_tick_minutes: z.number().int().nonnegative().default(0),
+        tick: z
+          .strictObject({
+            curiosities: z.number().int().positive().max(20).default(5),
+            recent_thoughts: z.number().int().positive().max(20).default(5),
+            daily_usd: z.number().nonnegative().default(0.2),
+            max_per_day: z.number().int().nonnegative().default(60),
+          })
+          .prefault({}),
+        itch: z.strictObject({ decay_per_day: ratio.default(0.93) }).prefault({}),
+        curiosities: z
+          .strictObject({ max_open: z.number().int().positive().default(40) })
+          .prefault({}),
+        research: z
+          .strictObject({
+            itch_threshold: ratio.default(0.6),
+            extra_per_day: z.number().int().nonnegative().default(3),
+            /** At least this share of the heartbeat's mind work is a discovery roam. */
+            discovery_share: ratio.default(0.2),
+          })
+          .prefault({}),
+        boredom: z
+          .strictObject({
+            drop_after: z.number().int().positive().default(3),
+            max_topic_share: ratio.default(0.4),
+          })
+          .prefault({}),
+        thoughts: z
+          .strictObject({ keep_days: z.number().int().positive().default(90) })
+          .prefault({}),
+      })
+      .prefault({}),
     perception: z.strictObject({
       max_image_bytes: z.number().int().positive(),
       allowed_mime: z.array(z.string().regex(/^image\/[a-z0-9.+-]+$/)).min(1),

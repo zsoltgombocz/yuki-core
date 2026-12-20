@@ -19,6 +19,17 @@ export function webTools(deps: BuiltinDeps): AnyTool[] {
       timeoutMs: 20_000,
       resultCap: 8000,
       async execute(args, ctx) {
+        // A private background run (research on a private question) may not send personal details out.
+        if (ctx.runKind === 'slow' && ctx.audience.kind === 'private' && deps.queryCheck) {
+          const allowed = await deps.queryCheck(args.query, ctx.signal, ctx.runId);
+          if (!allowed)
+            return err(
+              toolError(
+                'personal_query',
+                'This query names a person or carries personal details, and this run is private: search for the general topic instead, without names or details about anyone.',
+              ),
+            );
+        }
         const r = await deps.search.search(args.query, {
           ...(args.recency ? { recency: args.recency } : {}),
           maxResults: deps.config.tools.web_search.max_results,

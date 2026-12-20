@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { createFakeClock, createIdGenerator, loadConfig, unwrap, type Config } from '@yuki/kernel';
 import {
   createMemoryRepository,
+  createMindRepository,
   createPersonaEpochRepository,
   createSessionRepository,
   createSharePoolRepository,
@@ -64,6 +65,32 @@ function setup() {
     visibility: PUBLIC,
     days: 7,
   });
+  const mind = createMindRepository(db, { clock, ids });
+  const mindOwn = unwrap(
+    mind.createNode(
+      {
+        type: 'curiosity',
+        title: 'Why do stars twinkle?',
+        status: 'open',
+        score: 0.5,
+        origin: 'own_thought',
+      },
+      t,
+    ),
+  ).id;
+  const mindPerson = unwrap(
+    mind.createNode(
+      {
+        type: 'curiosity',
+        title: 'How does Morgan’s band rehearse?',
+        status: 'open',
+        score: 0.5,
+        origin: 'conversation',
+        personId: 'discord:1',
+      },
+      t,
+    ),
+  ).id;
   const sessions = createSessionRepository(db, { clock, ids, timezone: cfg.timezone });
   const session = sessions.current('discord:dm:1');
   db.close();
@@ -86,6 +113,10 @@ function setup() {
       status: (id: string) =>
         d.prepare<[string], { status: string }>('SELECT status FROM memories WHERE id = ?').get(id)
           ?.status,
+      node: (id: string) =>
+        d
+          .prepare<[string], { status: string }>('SELECT status FROM mind_nodes WHERE id = ?')
+          .get(id)?.status,
       shareExpires: () =>
         d
           .prepare<[string], { expires_at: string }>(
@@ -100,7 +131,7 @@ function setup() {
           .all(),
     };
   };
-  return { cfg, clock, own, kept, session, notes, lines, run, open };
+  return { cfg, clock, own, kept, session, notes, lines, run, open, mindOwn, mindPerson };
 }
 
 describe('yukictl persona new-epoch / revert-epoch', () => {
@@ -112,6 +143,9 @@ describe('yukictl persona new-epoch / revert-epoch', () => {
     const after = s.open();
     for (const id of Object.values(s.own)) expect(after.status(id)).toBe('archived');
     for (const id of Object.values(s.kept)) expect(after.status(id)).toBe('open');
+    // Her mind goes with her; a curiosity about a person stays with that person.
+    expect(after.node(s.mindOwn)).toBe('archived');
+    expect(after.node(s.mindPerson)).toBe('open');
     expect(after.shareExpires()).toBe('2026-12-18T10:00:00.000Z');
     const epoch = createPersonaEpochRepository(after.d, {
       clock: s.clock,
@@ -135,12 +169,12 @@ describe('yukictl persona new-epoch / revert-epoch', () => {
       {
         category: 'memory',
         text: expect.stringMatching(
-          /🧠 persona epoch · archived 4 · action new · epoch \w+ · shares 1 · notes 2$/,
+          /🧠 persona epoch · archived 5 · action new · epoch \w+ · shares 1 · notes 2$/,
         ),
       },
     ]);
     after.d.close();
-    expect(s.lines.at(-1)).toMatch(/4 memories and 1 share pool items archived, 2 notes moved/);
+    expect(s.lines.at(-1)).toMatch(/5 memories and 1 share pool items archived, 2 notes moved/);
 
     // A new note written after the epoch with the same path stays; the archived one is kept aside.
     writeFileSync(join(s.notes, 'todo.md'), 'New persona, new list.');
@@ -148,6 +182,7 @@ describe('yukictl persona new-epoch / revert-epoch', () => {
     expect(await s.run('revert-epoch')).toBe(0);
     const back = s.open();
     for (const id of Object.values(s.own)) expect(back.status(id)).toBe('open');
+    expect(back.node(s.mindOwn)).toBe('open');
     expect(back.shareExpires()).toBe(expiresBefore);
     expect(readFileSync(join(s.notes, 'stars', 'variable.md'), 'utf8')).toBe('Cepheids pulse.');
     expect(readFileSync(join(s.notes, 'todo.md'), 'utf8')).toBe('New persona, new list.');
@@ -157,7 +192,7 @@ describe('yukictl persona new-epoch / revert-epoch', () => {
     );
     expect(back.log().map((l) => l.text)).toEqual([
       expect.stringContaining('action new'),
-      expect.stringMatching(/archived 4 · action revert · epoch \w+ · shares 1 · notes 1$/),
+      expect.stringMatching(/archived 5 · action revert · epoch \w+ · shares 1 · notes 1$/),
     ]);
     back.d.close();
     expect(await s.run('revert-epoch')).toBe(2);

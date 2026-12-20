@@ -1,3 +1,10 @@
+import {
+  mindEvents,
+  mindEventsAfter,
+  mindGraph,
+  mindNodeDetail,
+  mindThoughts,
+} from './mind-queries.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readLivePersona } from './persona-files.js';
 import { promisify } from 'node:util';
@@ -30,6 +37,10 @@ import {
   activityLogQuerySchema,
   remindersQuerySchema,
   turnsQuerySchema,
+  mindGraphQuerySchema,
+  mindEventsQuerySchema,
+  mindStreamQuerySchema,
+  thoughtsQuerySchema,
 } from './contracts.js';
 import {
   decodeCursor,
@@ -86,6 +97,8 @@ export interface ObservabilityApi {
 const DEFAULT_LIMIT = 50;
 const STREAMING = Symbol('streaming');
 const PING_MS = 15_000;
+/** How often the mind stream looks for new events. */
+const MIND_POLL_MS = 3_000;
 const STREAM_BATCH = 500;
 
 class HttpError extends Error {
@@ -582,6 +595,82 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       if (deps.backup === undefined)
         throw new HttpError(503, 'unavailable', 'backups are not available here');
       return deps.backup();
+    },
+    getMindGraph: (_req, _res, url) => {
+      const q = parseQuery(url, mindGraphQuerySchema);
+      return mindGraph(deps.query.db, {
+        nowIso: deps.clock.now().toISOString(),
+        ...(q.to !== undefined ? { to: q.to } : {}),
+        ...(q.types !== undefined ? { types: q.types.split(',').filter((t) => t !== '') } : {}),
+      });
+    },
+    listMindEvents: (_req, _res, url) => {
+      const q = parseQuery(url, mindEventsQuerySchema);
+      return mindEvents(deps.query.db, q.after ?? 0, q.limit ?? 1000);
+    },
+    getMindNode: (_req, _res, url, params) => {
+      parseQuery(url, emptyQuerySchema);
+      const d = mindNodeDetail(deps.query.db, params.id ?? '');
+      if (!d) throw new HttpError(404, 'not_found', 'no such node');
+      return d;
+    },
+    listThoughts: (_req, _res, url) => {
+      const q = parseQuery(url, thoughtsQuerySchema);
+      return mindThoughts(deps.query.db, q.before, q.limit ?? 100);
+    },
+    streamMind: (req, res, url) => {
+      const q = parseQuery(url, mindStreamQuerySchema);
+      if (streams.size >= cfg.max_streams)
+        throw new HttpError(
+          503,
+          'unavailable',
+          `too many live streams (max ${String(cfg.max_streams)})`,
+        );
+      const header = req.headers['last-event-id'];
+      const resume =
+        q.after_id ??
+        (typeof header === 'string' && /^\d+$/.test(header) ? Number(header) : undefined);
+      let lastId =
+        resume ??
+        deps.query.db
+          .prepare<[], { id: number | null }>('SELECT max(id) AS id FROM mind_events')
+          .get()?.id ??
+        0;
+      res.writeHead(200, {
+        ...baseHeaders,
+        ...corsHeaders(req),
+        'content-type': 'text/event-stream; charset=utf-8',
+        connection: 'keep-alive',
+      });
+      res.write(': connected\n\n');
+      // Her mind changes a few times a minute at most: a short poll is enough.
+      const poll = (): void => {
+        for (;;) {
+          const rows = mindEventsAfter(deps.query.db, lastId, STREAM_BATCH);
+          for (const e of rows) {
+            res.write(`id: ${String(e.id)}\nevent: mind\ndata: ${JSON.stringify(e)}\n\n`);
+            lastId = e.id;
+          }
+          if (rows.length < STREAM_BATCH) break;
+        }
+      };
+      let beats = 0;
+      let timer = deps.clock.setTimeout(function tick() {
+        poll();
+        beats++;
+        if (beats % Math.round(PING_MS / MIND_POLL_MS) === 0) res.write(': ping\n\n');
+        timer = deps.clock.setTimeout(tick, MIND_POLL_MS);
+      }, MIND_POLL_MS);
+      const close = (): void => {
+        if (!streams.has(close)) return;
+        streams.delete(close);
+        deps.clock.clearTimeout(timer);
+        res.end();
+      };
+      streams.add(close);
+      req.on('close', close);
+      if (resume !== undefined) poll();
+      return STREAMING;
     },
     listPromises: (_req, _res, url) => {
       parseQuery(url, emptyQuerySchema);

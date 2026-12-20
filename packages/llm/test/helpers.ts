@@ -62,7 +62,7 @@ export const LLM_CONFIG = {
     'anthropic/sonnet': { input_per_mtok: 3, output_per_mtok: 15 },
     'anthropic/haiku': { input_per_mtok: 1, output_per_mtok: 5, cached_input_per_mtok: 0.1 },
   },
-  budget: { daily_usd: 1, soft_ratio: 0.8, on_exceeded: 'downgrade' },
+  budget: { daily_usd: 1, soft_ratio: 0.8, on_exceeded: 'downgrade', inner_life_share: 0.3 },
 } satisfies Config['llm'];
 
 export function setupLlm(
@@ -110,9 +110,10 @@ export function setupLlm(
         { model: string; attempt: number; outcome: string; cost_usd: number; role: string }
       >('SELECT model, attempt, outcome, cost_usd, role FROM llm_calls ORDER BY ts_ms, rowid')
       .all();
-  /** Pretend `usd` was spent today. */
-  const spend = (usd: number) =>
+  /** Pretend `usd` was spent today (by the inner life when `innerLife`). */
+  const spend = (usd: number, innerLife = false) =>
     calls.record({
+      ...(innerLife ? { innerLife: true } : {}),
       role: 'chat',
       model: 'anthropic/sonnet',
       purpose: 'seed',

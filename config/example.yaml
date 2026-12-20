@@ -196,6 +196,9 @@ llm:
     soft_ratio: 0.8
     # downgrade | pause_slow_loop | stop.
     on_exceeded: downgrade
+    # The inner life (thought ticks, research, heartbeats) may use at most this share of
+    # daily_usd per local day; when it is used up the inner life stops, replies go on.
+    inner_life_share: 0.3
 
 # Attention.
 orchestrator:
@@ -471,6 +474,56 @@ slowloop:
     restore_test:
       # When the restore test runs.
       cron: '10 5 1 * *'
+
+# The mind loop: her own open questions (with an itch that rises and fades), short
+# thoughts between conversations, and research when a question itches enough.
+mind:
+  enabled: true
+  # Her latest thought and finding in the chat inner state (off until you turn it on).
+  inner_state: false
+  # Minutes between thought ticks, outside quiet hours (must divide 60).
+  tick_minutes: 20
+  # A lane she took part in within this many minutes is in the foreground: ticks and
+  # research wait. Strangers chatting without her never count.
+  foreground_minutes: 15
+  # Minutes between ticks while a front is in the foreground; 0 pauses them.
+  foreground_tick_minutes: 0
+  # What a thought tick sees, and its caps.
+  tick:
+    # Open questions shown to a tick.
+    curiosities: 5
+    # Recent thoughts shown to a tick.
+    recent_thoughts: 5
+    # Hard cost cap per local day (whichever cap is hit first).
+    daily_usd: 0.20
+    # Hard count cap per local day.
+    max_per_day: 60
+  # How the itch of open questions fades.
+  itch:
+    # Open questions fade by this factor per day (faster when research makes no progress).
+    decay_per_day: 0.93
+  # Her open questions.
+  curiosities:
+    # Most open questions per compartment; the least itchy one is dropped beyond it.
+    max_open: 40
+  # When questions get researched.
+  research:
+    # A question this itchy is researched (by the heartbeat or an extra run).
+    itch_threshold: 0.6
+    # Extra research runs per day, outside the heartbeat.
+    extra_per_day: 3
+    # At least this share of the heartbeat's mind work reads something new.
+    discovery_share: 0.2
+  # So no question or topic takes over.
+  boredom:
+    # Dropped after this many research runs in a row without progress.
+    drop_after: 3
+    # No topic takes more than this share of the research runs in 48 hours.
+    max_topic_share: 0.4
+  # The stream of thoughts.
+  thoughts:
+    # Thoughts are kept this many days.
+    keep_days: 90
 
 # Attachments.
 perception:

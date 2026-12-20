@@ -71,7 +71,12 @@ function setup(chatImages: boolean) {
       vision: 'none' as const,
     },
     prices: {},
-    budget: { daily_usd: 10, soft_ratio: 0.8, on_exceeded: 'downgrade' as const },
+    budget: {
+      daily_usd: 10,
+      soft_ratio: 0.8,
+      on_exceeded: 'downgrade' as const,
+      inner_life_share: 0.3,
+    },
   };
   const calls = createLlmCallRepository(db, { clock, ids });
   const fake = createFakeLlm();

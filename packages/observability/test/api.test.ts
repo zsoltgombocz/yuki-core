@@ -28,7 +28,51 @@ afterEach(async () => {
 });
 
 const concrete = (path: string): string =>
-  path.replace('/runs/{id}', '/runs/R1').replace('/messages/{id}', '/messages/700001');
+  path
+    .replace('/runs/{id}', '/runs/R1')
+    .replace('/messages/{id}', '/messages/700001')
+    .replace('/mind/nodes/{id}', '/mind/nodes/N1');
+
+describe('mind', () => {
+  it('serves the graph now and as it was, the events, one node with its run cost, and the thoughts', async () => {
+    const s = await start();
+    const now = (await (await s.get('/api/v1/mind/graph')).json()) as {
+      nodes: { id: string; status: string; score: number }[];
+      edges: { from: string; to: string }[];
+      people: { id: string; name: string }[];
+      lastEventId: number;
+    };
+    expect(now.nodes.map((n) => n.id).sort()).toEqual(['N1', 'N2']);
+    expect(now.edges).toMatchObject([{ from: 'N2', to: 'N1' }]);
+    expect(now.people).toHaveLength(1);
+    expect(now.lastEventId).toBe(4);
+    // Before the research run N1 was open and itchy; N2 did not exist yet.
+    const then = (await (
+      await s.get('/api/v1/mind/graph?to=2026-12-12T09:15:00.000Z')
+    ).json()) as typeof now;
+    expect(then.nodes).toMatchObject([{ id: 'N1', status: 'open', score: 0.7 }]);
+    expect(then.edges).toEqual([]);
+    const ev = (await (await s.get('/api/v1/mind/events?after=1&limit=2')).json()) as {
+      items: { id: number; type: string; thought?: { text: string } }[];
+      nextAfter: number | null;
+    };
+    expect(ev.items.map((e) => e.id)).toEqual([2, 3]);
+    expect(ev.nextAfter).toBe(3);
+    const last = (await (await s.get('/api/v1/mind/events?after=3')).json()) as typeof ev;
+    expect(last.items[0]?.thought?.text).toBe('Purring might be healing.');
+    const node = (await (await s.get('/api/v1/mind/nodes/N1')).json()) as {
+      runs: { runId: string; costUsd: number }[];
+      thoughts: { id: string }[];
+    };
+    expect(node.runs).toEqual([{ runId: 'R1', at: '2026-12-12T10:00:02.000Z', costUsd: 0.001 }]);
+    expect(node.thoughts.map((t) => t.id)).toEqual(['TH1']);
+    expect((await s.get('/api/v1/mind/nodes/NOPE')).status).toBe(404);
+    const th = (await (await s.get('/api/v1/mind/thoughts')).json()) as {
+      items: { text: string }[];
+    };
+    expect(th.items.map((t) => t.text)).toEqual(['Purring might be healing.']);
+  });
+});
 
 describe('binding', () => {
   it('listens only on the configured address', async () => {
@@ -184,6 +228,9 @@ describe('filters', () => {
     from: 'yesterday',
     to: '2026-13-01',
     traces: 'yes',
+    types: 'Bad Types!',
+    after: 'x',
+    before: 'yesterday',
   };
 
   it('every endpoint validates every filter it takes', async () => {
@@ -395,10 +442,12 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/status': 'status',
       '/api/v1/persona': 'persona',
       '/api/v1/backup': 'backup-status',
+      '/api/v1/mind/graph': 'mind-graph',
+      '/api/v1/mind/nodes/{id}': 'mind-node-detail',
     };
     for (const r of ROUTES) {
       // The live tail is SSE and the export a gzip download (its own test).
-      if (r.id === 'streamLogs' || r.id === 'getExport') continue;
+      if (r.id === 'streamLogs' || r.id === 'streamMind' || r.id === 'getExport') continue;
       const path =
         r.path === '/api/v1/runs/{id}/trace' ? '/api/v1/runs/R2/trace' : concrete(r.path);
       const res = await s.get(path);

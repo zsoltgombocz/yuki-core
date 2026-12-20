@@ -10,6 +10,7 @@ import type {
 } from '@yuki/memory';
 import type { WebFetcher } from '../web/fetch.js';
 import type { WebSearchProvider } from '../web/search.js';
+import type { QueryCheck } from '../query-check.js';
 import type { BrowserRenderer } from '../web/render.js';
 import type { ShellClient } from '../shell/client.js';
 import type { UserToolCatalog } from '../user-tool-catalog.js';
@@ -62,6 +63,8 @@ export type BuiltinDeps = {
   publisher: EventPublisher;
   events: EventFactory;
   search: WebSearchProvider;
+  /** Checks `web_search` queries of private background runs; absent: no check. */
+  queryCheck?: QueryCheck;
   fetcher: WebFetcher;
   /** The browser tier of `web_fetch`; absent: tier 1 only, `render_unavailable` when wanted. */
   renderer?: BrowserRenderer;

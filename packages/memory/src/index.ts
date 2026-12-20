@@ -36,3 +36,4 @@ export * from './statements.js';
 export * from './share-pool.js';
 export * from './persona-epochs.js';
 export * from './promise-states.js';
+export * from './mind.js';

@@ -41,6 +41,7 @@ A public channel requires `output_guard.ngram: true`.
 | `budget.daily_usd`                          | `2.50`               | hard daily limit (local day)                                                                                  |
 | `budget.soft_ratio`                         | `0.8`                | warning and slow-loop throttling                                                                              |
 | `budget.on_exceeded`                        | `downgrade`          | `downgrade`, `pause_slow_loop` or `stop`                                                                      |
+| `budget.inner_life_share`                   | `0.3`                | the inner life (thought ticks, research, heartbeats) uses at most this share of `daily_usd`; replies go on    |
 
 ## `orchestrator`
 
@@ -108,6 +109,28 @@ A public channel requires `output_guard.ngram: true`.
 | `web_fetch.max_pdf_pages` | `60`                 | pages of a PDF read                                            |
 | `browser.*`               |                      | socket, page timeout, size cap, restart interval               |
 | `shell.*`                 |                      | socket, command timeout, output cap                            |
+
+## `mind`
+
+The mind loop: her own open questions, short thoughts between conversations, research.
+
+| Key                                        | Default      | Meaning                                                                           |
+| ------------------------------------------ | ------------ | --------------------------------------------------------------------------------- |
+| `enabled`                                  | `true`       | run thought ticks and research; the heartbeat's roam hours become mind work       |
+| `inner_state`                              | `false`      | show her latest thought and finding in the chat inner state                       |
+| `tick_minutes`                             | `20`         | minutes between thought ticks, outside quiet hours (must divide 60)               |
+| `foreground_minutes`                       | `15`         | a lane she took part in within this is in the foreground: ticks and research wait |
+| `foreground_tick_minutes`                  | `0`          | ticks while in the foreground (0 pauses them)                                     |
+| `tick.curiosities`, `tick.recent_thoughts` | `5`, `5`     | what a tick is shown                                                              |
+| `tick.daily_usd`, `tick.max_per_day`       | `0.20`, `60` | hard caps per local day, whichever comes first                                    |
+| `itch.decay_per_day`                       | `0.93`       | open questions fade by this per day (faster without progress)                     |
+| `curiosities.max_open`                     | `40`         | open questions per compartment; the least itchy is dropped beyond it              |
+| `research.itch_threshold`                  | `0.6`        | a question this itchy is researched                                               |
+| `research.extra_per_day`                   | `3`          | research runs per day outside the heartbeat                                       |
+| `research.discovery_share`                 | `0.2`        | at least this share of mind work reads something new                              |
+| `boredom.drop_after`                       | `3`          | dropped after this many runs in a row without progress                            |
+| `boredom.max_topic_share`                  | `0.4`        | no topic takes more of the research of 48 hours                                   |
+| `thoughts.keep_days`                       | `90`         | how long thoughts are kept                                                        |
 
 ## Other sections
 

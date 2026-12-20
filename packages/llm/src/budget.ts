@@ -22,6 +22,8 @@ export type BudgetStatus = {
   dailyUsd: number;
   byRole: Record<string, number>;
   slowLoop: SlowLoopBudgetMode;
+  /** Spent today by the inner life, and its cap (`inner_life_share × daily_usd`). */
+  innerLife: { spentUsd: number; capUsd: number };
 };
 
 /** The guard's verdict for one call. */
@@ -44,8 +46,11 @@ export type BudgetNotice =
 export interface BudgetGuard {
   /** Today's spend and level. */
   status(): BudgetStatus;
-  /** Decide whether a call may run, and with which role. */
-  decide(role: ModelRole, origin: CallOrigin): BudgetDecision;
+  /**
+   * Decide whether a call may run, and with which role. An inner-life call is
+   * refused once the inner life used its share of the day's budget.
+   */
+  decide(role: ModelRole, origin: CallOrigin, innerLife?: boolean): BudgetDecision;
 }
 
 /** Dependencies of {@link createBudgetGuard}. */
@@ -75,14 +80,37 @@ export function createBudgetGuard(deps: BudgetGuardDeps): BudgetGuard {
       spend.total >= dailyUsd ? 'exceeded' : spend.total >= dailyUsd * softRatio ? 'soft' : 'ok';
     const slowLoop: SlowLoopBudgetMode =
       level === 'exceeded' ? 'paused' : level === 'soft' ? 'throttled' : 'normal';
-    return { level, day, spentUsd: spend.total, dailyUsd, byRole: spend.byRole, slowLoop };
+    return {
+      level,
+      day,
+      spentUsd: spend.total,
+      dailyUsd,
+      byRole: spend.byRole,
+      slowLoop,
+      innerLife: {
+        spentUsd: spend.innerLife,
+        capUsd: dailyUsd * deps.config.llm.budget.inner_life_share,
+      },
+    };
   };
 
   return {
     status,
-    decide(role, origin) {
+    decide(role, origin, innerLife = false) {
       const s = status();
       const { on_exceeded: action } = deps.config.llm.budget;
+      if (innerLife && s.innerLife.spentUsd >= s.innerLife.capUsd) {
+        once(`inner:${s.day}`, () => {
+          deps.notify({
+            type: 'budget_denied',
+            day: s.day,
+            role,
+            origin,
+            reason: 'inner_life_budget',
+          });
+        });
+        return { allow: false, reason: 'inner life budget used up for today' };
+      }
       if (s.level === 'soft') {
         once(`soft:${s.day}`, () => {
           deps.notify({

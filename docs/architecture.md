@@ -284,6 +284,7 @@ An in-process cron scheduler, in local time. A job never overlaps itself. Missed
 - **Heartbeat** (hourly, 08:13–21:13).
   - **The gate is deterministic and idempotent per hour.** It picks roaming (with a minimum gap), inner time (a weighted activity: reflect, people threads, voice check, connect two notes, my day, own question, creative) or rest.
   - **An open promise she can act on comes first, within limits.** Not one waiting on someone else (`waiting_on_other`) or not yet due; at most once per promise every few hours; promise heartbeats stay within about a third of the last 24 hours, so a promise that cannot move never starves roaming. A run that finds it cannot act marks the promise waiting. A promise without progress for a few days is raised in the next conversation with its person (keep or drop).
+  - **Roam hours are mind work** (the mind loop): research the readiest of her own questions, or a discovery roam (at least 1 in 5).
   - **The balance is watched.** A kind (promise, roam, inner, rest) above the warning share of the last 24 hours raises an activity log alert once a day, shows in the status and in the doctor.
   - **The today line** is written by code from the run's tool records, so she never claims something no tool did.
 - **Outreach.** Every heartbeat, whatever its kind (rest included), ends with her decision whether to write to someone first, and why.
@@ -381,3 +382,11 @@ Also designed:
 - per-mode persona overlays;
 - a semantic output guard;
 - live sessions across several fronts.
+
+## The mind loop
+
+Her inner life between conversations (phase 1): a graph of her own open questions (`mind_nodes`, `mind_edges`), an append-only event log holding every change with its previous values (`mind_events`: revert, replay, timeline), and a thought stream (`thoughts`).
+
+- **Thought ticks** (`@yuki/slowloop` `createMindLoop`, job `mind_tick`): every `mind.tick_minutes` outside quiet hours, a utility-model call with structured output. Public by default; the after-conversation tick runs in that person's compartment. Caps per day (cost and count), the inner-life budget share in the guard (`llm_calls.inner_life`), and a pause while a front is in the foreground (a lane she took part in lately, or a running turn).
+- **Research runs** (`origin: mind`): background runs on a curiosity at the itch threshold; boredom and a 40 % topic cap over 48 hours keep any one question from taking over. Private runs' search queries pass a personal-details check first.
+- **Reads** are audience-scoped like every memory; the owner's API (`/api/v1/mind/*`) shows every compartment with its labels and can rebuild the graph at any past time from the events alone.

@@ -4,6 +4,22 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- **The mind loop** (phase 1): her own open questions, short thoughts between conversations, and research when a question itches enough. It is a background layer: conversations and live fronts always come first.
+  - **Curiosities** are nodes of a mind graph (migration 16: `mind_nodes`, `mind_edges`, an append-only `mind_events` log with every change and its previous values, `thoughts`). Each has an **itch** (0–1) that rises with surprise, fades by `mind.itch.decay_per_day` and drops when answered; answered questions may spawn follow-ups. At most `mind.curiosities.max_open` per compartment. Her existing own `curiosity` memories move into the graph once; a person's "question to ask" stays in the Person layer.
+  - **Thought ticks** every `mind.tick_minutes` (20), outside quiet hours, on the utility model: one or two sentences into the thought stream, itch changes, a new question, or a research request. Hard caps `mind.tick.daily_usd` (0.20) and `mind.tick.max_per_day` (60). Ticks think in public by default; only the tick after a DM conversation ends sees its gist, and what it writes stays private to that person.
+  - **Foreground pauses the inner life:** while she took part in a lane within `mind.foreground_minutes` (15) or a turn is running, ticks wait (`foreground_tick_minutes: 0`) and so does research. Strangers chatting in a channel without her never count.
+  - **Research runs:** a question at `mind.research.itch_threshold` (0.6) is researched by the heartbeat or by an extra run (at most `extra_per_day`, 3). The outcome updates it (answered, progress, no progress), adds follow-ups and the note it wrote, and keeps an opinion as a `self` memory. **Boredom:** three runs without progress drop it, and no topic takes more than 40 % of the research of 48 hours.
+  - **The heartbeat's roam hour becomes mind work:** research the readiest question, or a discovery roam (at least 1 in 5) that ends with new questions.
+  - **Budget share:** the inner life (ticks, research, heartbeats) uses at most `llm.budget.inner_life_share` (0.3) of the day's budget; then it stops, replies go on (`llm_calls.inner_life`).
+  - **Private research keeps names out of searches:** `web_search` in a private background run first passes a utility check, and a query naming a person or carrying personal details is refused (`personal_query`).
+  - **Persona epochs** archive her mind too (curiosities about a person stay), and thoughts from before an epoch are never shown again; revert restores them.
+  - **Chat inner state** can show her latest thought ("On your mind now") and a recent finding ("Lately"), behind `mind.inner_state` (**off by default**).
+  - **API (contract 2.12.0):** `GET /api/v1/mind/graph` (now, or `to` a past time rebuilt from the event log), `/mind/events`, `/mind/stream` (SSE), `/mind/nodes/{id}` (history, links, thoughts, runs with cost), `/mind/thoughts`; schemas `mind-graph`, `mind-event`, `mind-node-detail`, `thought`.
+  - `yukictl mind [status] | curiosities | thoughts [n] | show <id>`.
+  - Activity log lines `mind research` (outcome, node, tools used) and `mind tick cap`.
+
 ## [0.9.0] - 2026-12-20
 
 ### Upgrade notes

@@ -1,4 +1,5 @@
 import { createTaint, privateTo } from '@yuki/memory';
+import { unwrap } from '@yuki/kernel';
 import { describe, expect, it } from 'vitest';
 import { AWARENESS_STUB_PATTERN } from '../src/index.js';
 import {
@@ -255,6 +256,28 @@ describe('layers and rules', () => {
     const later = build(s, dmRequest(s, 'hi again'));
     expect(render(later.messages)).not.toContain('no progress for');
     expect(later.included.stalePromiseIds).toEqual([]);
+  });
+
+  it('with the inner life on, her latest thought replaces "on your mind today" only where its audience may see it', () => {
+    const s = setup({ mind: true });
+    s.clock.set('2026-12-11T08:30:00Z');
+    unwrap(
+      s.mind.addThought({ text: 'Tide pools are tiny oceans.' }, createTaint(audiences.public)),
+    );
+    s.clock.set('2026-12-11T08:40:00Z');
+    unwrap(
+      s.mind.addThought({ text: 'Morgan sounded tired today.' }, createTaint(audiences.morgan)),
+    );
+    s.clock.set('2026-12-11T09:00:00Z');
+    expect(render(build(s, dmRequest(s, 'hi')).messages)).toContain(
+      'On your mind now: Morgan sounded tired today.',
+    );
+    const pub = render(build(s, publicRequest(s, '@Yuki hi')).messages);
+    expect(pub).toContain('On your mind now: Tide pools are tiny oceans.');
+    expect(pub).not.toContain('tired');
+    // Off (no mind dependency): the old line stays.
+    const off = setup();
+    expect(render(build(off, dmRequest(off, 'hi')).messages)).toContain('On your mind today:');
   });
 
   it('shows old person items only while open', () => {

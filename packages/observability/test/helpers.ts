@@ -298,6 +298,70 @@ function seed(db: ReturnType<typeof openDatabase>): void {
   x(
     "INSERT INTO jobs (name, last_run_at, last_outcome, state_json) VALUES ('segmenter', '2026-12-12T11:59:00.000Z', 'ok', '{\"closed\":2}')",
   );
+  // Her mind: a public curiosity researched in run R1, a private one about the owner, a link and thoughts.
+  const pub = JSON.stringify({ kind: 'public' });
+  const priv = JSON.stringify(privateTo(OWNER));
+  x(
+    "INSERT INTO mind_nodes (id, type, title, body, status, score, data_json, visibility_json, origin, person_id, run_id, created_at, updated_at, last_touched_at) VALUES ('N1', 'curiosity', 'Why do cats purr?', 'Why do cats purr?', 'answered', 0.1, '{\"answer\":\"vibration\"}', ?, 'own_thought', NULL, 'R1', '2026-12-12T09:00:00.000Z', '2026-12-12T10:00:00.000Z', '2026-12-12T10:00:00.000Z')",
+    pub,
+  );
+  x(
+    "INSERT INTO mind_nodes (id, type, title, body, status, score, data_json, visibility_json, origin, person_id, run_id, created_at, updated_at, last_touched_at) VALUES ('N2', 'curiosity', 'Morgan band', 'How does the band rehearse?', 'open', 0.6, '{}', ?, 'conversation', ?, NULL, '2026-12-12T09:30:00.000Z', '2026-12-12T09:30:00.000Z', '2026-12-12T09:30:00.000Z')",
+    priv,
+    OWNER,
+  );
+  x(
+    "INSERT INTO mind_edges (id, from_id, to_id, kind, uses, visibility_json, created_at, last_used_at) VALUES ('E1', 'N2', 'N1', 'related_to', 2, ?, '2026-12-12T09:31:00.000Z', '2026-12-12T09:31:00.000Z')",
+    priv,
+  );
+  const ev = (
+    ts: string,
+    node: string,
+    type: string,
+    data: object,
+    vis: string,
+    run: string | null,
+  ) =>
+    x(
+      'INSERT INTO mind_events (ts, ts_ms, node_id, type, data_json, run_id, visibility_json) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ts,
+      Date.parse(ts),
+      node,
+      type,
+      JSON.stringify(data),
+      run,
+      vis,
+    );
+  ev(
+    '2026-12-12T09:00:00.000Z',
+    'N1',
+    'created',
+    { type: 'curiosity', title: 'Why do cats purr?', status: 'open', score: 0.7 },
+    pub,
+    null,
+  );
+  ev(
+    '2026-12-12T09:30:00.000Z',
+    'N2',
+    'created',
+    { type: 'curiosity', title: 'Morgan band', status: 'open', score: 0.6 },
+    priv,
+    null,
+  );
+  ev(
+    '2026-12-12T10:00:00.000Z',
+    'N1',
+    'research',
+    { status: 'answered', score: 0.1, prev: { status: 'open', score: 0.7 } },
+    pub,
+    'R1',
+  );
+  x(
+    "INSERT INTO thoughts (id, ts, ts_ms, text, mood, node_ids_json, run_id, visibility_json) VALUES ('TH1', '2026-12-12T09:10:00.000Z', ?, 'Purring might be healing.', 'curious', '[\"N1\"]', NULL, ?)",
+    Date.parse('2026-12-12T09:10:00.000Z'),
+    pub,
+  );
+  ev('2026-12-12T09:10:00.000Z', 'N1', 'thought', { thought: 'TH1', nodes: ['N1'] }, pub, null);
 }
 
 /** ajv over the published files in docs/contracts. */

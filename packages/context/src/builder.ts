@@ -211,6 +211,21 @@ export type ContextBuilderDeps = {
     states: (ids: readonly string[]) => ReadonlyMap<string, PromiseState>;
     staleDays: number;
   };
+  /**
+   * Her inner life in the inner state (only when given; the daemon gives it
+   * when `mind.inner_state` is on): her latest thought, when newer than the
+   * day's `today` line, replaces "On your mind today"; a finding of the last
+   * 24 hours adds "Lately". Both read through the audience.
+   */
+  mind?: {
+    latestThought: (
+      audience: Audience,
+    ) => { text: string; ts: string; visibility: Visibility } | undefined;
+    latestFinding: (
+      audience: Audience,
+      sinceMs: number,
+    ) => { text: string; visibility: Visibility } | undefined;
+  };
 };
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -642,6 +657,12 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         const mind =
           mindItems.find((m) => m.kind === 'today' && m.createdAt >= dayStart) ??
           mindItems.find((m) => m.kind === 'journal');
+        const latest = deps.mind?.latestThought(req.audience);
+        const thought =
+          latest && latest.ts >= dayStart && (mind === undefined || latest.ts > mind.createdAt)
+            ? latest
+            : undefined;
+        const finding = deps.mind?.latestFinding(req.audience, now.getTime() - DAY_MS);
         const relation = speaker
           ? (deps.memories.list(req.audience, {
               kinds: ['thread'],
@@ -675,7 +696,12 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
             ? `Your mood: ${mood.mood} (${laneMood ? 'your last message here' : 'earlier today'})`
             : 'Your mood: nothing stands out yet',
           ...(!leaving
-            ? [`On your mind today: ${mind ? clip(mind.content) : 'nothing in particular yet'}`]
+            ? [
+                thought
+                  ? `On your mind now: ${clip(thought.text)}`
+                  : `On your mind today: ${mind ? clip(mind.content) : 'nothing in particular yet'}`,
+                ...(finding ? [`Lately: ${clip(finding.text)}`] : []),
+              ]
             : []),
           ...(speaker && relation
             ? [
@@ -690,6 +716,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           ? [mood, mind, relation, ...selfItems]
           : [mood, relation, ...selfItems];
         for (const x of shown) if (x) innerLabels.push(x.visibility);
+        if (!leaving) for (const x of [thought, finding]) if (x) innerLabels.push(x.visibility);
         innerText = [
           dataBlock('inner_state', {}, lines.join('\n')),
           ...(deps.persona.voice !== '' ? [`Voice: ${deps.persona.voice}`] : []),

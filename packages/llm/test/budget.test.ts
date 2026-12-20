@@ -6,6 +6,25 @@ const slow = { role: 'background', purpose: 'heartbeat', origin: 'slow_loop' } a
 const ownerDm = { role: 'chat', purpose: 'reply', origin: 'owner_dm' } as const;
 
 describe('budget guard', () => {
+  it('stops the inner life at its share of the day, while replies go on', async () => {
+    const { spend, llm, notices, budget, rows } = setupLlm();
+    const tick = { role: 'utility', purpose: 'mind_tick', origin: 'mind' } as const;
+    spend(0.2, true);
+    expect((await llm.complete(ask, tick)).ok).toBe(true);
+    // The tick itself is recorded as inner life; the share of a $1 day is $0.30.
+    expect(budget.status().innerLife).toMatchObject({ capUsd: 0.3 });
+    spend(0.1, true);
+    const refused = await llm.complete(ask, tick);
+    expect(refused.ok ? '' : refused.error.code).toBe('budget_exceeded');
+    const heartbeat = await llm.complete(ask, slow);
+    expect(heartbeat.ok).toBe(false);
+    expect((await llm.complete(ask, chat)).ok).toBe(true);
+    expect(notices.filter((n) => n.type === 'budget_denied')).toEqual([
+      expect.objectContaining({ reason: 'inner_life_budget', origin: 'mind' }),
+    ]);
+    expect(rows().length).toBeGreaterThan(0);
+  });
+
   it('is ok below the soft limit', () => {
     const { budget, spend } = setupLlm();
     spend(0.5);

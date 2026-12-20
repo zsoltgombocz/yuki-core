@@ -146,7 +146,8 @@ export type LlmStreamChunk =
  * `slow_loop` calls pause when the budget is exceeded, `owner_dm` is the only
  * origin answered when it is `stop`.
  */
-export type CallOrigin = 'chat' | 'owner_dm' | 'slow_loop' | 'utility';
+/** Who a call is for; `mind` is the inner life (thought ticks, research). */
+export type CallOrigin = 'chat' | 'owner_dm' | 'slow_loop' | 'utility' | 'mind';
 
 /** Options of a guarded call. */
 export type CallOptions = {
