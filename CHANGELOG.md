@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-21
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). It brings yuki-web 0.10.0 with the mind export (Mind page → Export, or the Export page's Mind card): everything the mind did between two days, for analysis.
+- **Contract 2.14.0** (additive).
+
 ### Added
 
 - **Mind export (contract 2.14.0, additive):** `GET /api/v1/mind/export?from=&to=` downloads what her mind did in a range of local days as one gzip JSON file (schema `mind-export`; same day validation and limits as `/export`, private content with its labels): the graph at the start and at the end of the range, every node created or touched with its full record, its events and its score (itch) over time, links created, the raw event log, thoughts, the runs that worked on the mind (research and heartbeat runs, with the curiosity, research outcome, tools, models, tokens and cost), thought ticks and inner-life spend per day with the day's cap, and counts (nodes by type and status, created, answered, dropped, research outcomes, follow-ups, thoughts, cost). Two exports of the same data are identical apart from `generatedAt`.
@@ -530,7 +537,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.5...v0.11.0
 [0.10.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.4...v0.10.5
 [0.10.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.3...v0.10.4
