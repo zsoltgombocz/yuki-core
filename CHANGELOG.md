@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- A research run that put its note's file path where the answer goes ("research/tides.md") stored the path as the curiosity's answer; the path is now kept as the linked note, and the run is asked for the answer in its own words.
+
 ## [0.10.3] - 2026-12-20
 
 ### Upgrade notes

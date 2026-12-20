@@ -159,10 +159,16 @@ const researchSchema = z.object({
 });
 
 const RESEARCH_JSON =
-  '"research": {"outcome": "answered|progress|no_progress", "answer": "<what you found, in your own words>", "follow_ups": ["<new question it raised>", …], "opinion": {"statement": "<an opinion you now hold>", "reason": "<why>"} or null, "note": "<path of the note you wrote>" or null}';
+  '"research": {"outcome": "answered|progress|no_progress", "answer": "<what you found, two or three sentences in your own words (never a file path)>", "follow_ups": ["<new question it raised>", …], "opinion": {"statement": "<an opinion you now hold>", "reason": "<why>"} or null, "note": "<path of the note you wrote>" or null}';
 
 const DISCOVERY_JSON =
   '"curiosities": ["<a question this reading left you with>", …] (at least one, at most three)';
+
+/** The answer when it is only a file path (e.g. `research/tides.md`), else undefined. */
+function pathOnlyAnswer(answer: string | undefined): string | undefined {
+  const a = answer?.trim();
+  return a !== undefined && /^[\w./-]+\.(md|txt)$/.test(a) ? a : undefined;
+}
 
 /** Create the {@link MindLoop}. */
 export function createMindLoop(deps: MindLoopDeps): MindLoop {
@@ -281,7 +287,12 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
       );
       return 'failed';
     }
-    const o = parsed.data;
+    // Models sometimes put the note's path where the answer goes: keep it as the note instead.
+    const pathOnly = pathOnlyAnswer(parsed.data.answer);
+    const { answer: _path, ...withoutAnswer } = parsed.data;
+    const o: z.infer<typeof researchSchema> = pathOnly
+      ? { ...withoutAnswer, note: parsed.data.note ?? pathOnly }
+      : parsed.data;
     const noProgress = o.outcome === 'no_progress' ? d.noProgress + 1 : 0;
     const bored = noProgress >= cfg.boredom.drop_after;
     const score =

@@ -264,6 +264,18 @@ describe('research', () => {
     );
   });
 
+  it('an answer that is only a file path is kept as the note, not as the answer', async () => {
+    const s = setup({
+      research:
+        '{"today": "read", "research": {"outcome": "progress", "answer": "research/agency-vs-tool.md"}}',
+    });
+    const id = s.curiosity('Agency or tool?', 0.8);
+    await s.loop.tick();
+    expect(s.mind.get(id, PUBLIC)?.data.answer).toBeUndefined();
+    const notes = s.mind.list(PUBLIC, { types: ['note'] });
+    expect(notes.map((n) => n.data.path)).toEqual(['research/agency-vs-tool.md']);
+  });
+
   it('three runs without progress drop it as bored; a private question runs privately without notes', async () => {
     // The topic cap is lifted here (one question alone would hit it on its third run).
     const s = setup({ mind: { boredom: { drop_after: 3, max_topic_share: 1 } } });
