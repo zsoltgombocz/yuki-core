@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-20
+
+### Upgrade notes
+
+- `sudo yukictl update` (or the Update button). It brings yuki-web 0.9.0: the rest of the new console (Heartbeats, Promises, Costs, Persona, Voicelab, Backup, Update, Jobs, Logs, Export, Account, phone layout), the People and Memory pages, global search in ⌘K, names on runs, "right now" on the Overview, counts, and memory revert from the web.
+- **Contract 2.13.0** (additive).
+
 ### Added
 
 - **API (contract 2.13.0):** `GET /api/v1/promises` gives each promise the run that made it (`runId`) and lists `recentlyClosed` (closed or dropped in the last 7 days, schema `closed-promise`); `GET /api/v1/costs` adds `byOrigin` (spend per day split into inner life, upkeep and chat); the status budget adds `innerLife` (today's inner-life spend and its cap).
@@ -518,7 +525,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.5...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.5...v0.11.0
 [0.10.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.4...v0.10.5
 [0.10.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.2...v0.10.3
