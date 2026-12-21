@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-21
+
 ### Added
 
 - Presence awareness (`discord.presence.enabled`, off by default; needs the presence and members intents in the Discord Developer Portal): what members are playing, streaming or listening to is held in memory without times, and its block is blanked in stored traces. For people she knows (`discord.presence.remember`: at least `min_messages` messages from them, or a page about them) it is also remembered by the day, never with times (`presence_days`, kept `keep_days`, 30), summed up as public facts once seen on `fact_after_days` days ("plays Hades (seen on 5 of the last 30 days)"), and something new for them becomes a weak spark her mind may follow up. The log gets an hourly count of updates, never what anyone does. She sees it for the people in a group-channel room turn and for the owner in the owner's DM, and may mention it lightly when it fits, never durations or lists. Anyone can type `!presence off` (or `on`) in a channel or a DM, even one she does not answer: it is handled before anything else, never reaches a model, gets a fixed reply (activity log `presence_setting`), and deletes what was remembered about them.
@@ -683,7 +685,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.15.0...v0.16.0
