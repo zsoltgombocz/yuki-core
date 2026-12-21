@@ -24,6 +24,7 @@ import {
 } from '@yuki/memory';
 import {
   createOrchestrator,
+  type OrchestratorDeps,
   type OrchestratorNotice,
   type RoomConfig,
   type Turn,
@@ -64,6 +65,8 @@ export function world(
     group?: Partial<RoomConfig>;
     /** Channel proactivity of the public channel (turns `group` on as addressed when not set). */
     proactive?: Partial<Config['discord']['channels'][number]['proactive']>;
+    /** Stored messages a group room is rebuilt from (restart simulation). */
+    roomHistory?: OrchestratorDeps['roomHistory'];
   } = {},
 ) {
   const clock = createFakeClock(opts.start ?? '2026-12-11T09:00:00.000Z');
@@ -157,6 +160,7 @@ export function world(
     state: jobs,
     dmLaneFor: (id) => dmLane({ id }),
     ...(opts.activityUntil ? { activityUntil: opts.activityUntil } : {}),
+    ...(opts.roomHistory ? { roomHistory: opts.roomHistory } : {}),
     reply: (channel, text) => replies.push({ channel, text }),
     notify: (n) => notices.push(n),
     repliesStopped: () => opts.repliesStopped === true,

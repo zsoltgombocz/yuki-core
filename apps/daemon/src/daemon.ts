@@ -46,6 +46,7 @@ import {
   createProductionRepository,
   createTaint,
   privateTo,
+  PUBLIC,
   activityUntil,
   createSessionRepository,
   createDayEventRepository,
@@ -1128,6 +1129,15 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         const a = messages.activitySummary(lane);
         return { lastUserMs: ms(a.lastUserAt), lastYukiMs: ms(a.lastYukiAt) };
       },
+    },
+    // After a restart a group room is rebuilt from its stored messages (who and when only).
+    roomHistory: (lane, sinceMs) => {
+      const ch = config.discord.channels.find((c) => `discord:ch:${c.id}` === lane);
+      if (!ch) return [];
+      const audience = ch.visibility === 'public' ? PUBLIC : privateTo(...(ch.audience ?? []));
+      return messages
+        .listChannel(lane, audience, { since: new Date(sinceMs).toISOString() })
+        .map((m) => ({ role: m.role, personId: m.personId, ms: Date.parse(m.ts), text: m.text }));
     },
     reply: (channel, text) => {
       void sink

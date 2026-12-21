@@ -132,6 +132,48 @@ describe('group channels in the orchestrator', () => {
   });
 });
 
+describe('a group room after a restart', () => {
+  it('is rebuilt from stored messages: who was here, and her last turn still gates', async () => {
+    const asked: number[] = [];
+    const w = world({
+      group: {},
+      roomHistory: (_lane, sinceMs) => {
+        asked.push(sinceMs);
+        return [
+          { role: 'user', personId: TAYLOR.id, ms: T0 - 5 * 60_000, text: 'brb, pizza' },
+          { role: 'yuki', personId: null, ms: T0 - 20_000, text: 'enjoy the pizza!' },
+        ];
+      },
+    });
+    await w.say(OWNER, 'anyone up for a movie tonight?', false);
+    await w.advance(4100);
+    const t = w.started[0]?.turn;
+    expect(t?.room?.trigger).toBe('question');
+    expect(t?.respond).toBe(false);
+    expect(t?.room?.participants.map((p) => p.id).sort()).toEqual([OWNER.id, TAYLOR.id].sort());
+    expect(w.notices).toContainEqual({
+      type: 'room_decision',
+      lane: expect.any(String),
+      trigger: 'question',
+      gate: 'min_gap',
+    });
+    // Read once per room, over the window it keeps.
+    expect(asked).toEqual([T0 - 15 * 60_000]);
+  });
+
+  it('starts empty when the stored messages cannot be read', async () => {
+    const w = world({
+      group: {},
+      roomHistory: () => {
+        throw new Error('db locked');
+      },
+    });
+    await w.say(OWNER, 'anyone up for a movie tonight?', false);
+    await w.advance(4100);
+    expect(w.started[0]?.turn.respond).toBe(true);
+  });
+});
+
 describe('channel proactivity', () => {
   it('a silent channel gets one message within the rules; the gap and the daily cap hold', async () => {
     const w = world({ proactive: { after_silence_minutes: 60, min_gap_minutes: 180 } });

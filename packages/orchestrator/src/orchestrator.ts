@@ -142,6 +142,21 @@ export type OrchestratorDeps = {
   /** Slow-loop control and reports for owner commands. */
   slowLoop?: { pause(): void; resume(): void; paused(): boolean };
   budgetReport?: () => string;
+  /**
+   * Stored messages of a group channel since an instant, oldest first: the room is
+   * rebuilt from them after a restart (who was here, when she spoke), so the gates
+   * and fairness do not start from nothing. Only who and when are kept; the text is
+   * read once to tell a question to the room.
+   */
+  roomHistory?: (lane: ChannelId, sinceMs: number) => readonly RoomHistoryMessage[];
+};
+
+/** A stored group-channel message, as the room rebuild reads it. */
+export type RoomHistoryMessage = {
+  role: 'user' | 'yuki';
+  personId: PersonId | null;
+  ms: number;
+  text: string;
 };
 
 /** The orchestrator. */
@@ -255,8 +270,40 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (!r) {
       r = newRoom();
       rooms.set(lane, r);
+      const cfg = groupCfg.get(lane);
+      if (cfg && deps.roomHistory) rebuildRoom(r, lane, cfg);
     }
     return r;
+  };
+  /** Rebuild a room from stored messages (after a restart): who wrote, and her turns. */
+  const rebuildRoom = (room: RoomState, lane: string, cfg: RoomConfig): void => {
+    const nowMs = clock.nowMs();
+    const keepMs = Math.max(cfg.active_window_minutes * 60_000, 10 * 60_000);
+    let since: PersonId[] = [];
+    try {
+      for (const m of deps.roomHistory?.(lane, nowMs - keepMs) ?? []) {
+        if (m.role === 'yuki') {
+          // Whom it answered is not stored: the people who wrote since her previous turn.
+          noteTurn(room, m.ms, since);
+          since = [];
+        } else if (m.personId !== null) {
+          noteMessage(
+            room,
+            {
+              person: m.personId,
+              name: deps.persons.get(m.personId)?.displayName ?? m.personId,
+              ms: m.ms,
+              text: m.text,
+              toSomeone: false,
+            },
+            cfg,
+          );
+          if (!since.includes(m.personId)) since.push(m.personId);
+        }
+      }
+    } catch (e) {
+      logger.warn({ err: toError(e), lane }, 'could not rebuild a room from stored messages');
+    }
   };
   const namesFor = (cfg: RoomConfig): string[] => [...(deps.names ?? []), ...cfg.aliases];
   const pending = new Map<PersonId, PendingProactive[]>();

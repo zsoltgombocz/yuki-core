@@ -12,6 +12,7 @@ export * from './commands.js';
 export * from './proactive.js';
 export { createOrchestrator } from './orchestrator.js';
 export type {
+  RoomHistoryMessage,
   LaneActivitySource,
   LaneState,
   Orchestrator,
