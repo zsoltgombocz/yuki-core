@@ -37,6 +37,7 @@ import { describe, expect, it } from 'vitest';
 import {
   backupDatabase,
   createBackupJobs,
+  resticErrorCode,
   writeExport,
   type BackupNotice,
   type Restic,
@@ -333,5 +334,19 @@ describe('backup job', () => {
     expect(await jobs.check()).toBe('no targets');
     expect(await jobs.restoreTest()).toBe('no targets');
     expect(notices).toEqual([]);
+  });
+
+  it('tells a repository it cannot reach from a missing one', () => {
+    expect(
+      resticErrorCode(
+        'Fatal: unable to open config file: Head "http://100.64.1.2:8000/yuki/config": dial tcp 100.64.1.2:8000: connect: connection refused\nIs there a repository at the following location?',
+      ),
+    ).toBe('unreachable');
+    expect(
+      resticErrorCode(
+        'Fatal: unable to open config file: <config/> does not exist\nIs there a repository at the following location?',
+      ),
+    ).toBe('not_initialized');
+    expect(resticErrorCode('Fatal: wrong password or no key found')).toBe('restic_failed');
   });
 });

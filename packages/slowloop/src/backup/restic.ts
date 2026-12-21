@@ -11,8 +11,31 @@ export type ResticTarget = {
 
 /** Why a restic call failed; `message` is redacted and short. */
 export type ResticError = AppError<
-  'restic_missing' | 'no_password' | 'not_initialized' | 'restic_failed' | 'bad_output'
+  | 'restic_missing'
+  | 'no_password'
+  | 'unreachable'
+  | 'not_initialized'
+  | 'restic_failed'
+  | 'bad_output'
 >;
+
+/**
+ * The code of a failed restic call from its (redacted) error text. restic
+ * words a repository it cannot reach like a missing one ("unable to open
+ * config file … Is there a repository"), so a network failure (refused,
+ * timed out, no route, unknown host) is told apart first: `unreachable`.
+ */
+export function resticErrorCode(text: string): 'unreachable' | 'not_initialized' | 'restic_failed' {
+  if (
+    /dial tcp|connection refused|no route to host|network is unreachable|i\/o timeout|timeout awaiting|context deadline exceeded|no such host|connection reset|server misbehaving|tls handshake timeout/i.test(
+      text,
+    )
+  )
+    return 'unreachable';
+  if (/is there a repository|unable to open config file|repository does not exist/i.test(text))
+    return 'not_initialized';
+  return 'restic_failed';
+}
 
 /** The restic operations the backup jobs use. */
 export interface Restic {
@@ -121,11 +144,9 @@ export function createRestic(deps: ResticDeps): Restic {
         let msg = redactSecrets(errText).split(password).join('[REDACTED]').trim();
         if (env.RESTIC_REST_PASSWORD !== undefined)
           msg = msg.split(env.RESTIC_REST_PASSWORD).join('[REDACTED]');
-        const notInit =
-          /is there a repository|unable to open config file|repository does not exist/i.test(msg);
         resolve(
           err({
-            code: notInit ? 'not_initialized' : 'restic_failed',
+            code: resticErrorCode(msg),
             message:
               msg.split('\n').slice(-3).join(' ').slice(0, 300) ||
               `restic exited with ${String(code)}`,
