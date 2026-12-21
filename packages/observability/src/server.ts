@@ -29,6 +29,7 @@ import {
   type ErrorBody,
   type LogEvent,
   type BackupStatus,
+  type ConfigView,
   type OpenPromiseItem,
   type ClosedPromiseItem,
   type Status,
@@ -95,6 +96,8 @@ export type ObservabilityApiDeps = {
   status: () => Omit<Status, 'contractVersion'>;
   /** The persona dir, read for `GET /api/v1/persona`; absent: 503. */
   personaDir?: string;
+  /** The live config file for `GET /api/v1/config`; absent: 503. */
+  configView?: () => ConfigView;
   /** The backup state for `GET /api/v1/backup`; absent: 503. */
   backup?: () => BackupStatus;
   /** Every open promise for `GET /api/v1/promises`; absent: 503. */
@@ -682,6 +685,16 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       const r = readLivePersona(deps.personaDir);
       if (!r.ok) throw new HttpError(503, 'unavailable', `persona: ${r.error.message}`);
       return r.value;
+    },
+    getConfig: (_req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      if (deps.configView === undefined)
+        throw new HttpError(503, 'unavailable', 'the config file is not known here');
+      try {
+        return deps.configView();
+      } catch {
+        throw new HttpError(503, 'unavailable', 'the config file cannot be read');
+      }
     },
     getBackup: (_req, _res, url) => {
       parseQuery(url, emptyQuerySchema);

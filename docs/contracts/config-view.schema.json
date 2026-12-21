@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/config-view.schema.json",
+  "x-contract-version": "2.17.0",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "description": "Where the file lives on the server."
+    },
+    "text": {
+      "type": "string",
+      "description": "The file as it is, comments included."
+    },
+    "base": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of `text`: send it with an edit (stale check)."
+    },
+    "config": {
+      "anyOf": [
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The file parsed with defaults filled in; null when it does not load."
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Why the file does not load (path: message); empty when it does."
+    },
+    "deprecations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "schema": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {},
+      "description": "JSON Schema of the file (input side, with defaults and bounds)."
+    },
+    "descriptions": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "What each key means, by dotted path (array elements without index)."
+    },
+    "readOnly": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Key patterns the web may not change (`*` one key; `*_env` any key with that ending): change them on the server."
+    },
+    "env": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "set": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "set"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Every `*_env` key with the variable it names and whether the daemon has it set. Never a value."
+    }
+  },
+  "required": [
+    "file",
+    "text",
+    "base",
+    "config",
+    "problems",
+    "deprecations",
+    "schema",
+    "descriptions",
+    "readOnly",
+    "env"
+  ],
+  "additionalProperties": false,
+  "title": "ConfigView"
+}

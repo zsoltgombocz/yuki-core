@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/config-rollback-params.schema.json",
+  "x-contract-version": "2.17.0",
+  "type": "object",
+  "properties": {
+    "historyId": {
+      "type": "string",
+      "pattern": "^\\d{8}T\\d{6}Z-[0-9a-f]{6}$"
+    },
+    "base": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "historyId",
+    "base"
+  ],
+  "additionalProperties": false,
+  "title": "ConfigRollbackParams"
+}

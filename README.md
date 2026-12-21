@@ -186,7 +186,8 @@ On the server (`sudo yukictl …` switches to the right user by itself):
 | Remove (data kept)              | `sudo yukictl uninstall` (`--purge` deletes data too)                                                               |
 | Edit your persona               | the web platform's Persona page (or `sudo yukictl persona sync <dir>`)                                              |
 | Clean start for a new persona   | `sudo yukictl persona new-epoch` (`epochs`, `revert-epoch`), or the web                                             |
-| Settings / secrets / persona    | `sudoedit /etc/yuki/config.yaml`, `/etc/yuki/env`, `/etc/yuki/persona/<file>`                                       |
+| Settings                        | the web platform's Settings page (TOTP, history, automatic rollback), or `sudoedit /etc/yuki/config.yaml`           |
+| Secrets / persona files         | `sudoedit /etc/yuki/env`, `/etc/yuki/persona/<file>`                                                                |
 
 After changing settings, secrets or the persona, run `sudo systemctl restart yuki-core`.
 

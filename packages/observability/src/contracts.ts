@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.16.0';
+export const CONTRACT_VERSION = '2.17.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -670,6 +670,8 @@ export const adminActionSchema = z.enum([
   'promise_close',
   'promise_drop',
   'memory_revert',
+  'config_apply',
+  'config_rollback',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -710,6 +712,9 @@ export const adminResultCodeSchema = z.enum([
   'promise_failed',
   'unknown_memory',
   'memory_failed',
+  'invalid_config',
+  'read_only_key',
+  'secret_value',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -743,6 +748,14 @@ export const adminResultSchema = z
       .optional()
       .meta({ description: 'update: the doctor run after installing (before any rollback).' }),
     rolledBack: z.boolean().optional(),
+    paths: z
+      .array(z.string())
+      .optional()
+      .meta({ description: 'config_apply / config_rollback: the keys that changed (no values).' }),
+    deprecations: z
+      .array(z.string())
+      .optional()
+      .meta({ description: 'config_apply / config_rollback: old keys the new file still uses.' }),
     voicelab: z
       .strictObject({
         turns: z.number().int().optional(),
@@ -873,6 +886,88 @@ export const personaHistorySchema = z
     ),
   })
   .meta({ title: 'PersonaHistory' });
+
+// ── config ──
+
+/** A config key path: object keys and array indexes. */
+const configPathSchema = z
+  .array(z.union([z.string().min(1).max(100), z.number().int().min(0)]))
+  .min(1)
+  .max(12);
+
+/** `GET /api/v1/config`: the live config file for the web's Settings page (no secret values). */
+export const configViewSchema = z
+  .strictObject({
+    file: z.string().meta({ description: 'Where the file lives on the server.' }),
+    text: z.string().meta({ description: 'The file as it is, comments included.' }),
+    base: sha256Hex.meta({ description: 'SHA-256 of `text`: send it with an edit (stale check).' }),
+    config: z.record(z.string(), z.unknown()).nullable().meta({
+      description: 'The file parsed with defaults filled in; null when it does not load.',
+    }),
+    problems: z
+      .array(z.string())
+      .meta({ description: 'Why the file does not load (path: message); empty when it does.' }),
+    deprecations: z.array(z.string()),
+    schema: z
+      .record(z.string(), z.unknown())
+      .meta({ description: 'JSON Schema of the file (input side, with defaults and bounds).' }),
+    descriptions: z
+      .record(z.string(), z.string())
+      .meta({ description: 'What each key means, by dotted path (array elements without index).' }),
+    readOnly: z.array(z.string()).meta({
+      description:
+        'Key patterns the web may not change (`*` one key; `*_env` any key with that ending): change them on the server.',
+    }),
+    env: z.array(z.strictObject({ key: z.string(), name: z.string(), set: z.boolean() })).meta({
+      description:
+        'Every `*_env` key with the variable it names and whether the daemon has it set. Never a value.',
+    }),
+  })
+  .meta({ title: 'ConfigView' });
+
+/** `config_apply` params: changes to keys (comments kept) or a whole new file, against `base`. */
+export const configApplyParamsSchema = z
+  .strictObject({
+    base: sha256Hex,
+    changes: z
+      .array(
+        z.union([
+          z.strictObject({ path: configPathSchema, value: z.unknown() }),
+          z.strictObject({ path: configPathSchema, remove: z.literal(true) }),
+        ]),
+      )
+      .min(1)
+      .max(200)
+      .optional(),
+    yaml: z.string().min(1).max(200_000).optional(),
+    note: z.string().max(200).optional(),
+  })
+  .refine((p) => (p.changes === undefined) !== (p.yaml === undefined), {
+    error: 'send either changes or yaml',
+  })
+  .meta({ title: 'ConfigApplyParams' });
+
+/** `config_rollback` params: a saved version, against `base`. */
+export const configRollbackParamsSchema = z
+  .strictObject({ historyId: z.string().regex(PERSONA_HISTORY_ID), base: sha256Hex })
+  .meta({ title: 'ConfigRollbackParams' });
+
+/** `<admin_dir>/config-history/index.json`: the saved config files, newest first. */
+export const configHistorySchema = z
+  .strictObject({
+    versions: z.array(
+      z.strictObject({
+        id: z.string().regex(PERSONA_HISTORY_ID),
+        createdAt: iso,
+        requestId: z.string().regex(ADMIN_REQUEST_ID),
+        action: z.string(),
+        sha256: sha256Hex,
+        paths: z.array(z.string()).meta({ description: 'The keys the change after it touched.' }),
+        note: z.string().optional(),
+      }),
+    ),
+  })
+  .meta({ title: 'ConfigHistory' });
 
 // ── mind ──
 
@@ -1548,6 +1643,10 @@ export const CONTRACTS = {
   'persona-history': personaHistorySchema,
   persona: livePersonaSchema,
   'backup-status': backupStatusSchema,
+  'config-view': configViewSchema,
+  'config-apply-params': configApplyParamsSchema,
+  'config-rollback-params': configRollbackParamsSchema,
+  'config-history': configHistorySchema,
   'open-promises': openPromiseListSchema,
   'closed-promise': closedPromiseSchema,
   'mind-graph': mindGraphSchema,
@@ -1621,3 +1720,9 @@ export type ActivityLogStats = z.infer<typeof activityLogStatsSchema>;
 export type GlobalSearchResult = z.infer<typeof searchResultSchema>;
 /** One row of a global search result. */
 export type GlobalSearchHit = z.infer<typeof searchHitSchema>;
+/** `GET /api/v1/config`. */
+export type ConfigView = z.infer<typeof configViewSchema>;
+/** `config_apply` params. */
+export type ConfigApplyParams = z.infer<typeof configApplyParamsSchema>;
+/** The saved config files. */
+export type ConfigHistory = z.infer<typeof configHistorySchema>;

@@ -10,6 +10,7 @@ import { formatRunLine, parseSince, readRunLog } from './logs.js';
 import { formatTrace, resolveTraceRun } from './trace.js';
 import { voicelabCommand } from './voicelab/cli.js';
 import { resolveConfigPath } from './config-path.js';
+import { waitForDaemon } from './daemon-health.js';
 import { backupPurge, backupRun, backupStatus } from './backup.js';
 import { exportCommand } from './export.js';
 import {
@@ -406,6 +407,38 @@ function main(): number | Promise<number> {
         },
         restartDaemon: () => isRoot && run('systemctl', ['restart', 'yuki-core']) === 0,
         ...(updates ? { updates } : {}),
+        // Config edits from the web: root installs /etc/yuki/config.yaml and waits for the daemon.
+        ...(isRoot && existsSync(INSTALLER)
+          ? {
+              config: {
+                file,
+                ownConfig: (path) => {
+                  run('chown', ['root:yuki', path]);
+                },
+                ownForWeb: (path) => {
+                  run('chown', [`root:${WEB_USER}`, path]);
+                },
+                restart: () => run('systemctl', ['restart', 'yuki-core']) === 0,
+                healthy: () =>
+                  waitForDaemon({
+                    unit: 'yuki-core',
+                    api:
+                      config.observability.api.enabled || config.web.enabled
+                        ? {
+                            host: config.observability.api.host,
+                            port: config.observability.api.port,
+                          }
+                        : undefined,
+                    nowMs: () => clock.nowMs(),
+                    sleep: (ms) =>
+                      new Promise((resolve) => {
+                        // eslint-disable-next-line no-restricted-globals -- a CLI process waiting for systemd, not scheduling
+                        setTimeout(resolve, ms);
+                      }),
+                  }),
+              },
+            }
+          : {}),
         // Persona epochs from the web: the epoch command as yuki (on a server), else as this user.
         personaEpoch: (request) => {
           const args = [

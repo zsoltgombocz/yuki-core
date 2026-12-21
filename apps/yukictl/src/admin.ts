@@ -44,6 +44,7 @@ import {
   type PersonaHistory,
 } from '@yuki/observability';
 import { loadPersona } from '@yuki/persona';
+import { configRequest, type ConfigSystem } from './admin-config.js';
 import type { EpochOutcome } from './persona-epoch.js';
 import type { PromiseOutcome } from './promises.js';
 import type { MemoryOutcome } from './memory.js';
@@ -70,6 +71,8 @@ export type AdminSystem = {
   ownAsRoot(path: string): void;
   /** Restart the daemon after persona changes; returns whether it did. */
   restartDaemon(): boolean;
+  /** Config edits from the web; absent where they cannot run (locally, without root). */
+  config?: ConfigSystem;
   /** Updates from the web; absent where they cannot run (locally, without root). */
   updates?: UpdateSystem;
   /** Voicelab runs from the web; absent where they cannot run. */
@@ -570,7 +573,19 @@ export async function processAdminRequests(deps: {
       const action = typeof row.action === 'string' ? row.action.slice(0, 40) : 'unknown';
       let outcome = handle(row, action, { paths, sys, nowMs: clock.nowMs(), id });
       const vl = sys.voicelab;
-      if (outcome.code === 'not_supported' && vl && action.startsWith('voicelab_')) {
+      if (
+        outcome.code === 'not_supported' &&
+        sys.config &&
+        (action === 'config_apply' || action === 'config_rollback')
+      ) {
+        // Root checks, saves, installs, restarts and waits for the daemon (or rolls back).
+        outcome = await configRequest(action, JSON.parse(String(row.params)), {
+          adminDir: paths.adminDir,
+          nowMs: clock.nowMs(),
+          id,
+          sys: sys.config,
+        });
+      } else if (outcome.code === 'not_supported' && vl && action.startsWith('voicelab_')) {
         outcome = voicelabRequest(row, action, { vl, busy: voicelabStarted || vl.running(), id });
         if (outcome.status === 'running') voicelabStarted = true;
       } else if (outcome.code === 'not_supported' && updates && !action.startsWith('voicelab_')) {
@@ -624,6 +639,7 @@ export async function processAdminRequests(deps: {
         !action.startsWith('persona_epoch_') &&
         !action.startsWith('promise_') &&
         !action.startsWith('memory_') &&
+        !action.startsWith('config_') &&
         !(action in BACKUP_ACTIONS)
       )
         installed = true;
@@ -882,7 +898,9 @@ function handle(
     !(action in BACKUP_ACTIONS) &&
     action !== 'promise_close' &&
     action !== 'promise_drop' &&
-    action !== 'memory_revert'
+    action !== 'memory_revert' &&
+    action !== 'config_apply' &&
+    action !== 'config_rollback'
   )
     return refused('unknown_action', 'unknown action');
   const created = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
@@ -902,6 +920,9 @@ function handle(
   } catch {
     return refused('invalid_request', 'params are not JSON');
   }
+  // Config edits are run by the caller (they wait for the daemon to come back) where supported.
+  if (action === 'config_apply' || action === 'config_rollback')
+    return refused('not_supported', 'config edits are not available on this host');
   // Updates and the release list are run by the caller when this host supports them.
   if (action === 'update') {
     if (!updateParamsSchema.safeParse(params).success)

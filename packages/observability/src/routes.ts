@@ -4,6 +4,7 @@ import {
   costsQuerySchema,
   exportDocumentSchema,
   backupStatusSchema,
+  configViewSchema,
   openPromiseListSchema,
   mindGraphSchema,
   mindGraphQuerySchema,
@@ -188,6 +189,15 @@ export const ROUTES = [
       'Read by the daemon, so the web needs no access to the persona dir. Writes go through admin requests, never through this API. 503 when the persona dir cannot be read.',
     query: emptyQuerySchema,
     response: livePersonaSchema,
+  },
+  {
+    id: 'getConfig',
+    path: '/api/v1/config',
+    summary: 'The live config file (for the web Settings page)',
+    description:
+      'The file with its hash, the parsed config, its JSON Schema and key descriptions, the keys the web may not change, and which environment variables are set (names only, never values). Edits go through admin requests (`config_apply`, `config_rollback`), never through this API. 503 when the daemon was not given its config file.',
+    query: emptyQuerySchema,
+    response: configViewSchema,
   },
   {
     id: 'getBackup',

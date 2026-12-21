@@ -739,6 +739,7 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/status': 'status',
       '/api/v1/persona': 'persona',
       '/api/v1/backup': 'backup-status',
+      '/api/v1/config': 'config-view',
       '/api/v1/mind/graph': 'mind-graph',
       '/api/v1/mind/nodes/{id}': 'mind-node-detail',
       '/api/v1/memories/{id}': 'memory-detail',
@@ -825,6 +826,35 @@ describe('GET /api/v1/persona (the web editor reads through the daemon)', () => 
       expect((await missing.get('/api/v1/persona', {}, null)).status).toBe(401);
     } finally {
       await missing.api.stop();
+    }
+  });
+});
+
+describe('GET /api/v1/config', () => {
+  it('shows the file, its hash, the meaning of keys and which variables are set, never a value', async () => {
+    const t = await start();
+    {
+      const r = await t.get('/api/v1/config');
+      expect(r.status).toBe(200);
+      const body = (await r.json()) as {
+        text: string;
+        base: string;
+        problems: string[];
+        readOnly: string[];
+        descriptions: Record<string, string>;
+        env: { key: string; name: string; set: boolean }[];
+      };
+      expect(body.text).toContain('timezone:');
+      expect(body.base).toMatch(/^[0-9a-f]{64}$/);
+      expect(body.problems).toEqual([]);
+      expect(body.readOnly).toContain('*_env');
+      expect(body.descriptions['mind.tick_minutes']).toBeDefined();
+      expect(body.env).toContainEqual({
+        key: 'observability.api.token_env',
+        name: 'YUKI_API_TOKEN',
+        set: true,
+      });
+      expect(JSON.stringify(body)).not.toContain('set-but-never-shown');
     }
   });
 });

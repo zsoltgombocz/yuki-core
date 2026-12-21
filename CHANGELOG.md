@@ -6,6 +6,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ### Added
 
+- Config from the web: `GET /api/v1/config` (the file and its hash, the parsed config, its JSON Schema with each key's meaning, the keys the web may not change, and which environment variables are set, never their values) and the admin requests `config_apply` (changes to keys, or a whole file) and `config_rollback` (TOTP). Root checks the file with the daemon's own loader, refuses a stale base (`stale`), an invalid value (`invalid_config`, with the paths), a read-only key (`read_only_key`: paths, the API address and token variable, `web.*`, `owner.person_id`, every `*_env`) and a secret-looking value (`secret_value`), saves the live file (last 50), installs the new one, restarts the daemon and waits up to 60 s for it; when it does not come back, the saved file goes back (`rolled_back`). Changes are spliced into the text, so comments, key order and layout stay. Contract 2.17.0 (additive).
+
 - `yukictl backup check` and `yukictl backup restore-test` run the repository check and the restore test now, with the same activity log lines as the scheduled ones. From the web they are admin requests `backup_check` and `backup_restore_test` (root runs them as yuki in the background, one backup step at a time). Contract 2.16.0 (additive).
 
 ## [0.12.2] - 2026-12-21

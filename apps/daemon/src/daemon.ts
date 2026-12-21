@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -111,6 +112,7 @@ import {
 import {
   createObservabilityApi,
   primaryModelOf,
+  readConfigView,
   readNow,
   readThoughtFacing,
   type QueryContext,
@@ -140,6 +142,10 @@ export type DaemonNotice = { type: string } & Record<string, unknown>;
 /** Options of {@link createDaemon}. Injected parts are for tests. */
 export type DaemonOptions = {
   config: Config;
+  /** The config file the daemon was started with, for the web's Settings page. */
+  configFile?: string;
+  /** The process environment, to say which `*_env` variables are set (never their values). */
+  env?: Readonly<Record<string, string | undefined>>;
   secrets: Secrets;
   logger: Logger;
   clock?: Clock;
@@ -1010,6 +1016,19 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           personaDir: config.paths.persona_dir,
           innerLifeCapUsd: config.llm.budget.daily_usd * config.llm.budget.inner_life_share,
           backup: () => backupStatusOf(jobs, config.slowloop.backup.targets),
+          ...(opts.configFile !== undefined
+            ? {
+                configView: () =>
+                  readConfigView({
+                    file: opts.configFile ?? '',
+                    // The example config of this release documents every key.
+                    exampleFile: fileURLToPath(
+                      new URL('../../../config/example.yaml', import.meta.url),
+                    ),
+                    env: opts.env ?? {},
+                  }),
+              }
+            : {}),
           closedPromises: () =>
             listClosedPromises(
               { memories, persons },

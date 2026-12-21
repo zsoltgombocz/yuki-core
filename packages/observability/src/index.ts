@@ -20,3 +20,4 @@ export * from './mind-export.js';
 export * from './memory-queries.js';
 export * from './people-queries.js';
 export * from './search-queries.js';
+export * from './config-view.js';

@@ -26,7 +26,15 @@ async function main(): Promise<void> {
   for (const d of loaded.value.deprecations)
     logger.warn({ file }, `old config key accepted: ${d}; rename it in the file`);
   const clock = createSystemClock();
-  const daemon = createDaemon({ config, secrets, logger, clock, logTee });
+  const daemon = createDaemon({
+    config,
+    configFile: file,
+    env: process.env,
+    secrets,
+    logger,
+    clock,
+    logTee,
+  });
   // Keep the process alive even when no front holds a connection open (e.g. Discord disabled).
   // Clock timers are unref'd by design, so this one referenced timer lives here at the process boundary.
   // eslint-disable-next-line no-restricted-globals -- process keep-alive, not scheduling

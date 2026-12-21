@@ -24,6 +24,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
   createObservabilityApi,
+  readConfigView,
   readNow,
   type ObservabilityApiDeps,
   type QueryContext,
@@ -32,6 +33,8 @@ import {
 export const TOKEN = 'test-token-0123456789-abcdefghijklmnop';
 export const OWNER = 'discord:360000000000000001';
 export const REPO = join(import.meta.dirname, '..', '..', '..');
+/** The example config: a full, commented config file. */
+export const EXAMPLE_CONFIG = join(REPO, 'config', 'example.yaml');
 
 /** A seeded database, stores and a running API on 127.0.0.1. */
 export async function startApi(
@@ -133,6 +136,12 @@ export async function startApi(
         runId: 'R2',
       },
     ],
+    configView: () =>
+      readConfigView({
+        file: EXAMPLE_CONFIG,
+        exampleFile: EXAMPLE_CONFIG,
+        env: { YUKI_API_TOKEN: 'set-but-never-shown' },
+      }),
     backup: () => ({
       lastRunAt: '2026-12-12T03:00:00.000Z',
       local: { exportFiles: 42 },
