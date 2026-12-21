@@ -61,6 +61,36 @@ export function loadExpressions(
   return ok(r.data.moods);
 }
 
+/**
+ * The pools of each persona mode in `expressions.yaml` (`modes.<mode>.<mood>`):
+ * the base pools with that mode's probability or expressions over them.
+ * Empty when the file or its `modes` is absent or invalid.
+ */
+export function loadExpressionModes(dir: string): Record<string, ExpressionPools> {
+  const path = join(dir, EXPRESSIONS_FILE);
+  if (!existsSync(path)) return {};
+  let raw: unknown;
+  try {
+    raw = parse(readFileSync(path, 'utf8'));
+  } catch {
+    return {};
+  }
+  const r = expressionsFileSchema.safeParse(raw);
+  if (!r.success) return {};
+  const out: Record<string, ExpressionPools> = {};
+  for (const [mode, overrides] of Object.entries(r.data.modes ?? {})) {
+    const pools: ExpressionPools = { ...r.data.moods };
+    for (const [mood, o] of Object.entries(overrides) as [Mood, z.infer<typeof overrideSchema>][]) {
+      const base = pools[mood];
+      const probability = o.probability ?? base?.probability;
+      const expressions = o.expressions ?? base?.expressions;
+      if (probability !== undefined && expressions !== undefined) pools[mood] = { probability, expressions };
+    }
+    out[mode] = pools;
+  }
+  return out;
+}
+
 /** The core-layer instruction for chat models when expressions are on. */
 export function noExpressionsInstruction(): string {
   return [

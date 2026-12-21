@@ -14,3 +14,4 @@ export * from './proposals.js';
 export * from './expressions.js';
 export * from './formats.js';
 export * from './blocklist.js';
+export * from './modes.js';

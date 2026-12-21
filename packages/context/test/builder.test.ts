@@ -299,6 +299,21 @@ describe('layers and rules', () => {
     expect(render(build(s, dmRequest(s, 'hi')).messages)).not.toContain('busy with');
   });
 
+  it('a persona mode overlay goes after the character, with its own examples; each mode keeps its own stable core', () => {
+    const s = setup({
+      modes: { stream: { overlay: 'STREAM REGISTER: short and punchy.', examples: '' } },
+    });
+    s.clock.set('2026-12-11T09:00:00Z');
+    const base = build(s, publicRequest(s, '@Yuki hi'));
+    const stream = s.builder.build({ ...publicRequest(s, '@Yuki hi'), personaMode: 'stream' });
+    expect(render(base.messages)).not.toContain('STREAM REGISTER');
+    expect(stream.ok && render(stream.value.messages)).toContain('STREAM REGISTER');
+    expect(stream.ok && stream.value.included.personaMode).toBe('stream');
+    // An unknown mode is the base persona.
+    const unknown = s.builder.build({ ...publicRequest(s, '@Yuki hi'), personaMode: 'nope' });
+    expect(unknown.ok && unknown.value.included.personaMode).toBeUndefined();
+  });
+
   it('shows old person items only while open', () => {
     const s = setup();
     s.clock.set('2026-10-01T08:00:00Z');

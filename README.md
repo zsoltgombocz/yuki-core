@@ -240,7 +240,7 @@ Set `llm.budget.daily_usd` (default $2.50) deliberately before going live.
 
 ## Persona
 
-The persona is owner-written. It lives in `/etc/yuki/persona` and is read-only for Yuki. Besides her character it holds your `formats.yaml` (video formats) and `blocklist.yaml` (words that never go out in any reply, script or message: `category: [terms]`, `word*` for word starts; see `content_filter` in the configuration).
+The persona is owner-written. It lives in `/etc/yuki/persona` and is read-only for Yuki. Besides her character it holds optional mode overlays (`mode-<name>.md`, e.g. a livelier `stream` register a channel can pick with `persona_mode`, with `mode-<name>.examples.md` as its style examples), your `formats.yaml` (video formats) and `blocklist.yaml` (words that never go out in any reply, script or message: `category: [terms]`, `word*` for word starts; see `content_filter` in the configuration).
 
 The repository's [`persona/`](persona) is a **neutral example**. It seeds an empty directory at install time, so a fresh install runs out of the box.
 

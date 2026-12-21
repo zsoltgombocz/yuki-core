@@ -36,7 +36,7 @@ import {
   PUBLIC,
 } from '@yuki/memory';
 import type { Visibility } from '@yuki/events';
-import type { PersonaFiles } from '@yuki/persona';
+import { loadPersonaModes, type PersonaFiles } from '@yuki/persona';
 import type { Situation, Variant } from './spec.js';
 
 /** The public lane of public situations. */
@@ -222,6 +222,10 @@ export function buildSituationContext(
         },
       },
       persona,
+      // Mode overlays come from the configured persona directory.
+      ...(situation.persona_mode !== undefined
+        ? { modes: loadPersonaModes(config.paths.persona_dir) }
+        : {}),
       // Voice situations offer no tools; tool situations get the live instructions and schemas.
       toolInstructions: tools ? TOOL_INSTRUCTIONS : '',
       ...(tools ? { toolSchemas: JSON.stringify(tools.definitions) } : {}),
@@ -240,6 +244,7 @@ export function buildSituationContext(
       }),
     });
     const built = builder.build({
+      ...(situation.persona_mode !== undefined ? { personaMode: situation.persona_mode } : {}),
       audience,
       taint: createTaint(audience),
       lane,

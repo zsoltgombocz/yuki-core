@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- Persona modes: an owner-only `mode-<name>.md` in the persona (edited in the web persona editor) is a register layered after her character, for example a livelier `stream` or a calmer `casual` one; `mode-<name>.examples.md` replaces the style examples in that mode, and `expressions.yaml` `modes.<name>` changes the expression pools. A channel picks one with `discord.channels[].persona_mode`; each mode keeps its own stable prompt core. Voicelab situations can set `persona_mode`. A mode without its file is the base persona (with a warning at start).
+
 ## [0.18.0] - 2026-12-21
 
 ### Added

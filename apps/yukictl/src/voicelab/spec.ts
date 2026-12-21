@@ -73,6 +73,11 @@ export const situationSchema = z.strictObject({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
   /** `dm`: the owner's DM; `public`: a public channel. */
   front: z.enum(['dm', 'public']),
+  /** A persona mode overlay for this situation (`mode-<name>.md` in the persona directory). */
+  persona_mode: z
+    .string()
+    .regex(/^[a-z][a-z0-9_-]{0,30}$/)
+    .optional(),
   /** Yuki's own day lines (`HH:MM text`), stored as today logs. */
   today: z.array(z.string().min(1)).default([]),
   /** Facts about the speaker. */

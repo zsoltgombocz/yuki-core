@@ -1,3 +1,4 @@
+import type { PersonaModes } from '@yuki/persona';
 import { createFakeClock, createIdGenerator, unwrap, type Config } from '@yuki/kernel';
 import type { LlmMessage } from '@yuki/llm';
 import {
@@ -121,6 +122,8 @@ export function setup(
     promises?: boolean;
     /** Her inner life in the inner state (`mind.inner_state` on). */
     mind?: boolean;
+    /** Persona mode overlays. */
+    modes?: PersonaModes;
     /** The background job running now. */
     busy?: () => { text: string; visibility: Visibility; sinceMs: number } | undefined;
   } = {},
@@ -179,6 +182,7 @@ export function setup(
       : {}),
     ...(opts.moodTags !== undefined ? { moodTags: opts.moodTags } : {}),
     ...(opts.busy ? { busy: opts.busy } : {}),
+    ...(opts.modes ? { modes: opts.modes } : {}),
     toolInstructions: '## Tools\n\nUse tools when they help.',
     ...(opts.toolSchemas !== undefined ? { toolSchemas: opts.toolSchemas } : {}),
     memories,

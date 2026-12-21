@@ -89,7 +89,13 @@ import {
   type MindLoop,
   type Segmenter,
 } from '@yuki/slowloop';
-import { loadExpressions, loadFormats, loadPersona } from '@yuki/persona';
+import {
+  loadExpressionModes,
+  loadExpressions,
+  loadFormats,
+  loadPersona,
+  loadPersonaModes,
+} from '@yuki/persona';
 import {
   createAgent,
   createBraveSearch,
@@ -484,7 +490,22 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   if (embCfg.enabled && !embedder)
     logger.info({ env: embCfg.api_key_env }, 'embeddings key not set: recall uses words only');
   const embeddingStore = createEmbeddingStore(db, { clock });
+  // Persona mode overlays (`mode-<name>.md`); a channel names one with `persona_mode`.
+  const personaModes = loadPersonaModes(config.paths.persona_dir);
+  for (const c of config.discord.channels)
+    if (c.persona_mode !== undefined && personaModes[c.persona_mode] === undefined)
+      logger.warn(
+        { channel: c.id, mode: c.persona_mode },
+        'persona mode file not found: the channel uses the base persona',
+      );
+  const modeOfLane = new Map<string, string>(
+    config.discord.channels.flatMap((c) =>
+      c.persona_mode !== undefined ? [[`discord:ch:${c.id}`, c.persona_mode] as const] : [],
+    ),
+  );
+  const expressionModes = loadExpressionModes(config.paths.persona_dir);
   const builder = createContextBuilder({
+    modes: personaModes,
     ...(embedder
       ? {
           recall: createHybridRecallIndex({
@@ -699,6 +720,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   /** The runner asks the orchestrator for the mode; both are created here. */
   const orchestratorRef: { current?: Orchestrator } = {};
   const runner = createTurnRunner({
+    personaModeFor: (lane) => modeOfLane.get(lane),
     ...(embedder
       ? {
           embedQuery: async (text: string) => {
@@ -782,6 +804,10 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       ? {
           expressions: createExpressionStage({
             pools: expressionPools,
+            poolsFor: (lane) => {
+              const mode = modeOfLane.get(lane);
+              return mode !== undefined ? expressionModes[mode] : undefined;
+            },
             position: config.expressions.position,
             noRepeatLast: config.expressions.no_repeat_last,
             messages,

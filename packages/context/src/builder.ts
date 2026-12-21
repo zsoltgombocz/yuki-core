@@ -43,6 +43,7 @@ import {
   personaName,
   withoutMoodInstructions,
   type PersonaFiles,
+  type PersonaModes,
 } from '@yuki/persona';
 import { createStyleExampleSelector } from './style-examples.js';
 import { renderStub, type AwarenessSource } from './awareness.js';
@@ -92,6 +93,8 @@ export type TurnInput =
 export type ContextRequest = {
   /** Who will see the output. Every item is filtered against it. */
   audience: Audience;
+  /** A persona mode overlay for this turn (a channel's `persona_mode`); unknown: the base persona. */
+  personaMode?: string;
   /** The turn as a vector (semantic recall); absent: recall uses words only. */
   queryVector?: Float32Array;
   /** The run's taint; joined with every item placed in the context. */
@@ -151,6 +154,8 @@ export type BuiltContext = {
     recallMessageIds: string[];
     /** Stale promises she was told to ask about in this context. */
     stalePromiseIds: MemoryId[];
+    /** The persona mode the core was built with, when one applied. */
+    personaMode?: string;
   };
   dropped: { recall: number; today: number; history: number };
   /** The total budget used (the role's, or the model clamp when lower). */
@@ -173,6 +178,8 @@ export interface ContextBuilder {
 export type ContextBuilderDeps = {
   config: Pick<Config, 'timezone' | 'owner' | 'context'>;
   persona: PersonaFiles;
+  /** Persona mode overlays by name (`mode-<name>.md`). */
+  modes?: PersonaModes;
   /** Stable tool instructions appended to the core layer. */
   toolInstructions: string;
   /**
@@ -289,12 +296,19 @@ export function renderCore(
   persona: PersonaFiles,
   ownerName: string,
   toolInstructions: string,
-  opts: { styleExamples: 'dynamic' | 'all'; moodTags?: boolean; noExpressions?: boolean } = {
+  opts: {
+    styleExamples: 'dynamic' | 'all';
+    moodTags?: boolean;
+    noExpressions?: boolean;
+    /** A persona mode overlay (`mode-<name>.md`): after the character, so its register wins. */
+    overlay?: string;
+  } = {
     styleExamples: 'dynamic',
   },
 ): string {
   return [
     persona.character,
+    opts.overlay ?? '',
     persona.lore,
     // Only a pointer: the appearance notes are read on demand, never sent every turn.
     persona.appearance !== '' ? APPEARANCE_POINTER : '',
@@ -335,21 +349,49 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
   const exampleMode = deps.config.context.style_examples.mode;
   /** The persona's own name in speaker labels: the title of `character.md`. */
   const selfName = personaName(deps.persona.character) ?? DEFAULT_PERSONA_NAME;
-  const core = renderCore(deps.persona, deps.config.owner.display_name, deps.toolInstructions, {
-    styleExamples: exampleMode,
-    moodTags: deps.moodTags ?? true,
-    noExpressions: deps.noExpressions ?? false,
-  });
-  const exampleSelector =
-    exampleMode === 'dynamic'
-      ? createStyleExampleSelector(parseStyleExamples(deps.persona.styleExamples, selfName), {
-          count: deps.config.context.style_examples.count,
-          name: selfName,
-        })
-      : undefined;
   // The tool JSON schemas travel with every call, so they count toward the core layer.
   const toolSchemaTokens = deps.toolSchemas === undefined ? 0 : est.estimate(deps.toolSchemas);
-  const coreTokens = est.estimate(core) + toolSchemaTokens;
+  /**
+   * The core and style examples per persona mode ('' = none): each stays byte-stable, so
+   * every mode keeps its own prompt cache. An unknown mode is the base persona.
+   */
+  const perMode = new Map<
+    string,
+    {
+      core: string;
+      coreTokens: number;
+      selector: ReturnType<typeof createStyleExampleSelector> | undefined;
+    }
+  >();
+  const forMode = (name: string | undefined) => {
+    const key = name !== undefined && deps.modes?.[name] !== undefined ? name : '';
+    const cached = perMode.get(key);
+    if (cached) return cached;
+    const mode = key !== '' ? deps.modes?.[key] : undefined;
+    const persona =
+      mode && mode.examples !== ''
+        ? { ...deps.persona, styleExamples: mode.examples }
+        : deps.persona;
+    const core = renderCore(persona, deps.config.owner.display_name, deps.toolInstructions, {
+      styleExamples: exampleMode,
+      moodTags: deps.moodTags ?? true,
+      noExpressions: deps.noExpressions ?? false,
+      ...(mode ? { overlay: mode.overlay } : {}),
+    });
+    const entry = {
+      core,
+      coreTokens: est.estimate(core) + toolSchemaTokens,
+      selector:
+        exampleMode === 'dynamic'
+          ? createStyleExampleSelector(parseStyleExamples(persona.styleExamples, selfName), {
+              count: deps.config.context.style_examples.count,
+              name: selfName,
+            })
+          : undefined,
+    };
+    perMode.set(key, entry);
+    return entry;
+  };
 
   const date = (iso: string): string => localDate(iso, tz);
   /** Local date and how long ago, e.g. `2026-12-13, yesterday (Sunday)`. */
@@ -423,6 +465,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
 
   return {
     build(req) {
+      const { core, coreTokens, selector: exampleSelector } = forMode(req.personaMode);
       /** Messages the persona wrote before this time are never shown verbatim. */
       const cutoff = deps.epoch?.()?.startedAt;
       const oldVoice = (m: MessageRecord): boolean =>
@@ -1105,6 +1148,9 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           recallMessageIds: recall.flatMap((r) => (r.kind === 'message' ? [r.message.id] : [])),
           // Only the lines that fitted the person layer.
           stalePromiseIds: stalePromiseIds.filter((id) => included.some((m) => m.id === id)),
+          ...(req.personaMode !== undefined && deps.modes?.[req.personaMode] !== undefined
+            ? { personaMode: req.personaMode }
+            : {}),
         },
         dropped: { recall: droppedRecall, today: droppedToday, history: droppedHistory },
         layers,

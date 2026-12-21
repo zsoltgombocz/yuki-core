@@ -163,6 +163,11 @@ const channelConfig = z
     visibility: z.enum(['public', 'private']).default('public'),
     audience: z.array(personId).optional(),
     require_mention: z.boolean().default(true),
+    /** A persona mode overlay for this channel (`persona_dir/mode-<name>.md`), e.g. `stream`. */
+    persona_mode: z
+      .string()
+      .regex(/^[a-z][a-z0-9_-]{0,30}$/)
+      .optional(),
   })
   .refine((c) => c.visibility === 'public' || (c.audience?.length ?? 0) > 0, {
     error: 'private channels need a non-empty audience',

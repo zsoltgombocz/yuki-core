@@ -44,6 +44,8 @@ discord:
       visibility: public
       # Respond only when mentioned or replied to.
       require_mention: true
+      # Optional persona mode overlay for this channel (persona_dir/mode-<name>.md), e.g. stream.
+      persona_mode: casual
     # A private guild channel.
     - id: '1000000000000000012'
       # Private channels must list who may see their content.

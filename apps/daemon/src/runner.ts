@@ -49,6 +49,8 @@ export const BUDGET_APOLOGY =
 /** Dependencies of {@link createTurnRunner}. */
 export type TurnRunnerDeps = {
   ownerId: PersonId;
+  /** The persona mode of a lane (a channel's `persona_mode`), if any. */
+  personaModeFor?: (lane: ChannelId) => string | undefined;
   /** The turn text as a vector for semantic recall (undefined on any failure). */
   embedQuery?: (text: string) => Promise<Float32Array | undefined>;
   /** The output content filter: every reply passes it with its front's profile. */
@@ -487,6 +489,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           ...(audience.kind === 'public' && turn.person ? { participants: [turn.person] } : {}),
           ...(closing ? { closing: closing.verdict } : {}),
           ...(queryVector ? { queryVector } : {}),
+          ...((m) => (m !== undefined ? { personaMode: m } : {}))(deps.personaModeFor?.(turn.lane)),
         };
         const buildFor = (limit: number | undefined) =>
           deps.builder.build({

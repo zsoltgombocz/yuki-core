@@ -36,6 +36,8 @@ export interface ExpressionStage {
 /** Create the {@link ExpressionStage}. */
 export function createExpressionStage(deps: {
   pools: ExpressionPools;
+  /** A lane's persona-mode pools (`expressions.yaml` `modes`), when it has a mode. */
+  poolsFor?: (lane: ChannelId) => ExpressionPools | undefined;
   position: 'start' | 'end';
   noRepeatLast: number;
   messages: Pick<MessageRepository, 'recentExpressions'>;
@@ -46,9 +48,10 @@ export function createExpressionStage(deps: {
 }): ExpressionStage {
   return {
     apply({ lane, text, mood }) {
-      const clean = stripExpressions(text, deps.pools);
+      const pools = deps.poolsFor?.(lane) ?? deps.pools;
+      const clean = stripExpressions(text, pools);
       const choice = chooseExpression({
-        pools: deps.pools,
+        pools,
         mood,
         recent: deps.messages.recentExpressions(lane, deps.noRepeatLast),
         random: deps.random,
