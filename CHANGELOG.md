@@ -6,7 +6,7 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ### Fixed
 
-- A failed backup, repository check or restore test is now an activity log line of the backup category (so the Backup page's history shows it, with its code) and still goes to the alerts channel. Before, it was only an alert and the history never said why a backup failed.
+- A failed backup, repository check or restore test is now an activity log line of the backup category (so the Backup page's history shows it, with its code) and still goes to the alerts channel. Before, it was only an alert and the history never said why a backup failed. Earlier failure lines are moved to the backup category on update (nothing is sent again).
 - The repository check and the restore test with no restic target configured report `no targets` instead of `ok`.
 - A restic repository that cannot be reached (connection refused, timed out, no route, unknown host) fails with the code `unreachable`; restic words it like a missing repository, so it was reported as `not_initialized`.
 - Log lines of a failed backup target, a failed Discord publish, a failed reminder delivery and a failed model attempt carry the error text as `error`; it was a second `msg` key, which JSON readers drop.

@@ -21,7 +21,7 @@ describe('migrations', () => {
   it('run from empty, create every table, and are idempotent', () => {
     const db = openDatabase(':memory:');
     const first = unwrap(migrate(db, { clock }));
-    expect(first).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(first).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
     expect(unwrap(migrate(db, { clock }))).toEqual([]);
     const tables = db
       .prepare<[], { name: string }>(
@@ -127,5 +127,32 @@ describe('migrations', () => {
       )
       .all();
     for (const r of stored) expect(r.checksum).toBe(current.get(r.version));
+  });
+});
+
+describe('migration 0018', () => {
+  it('moves earlier backup failures from the alerts to the backup lines; other alerts stay', () => {
+    const dir = tempDir();
+    for (const f of readdirSync(DEFAULT_MIGRATIONS_DIR))
+      if (f < '0018') copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(dir, f));
+    const db = openDatabase(':memory:');
+    unwrap(migrate(db, { clock, dir }));
+    const add = db.prepare(
+      "INSERT INTO activity_log_entries (ts, ts_ms, category, type, text) VALUES ('2026-12-21T03:17:31.000Z', 0, ?, ?, 'x')",
+    );
+    add.run('alert', 'backup_failed');
+    add.run('alert', 'restore_test_failed');
+    add.run('alert', 'run_failed');
+    unwrap(migrate(db, { clock }));
+    const rows = db
+      .prepare<[], { category: string; type: string }>(
+        'SELECT category, type FROM activity_log_entries ORDER BY id',
+      )
+      .all();
+    expect(rows).toEqual([
+      { category: 'backup', type: 'backup_failed' },
+      { category: 'backup', type: 'restore_test_failed' },
+      { category: 'alert', type: 'run_failed' },
+    ]);
   });
 });
