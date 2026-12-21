@@ -201,7 +201,7 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
     );
     if (!published.ok) {
       logger.error(
-        { code: published.error.code, msg: published.error.message },
+        { code: published.error.code, error: published.error.message },
         'could not publish a Discord message',
       );
       return;

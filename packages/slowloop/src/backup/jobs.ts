@@ -145,7 +145,7 @@ export function createBackupJobs(deps: BackupJobsDeps): {
           failed++;
           s.targets[t.name] = { at: now(), ok: false, error: r.error.message };
           deps.logger.warn(
-            { target: t.name, code: r.error.code, msg: r.error.message },
+            { target: t.name, code: r.error.code, error: r.error.message },
             'backup target failed',
           );
           deps.notify({ type: 'backup_failed', target: t.name, code: r.error.code });

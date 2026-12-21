@@ -373,7 +373,7 @@ export function createLlmClient(deps: LlmClientDeps): LlmProvider {
           last = result.error;
           const e = result.error;
           deps.logger.warn(
-            { role, model, attempt: n, code: e.code, msg: e.message },
+            { role, model, attempt: n, code: e.code, error: e.message },
             'llm attempt failed',
           );
           if (e.code === 'aborted' || e.code === 'auth' || e.code === 'payment')

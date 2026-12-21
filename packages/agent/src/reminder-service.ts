@@ -60,7 +60,7 @@ export function createReminderService(deps: {
     } catch (e) {
       const message = toError(e).message;
       deps.reminders.markFailed(r.id, message);
-      deps.logger.error({ reminder_id: r.id, msg: message }, 'reminder delivery failed');
+      deps.logger.error({ reminder_id: r.id, error: message }, 'reminder delivery failed');
       deps.notify({ type: 'reminder_failed', id: r.id, error: message });
     }
   };
