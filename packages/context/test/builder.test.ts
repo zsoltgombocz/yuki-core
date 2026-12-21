@@ -1,3 +1,4 @@
+import type { Visibility } from '@yuki/events';
 import { createTaint, privateTo } from '@yuki/memory';
 import { unwrap } from '@yuki/kernel';
 import { describe, expect, it } from 'vitest';
@@ -278,6 +279,24 @@ describe('layers and rules', () => {
     // Off (no mind dependency): the old line stays.
     const off = setup();
     expect(render(build(off, dmRequest(off, 'hi')).messages)).toContain('On your mind today:');
+  });
+
+  it('a chat turn knows what she is busy with; a private job is named only in its own compartment', () => {
+    let busy: { text: string; visibility: Visibility; sinceMs: number } | undefined = {
+      text: 'a step on your promise "send Morgan the tide table"',
+      visibility: audiences.morgan,
+      sinceMs: Date.parse('2026-12-11T08:52:00Z'),
+    };
+    const s = setup({ busy: () => busy });
+    s.clock.set('2026-12-11T09:00:00Z');
+    expect(render(build(s, dmRequest(s, 'hi')).messages)).toContain(
+      'Right now you are also busy with a step on your promise "send Morgan the tide table" (for 8 min).',
+    );
+    const pub = render(build(s, publicRequest(s, '@Yuki hi')).messages);
+    expect(pub).toContain('Right now you are also busy with something of your own (for 8 min).');
+    expect(pub).not.toContain('tide table');
+    busy = undefined;
+    expect(render(build(s, dmRequest(s, 'hi')).messages)).not.toContain('busy with');
   });
 
   it('shows old person items only while open', () => {

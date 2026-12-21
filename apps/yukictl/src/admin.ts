@@ -37,6 +37,7 @@ import {
   mergeActionParamsSchema,
   ideaDecideParamsSchema,
   productionReviewParamsSchema,
+  productionNewParamsSchema,
   mindRevertParamsSchema,
   personaHistorySchema,
   personaRollbackParamsSchema,
@@ -121,9 +122,11 @@ export type AdminSystem = {
   /** A script review from the web: `yukictl productions review <id> <decision> [--note] --json` as yuki. */
   productionReview?: (
     id: string,
-    decision: 'approve' | 'changes' | 'reject',
+    decision: 'start' | 'approve' | 'changes' | 'reject',
     note: string | undefined,
   ) => ReviewOutcome | undefined;
+  /** A video on the owner's own topic: `yukictl productions new <title> --note <pitch> --json` as yuki. */
+  productionNew?: (title: string, pitch: string) => ReviewOutcome | undefined;
   /** Undoing a mind change from the web: `yukictl mind revert <event id> --json` as yuki. */
   mindRevert?: (eventId: number) => RevertOutcome | undefined;
   /** Deciding a video idea from the web: `yukictl mind idea <id> <decision> --json` as yuki. */
@@ -668,6 +671,7 @@ export async function processAdminRequests(deps: {
         action !== 'doctor_run' &&
         action !== 'idea_decide' &&
         action !== 'production_review' &&
+        action !== 'production_new' &&
         action !== 'mind_revert' &&
         !(action in BACKUP_ACTIONS)
       )
@@ -935,6 +939,7 @@ function handle(
     action !== 'doctor_run' &&
     action !== 'idea_decide' &&
     action !== 'production_review' &&
+    action !== 'production_new' &&
     action !== 'mind_revert'
   )
     return refused('unknown_action', 'unknown action');
@@ -1016,6 +1021,25 @@ function handle(
       code: 'ok',
       message: `memory ${o.id} reverted to rev ${String(o.rev)}`,
     };
+  }
+  if (action === 'production_new') {
+    const p = productionNewParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match production_new');
+    const run = ctx.sys.productionNew;
+    if (!run) return refused('not_supported', 'productions cannot be started from the web here');
+    const o = run(p.data.title, p.data.pitch);
+    if (!o)
+      return {
+        status: 'failed',
+        code: 'production_failed',
+        message: 'the productions command failed',
+      };
+    if (!o.ok)
+      return refused(
+        o.code === 'failed' ? 'production_failed' : 'invalid_request',
+        o.message.slice(0, 300),
+      );
+    return { status: 'applied', code: 'ok', message: `production ${o.id}: ${o.state}` };
   }
   if (action === 'mind_revert') {
     const p = mindRevertParamsSchema.safeParse(params);

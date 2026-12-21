@@ -32,6 +32,7 @@
         "doctor_run",
         "idea_decide",
         "production_review",
+        "production_new",
         "mind_revert"
       ]
     },

@@ -1,6 +1,9 @@
 import { join } from 'node:path';
 import { createIdGenerator, type Clock, type Config } from '@yuki/kernel';
 import {
+  PUBLIC,
+  createMindRepository,
+  createTaint,
   createProductionRepository,
   openDatabase,
   type Production,
@@ -16,15 +19,15 @@ export type ProductionsCommandDeps = {
   dbFile?: string;
 };
 
-/** The owner's decision on a script (or a failed production). */
-export type ReviewDecision = 'approve' | 'changes' | 'reject';
+/** The owner's decision: start an accepted idea, or review a script (or a failed production). */
+export type ReviewDecision = 'start' | 'approve' | 'changes' | 'reject';
 
 /** What `productions review … --json` did (the web's admin request reads it). */
 export const reviewOutcomeSchema = z.union([
   z.strictObject({
     ok: z.literal(true),
     id: z.string(),
-    decision: z.enum(['approve', 'changes', 'reject']),
+    decision: z.enum(['start', 'approve', 'changes', 'reject', 'new']),
     state: z.string(),
   }),
   z.strictObject({
@@ -40,7 +43,61 @@ export type ReviewOutcome = z.infer<typeof reviewOutcomeSchema>;
 export const REVIEW_NOTE_MAX = 2000;
 
 /**
- * The owner reviews a production:
+ * A production on a topic of the owner's own: a public project node (origin
+ * owner) holds it, and research starts at once.
+ */
+export function newProduction(
+  db: ReturnType<typeof openDatabase>,
+  clock: Clock,
+  title: string,
+  note: string,
+): ReviewOutcome {
+  const t = title.trim().slice(0, 120);
+  const n = note.trim().slice(0, 600);
+  if (t === '' || n === '')
+    return {
+      ok: false,
+      code: 'note_required',
+      message: 'give a title and say what it should be about',
+    };
+  const ids = createIdGenerator({ clock });
+  const mind = createMindRepository(db, { clock, ids });
+  const node = mind.createNode(
+    {
+      type: 'project',
+      title: t,
+      body: n,
+      status: 'active',
+      score: 0.5,
+      data: { goal: n, notes: [] },
+      origin: 'owner',
+      timeline: `the owner asked for a video: ${t}`,
+    },
+    createTaint(PUBLIC),
+  );
+  if (!node.ok) return { ok: false, code: 'failed', message: node.error.message.slice(0, 300) };
+  const repo = createProductionRepository(db, { clock, ids });
+  const p = repo.create({
+    projectId: node.value.id,
+    title: t,
+    pitch: n,
+    origin: { node: node.value.id, owner: true },
+    reason: 'the owner asked for this video',
+  });
+  if (!p.ok) return { ok: false, code: 'failed', message: p.error.message.slice(0, 300) };
+  const r = repo.move(p.value.id, 'researching', {
+    actor: 'owner',
+    reason: 'the owner started it',
+  });
+  return r.ok
+    ? { ok: true, id: p.value.id, decision: 'new', state: r.value.state }
+    : { ok: false, code: 'failed', message: r.error.message.slice(0, 300) };
+}
+
+/**
+ * The owner moves a production:
+ * - start an accepted idea (or a deferred one): research begins; nothing is
+ *   researched for a video before the owner starts it;
  * - approve a script in `script_review`: that revision is frozen and the
  *   production waits for video production;
  * - ask for changes (a note is required) on a script, a video or a failed
@@ -60,7 +117,16 @@ export function reviewProduction(
   const text = note?.trim().slice(0, REVIEW_NOTE_MAX) ?? '';
   let to: ProductionState;
   let patch: Parameters<typeof repo.move>[3] = {};
-  if (decision === 'approve') {
+  if (decision === 'start') {
+    if (p.state !== 'idea_accepted' && p.state !== 'deferred')
+      return {
+        ok: false,
+        code: 'bad_state',
+        message: `production ${id} is ${p.state}: only an accepted idea can be started`,
+      };
+    to = 'researching';
+    if (text !== '') patch = { note: text };
+  } else if (decision === 'approve') {
     if (p.state !== 'script_review')
       return {
         ok: false,
@@ -91,11 +157,13 @@ export function reviewProduction(
       actor: 'owner',
       expect: p.state,
       reason:
-        decision === 'approve'
-          ? `the owner approved revision ${String(p.revision)}`
-          : decision === 'changes'
-            ? `the owner asked for changes: ${text}`
-            : `the owner rejected it${text !== '' ? `: ${text}` : ''}`,
+        decision === 'start'
+          ? `the owner started it${text !== '' ? `: ${text}` : ''}`
+          : decision === 'approve'
+            ? `the owner approved revision ${String(p.revision)}`
+            : decision === 'changes'
+              ? `the owner asked for changes: ${text}`
+              : `the owner rejected it${text !== '' ? `: ${text}` : ''}`,
     },
     patch,
   );
@@ -107,7 +175,7 @@ export function reviewProduction(
 const line = (p: Production): string =>
   `${p.id}  ${p.state.padEnd(13)} rev ${String(p.revision)}  ${p.format ?? '-'}  ${p.title}`;
 
-/** `yukictl productions [list] | show <id> | review <id> approve|changes|reject [--note …]`. */
+/** `yukictl productions [list] | show <id> | start <id> | new "<title>" --note … | review <id> approve|changes|reject [--note …]`. */
 export function productionsCommand(
   config: Config,
   sub: string | undefined,
@@ -165,6 +233,19 @@ export function productionsCommand(
         );
       return 0;
     }
+    if (sub === 'new' && args.id !== undefined) {
+      // `productions new "<title>" --note "<what it should be about>"`
+      const o = newProduction(db, deps.clock, args.id, args.note ?? '');
+      deps.out(args.json ? JSON.stringify(o) : o.ok ? `${o.id}: ${o.state}` : o.message);
+      return o.ok ? 0 : 1;
+    }
+    if (sub === 'start' && args.id !== undefined) {
+      const o = reviewProduction(db, deps.clock, args.id, 'start', args.note);
+      deps.out(
+        args.json ? JSON.stringify(o) : o.ok ? `${o.id}: ${o.state}` : `${args.id}: ${o.message}`,
+      );
+      return o.ok ? 0 : 1;
+    }
     if (sub === 'review' && args.id !== undefined) {
       const d = args.decision;
       if (d !== 'approve' && d !== 'changes' && d !== 'reject') {
@@ -178,7 +259,7 @@ export function productionsCommand(
       return o.ok ? 0 : 1;
     }
     deps.out(
-      'usage: yukictl productions [list] | show <id> | review <id> approve|changes|reject [--note <text>] [--json]',
+      'usage: yukictl productions [list] | show <id> | start <id> [--note <text>] | new "<title>" --note "<what it is about>" | review <id> approve|changes|reject [--note <text>] [--json]',
     );
     return 2;
   } finally {

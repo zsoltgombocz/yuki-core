@@ -498,8 +498,8 @@ mind:
   # A lane she took part in within this many minutes is in the foreground: ticks and
   # research wait. Strangers chatting without her never count.
   foreground_minutes: 15
-  # Minutes between ticks while a front is in the foreground; 0 pauses them.
-  foreground_tick_minutes: 0
+  # Minutes between ticks while she is in a conversation (her own life goes on beside it); 0 pauses them.
+  foreground_tick_minutes: 20
   # What a thought tick sees, and its caps.
   tick:
     # Open questions shown to a tick.

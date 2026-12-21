@@ -1,8 +1,10 @@
+import type { Visibility } from '@yuki/events';
 import type { Clock, Logger } from '@yuki/kernel';
 
 /**
- * Priority classes, highest first. Conversations and live sessions are the
- * foreground: they run in their own lanes, and the runner yields to them.
+ * Priority classes, highest first. Conversations run in their own lanes beside
+ * the runner: background work never blocks a reply, and a reply never stops
+ * background work.
  */
 export const JOB_CLASSES = ['deadline', 'project', 'inner'] as const;
 /** A background job class. */
@@ -15,17 +17,14 @@ export type RunnerJob = {
   /** What it is, for the status and the logs (`research`, `habit`, `outreach_check`, …). */
   kind: string;
   class: JobClass;
-  /**
-   * `restartable`: a job aborted by a conversation goes back to the queue and
-   * starts over (research, a habit, a step); `drop`: it is dropped.
-   */
-  onAbort: 'restartable' | 'drop';
+  /** What she is doing, as a chat turn may be told it (with the label of what it is about). */
+  describe?: { text: string; visibility: Visibility };
   /** A job still waiting this long after it was submitted is dropped. */
   ttlMs: number;
-  /** Do the work; `signal` aborts it when a conversation starts. Returns what it did. */
-  run: (signal: AbortSignal) => Promise<string>;
-  /** Called when the job is dropped without running (expired, or aborted with `drop`). */
-  onDrop?: (why: 'expired' | 'aborted') => void;
+  /** Do the work. Returns what it did. */
+  run: () => Promise<string>;
+  /** Called when the job is dropped without running (it waited past its time to live). */
+  onDrop?: () => void;
 };
 
 /** A job in the status. */
@@ -38,48 +37,47 @@ export type QueuedJob = {
   attempts: number;
 };
 
+/** The job running now, as a chat turn may see it. */
+export type BusyWith = { text: string; visibility: Visibility; sinceMs: number };
+
 /** Activity log notices of the runner (codes and ids only). */
-export type RunnerNotice =
-  | { type: 'job_dropped'; kind: string; reason: 'expired' | 'aborted' }
-  | { type: 'job_preempted'; kind: string };
+export type RunnerNotice = { type: 'job_dropped'; kind: string; reason: 'expired' };
 
 /** Dependencies of {@link createRunner}. */
 export type RunnerDeps = {
   clock: Clock;
   logger: Logger;
-  /** A conversation or a running turn: background jobs wait. */
-  foreground: () => boolean;
   notify: (n: RunnerNotice) => void;
 };
 
 /**
  * One runner for her background work: one priority queue (deadline > project
- * > inner life, then age), one job at a time (so the browser and the model are
- * never used by two background jobs at once), and the foreground first: no job
- * starts while a conversation goes on, and one that runs is aborted when a
- * conversation starts ({@link Runner.preempt}).
+ * > inner life, then age) and one job at a time, so the browser and the model
+ * are never used by two background jobs at once. It runs beside conversations:
+ * a job is never stopped for one, and a chat turn can be told what she is busy
+ * with ({@link Runner.busy}).
  */
 export interface Runner {
   /** Queue a job; false when one with the same key is already waiting or running. */
   submit(job: RunnerJob): boolean;
-  /** Start the next job when idle and not in the foreground; resolves when it is done. */
+  /** Start the next job when idle; resolves when it is done. */
   pump(): Promise<string | undefined>;
-  /** A conversation started: abort the running job (it restarts later or is dropped). */
-  preempt(): void;
+  /** The job running now, if it says what it is. */
+  busy(): BusyWith | undefined;
   /** Waiting and running jobs. */
   status(): QueuedJob[];
   /** Whether a job with this key is waiting or running. */
   has(key: string): boolean;
 }
 
-type Entry = { job: RunnerJob; submittedMs: number; attempts: number };
+type Entry = { job: RunnerJob; submittedMs: number; attempts: number; startedMs?: number };
 
 const RANK: Readonly<Record<JobClass, number>> = { deadline: 0, project: 1, inner: 2 };
 
 /** Create the {@link Runner}. */
 export function createRunner(deps: RunnerDeps): Runner {
   const waiting: Entry[] = [];
-  let running: { entry: Entry; ac: AbortController } | undefined;
+  let running: Entry | undefined;
 
   const expire = (): void => {
     const nowMs = deps.clock.nowMs();
@@ -87,7 +85,7 @@ export function createRunner(deps: RunnerDeps): Runner {
       const e = waiting[i];
       if (!e || nowMs - e.submittedMs < e.job.ttlMs) continue;
       waiting.splice(i, 1);
-      e.job.onDrop?.('expired');
+      e.job.onDrop?.();
       deps.notify({ type: 'job_dropped', kind: e.job.kind, reason: 'expired' });
     }
   };
@@ -98,29 +96,20 @@ export function createRunner(deps: RunnerDeps): Runner {
 
   return {
     submit(job) {
-      if (running?.entry.job.key === job.key || waiting.some((e) => e.job.key === job.key))
-        return false;
+      if (running?.job.key === job.key || waiting.some((e) => e.job.key === job.key)) return false;
       waiting.push({ job, submittedMs: deps.clock.nowMs(), attempts: 0 });
       return true;
     },
     async pump() {
       expire();
-      if (running !== undefined || deps.foreground()) return undefined;
+      if (running !== undefined) return undefined;
       const entry = next();
       if (!entry) return undefined;
-      const ac = new AbortController();
-      running = { entry, ac };
+      running = entry;
       entry.attempts++;
+      entry.startedMs = deps.clock.nowMs();
       try {
-        const label = await entry.job.run(ac.signal);
-        if (ac.signal.aborted) {
-          if (entry.job.onAbort === 'restartable') waiting.push(entry);
-          else {
-            entry.job.onDrop?.('aborted');
-            deps.notify({ type: 'job_dropped', kind: entry.job.kind, reason: 'aborted' });
-          }
-          return `${entry.job.kind}: aborted`;
-        }
+        const label = await entry.job.run();
         return `${entry.job.kind}: ${label}`;
       } catch (e) {
         deps.logger.warn(
@@ -132,10 +121,9 @@ export function createRunner(deps: RunnerDeps): Runner {
         running = undefined;
       }
     },
-    preempt() {
-      if (!running || running.ac.signal.aborted) return;
-      running.ac.abort(new Error('a conversation started'));
-      deps.notify({ type: 'job_preempted', kind: running.entry.job.kind });
+    busy() {
+      const d = running?.job.describe;
+      return running && d ? { ...d, sinceMs: running.startedMs ?? running.submittedMs } : undefined;
     },
     status() {
       const at = (ms: number) => new Date(ms).toISOString();
@@ -143,12 +131,12 @@ export function createRunner(deps: RunnerDeps): Runner {
         ...(running
           ? [
               {
-                key: running.entry.job.key,
-                kind: running.entry.job.kind,
-                class: running.entry.job.class,
+                key: running.job.key,
+                kind: running.job.kind,
+                class: running.job.class,
                 state: 'running' as const,
-                submittedAt: at(running.entry.submittedMs),
-                attempts: running.entry.attempts,
+                submittedAt: at(running.submittedMs),
+                attempts: running.attempts,
               },
             ]
           : []),
@@ -164,6 +152,6 @@ export function createRunner(deps: RunnerDeps): Runner {
           })),
       ];
     },
-    has: (key) => running?.entry.job.key === key || waiting.some((e) => e.job.key === key),
+    has: (key) => running?.job.key === key || waiting.some((e) => e.job.key === key),
   };
 }

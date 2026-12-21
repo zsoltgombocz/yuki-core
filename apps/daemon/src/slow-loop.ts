@@ -51,6 +51,7 @@ import {
   type HeartbeatJob,
   type MenuItem,
   type QueuedJob,
+  type BusyWith,
   type Habits,
   type MindLoop,
   type PackageChecks,
@@ -144,8 +145,8 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
   spark: MindLoop['spark'];
   /** Her habits (undefined without the mind loop). */
   habits: Habits | undefined;
-  /** A conversation started: the running background job yields. */
-  preempt(): void;
+  /** The background job running now, if it says what it is (a chat turn may be told). */
+  busy(): BusyWith | undefined;
   /** The runner's waiting and running jobs. */
   queue(): QueuedJob[];
   /** Which scheduler runs her own work. */
@@ -341,14 +342,13 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     perDay: config.mind.research.web_slots_per_day,
   });
   // The unified scheduler: the thought tick is the one clock that starts her own work, one
-  // runner runs it (one job at a time, the foreground first), and the heartbeat's duties
+  // runner runs it (one job at a time, beside conversations), and the heartbeat's duties
   // (outreach decision, promise steps) are scheduled jobs.
   const unified =
     config.slowloop.scheduler === 'unified' && deps.mind !== undefined && config.mind.enabled;
   const runner = createRunner({
     clock,
     logger: log,
-    foreground: () => deps.mind?.foreground() ?? false,
     notify: deps.notify,
   });
   const pump = (): void => {
@@ -382,11 +382,10 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       key: 'outreach_check',
       kind: 'outreach_check',
       class: 'deadline',
-      onAbort: 'restartable',
       ttlMs: 30 * 60_000,
-      run: async (signal) => {
+      run: async () => {
         deps.jobs.saveState(SCHED_JOB, { ...schedState(), outreachAt: clock.now().toISOString() });
-        return hb.job({ kind: 'outreach' }, signal);
+        return hb.job({ kind: 'outreach' });
       },
     });
     if (ok) pump();
@@ -399,9 +398,12 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       key: `promise:${promise.id}`,
       kind: 'promise_step',
       class: 'deadline',
-      onAbort: 'restartable',
       ttlMs: 2 * 3_600_000,
-      run: (signal) => hb.job({ kind: 'promise', promise }, signal),
+      describe: {
+        text: `a step on your promise "${promise.content.slice(0, 120)}"`,
+        visibility: promise.person ? privateTo(promise.person.id) : PUBLIC,
+      },
+      run: () => hb.job({ kind: 'promise', promise }),
     });
     if (ok) pump();
     return ok ? `promise step ${promise.id} queued` : undefined;
@@ -489,9 +491,9 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
                       key: `habit:${node.id}`,
                       kind: 'habit',
                       class: 'inner',
-                      onAbort: 'restartable',
                       ttlMs: 2 * 3_600_000,
-                      run: (signal) => hb.job({ kind: 'habit', habit: node }, signal),
+                      describe: { text: `your habit "${node.title}"`, visibility: node.visibility },
+                      run: () => hb.job({ kind: 'habit', habit: node }),
                     });
                     if (ok) pump();
                     return ok ? `habit ${node.id} queued` : undefined;
@@ -499,17 +501,18 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
                   submitWeb: (input: {
                     key: string;
                     kind: 'research' | 'discovery' | 'project';
-                    run: (signal: AbortSignal) => Promise<void>;
+                    describe?: { text: string; visibility: Visibility };
+                    run: () => Promise<void>;
                     dropped: () => void;
                   }): boolean => {
                     const ok = runner.submit({
                       key: input.key,
                       kind: input.kind,
                       class: input.kind === 'project' ? 'project' : 'inner',
-                      onAbort: 'restartable',
                       ttlMs: 2 * 3_600_000,
-                      run: async (signal) => {
-                        await input.run(signal);
+                      ...(input.describe ? { describe: input.describe } : {}),
+                      run: async () => {
+                        await input.run();
                         return 'done';
                       },
                       onDrop: () => {
@@ -788,7 +791,6 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
           ids: deps.productions.ids,
           logger: log,
           notify: deps.notify,
-          foreground: deps.mind.foreground,
         })
       : undefined;
 
@@ -873,7 +875,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
                   key: 'production',
                   kind: 'production',
                   class: 'project',
-                  onAbort: 'restartable',
+                  describe: { text: 'work on one of your short videos', visibility: PUBLIC },
                   ttlMs: 60 * 60_000,
                   run: () => productionWorker.step(),
                 });
@@ -902,9 +904,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     },
     webSlot: () => (mindLoop ? webSlot.status() : null),
     spark: (input) => mindLoop?.spark(input),
-    preempt: () => {
-      runner.preempt();
-    },
+    busy: () => runner.busy(),
     queue: () => runner.status(),
     scheduler: unified ? 'unified' : 'heartbeat',
     habits,

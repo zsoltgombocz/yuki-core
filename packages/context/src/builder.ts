@@ -13,7 +13,13 @@ import {
   ok,
 } from '@yuki/kernel';
 import type { FrontSource, OutreachMeta, Visibility } from '@yuki/events';
-import { effectiveOutreach, isStalePromise, pageFor, type PromiseState } from '@yuki/memory';
+import {
+  canSee,
+  effectiveOutreach,
+  isStalePromise,
+  pageFor,
+  type PromiseState,
+} from '@yuki/memory';
 import type { ImagePart, LlmMessage, TextPart } from '@yuki/llm';
 import type {
   Audience,
@@ -217,6 +223,12 @@ export type ContextBuilderDeps = {
    * day's `today` line, replaces "On your mind today"; a finding of the last
    * 24 hours adds "Lately". Both read through the audience.
    */
+  /**
+   * The background job running now (research, a habit, a promise step…), so
+   * a chat turn knows what she is busy with: named only when the audience may
+   * see what it is about, otherwise "something of your own".
+   */
+  busy?: () => { text: string; visibility: Visibility; sinceMs: number } | undefined;
   mind?: {
     latestThought: (
       audience: Audience,
@@ -691,6 +703,9 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
             ? latest
             : undefined;
         const finding = deps.mind?.latestFinding(req.audience, now.getTime() - DAY_MS);
+        const busy = deps.busy?.();
+        // A private job is named only where its audience may see it.
+        const busyShown = busy !== undefined && canSee(busy.visibility, req.audience);
         const relation = speaker
           ? (deps.memories.list(req.audience, {
               kinds: ['thread'],
@@ -739,7 +754,13 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           ...(selfItems.length > 0
             ? [`About you lately: ${selfItems.map((m) => short(m.content)).join('; ')}`]
             : []),
+          ...(busy
+            ? [
+                `Right now you are also busy with ${busyShown ? busy.text : 'something of your own'} (for ${String(Math.max(1, Math.round((now.getTime() - busy.sinceMs) / 60_000)))} min). It does not stop you from answering; if you were slow to reply, you can say what you were doing.`,
+              ]
+            : []),
         ];
+        if (busy && busyShown) innerLabels.push(busy.visibility);
         const shown = !leaving
           ? [mood, mind, relation, ...selfItems]
           : [mood, relation, ...selfItems];

@@ -696,6 +696,7 @@ export const adminActionSchema = z.enum([
   'doctor_run',
   'idea_decide',
   'production_review',
+  'production_new',
   'mind_revert',
 ]);
 
@@ -1369,14 +1370,25 @@ export const productionDetailSchema = z
   })
   .meta({ title: 'ProductionDetail' });
 
-/** `production_review` params: approve a script, ask for changes (note required) or reject. */
+/**
+ * `production_review` params: start an accepted idea (research begins only
+ * then), approve a script, ask for changes (note required) or reject.
+ */
 export const productionReviewParamsSchema = z
   .strictObject({
     id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    decision: z.enum(['approve', 'changes', 'reject']),
+    decision: z.enum(['start', 'approve', 'changes', 'reject']),
     note: z.string().max(2000).optional(),
   })
   .meta({ title: 'ProductionReviewParams' });
+
+/** `production_new` params: a video on the owner's own topic; research starts at once. */
+export const productionNewParamsSchema = z
+  .strictObject({
+    title: z.string().trim().min(1).max(120),
+    pitch: z.string().trim().min(1).max(600).meta({ description: 'What it should be about.' }),
+  })
+  .meta({ title: 'ProductionNewParams' });
 
 /** `mind_revert` params: the mind event to undo (its id from the node's history or the event log). */
 export const mindRevertParamsSchema = z
@@ -2185,6 +2197,7 @@ export const CONTRACTS = {
   'production-list': productionListSchema,
   'production-detail': productionDetailSchema,
   'production-review-params': productionReviewParamsSchema,
+  'production-new-params': productionNewParamsSchema,
   'mind-revert-params': mindRevertParamsSchema,
   'merge-action-params': mergeActionParamsSchema,
   'open-promises': openPromiseListSchema,

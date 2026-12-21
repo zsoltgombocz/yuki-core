@@ -17,7 +17,7 @@ import {
   type PersonId,
   type Secrets,
 } from '@yuki/kernel';
-import { createEventBus, createEventFactory, type EventBus } from '@yuki/events';
+import { createEventBus, createEventFactory, type EventBus, type Visibility } from '@yuki/events';
 import {
   createAttachmentRepository,
   createRunAttachmentRepository,
@@ -222,6 +222,9 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const tz = config.timezone;
   // Detectors built before the slow loop reach its sparks through this.
   const sparkRef: { current?: MindLoop['spark'] } = {};
+  const busyRef: {
+    current?: () => { text: string; visibility: Visibility; sinceMs: number } | undefined;
+  } = {};
   const forward =
     opts.notify ??
     ((n: DaemonNotice) => {
@@ -462,6 +465,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const builder = createContextBuilder({
     config,
     persona: persona.value,
+    // The slow loop is built after the builder: its runner is reached through this.
+    busy: () => busyRef.current?.(),
     epoch,
     promises: {
       states: (ids) => promiseStates.get(ids),
@@ -879,6 +884,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     notify,
   });
   sparkRef.current = slowLoop.spark;
+  busyRef.current = () => slowLoop.busy();
   if (slowLoop.habits) habitsRef.current = slowLoop.habits;
 
   const orch = createOrchestrator({
@@ -929,7 +935,6 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   orchestratorRef.current = orch;
   let stopFeedback: (() => void) | undefined;
   let stopSparks: (() => void) | undefined;
-  let stopPreempt: (() => void) | undefined;
   /** Trace retention: at start, then every 6 hours. */
   let pruneTimer: ReturnType<typeof clock.setTimeout> | undefined;
   /** Retention of traces, log events and activity log entries: at start, then every 6 hours. */
@@ -1146,16 +1151,6 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           nameOf,
           logger: log('sparks'),
         });
-      // A message to her: the background job running now yields to the conversation.
-      stopPreempt = bus.subscribe(
-        'preempt',
-        (event) => {
-          if (event.kind === 'message' && (event.addressed || event.visibility.kind === 'private'))
-            slowLoop.preempt();
-          return { status: 'done' };
-        },
-        { kinds: ['message'] },
-      );
       const replayed = await bus.replay();
       reminderService.start();
       segmenter.start(60_000);
@@ -1224,7 +1219,6 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       orch.stop();
       stopFeedback?.();
       stopSparks?.();
-      stopPreempt?.();
       await bus.drain();
       logger.info('Yuki-core stopped');
       detachLogs?.();

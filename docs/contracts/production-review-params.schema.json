@@ -11,6 +11,7 @@
     "decision": {
       "type": "string",
       "enum": [
+        "start",
         "approve",
         "changes",
         "reject"

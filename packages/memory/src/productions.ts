@@ -182,6 +182,8 @@ export interface ProductionRepository {
     title: string;
     pitch: string;
     origin: Record<string, unknown>;
+    /** Why it was created (default: the owner accepted the video idea). */
+    reason?: string;
   }): Result<Production, ProductionError>;
   get(id: string): Production | undefined;
   /** The live one of a project (not rejected or failed). */
@@ -332,7 +334,7 @@ export function createProductionRepository(
           'owner',
           null,
           'idea_accepted',
-          'the owner accepted the video idea',
+          input.reason ?? 'the owner accepted the video idea',
           null,
         );
       })();

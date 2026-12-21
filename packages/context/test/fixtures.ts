@@ -121,6 +121,8 @@ export function setup(
     promises?: boolean;
     /** Her inner life in the inner state (`mind.inner_state` on). */
     mind?: boolean;
+    /** The background job running now. */
+    busy?: () => { text: string; visibility: Visibility; sinceMs: number } | undefined;
   } = {},
 ) {
   const clock = createFakeClock('2026-09-01T00:00:00Z');
@@ -176,6 +178,7 @@ export function setup(
         }
       : {}),
     ...(opts.moodTags !== undefined ? { moodTags: opts.moodTags } : {}),
+    ...(opts.busy ? { busy: opts.busy } : {}),
     toolInstructions: '## Tools\n\nUse tools when they help.',
     ...(opts.toolSchemas !== undefined ? { toolSchemas: opts.toolSchemas } : {}),
     memories,

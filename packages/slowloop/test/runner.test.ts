@@ -1,16 +1,15 @@
 import { createFakeClock, createNullLogger } from '@yuki/kernel';
+import { PUBLIC } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
 import { createRunner, type RunnerJob, type RunnerNotice } from '../src/index.js';
 
 function setup() {
   const clock = createFakeClock('2026-12-21T10:00:00.000Z');
-  let fg = false;
   const notices: RunnerNotice[] = [];
   const ran: string[] = [];
   const runner = createRunner({
     clock,
     logger: createNullLogger(),
-    foreground: () => fg,
     notify: (n) => notices.push(n),
   });
   const job = (
@@ -21,7 +20,6 @@ function setup() {
     key,
     kind: key,
     class: cls,
-    onAbort: 'restartable',
     ttlMs: 3_600_000,
     run: () => {
       ran.push(key);
@@ -29,7 +27,7 @@ function setup() {
     },
     ...extra,
   });
-  return { clock, runner, job, ran, notices, setFg: (b: boolean) => (fg = b) };
+  return { clock, runner, job, ran, notices };
 }
 
 describe('the runner', () => {
@@ -51,55 +49,39 @@ describe('the runner', () => {
     expect(s.ran).toEqual(['outreach', 'production', 'habit', 'research']);
   });
 
-  it('nothing starts while a conversation goes on; a job that runs when one starts is aborted and restarts', async () => {
+  it('a second pump while a job runs starts nothing; the running job says what she is busy with', async () => {
     const s = setup();
-    s.setFg(true);
-    s.runner.submit(s.job('habit', 'inner'));
-    expect(await s.runner.pump()).toBeUndefined();
-    s.setFg(false);
-    let attempts = 0;
+    let release: (v: string) => void = () => undefined;
     s.runner.submit(
       s.job('research', 'inner', {
-        run: (signal) =>
-          new Promise((resolve) => {
-            attempts++;
-            if (attempts === 1) {
-              // A conversation starts while it reads.
-              s.runner.preempt();
-              resolve(signal.aborted ? 'aborted' : 'ok');
-            } else resolve('ok');
+        describe: { text: 'reading about tide pools', visibility: PUBLIC },
+        run: () =>
+          new Promise<string>((resolve) => {
+            release = resolve;
           }),
       }),
     );
-    // Both are inner life: the older one (the habit) goes first.
-    expect(await s.runner.pump()).toBe('habit: ok');
-    expect(await s.runner.pump()).toBe('research: aborted');
-    expect(s.notices).toEqual([{ type: 'job_preempted', kind: 'research' }]);
-    expect(await s.runner.pump()).toBe('research: ok');
-    expect(attempts).toBe(2);
+    s.runner.submit(s.job('habit', 'inner'));
+    const first = s.runner.pump();
+    s.clock.advance(5 * 60_000);
+    expect(await s.runner.pump()).toBeUndefined();
+    expect(s.runner.busy()).toEqual({
+      text: 'reading about tide pools',
+      visibility: PUBLIC,
+      sinceMs: Date.parse('2026-12-21T10:00:00.000Z'),
+    });
+    release('done');
+    expect(await first).toBe('research: done');
+    expect(s.runner.busy()).toBeUndefined();
   });
 
-  it('a job aborted with drop, or waiting past its time to live, is dropped and says so', async () => {
+  it('a job waiting past its time to live is dropped and says so', async () => {
     const s = setup();
     const dropped: string[] = [];
-    s.runner.submit(
-      s.job('old', 'inner', { ttlMs: 60_000, onDrop: (why) => dropped.push(`old:${why}`) }),
-    );
+    s.runner.submit(s.job('old', 'inner', { ttlMs: 60_000, onDrop: () => dropped.push('old') }));
     s.clock.advance(120_000);
-    s.runner.submit(
-      s.job('once', 'inner', {
-        onAbort: 'drop',
-        onDrop: (why) => dropped.push(`once:${why}`),
-        run: () => {
-          s.runner.preempt();
-          return Promise.resolve('x');
-        },
-      }),
-    );
-    await s.runner.pump();
-    expect(dropped).toEqual(['old:expired', 'once:aborted']);
-    expect(s.notices).toContainEqual({ type: 'job_dropped', kind: 'old', reason: 'expired' });
-    expect(s.notices).toContainEqual({ type: 'job_dropped', kind: 'once', reason: 'aborted' });
-    expect(s.runner.status()).toEqual([]);
+    expect(await s.runner.pump()).toBeUndefined();
+    expect(dropped).toEqual(['old']);
+    expect(s.notices).toEqual([{ type: 'job_dropped', kind: 'old', reason: 'expired' }]);
   });
 });

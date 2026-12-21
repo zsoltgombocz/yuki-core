@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/production-new-params.schema.json",
+  "x-contract-version": "2.25.0",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "pitch": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 600,
+      "description": "What it should be about."
+    }
+  },
+  "required": [
+    "title",
+    "pitch"
+  ],
+  "additionalProperties": false,
+  "title": "ProductionNewParams"
+}

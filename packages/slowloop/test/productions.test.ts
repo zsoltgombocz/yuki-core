@@ -100,7 +100,6 @@ function setup(
     },
   };
   const notices: ProductionNotice[] = [];
-  let busy = false;
   const worker = createProductionWorker({
     productions,
     mind,
@@ -116,7 +115,6 @@ function setup(
     ids,
     logger: createNullLogger(),
     notify: (n) => notices.push(n),
-    foreground: () => busy,
   });
   const project = (visibility = PUBLIC) =>
     unwrap(
@@ -132,8 +130,9 @@ function setup(
         createTaint(visibility),
       ),
     ).id;
-  const accept = (projectId: string) =>
-    unwrap(
+  /** An accepted idea the owner has started. */
+  const accept = (projectId: string) => {
+    const id = unwrap(
       productions.create({
         projectId,
         title: 'Tide pool guide',
@@ -141,6 +140,9 @@ function setup(
         origin: {},
       }),
     ).id;
+    unwrap(productions.move(id, 'researching', { actor: 'owner', reason: 'started' }));
+    return id;
+  };
   const steps = async (n: number) => {
     const out: string[] = [];
     for (let i = 0; i < n; i++) {
@@ -159,7 +161,6 @@ function setup(
     project,
     accept,
     steps,
-    setBusy: (b: boolean) => (busy = b),
   };
 }
 
@@ -184,12 +185,8 @@ describe('the production worker', () => {
     expect(s.runs.every((r) => r.audience.kind === 'public' && r.person === undefined)).toBe(true);
     expect(s.runs[0]?.onlyTools).toEqual(['web_search', 'web_fetch']);
     expect(s.runs[1]).toMatchObject({ job: 'production_script', noTools: true });
-    expect(s.notices.map((n) => n.to)).toEqual([
-      'researching',
-      'scripting',
-      'fact_check',
-      'script_review',
-    ]);
+    // The owner's start is the first move (no notice from the worker); then hers.
+    expect(s.notices.map((n) => n.to)).toEqual(['scripting', 'fact_check', 'script_review']);
     expect(await s.worker.step()).toBe('nothing to do');
   });
 
@@ -240,12 +237,19 @@ describe('the production worker', () => {
     expect(JSON.stringify(s.productions.events(id))).not.toContain('grobnak');
   });
 
-  it('a private project fails at once; a conversation makes it wait; the spend cap stops it', async () => {
+  it('an accepted idea waits for the owner to start it', async () => {
+    const s = setup();
+    const waiting = unwrap(
+      s.productions.create({ projectId: s.project(), title: 't', pitch: 'p', origin: {} }),
+    ).id;
+    expect(await s.worker.step()).toBe('nothing to do');
+    expect(s.productions.get(waiting)?.state).toBe('idea_accepted');
+    expect(s.runs).toEqual([]);
+  });
+
+  it('a private project fails at once; the spend cap stops it', async () => {
     const s = setup({ maxUsd: 0.5 });
     const priv = s.accept(s.project(privateTo('discord:1')));
-    s.setBusy(true);
-    expect(await s.worker.step()).toBe('waiting (conversation)');
-    s.setBusy(false);
     await s.steps(1);
     expect(s.productions.get(priv)).toMatchObject({
       state: 'failed',

@@ -1,5 +1,5 @@
 import { dataBlock } from '@yuki/context';
-import { visibilitySchema } from '@yuki/events';
+import { visibilitySchema, type Visibility } from '@yuki/events';
 import { localDayKey, type Clock, type Config, type Logger, type PersonId } from '@yuki/kernel';
 import { completeStructured, type LlmProvider } from '@yuki/llm';
 import {
@@ -86,7 +86,9 @@ export type TickScheduler = {
   submitWeb: (input: {
     key: string;
     kind: 'research' | 'discovery' | 'project';
-    run: (signal: AbortSignal) => Promise<void>;
+    /** What she is doing, for a chat turn while it runs. */
+    describe?: { text: string; visibility: Visibility };
+    run: () => Promise<void>;
     dropped: () => void;
   }) => boolean;
 };
@@ -807,7 +809,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
       const leanOut = thoughts.length >= 4 && inward / thoughts.length >= INWARD_NUDGE_SHARE;
 
       // This hour's web slot: free, it offers the itchiest questions that fit the variety rules.
-      const slotFree = deps.webSlot.status().free && !deps.foreground();
+      const slotFree = deps.webSlot.status().free;
       const offer = slotFree
         ? offerResearch(
             deps.mind.list(audience, {
@@ -1068,7 +1070,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
           : `failed (${r.error.code})`;
 
       // The slot was free: its run goes now. The tick's pick, else the itchiest offered.
-      if (offer.length > 0 && !deps.foreground()) {
+      if (offer.length > 0) {
         const picked = t?.research;
         const pickId =
           picked === null || picked === undefined
@@ -1105,7 +1107,13 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
             deps.scheduler.submitWeb({
               key: `web:${node?.id ?? 'discovery'}`,
               kind: work.kind,
-              run: (signal) => webRun(work, where, slot, signal),
+              describe: {
+                text: node
+                  ? `reading about "${node.title.slice(0, 100)}"`
+                  : 'reading something new',
+                visibility: where,
+              },
+              run: () => webRun(work, where, slot),
               dropped: () => {
                 deps.webSlot.giveBack(slot);
               },
@@ -1113,7 +1121,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
           else await webRun(work, where, slot);
           label += node ? `, researched ${node.id}` : ', discovery';
         }
-      } else if (projectDue && !deps.foreground()) {
+      } else if (projectDue) {
         const slot = deps.webSlot.take({
           by: 'mind',
           kind: 'research',
@@ -1126,8 +1134,11 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
             deps.scheduler.submitWeb({
               key: `project:${project.id}`,
               kind: 'project',
-              run: (signal) =>
-                webRun({ kind: 'project', node: project }, project.visibility, slot, signal),
+              describe: {
+                text: `your project "${project.title.slice(0, 100)}"`,
+                visibility: project.visibility,
+              },
+              run: () => webRun({ kind: 'project', node: project }, project.visibility, slot),
               dropped: () => {
                 deps.webSlot.giveBack(slot);
               },

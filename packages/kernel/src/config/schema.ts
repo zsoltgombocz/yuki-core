@@ -611,7 +611,7 @@ export const configSchema = z
         /** A lane she took part in within this many minutes is in the foreground. */
         foreground_minutes: z.number().positive().default(15),
         /** Minutes between ticks while a front is in the foreground; 0 pauses them. */
-        foreground_tick_minutes: z.number().int().nonnegative().default(0),
+        foreground_tick_minutes: z.number().int().nonnegative().default(20),
         tick: z
           .strictObject({
             curiosities: z.number().int().positive().max(20).default(5),

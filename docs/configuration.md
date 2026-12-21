@@ -128,7 +128,7 @@ The mind loop: her own open questions, short thoughts between conversations, res
 | `inner_state`                              | `false`      | show her latest thought and finding in the chat inner state                        |
 | `tick_minutes`                             | `20`         | minutes between thought ticks, outside quiet hours (must divide 60)                |
 | `foreground_minutes`                       | `15`         | a lane she took part in within this is in the foreground: ticks and research wait  |
-| `foreground_tick_minutes`                  | `0`          | ticks while in the foreground (0 pauses them)                                      |
+| `foreground_tick_minutes`                  | `20`         | ticks while she is in a conversation (her life goes on beside it; 0 pauses them)   |
 | `tick.curiosities`, `tick.recent_thoughts` | `5`, `5`     | what a tick is shown                                                               |
 | `tick.daily_usd`, `tick.max_per_day`       | `0.20`, `60` | hard caps per local day, whichever comes first                                     |
 | `itch.decay_per_day`                       | `0.93`       | open questions fade by this per day (faster without progress)                      |

@@ -50,8 +50,6 @@ export type ProductionWorkerDeps = {
   ids: IdGenerator;
   logger: Logger;
   notify: (n: ProductionNotice) => void;
-  /** A conversation is going on: production work waits. */
-  foreground: () => boolean;
 };
 
 /** The production worker: one stage of one production per step. */
@@ -60,9 +58,12 @@ export interface ProductionWorker {
   step(): Promise<string>;
 }
 
-/** States the worker moves on by itself. */
+/**
+ * States the worker moves on by itself. An accepted idea waits in
+ * `idea_accepted` until the owner starts it: research for a video is never
+ * started by her own inner life.
+ */
 export const WORKER_STATES: readonly ProductionState[] = [
-  'idea_accepted',
   'researching',
   'scripting',
   'revising',
@@ -470,7 +471,6 @@ export function createProductionWorker(deps: ProductionWorkerDeps): ProductionWo
   return {
     async step() {
       if (!cfg.enabled) return 'off';
-      if (deps.foreground()) return 'waiting (conversation)';
       const p = deps.productions
         .list({ states: WORKER_STATES, limit: 50 })
         .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))[0];
@@ -483,10 +483,6 @@ export function createProductionWorker(deps: ProductionWorkerDeps): ProductionWo
         );
       try {
         switch (p.state) {
-          case 'idea_accepted': {
-            const started = move(p, 'researching', 'system', 'research starts');
-            return started ? await research(started) : `${p.id}: not started`;
-          }
           case 'researching':
             return await research(p);
           case 'scripting':

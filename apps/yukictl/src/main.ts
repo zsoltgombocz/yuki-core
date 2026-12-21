@@ -98,10 +98,13 @@ usage:
       revisions, and restoring a revision (the revert is a new revision and an activity log line).
   yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] [--config <file>]
       Her mind: open curiosities with their itch, the thought stream, one node's history and cost.
-  yukictl productions [list] | show <id> | review <id> approve|changes|reject [--note <text>] [--json] [--config <file>]
-      Short-video productions from accepted video ideas: state, the script with its fact marks
-      and sources, the history. approve freezes a script in review; changes (with --note) sends
-      it back to her; reject ends it. The web's Productions page does the same.
+  yukictl productions [list] | show <id> | start <id> [--note <text>] [--json] [--config <file>]
+  yukictl productions new "<title>" --note "<what it should be about>" [--json] [--config <file>]
+  yukictl productions review <id> approve|changes|reject [--note <text>] [--json] [--config <file>]
+      Short videos: an accepted video idea waits until you start it; new starts one on a topic
+      of yours. Then she researches and writes the script (fact marks, sources), and it waits for
+      your review: approve freezes it, changes (with --note) sends it back, reject ends it.
+      The web's Productions page does the same.
   yukictl mind revert <event id> [--json] [--config <file>]
       Undo one change of her mind (a node's previous values come back; a new node is archived).
       The undo is itself an event. The web's Mind page does the same.
@@ -523,10 +526,36 @@ function main(): number | Promise<number> {
           const args = [
             fileURLToPath(import.meta.url),
             'productions',
-            'review',
-            id,
-            decision,
+            ...(decision === 'start' ? ['start', id] : ['review', id, decision]),
             ...(note !== undefined && note !== '' ? ['--note', note] : []),
+            '--json',
+            '--config',
+            file,
+          ];
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = reviewOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
+        // A video on the owner's own topic: the productions command as yuki.
+        productionNew: (title, pitch) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'productions',
+            'new',
+            title,
+            '--note',
+            pitch,
             '--json',
             '--config',
             file,

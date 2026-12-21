@@ -44,6 +44,7 @@ function world(
     ideaDecide?: AdminSystem['ideaDecide'];
     productionReview?: AdminSystem['productionReview'];
     mindRevert?: AdminSystem['mindRevert'];
+    productionNew?: AdminSystem['productionNew'];
     doctor?: AdminSystem['doctor'];
   } = {},
 ) {
@@ -73,6 +74,7 @@ function world(
     ...(opts.ideaDecide ? { ideaDecide: opts.ideaDecide } : {}),
     ...(opts.productionReview ? { productionReview: opts.productionReview } : {}),
     ...(opts.mindRevert ? { mindRevert: opts.mindRevert } : {}),
+    ...(opts.productionNew ? { productionNew: opts.productionNew } : {}),
     ...(opts.doctor ? { doctor: opts.doctor } : {}),
     ...(opts.promise ? { promise: opts.promise } : {}),
     ...(opts.memoryRevert ? { memoryRevert: opts.memoryRevert } : {}),
@@ -854,6 +856,27 @@ describe('merge proposals from the web', () => {
       ['reject', 'MP1'],
     ]);
     expect(w.restarts()).toBe(0);
+  });
+});
+
+describe('a video on the owner topic from the web', () => {
+  it('starts it as yuki; empty params are refused', async () => {
+    const calls: string[] = [];
+    const w = world({
+      productionNew: (title, pitch) => {
+        calls.push(`${title}|${pitch}`);
+        return { ok: true, id: 'P7', decision: 'new', state: 'researching' };
+      },
+    });
+    const a = w.insert('production_new', {
+      title: 'Why cats knead',
+      pitch: 'Science and folklore.',
+    });
+    const bad = w.insert('production_new', { title: '', pitch: 'x' });
+    await w.run();
+    expect(w.result(a)).toMatchObject({ status: 'applied', message: 'production P7: researching' });
+    expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(calls).toEqual(['Why cats knead|Science and folklore.']);
   });
 });
 
