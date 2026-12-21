@@ -169,7 +169,7 @@ On the server (`sudo yukictl …` switches to the right user by itself):
 | What                            | Command                                                                                                             |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Installed version               | `cat /opt/yuki-core/.yuki-core-version`                                                                             |
-| Check the installation          | `sudo yukictl doctor` (`--quiet`: only problems), or the web's Doctor button (Overview)                             |
+| Check the installation          | `sudo yukictl doctor` (`--quiet`: only problems), or the web's Doctor page                                          |
 | One line per reply or job       | `sudo yukictl logs --since 2h` (`--lane general`, `--limit n`)                                                      |
 | Everything about one reply      | `sudo yukictl trace --last`, or `trace <run id or Discord message id>`                                              |
 | A day or a range as one file    | `sudo yukictl export --from 2026-12-14 [--to …] [--traces]` (gzip JSON, 0600)                                       |
