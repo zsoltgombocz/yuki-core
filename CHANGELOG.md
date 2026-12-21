@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Changed
+
+- The shell runs only in the owner's own DM. Background runs (heartbeat, research, nightly) are no longer offered `shell` or `tools_reload`, since they read web pages on their own; in a channel the shell is refused even when the owner asks, since its output would be posted there. Her own tools (`run_user_tool`) are unchanged.
+
 ### Added
 
 - Weekly merge proposals for the web: `GET /api/v1/merges` (open by default, `status=all` for every one) with both entries as they are now, and the admin requests `merge_apply` / `merge_reject` (`{ id }`); root runs `yukictl merges apply | reject <id> --json` as yuki. `yukictl merges` gained `--json` for one proposal.

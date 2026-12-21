@@ -12,9 +12,23 @@ function clip(s: string): string {
   return s.length > OUTPUT_CHARS ? `${s.slice(0, OUTPUT_CHARS)}\n[…cut]` : s;
 }
 
-/** `shell` runs only in the owner's conversations and in the slow loop. */
-function shellAllowed(deps: BuiltinDeps, ctx: ToolContext): boolean {
-  return ctx.runKind === 'slow' || ctx.turnAuthor?.id === deps.config.owner.person_id;
+/**
+ * `shell` runs only in the owner's own DM: a turn the owner wrote in a run
+ * private to the owner alone. Never in the slow loop (it reads arbitrary web
+ * pages on its own) and never in a channel, even when the owner asks there
+ * (its output would be posted for everyone).
+ */
+export function shellAllowed(
+  ownerId: string,
+  ctx: Pick<ToolContext, 'runKind' | 'turnAuthor' | 'audience'>,
+): boolean {
+  return (
+    ctx.runKind !== 'slow' &&
+    ctx.turnAuthor?.id === ownerId &&
+    ctx.audience.kind === 'private' &&
+    ctx.audience.audience.length === 1 &&
+    ctx.audience.audience[0] === ownerId
+  );
 }
 
 /** shell, run_user_tool and tools_reload; present only with a shell runner. */
@@ -40,13 +54,8 @@ export function shellTools(deps: BuiltinDeps): AnyTool[] {
       timeoutMs: timeoutMs + 15_000,
       resultCap: OUTPUT_CHARS * 2 + 1_000,
       async execute(args, ctx) {
-        if (!shellAllowed(deps, ctx))
-          return err(
-            toolError(
-              'not_allowed',
-              'the shell is only available in conversations with the owner and in the slow loop',
-            ),
-          );
+        if (!shellAllowed(deps.config.owner.person_id, ctx))
+          return err(toolError('not_allowed', "the shell is only available in the owner's own DM"));
         const r = await shell.run(
           {
             command: args.command,

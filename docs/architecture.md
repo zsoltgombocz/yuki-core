@@ -80,7 +80,7 @@ The **slow loop** runs on a schedule. It affects conversations only through memo
   - The working directory is confined to the workspace, symlinks resolved.
   - CPU and memory limits apply. An output cap and a timeout kill the whole group.
   - It reports workspace files changed outside `notes/`.
-  - Only the owner's conversations and the slow loop may use `shell`.
+  - Only the owner's own DM may use `shell` (and `tools_reload`): never the slow loop, which reads web pages on its own, and never a channel, where its output would be public.
 - **The browser** opens a fresh incognito context per page: no downloads, no permissions, service workers blocked.
   - Every request, every redirect hop and every WebSocket is checked against the SSRF block list.
   - It handles one page at a time, with a page timeout and a size cap, and relaunches after 50 pages or a crash.

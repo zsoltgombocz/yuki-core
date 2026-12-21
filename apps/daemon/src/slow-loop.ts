@@ -157,7 +157,8 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         ...(input.person ? { subject: input.person } : {}),
       },
       ...(input.noTools === true ? { noTools: true } : {}),
-      ...(input.excludeTools ? { excludeTools: input.excludeTools } : {}),
+      // The shell runs only in the owner's own DM: a background run is never offered it.
+      excludeTools: [...new Set([...(input.excludeTools ?? []), 'shell', 'tools_reload'])],
       ...(input.onlyTools ? { onlyTools: input.onlyTools } : {}),
     });
     const t = taint.current();

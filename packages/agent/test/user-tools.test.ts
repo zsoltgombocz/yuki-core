@@ -181,7 +181,7 @@ function fakeShell(answer: Partial<ShellResponse> = {}) {
 }
 
 describe('shell and user tools as agent tools', () => {
-  it('shell runs for the owner and in the slow loop, never for others; output is wrapped as data', async () => {
+  it("shell runs only in the owner's own DM, never in the slow loop, a channel or for others; output is wrapped as data", async () => {
     const { shell, calls } = fakeShell({ stdout: 'hello', changed: ['tools/x.py'] });
     const s = setup({ shell });
     const owner = await s.call('shell', { command: 'echo hello', cwd: 'tools' }, s.dmCtx(MORGAN));
@@ -190,11 +190,21 @@ describe('shell and user tools as agent tools', () => {
     expect(owner.content).toContain('hello');
     expect(calls[0]).toMatchObject({ command: 'echo hello', cwd: 'tools' });
     expect(s.notices).toContainEqual({ type: 'shell_modified', runId: 'run-test', count: 1 });
-    const slow = await s.call('shell', { command: 'ls' }, s.ctx(PUBLIC, { runKind: 'slow' }));
-    expect(slow.ok).toBe(true);
     const other = await s.call('shell', { command: 'cat /etc/passwd' }, s.dmCtx(TAYLOR));
     expect(JSON.parse(other.content).error.code).toBe('not_allowed');
-    expect(calls).toHaveLength(2);
+    // Never in the slow loop (it reads web pages on its own), not even in the owner's compartment.
+    const slow = await s.call('shell', { command: 'ls' }, s.ctx(PUBLIC, { runKind: 'slow' }));
+    expect(JSON.parse(slow.content).error.code).toBe('not_allowed');
+    const slowOwner = await s.call(
+      'shell',
+      { command: 'ls' },
+      s.dmCtx(MORGAN, { runKind: 'slow' }),
+    );
+    expect(JSON.parse(slowOwner.content).error.code).toBe('not_allowed');
+    // Never in a channel, even when the owner asks there: the output would be public.
+    const channel = await s.call('shell', { command: 'ls' }, s.ctx(PUBLIC, { turnAuthor: MORGAN }));
+    expect(JSON.parse(channel.content).error.code).toBe('not_allowed');
+    expect(calls).toHaveLength(1);
   });
 
   it('valid user tools become callable after tools_reload; arguments are checked against their schema', async () => {
