@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-21
+
 ### Added
 
 - One clock and one runner for her own work (`slowloop.scheduler: unified`, the new default). The thought tick (every `mind.tick_minutes`) is the only thing that starts work of her own: besides thinking it is offered a menu built by code (a due habit, an open promise she can act on, an outreach decision, or rest) and may pick one; research, discovery and project steps it picks go to the runner too. The runner runs one background job at a time in priority order (deadlines such as promise steps and the outreach decision, then project steps and productions, then inner life), beside conversations: background work never blocks a reply and a reply never stops background work, and a chat turn is told what she is busy with ("Right now you are also busy with …", naming a private job only in its own compartment) so she can say why she was slow. A job waiting too long is dropped (`job_dropped`). The heartbeat's duties keep running on their own: the outreach decision at most every `slowloop.duties.outreach_check.min_interval_minutes` (30), promise steps hourly. `GET /api/v1/status` shows the scheduler and the runner's queue (`now.scheduler`, `now.queue`). Contract 2.25.0 (additive).
@@ -14,8 +16,14 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 - `GET /api/v1/productions` and `GET /api/v1/productions/{id}`. Contract 2.23.0 (additive).
 - The content filter's first layer: a blocklist file you keep (`content_filter.blocklist_file`, default `/etc/yuki/content-blocklist.txt`, one term per line with `[category]` headers and `word*` prefixes), matched on whole words after folding case, diacritics, common character substitutions and repeated letters. With `content_filter.avoid_topics` and `content_filter.profiles.video.platform_rules` (layer 2) it checks every production script; chat replies are not filtered by it yet.
 
+### Changed
+
+- The hourly heartbeat runs only with `slowloop.scheduler: heartbeat`, kept for one release as a way back; `slowloop.heartbeat.activity_weights` now only sets the built-in habits' starting strengths.
+- Thought ticks and research no longer pause while she is in a conversation: `mind.foreground_tick_minutes` now defaults to 20 (her own life goes on beside a chat; 0 still pauses ticks). Production work does not wait for conversations either.
+
 ### Upgrade notes
 
+- The unified scheduler is the default: her own work starts from the 20-minute thought tick, the outreach decision runs about every 30 minutes, and background work continues while she talks. To go back to the hourly heartbeat for this release, set `slowloop.scheduler: heartbeat`.
 - `persona/formats.yaml` is new and is not installed over an existing persona: create it in the web persona editor (the repository's `persona/formats.yaml` is an example). Without it she picks a free form.
 - To use the blocklist, create `/etc/yuki/content-blocklist.txt` (root-owned, readable by yuki). Without it layer 1 blocks nothing.
 
@@ -37,8 +45,6 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ### Changed
 
-- Thought ticks and research no longer pause while she is in a conversation: `mind.foreground_tick_minutes` now defaults to 20 (her own life goes on beside a chat; 0 still pauses ticks). Production work does not wait for conversations either.
-- The hourly heartbeat runs only with `slowloop.scheduler: heartbeat`, kept for one release as a way back; `slowloop.heartbeat.activity_weights` now only sets the built-in habits' starting strengths.
 - The heartbeat balance log and the web slot log keep about a month of entries (750 each, up from 72 and 100) so the analysis can count them; only the last day is used for decisions, as before. Days before a log reaches back show no counts.
 - A restic call that times out is reported as `unreachable` with the time limit, not as a generic failure.
 
@@ -640,7 +646,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.2...v0.13.0
