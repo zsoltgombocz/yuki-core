@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-21
+
 ### Added
 
 - Opinions: a research run can state an opinion with a confidence and a reason. It becomes an `opinion` node in her mind graph, linked to the question; a later run revises it and every earlier statement stays in its history with its reason. A major change (a new statement, or confidence moved by `mind.opinion.major_delta`, default 0.3) is logged (`mind_opinion`) and makes her look again at up to `mind.cascade.max_fanout` linked questions, once a day, which may pull at her more or less. Thought ticks see her latest opinions and may nudge one slightly.
@@ -621,7 +623,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.2...v0.13.0
 [0.12.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.1...v0.12.2
