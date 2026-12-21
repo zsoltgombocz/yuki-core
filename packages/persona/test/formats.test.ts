@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { describeFormats, loadFormats } from '../src/index.js';
+import { describeFormats, loadBlocklistFile, loadFormats } from '../src/index.js';
 
 const dirWith = (text?: string): string => {
   const dir = mkdtempSync(join(tmpdir(), 'formats-'));
@@ -28,5 +28,22 @@ describe('persona/formats.yaml', () => {
       dirWith('formats:\n  - {name: A, description: x}\ntarget_mix:\n  B: 0.5\n'),
     );
     expect(!mix.ok && mix.error.message).toContain('not a format');
+  });
+});
+
+describe('persona/blocklist.yaml', () => {
+  it('reads categories of terms; missing is undefined; a bad category is refused', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'blocklist-'));
+    expect(loadBlocklistFile(dir)).toEqual({ ok: true, value: undefined });
+    writeFileSync(join(dir, 'blocklist.yaml'), 'slur:\n  - grobnak\nprofanity: [blorf*]\n');
+    expect(loadBlocklistFile(dir)).toEqual({
+      ok: true,
+      value: [
+        { category: 'slur', terms: ['grobnak'] },
+        { category: 'profanity', terms: ['blorf*'] },
+      ],
+    });
+    writeFileSync(join(dir, 'blocklist.yaml'), 'Bad Category:\n  - x\n');
+    expect(loadBlocklistFile(dir).ok).toBe(false);
   });
 });

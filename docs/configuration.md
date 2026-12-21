@@ -17,14 +17,17 @@
 
 ## `discord`
 
-| Key                 | Default             | Meaning                                                                                         |
-| ------------------- | ------------------- | ----------------------------------------------------------------------------------------------- |
-| `enabled`           | `true`              | run the Discord front                                                                           |
-| `token_env`         | `DISCORD_BOT_TOKEN` | env var with the bot token                                                                      |
-| `allowed_users`     | `[]`                | Discord user ids allowed to DM; the owner always is                                             |
-| `channels[]`        | `[]`                | `id`, optional `name`, `visibility` (`public`, or `private` with `audience`), `require_mention` |
-| `log_channel_id`    | required            | where the activity log is posted                                                                |
-| `alerts_channel_id` | none                | optional channel for alerts                                                                     |
+| Key                      | Default             | Meaning                                                                                                              |
+| ------------------------ | ------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `enabled`                | `true`              | run the Discord front                                                                                                |
+| `token_env`              | `DISCORD_BOT_TOKEN` | env var with the bot token                                                                                           |
+| `dm.allowed`             | `owner_only`        | who may DM her: `owner_only`, `allowlist` (you plus `dm.allowlist`) or `everyone`; you always may                    |
+| `dm.allowlist`           | `[]`                | Discord user ids allowed with `allowlist` (the old `allowed_users` is read as this, with a deprecation)              |
+| `dm.redirect_channel_id` | none                | a channel to point others to (`{channel}` in a redirect line becomes its mention)                                    |
+| `dm.redirect_lines`      | one neutral line    | what someone who may not DM her gets: one line, at most once a day each, no model call; nothing they wrote is stored |
+| `channels[]`             | `[]`                | `id`, optional `name`, `visibility` (`public`, or `private` with `audience`), `require_mention`                      |
+| `log_channel_id`         | required            | where the activity log is posted                                                                                     |
+| `alerts_channel_id`      | none                | optional channel for alerts                                                                                          |
 
 A public channel requires `output_guard.ngram: true`.
 
@@ -161,13 +164,16 @@ Formats come from the owner-only `persona_dir/formats.yaml` (names, descriptions
 
 ## `content_filter`
 
-| Key                             | Default                           | Meaning                                                                                                       |
-| ------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `blocklist_file`                | `/etc/yuki/content-blocklist.txt` | layer 1, owner-only: one term per line, `#` comments, `[category]` headers, `word*` prefixes; missing = empty |
-| `avoid_topics`                  | `[]`                              | layer 2: topics to stay away from (`topic`, optional `keywords`)                                              |
-| `profiles.video.platform_rules` | six rule categories               | layer 2 platform rules every production script is checked against                                             |
+One output filter every outgoing text passes: chat replies, her own messages and video scripts (later voice and stream), all driven by data you keep.
 
-Layer 1 folds case, diacritics, common substitutions (`4→a`, `0→o`, `$→s`, …) and repeated letters before matching whole words. Records keep the category only, never the matched text. Both layers check production scripts; chat replies are not filtered by them yet.
+| Key               | Default                                  | Meaning                                                                                                                                                                |
+| ----------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `avoid_topics`    | `[]`                                     | topics to stay away from (`topic`, optional `keywords`), checked where a profile has `topics`                                                                          |
+| `deflections`     | one neutral line                         | lines in her voice sent instead of a reply that kept hitting a rule                                                                                                    |
+| `profiles.<kind>` | `discord_dm`, `discord_channel`, `video` | per kind of output: `topics` (true/false), `platform_rules` (list), `on_hit` (`rewrite` once then deflect, `deflect`, `hold`, `log`); a kind left out gets the default |
+| `blocklist_file`  | none                                     | an older text blocklist (one term per line, `[category]` headers), still read when set                                                                                 |
+
+The blocklist is the owner-only persona file `blocklist.yaml` (`category: [terms]`, `word*` for word starts), edited in the web persona editor and read again when it changes. It is always checked, costs nothing, and folds case, diacritics, common substitutions (`4→a`, `0→o`, `$→s`, …) and repeated letters before matching whole words. Topics and platform rules are one small model call (`content_check`) where a profile asks for them; a failed call lets the text through as unchecked. Records (the run trace, the activity log `content_filter` line) keep the front, layer, category and action, never the matched text. A video script that hits a rule goes back to her to revise.
 
 ## Other sections
 

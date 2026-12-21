@@ -13,3 +13,4 @@ export * from './guarded-sink.js';
 export * from './similarity.js';
 export * from './outbox.js';
 export * from './content-filter.js';
+export * from './filter-layer.js';

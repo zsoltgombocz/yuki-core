@@ -25,11 +25,22 @@ import { replySimilarity, type Delivered, type TextSink, type YukiOutput } from 
 import type { Turn, TurnOutcome, TurnRunner } from '@yuki/orchestrator';
 import type { Perception } from '@yuki/perception';
 import type { ExpressionStage } from './expressions.js';
+import type { ContentFilter } from '@yuki/outputs';
 
 /** Runner notices for the activity log. */
 export type RunnerNotice =
   | { type: 'reply_held'; runId: string; lane: ChannelId; reason: string }
-  | { type: 'run_failed'; lane: ChannelId; error: string };
+  | { type: 'run_failed'; lane: ChannelId; error: string }
+  | {
+      type: 'content_filter';
+      runId: string;
+      lane: ChannelId;
+      front: string;
+      layer: string;
+      /** The rule category it hit (never the matched words). */
+      rule: string;
+      action: 'rewritten' | 'deflected' | 'held' | 'logged';
+    };
 
 /** The one line sent when the budget stops replies. */
 export const BUDGET_APOLOGY =
@@ -38,6 +49,8 @@ export const BUDGET_APOLOGY =
 /** Dependencies of {@link createTurnRunner}. */
 export type TurnRunnerDeps = {
   ownerId: PersonId;
+  /** The output content filter: every reply passes it with its front's profile. */
+  contentFilter?: ContentFilter;
   clock: Clock;
   logger: Logger;
   sessions: Pick<SessionRepository, 'current'>;
@@ -597,6 +610,80 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
                 { run_id: retry.runId, outcome: retry.outcome },
                 'rephrase failed; sending the first draft',
               );
+          }
+        }
+
+        // The output content filter, with the profile of this front (data the owner keeps).
+        if (deps.contentFilter && result.outcome === 'replied' && result.reply) {
+          const front = frontOf(turn.source);
+          const first = await deps.contentFilter.check(result.reply.text, front);
+          if (!first.ok) {
+            const hit = first.hits[0] ?? { layer: 'blocklist' as const, category: 'blocked' };
+            const say = (action: 'rewritten' | 'deflected' | 'held' | 'logged') => {
+              notify({
+                type: 'content_filter',
+                runId: result.runId,
+                lane: turn.lane,
+                front,
+                layer: hit.layer,
+                rule: hit.category,
+                action,
+              });
+              trace(result.runId, {
+                contentFilter: first.hits.map((h) => ({
+                  layer: h.layer,
+                  category: h.category,
+                  action,
+                })),
+              });
+            };
+            let action = first.action;
+            if (action === 'rewrite') {
+              // Told the category only, never the matched words.
+              const note: LlmMessage[] = [
+                { role: 'assistant', content: result.reply.text },
+                {
+                  role: 'user',
+                  content: `[system check] This draft touches something you keep out of your messages (${first.hits.map((h) => h.category).join(', ')}). Answer again without it. Write only the new reply.`,
+                },
+              ];
+              const retry = await runAgent('reply_filtered', [...messages0, ...note], (limit) => [
+                ...rebuildContext(limit),
+                ...note,
+              ]);
+              const again =
+                retry.outcome === 'replied' && retry.reply
+                  ? await deps.contentFilter.check(retry.reply.text, front)
+                  : undefined;
+              if (again?.ok === true && retry.reply) {
+                say('rewritten');
+                result = retry;
+              } else action = 'deflect';
+            }
+            if (action === 'deflect') {
+              say('deflected');
+              result = {
+                ...result,
+                reply: { ...result.reply, text: deps.contentFilter.deflection() },
+              };
+            } else if (action === 'hold') {
+              say('held');
+              trace(result.runId, {
+                delivery: {
+                  status: 'held',
+                  text: result.reply?.text ?? '',
+                  reason: 'content filter',
+                  at: deps.clock.now().toISOString(),
+                },
+              });
+              notify({
+                type: 'reply_held',
+                runId: result.runId,
+                lane: turn.lane,
+                reason: 'content_filter',
+              });
+              return { status: 'no_reply' };
+            } else if (action === 'log') say('logged');
           }
         }
         // Superseded by a newer message of the same person: nothing is sent.

@@ -4,6 +4,24 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- One output content filter for everything she sends: chat replies and her own messages as well as video scripts (later voice and stream), driven by data you keep. The blocklist is the owner-only persona file `blocklist.yaml` (`category: [terms]`, edited in the web persona editor, read again when it changes) and is always checked; avoid topics and platform rules are a small model check where a profile asks for it. Each kind of output has a profile (`content_filter.profiles.discord_dm`, `discord_channel`, `video`) with what a hit does: `rewrite` (written again once, told only the category; a second hit sends one of your `content_filter.deflections`), `deflect`, `hold` (nothing goes out, you are told) or `log`. The run trace and the activity log (`content_filter`) keep the front, layer, category and action, never the words. Contract 2.26.0 (additive: the trace's `contentFilter`).
+- DM policy: `discord.dm.allowed` is `owner_only`, `allowlist` (you plus `discord.dm.allowlist`) or `everyone`. Someone who may not DM her gets one of your `discord.dm.redirect_lines` (with `{channel}` for `discord.dm.redirect_channel_id`), at most once a day, with no model call; nothing they wrote is stored and no person is created for them.
+
+### Changed
+
+- `content_filter.profiles` covers every kind of output, with `topics` and `on_hit` per profile; the old `profiles.video.platform_rules` keeps working. `content_filter.blocklist_file` is now optional and still read when set.
+
+### Deprecated
+
+- `discord.allowed_users` is read as `discord.dm.allowlist` with `discord.dm.allowed: allowlist` (reported at start and by `yukictl doctor`); move it.
+
+### Upgrade notes
+
+- Move your blocklist into the persona as `blocklist.yaml` (web persona editor), or keep `content_filter.blocklist_file` pointing to the old file.
+- A DM from someone not allowed is no longer stored and now gets a redirect line: set `discord.dm.redirect_lines` (and `redirect_channel_id`) in your words.
+
 ## [0.16.0] - 2026-12-21
 
 ### Added

@@ -82,6 +82,16 @@ function renameOldKeys(raw: unknown): { raw: unknown; deprecations: string[] } {
       delete d.naplo_channel_id;
       deprecations.push('discord.naplo_channel_id is now discord.log_channel_id');
     }
+    // Since 0.17.0 the DM policy is discord.dm: the old list is its allowlist.
+    if ('allowed_users' in d) {
+      const list = Array.isArray(d.allowed_users) ? (d.allowed_users as unknown[]) : [];
+      if (!('dm' in d))
+        d.dm = { allowed: list.length > 0 ? 'allowlist' : 'owner_only', allowlist: list };
+      delete d.allowed_users;
+      deprecations.push(
+        'discord.allowed_users is now discord.dm.allowlist (with discord.dm.allowed: allowlist)',
+      );
+    }
     top.discord = d;
   }
   // Since 0.1.7 Yuki decides outreach in every heartbeat; the random initiative mark is gone.

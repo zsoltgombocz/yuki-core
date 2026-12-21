@@ -12,6 +12,7 @@ import {
   type Mode,
   type PersonId,
   type TimerHandle,
+  dmAllowed,
 } from '@yuki/kernel';
 import type { Disposition, EventBus, EventStatus, YukiEvent } from '@yuki/events';
 import {
@@ -81,7 +82,7 @@ export type OrchestratorStatus = {
 /** Dependencies of {@link createOrchestrator}. */
 export type OrchestratorDeps = {
   config: Pick<Config, 'timezone' | 'owner' | 'orchestrator'> & {
-    discord: Pick<Config['discord'], 'allowed_users'>;
+    discord: Pick<Config['discord'], 'dm'>;
   };
   bus: Pick<EventBus, 'subscribe' | 'settle'>;
   runner: TurnRunner;
@@ -180,7 +181,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   const oc = config.orchestrator;
   const quiet = parseQuietHours(oc.quiet_hours);
   const owner = config.owner.person_id;
-  const allowed = new Set([owner, ...config.discord.allowed_users.map((id) => `discord:${id}`)]);
+  const allowed = {
+    has: (personId: string): boolean => dmAllowed(config.discord.dm, owner, personId),
+  };
 
   const loaded = stateSchema.safeParse(deps.state.get(STATE_KEY)?.state ?? {});
   const persistent: PersistentState = loaded.success
@@ -279,7 +282,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         { event_id: event.id, person: event.person.id },
         'DM from a person who is not allowed',
       );
-      return { status: 'ignored_not_allowed', reason: 'not in discord.allowed_users' };
+      return { status: 'ignored_not_allowed', reason: 'not allowed by discord.dm' };
     }
     if (isDm && event.person.id === owner && isCommandText(event.text ?? '')) {
       // Owner commands bypass the queue and never reach the model.

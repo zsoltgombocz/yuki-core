@@ -8,7 +8,9 @@ log:
 discord:
   enabled: false
   token_env: DISCORD_BOT_TOKEN
-  allowed_users: ['1000000000000000001']
+  dm:
+    allowed: allowlist
+    allowlist: ['1000000000000000001']
   channels: []
   log_channel_id: '1000000000000000020'
 llm:

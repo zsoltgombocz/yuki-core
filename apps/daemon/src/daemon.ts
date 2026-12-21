@@ -7,6 +7,7 @@ import {
   createIdGenerator,
   createSystemClock,
   formatHhMm,
+  localDayKey,
   startOfLocalDay,
   ok,
   type Clock,
@@ -106,13 +107,7 @@ import {
 } from '@yuki/agent';
 import { createOrchestrator, type Orchestrator } from '@yuki/orchestrator';
 import { createPerception } from '@yuki/perception';
-import {
-  createGuardedSink,
-  createNgramGuard,
-  createOutbox,
-  loadBlocklist,
-  type TextSink,
-} from '@yuki/outputs';
+import { createGuardedSink, createNgramGuard, createOutbox, type TextSink } from '@yuki/outputs';
 import {
   createDiscordAdapter,
   createDiscordJsGateway,
@@ -139,6 +134,7 @@ import {
 import { createAdminResultsReader } from './admin-results.js';
 import { startFeedbackRecorder } from './feedback.js';
 import { startSparkDetector } from './sparks.js';
+import { createDaemonContentFilter } from './content-filter.js';
 import { createDeliveryRecorder, createTurnRunner } from './runner.js';
 import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
@@ -317,6 +313,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     logger: log('llm'),
     notify,
   });
+  // One output filter for every outgoing text (chat replies, her own messages, video scripts).
+  const contentFilter = createDaemonContentFilter({ config, llm, logger: log('content-filter') });
 
   // persona and context
   const persona = loadPersona(config.paths.persona_dir);
@@ -555,7 +553,20 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     gateway =
       opts.gateway ??
       createDiscordJsGateway({ token: secrets.discordToken ?? '', logger: log('discord') });
+    // Someone who may not DM her gets one redirect line a day; only their id and the day are kept.
+    const lastRedirect = db.prepare<[string], { last_day: string }>(
+      'SELECT last_day FROM dm_redirects WHERE platform_user_id = ?',
+    );
+    const markRedirect = db.prepare(
+      'INSERT INTO dm_redirects (platform_user_id, last_day) VALUES (?, ?) ON CONFLICT(platform_user_id) DO UPDATE SET last_day = excluded.last_day',
+    );
     adapter = createDiscordAdapter({
+      redirectDue: (userId) => {
+        const day = localDayKey(clock.now(), tz);
+        if (lastRedirect.get(userId)?.last_day === day) return false;
+        markRedirect.run(userId, day);
+        return true;
+      },
       config,
       personaName: selfName,
       gateway,
@@ -653,6 +664,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   /** The runner asks the orchestrator for the mode; both are created here. */
   const orchestratorRef: { current?: Orchestrator } = {};
   const runner = createTurnRunner({
+    contentFilter,
     ownerId: config.owner.person_id,
     clock,
     markPromisesAsked: (ids) => {
@@ -824,12 +836,6 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     productions: {
       repo: createProductionRepository(db, { clock, ids }),
       checks: (() => {
-        const { blocklist, missing } = loadBlocklist(config.content_filter.blocklist_file);
-        if (missing)
-          log('productions').info(
-            { file: config.content_filter.blocklist_file },
-            'content blocklist not found: layer 1 blocks nothing',
-          );
         // Productions are public: the private-text guard always runs on their scripts.
         const privateGuard = createNgramGuard({
           source: createPrivateTextSource(db),
@@ -837,7 +843,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           windowDays: config.output_guard.window_days,
         });
         return {
-          blocklist: (text: string) => blocklist.match(text),
+          content: (text: string) => contentFilter.check(text, 'video'),
           privateText: (text: string) => !privateGuard.check(text).ok,
         };
       })(),

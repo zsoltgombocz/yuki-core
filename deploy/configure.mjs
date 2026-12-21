@@ -43,7 +43,10 @@ const doc = parseDocument(readFileSync(example, 'utf8'));
 doc.set('timezone', (env.YUKI_TIMEZONE ?? '').trim() || 'UTC');
 doc.setIn(['owner', 'person_id'], `discord:${ownerId}`);
 doc.setIn(['owner', 'display_name'], (env.YUKI_OWNER_NAME ?? '').trim() || 'Owner');
-doc.setIn(['discord', 'allowed_users'], doc.createNode([ownerId], { flow: true }));
+// Only the owner may DM her at first; others get the redirect line.
+doc.setIn(['discord', 'dm', 'allowed'], 'owner_only');
+doc.setIn(['discord', 'dm', 'allowlist'], doc.createNode([], { flow: true }));
+doc.deleteIn(['discord', 'dm', 'redirect_channel_id']);
 // DMs only at first; add channels later (sudoedit /etc/yuki/config.yaml).
 doc.setIn(['discord', 'channels'], doc.createNode([], { flow: true }));
 doc.setIn(['discord', 'log_channel_id'], logChannel);

@@ -85,7 +85,9 @@ export function world(
     config: {
       timezone: TZ,
       owner: { person_id: OWNER.id, display_name: OWNER.name },
-      discord: { allowed_users: ['222222222222222222'] },
+      discord: {
+        dm: { allowed: 'allowlist', allowlist: ['222222222222222222'], redirect_lines: ['x'] },
+      },
       orchestrator: {
         aggregation_window_ms: 4000,
         typing_hold_ms: 10_000,

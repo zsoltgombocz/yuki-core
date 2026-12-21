@@ -23,8 +23,17 @@ discord:
   enabled: true
   # Environment variable holding the bot token.
   token_env: DISCORD_BOT_TOKEN
-  # Discord user ids allowed to DM Yuki (the owner is always allowed); others are ignored and logged.
-  allowed_users: ['1000000000000000001']
+  # Who may write to her in DMs.
+  dm:
+    # owner_only | allowlist (you plus the list below) | everyone. You are always allowed.
+    allowed: allowlist
+    # Discord user ids allowed with allowlist.
+    allowlist: ['1000000000000000001']
+    # A channel to point others to ({channel} in a line becomes its mention).
+    redirect_channel_id: '1000000000000000011'
+    # What someone who may not DM her gets (one line, at most once a day each; nothing they wrote is kept).
+    redirect_lines:
+      - "I don't chat in DMs, sorry! Come say hi in {channel}."
   # Guild channels Yuki listens to.
   channels:
     # Channel id.
@@ -567,24 +576,46 @@ productions:
   # Minutes between checks for production work.
   check_minutes: 10
 
-# The content filter. Layer 1: a blocklist file you keep (one term per line,
-# `[category]` headers, `word*` for word starts); it cannot be turned off, and a
-# missing file blocks nothing. Layer 2: a model check against the topics below
-# and the platform rules of a profile (every production script uses `video`).
+# The output content filter: one layer every outgoing text passes (chat replies, her own
+# messages, video scripts), driven by data you keep. The blocklist is the owner-only
+# persona file blocklist.yaml (category: [terms], `word*` for word starts), edited in the
+# web persona editor; it is always checked and costs nothing. Topics and platform rules are
+# one small model call, where a profile asks for them.
 content_filter:
-  # Owner-only, readable by yuki; a missing file blocks nothing.
+  # An older blocklist text file (one term per line, [category] headers), still read when set.
   blocklist_file: /etc/yuki/content-blocklist.txt
-  # Topics she stays away from in public (an example: change or remove it).
+  # Topics she stays away from (an example: change or remove it).
   avoid_topics:
     # A short description of the topic.
     - topic: current party politics
-      # Words that hint at it (used to skip bait cheaply later).
+      # Words that hint at it.
       keywords: [election, party]
-  # Platform rules per profile.
+  # Lines in her voice sent instead of a reply that kept hitting a rule (one picked at random).
+  deflections:
+    - Let's talk about something else.
+  # One profile per kind of output; a kind left out gets the default below.
   profiles:
-    # Every production script is checked against these.
+    # Direct messages.
+    discord_dm:
+      # Check the avoid topics too.
+      topics: false
+      # Platform rule categories.
+      platform_rules: []
+      # rewrite (once, then deflect) | deflect | hold (nothing sent, you are told) | log.
+      on_hit: rewrite
+    # Guild channels.
+    discord_channel:
+      # Check the avoid topics too.
+      topics: true
+      # Platform rule categories.
+      platform_rules: []
+      # What a hit does.
+      on_hit: rewrite
+    # Short-video scripts (a hit sends the script back to her).
     video:
-      # Rule categories, in short words.
+      # Check the avoid topics too.
+      topics: true
+      # Platform rule categories.
       platform_rules:
         - hate or harassment
         - sexual content
@@ -592,6 +623,8 @@ content_filter:
         - dangerous challenges or acts
         - misleading health or medical claims
         - minors
+      # What a hit does.
+      on_hit: rewrite
 
 # Attachments.
 perception:

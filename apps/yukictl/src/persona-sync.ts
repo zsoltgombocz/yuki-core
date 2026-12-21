@@ -15,7 +15,13 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unknownToolMentions } from '@yuki/agent';
-import { loadExpressions, loadFormats, loadPersona, styleExampleProblems } from '@yuki/persona';
+import {
+  loadBlocklistFile,
+  loadExpressions,
+  loadFormats,
+  loadPersona,
+  styleExampleProblems,
+} from '@yuki/persona';
 
 /** A persona file name: top level only, Markdown or YAML. */
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(?:md|ya?ml)$/;
@@ -75,6 +81,8 @@ export function checkPersonaFiles(dir: string, files: ReadonlyMap<string, string
   if (!expressions.ok) problems.push(expressions.error.message);
   const formats = loadFormats(dir);
   if (!formats.ok) problems.push(formats.error.message);
+  const blocklist = loadBlocklistFile(dir);
+  if (!blocklist.ok) problems.push(blocklist.error.message);
   const md = Object.fromEntries([...files].filter(([n]) => n.endsWith('.md')));
   for (const m of unknownToolMentions(md))
     problems.push(`${m.file}:${String(m.line)}: no tool called ${m.name}`);

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -53,6 +53,7 @@ function setup(opts: { guard?: OutputGuard | undefined; publicChannel?: boolean 
   const persons = createPersonRepository(db, { clock });
   const attachments = createAttachmentRepository(db, { clock });
   const typing: [string, string][] = [];
+  const redirected = new Set<string>();
   const adapter = createDiscordAdapter({
     config: {
       timezone: 'Europe/Budapest',
@@ -64,7 +65,12 @@ function setup(opts: { guard?: OutputGuard | undefined; publicChannel?: boolean 
         retention_days: 30,
       },
       discord: {
-        allowed_users: [TAYLOR_ID],
+        dm: {
+          allowed: 'allowlist',
+          allowlist: [TAYLOR_ID],
+          redirect_lines: ['Come say hi in {channel}.'],
+          redirect_channel_id: PUBLIC_CH,
+        },
         channels: [
           ...(opts.publicChannel === false
             ? []
@@ -89,6 +95,12 @@ function setup(opts: { guard?: OutputGuard | undefined; publicChannel?: boolean 
     guard: 'guard' in opts ? opts.guard : passGuard,
     notify: (n) => notices.push(n),
     onTyping: (lane, person) => typing.push([lane, person]),
+    // Once a day per person, as the daemon's table keeps it.
+    redirectDue: (id) => {
+      if (redirected.has(id)) return false;
+      redirected.add(id);
+      return true;
+    },
   });
   const settle = async () => {
     await flushMicrotasks();
@@ -187,14 +199,14 @@ describe('Discord adapter: incoming', () => {
     expect(s.published).toEqual([]);
   });
 
-  it('a DM from someone not allowed is published (the orchestrator ignores it), noted, and its files are never downloaded', async () => {
+  it('a DM from someone not allowed never reaches the bus or memory: one redirect line a day, nothing stored', async () => {
     const s = setup();
     await s.adapter.start(s.bus);
     s.fake.files.set('https://cdn.discordapp.com/x.png', Buffer.from('img'));
-    s.fake.emit(
+    const dm = (content: string) =>
       s.fake.message({
         authorId: STRANGER_ID,
-        content: 'hey',
+        content,
         attachments: [
           {
             name: 'x.png',
@@ -203,14 +215,23 @@ describe('Discord adapter: incoming', () => {
             url: 'https://cdn.discordapp.com/x.png',
           },
         ],
-      }),
-    );
+      });
+    s.fake.emit(dm('hey'));
     await s.settle();
-    expect(s.published[0]).toMatchObject({
-      person: { id: `discord:${STRANGER_ID}` },
-      attachments: [],
-    });
-    expect(s.notices).toContainEqual({ type: 'dm_not_allowed', person: `discord:${STRANGER_ID}` });
+    s.fake.emit(dm('hello??'));
+    await s.settle();
+    expect(s.published).toEqual([]);
+    expect(s.fake.sent).toEqual([
+      expect.objectContaining({
+        target: { kind: 'dm', userId: STRANGER_ID },
+        content: `Come say hi in <#${PUBLIC_CH}>.`,
+      }),
+    ]);
+    expect(s.notices.filter((n) => n.type === 'dm_not_allowed')).toHaveLength(2);
+    // No person, no event text, no file.
+    expect(s.db.prepare('SELECT count(*) AS n FROM persons').get()).toEqual({ n: 0 });
+    expect(JSON.stringify(s.db.prepare('SELECT * FROM events').all())).not.toContain('hey');
+    expect(readdirSync(s.dataDir)).not.toContain('attachments');
   });
 });
 

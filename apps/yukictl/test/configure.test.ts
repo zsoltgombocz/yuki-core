@@ -46,7 +46,8 @@ describe('install.sh first settings (deploy/configure.mjs)', () => {
     const c = loaded.value.config;
     expect(c.owner).toEqual({ person_id: 'discord:123456789012345678', display_name: 'Teszt' });
     expect(c.timezone).toBe('Europe/Budapest');
-    expect(c.discord.allowed_users).toEqual(['123456789012345678']);
+    expect(c.discord.dm).toMatchObject({ allowed: 'owner_only', allowlist: [] });
+    expect(c.discord.dm.redirect_channel_id).toBeUndefined();
     expect(c.discord.channels).toEqual([]);
     expect(c.discord.log_channel_id).toBe('987654321098765432');
     expect(c.tools.web_search.provider).toBe('none');

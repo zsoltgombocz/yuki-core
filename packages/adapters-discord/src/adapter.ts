@@ -12,6 +12,7 @@ import {
   type IdGenerator,
   type Logger,
   type TimerHandle,
+  dmAllowed,
 } from '@yuki/kernel';
 import type { Attachment, EventFactory, EventPublisher, Visibility } from '@yuki/events';
 import { PUBLIC, privateTo, type AttachmentRepository, type PersonRepository } from '@yuki/memory';
@@ -41,7 +42,7 @@ export type DiscordNotice =
 /** Dependencies of {@link createDiscordAdapter}. */
 export type DiscordAdapterDeps = {
   config: Pick<Config, 'timezone' | 'owner' | 'perception'> & {
-    discord: Pick<Config['discord'], 'allowed_users' | 'channels'>;
+    discord: Pick<Config['discord'], 'dm' | 'channels'>;
     paths: Pick<Config['paths'], 'data_dir'>;
   };
   gateway: DiscordGateway;
@@ -59,6 +60,13 @@ export type DiscordAdapterDeps = {
   notify: (n: DiscordNotice) => void;
   /** The persona's name: a mention of the bot reads as `@<name>` in the text (default Yuki). */
   personaName?: string;
+  /**
+   * Someone who may not DM her: whether the redirect line is due today (and
+   * mark it sent). Absent: no line is sent.
+   */
+  redirectDue?: (platformUserId: string) => boolean;
+  /** Picks a redirect line (default: the first). */
+  random?: () => number;
   /** Someone allowed is typing in a lane Yuki listens to (orchestrator `typing`). */
   onTyping?: (lane: ChannelId, person: PersonId) => void;
 };
@@ -86,7 +94,7 @@ const MAX_SEND_ATTEMPTS = 4;
 export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
   const { config, gateway, logger, clock } = deps;
   const owner = config.owner.person_id;
-  const allowed = new Set([owner, ...config.discord.allowed_users.map(discordPerson)]);
+  const allowed = (personId: string): boolean => dmAllowed(config.discord.dm, owner, personId);
   const channels = new Map(config.discord.channels.map((c) => [c.id, c]));
   const attachmentDir = join(config.paths.data_dir, 'attachments');
   /** Per-target send queues keep chunks and replies in order. */
@@ -161,6 +169,27 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
     let channel: ChannelId;
     let visibility: Visibility;
     let addressed: boolean;
+    // A DM from someone who may not write to her never reaches the bus, memory or a model:
+    // no person, no stored text; at most one redirect line a day.
+    if (m.isDm && !allowed(discordPerson(m.author.id))) {
+      deps.notify({ type: 'dm_not_allowed', person: discordPerson(m.author.id) });
+      if (deps.redirectDue?.(m.author.id) === true) {
+        const lines = config.discord.dm.redirect_lines;
+        const line =
+          lines[Math.floor((deps.random ?? (() => 0))() * lines.length)] ?? lines[0] ?? '';
+        const channelId = config.discord.dm.redirect_channel_id;
+        const text = line.replace(
+          /\{channel\}/g,
+          channelId !== undefined ? `<#${channelId}>` : 'the server',
+        );
+        try {
+          await gateway.send({ kind: 'dm', userId: m.author.id }, text);
+        } catch (e) {
+          logger.warn({ err: toError(e) }, 'redirect line not sent');
+        }
+      }
+      return;
+    }
     const person = deps.persons.ensure(discordPerson(m.author.id), m.author.displayName);
     if (m.isDm) {
       source = 'discord_dm';
@@ -177,9 +206,7 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
       addressed = m.mentionsBot || m.replyToBot || !cfg.require_mention;
     }
     // Files from people who may not talk to Yuki are never downloaded.
-    const mayCapture = !m.isDm || allowed.has(person.id);
-    if (m.isDm && !mayCapture) deps.notify({ type: 'dm_not_allowed', person: person.id });
-    const { attachments, notes } = mayCapture ? await capture(m) : { attachments: [], notes: [] };
+    const { attachments, notes } = await capture(m);
     const text = cleanText(m.content);
     if (text === '' && attachments.length === 0 && notes.length === 0) return;
     const published = bus.publish(
@@ -356,7 +383,7 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
         if (!bus || t.user.bot || t.user.id === botId || !deps.onTyping) return;
         const person = discordPerson(t.user.id);
         if (t.isDm) {
-          if (allowed.has(person)) deps.onTyping(dmChannel(t.user.id), person);
+          if (allowed(person)) deps.onTyping(dmChannel(t.user.id), person);
         } else if (channels.has(t.channelId)) {
           deps.onTyping(guildChannel(t.channelId), person);
         }

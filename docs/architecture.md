@@ -100,7 +100,7 @@ event → validate → access check → persist → aggregate → enqueue (prior
 ```
 
 - **Access.**
-  - DMs are accepted only from `discord.allowed_users`; the owner is always allowed.
+  - DMs follow `discord.dm.allowed` (`owner_only`, `allowlist`, `everyone`; the owner always). A DM from anyone else never reaches the bus, memory or a model: no person is created and nothing they wrote is stored; the adapter sends one of the owner's `redirect_lines` at most once a local day per person (`dm_redirects` keeps only their id and the day) and logs `dm_not_allowed`.
   - Channels are accepted only if configured, optionally only when Yuki is mentioned.
   - Others are stored as `ignored_not_allowed` and get no reply.
 - **Owner commands** (`!status`, `!mode`, `!pause slow`, `!resume slow`, `!budget`, `!forget`) bypass the queue and never reach the model.
@@ -377,9 +377,7 @@ The interfaces exist for:
 
 Also designed:
 
-- per-person pages and activity threads;
 - interest arcs for her own reading;
-- a DM policy for strangers;
 - a group conversation mode for busy channels;
 - presence awareness;
 - per-mode persona overlays;

@@ -106,10 +106,20 @@ function setup(
     llm,
     run,
     checks: {
-      blocklist: (t) => (/\bgrobnak\b/i.test(t) ? { category: 'slur' } : undefined),
+      // The shared filter with the video profile: a blocklist word and the topic verdict of this test.
+      content: (t: string) => {
+        const hits: { layer: 'blocklist' | 'topic'; category: string }[] = [];
+        if (/\bgrobnak\b/i.test(t)) hits.push({ layer: 'blocklist', category: 'slur' });
+        if (opts.topic) hits.push({ layer: 'topic', category: opts.topic });
+        return Promise.resolve(
+          hits.length === 0
+            ? { ok: true as const, unchecked: false }
+            : { ok: false as const, hits, unchecked: false },
+        );
+      },
       privateText: (t) => t.includes('sister is moving to Lisbon'),
     },
-    config: { productions: config.productions, content_filter: config.content_filter },
+    config: { productions: config.productions },
     formats: () => undefined,
     clock,
     ids,

@@ -207,6 +207,16 @@ export const runTraceSchema = z.strictObject({
       rephraseOf: z.string().optional(),
     })
     .optional(),
+  /** Output content filter hits: layer and category only, never the matched words. */
+  contentFilter: z
+    .array(
+      z.strictObject({
+        layer: z.enum(['blocklist', 'topic']),
+        category: z.string(),
+        action: z.enum(['rewritten', 'deflected', 'held', 'logged']),
+      }),
+    )
+    .optional(),
   guard: z
     .strictObject({
       decision: z.enum(['passed', 'held', 'not_public']),

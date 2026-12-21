@@ -240,7 +240,7 @@ Set `llm.budget.daily_usd` (default $2.50) deliberately before going live.
 
 ## Persona
 
-The persona is owner-written. It lives in `/etc/yuki/persona` and is read-only for Yuki.
+The persona is owner-written. It lives in `/etc/yuki/persona` and is read-only for Yuki. Besides her character it holds your `formats.yaml` (video formats) and `blocklist.yaml` (words that never go out in any reply, script or message: `category: [terms]`, `word*` for word starts; see `content_filter` in the configuration).
 
 The repository's [`persona/`](persona) is a **neutral example**. It seeds an empty directory at install time, so a fresh install runs out of the box.
 
@@ -257,7 +257,7 @@ sudo systemctl restart yuki-core
 What `persona sync` does:
 
 1. Reads the files once.
-2. Checks them the way the daemon loads them: required files, the name in the `character.md` title, the style example sections, `expressions.yaml`, and tool names that exist. It prints the name it found.
+2. Checks them the way the daemon loads them: required files, the name in the `character.md` title, the style example sections, `expressions.yaml`, `formats.yaml`, `blocklist.yaml`, and tool names that exist. It prints the name it found.
 3. Shows a diff per changed file.
 4. Asks, unless `--yes`.
 5. Installs them atomically as `root:root 0644`.
@@ -506,7 +506,6 @@ docs/                architecture.md, configuration.md; contracts/: generated AP
 **Planned:**
 
 - read coverage of everything through the API and owner commands;
-- a DM policy for strangers;
 - group conversation mode;
 - presence awareness;
 - per-mode persona overlays;

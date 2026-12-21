@@ -640,6 +640,45 @@ describe('end to end with FakeLlm', () => {
     await s.daemon.stop();
   });
 
+  it('the content filter: a reply with a blocked word is written again; a second hit deflects', async () => {
+    const persona = mkdtempSync(join(tmpdir(), 'yuki-persona-'));
+    cpSync(join(REPO, 'persona'), persona, { recursive: true });
+    writeFileSync(join(persona, 'blocklist.yaml'), 'slur:\n  - grobnak\nprofanity:\n  - blorf*\n');
+    const s = setup({ personaDir: persona });
+    await s.daemon.start();
+    s.fake.enqueueFor(
+      'fake/chat',
+      'what a gr0bnak idea',
+      'what a strange idea',
+      'blorfing hell',
+      'still blorfed',
+    );
+    s.discord.emit(s.discord.dm('what do you think of my plan?'));
+    await s.settle(4000);
+    s.discord.emit(s.discord.dm('and now?'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual([
+      'what a strange idea',
+      "Let's talk about something else.",
+    ]);
+    const purposes = s.daemon.db
+      .prepare<[], { purpose: string }>("SELECT purpose FROM llm_calls WHERE model = 'fake/chat'")
+      .all()
+      .map((r) => r.purpose);
+    expect(purposes).toEqual(['reply', 'reply_filtered', 'reply', 'reply_filtered']);
+    // The activity log keeps the front, layer, rule and action: never the words.
+    const lines = s.daemon.db
+      .prepare<[], { text: string }>(
+        "SELECT text FROM activity_log_entries WHERE type = 'content_filter' ORDER BY id",
+      )
+      .all()
+      .map((r) => r.text);
+    expect(lines).toHaveLength(2);
+    expect(lines.join(' ')).not.toMatch(/grobnak|gr0bnak|blorf/);
+    expect(lines.join(' ')).toContain('deflected');
+    await s.daemon.stop();
+  });
+
   it('the repetition guard retries at most once', async () => {
     const s = setup();
     await s.daemon.start();
@@ -927,7 +966,7 @@ describe('observability API end to end', () => {
 
     const status = await get('/api/v1/status');
     expect(status).toMatchObject({
-      contractVersion: '2.25.0',
+      contractVersion: '2.26.0',
       logStore: true,
       traces: true,
       persona: { name: 'Yuki', epoch: null },

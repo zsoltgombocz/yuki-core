@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "yuki-core observability API",
-    "version": "2.25.0",
+    "version": "2.26.0",
     "description": "Read-only, owner-only API of the yuki-core daemon. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`. JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`."
   },
   "servers": [
@@ -2405,6 +2405,39 @@
                         "regenerated"
                       ],
                       "additionalProperties": false
+                    },
+                    "contentFilter": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "layer": {
+                            "type": "string",
+                            "enum": [
+                              "blocklist",
+                              "topic"
+                            ]
+                          },
+                          "category": {
+                            "type": "string"
+                          },
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "rewritten",
+                              "deflected",
+                              "held",
+                              "logged"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "layer",
+                          "category",
+                          "action"
+                        ],
+                        "additionalProperties": false
+                      }
                     },
                     "guard": {
                       "type": "object",
@@ -8310,6 +8343,39 @@
                               "regenerated"
                             ],
                             "additionalProperties": false
+                          },
+                          "contentFilter": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "layer": {
+                                  "type": "string",
+                                  "enum": [
+                                    "blocklist",
+                                    "topic"
+                                  ]
+                                },
+                                "category": {
+                                  "type": "string"
+                                },
+                                "action": {
+                                  "type": "string",
+                                  "enum": [
+                                    "rewritten",
+                                    "deflected",
+                                    "held",
+                                    "logged"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "layer",
+                                "category",
+                                "action"
+                              ],
+                              "additionalProperties": false
+                            }
                           },
                           "guard": {
                             "type": "object",

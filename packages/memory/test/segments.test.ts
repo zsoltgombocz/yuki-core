@@ -174,7 +174,9 @@ describe('migration 0003', () => {
       `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)`,
     );
     const all = unwrap(migrate(openDatabase(':memory:'), { clock })); // sanity: full chain applies on empty
-    expect(all).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+    expect(all).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+    ]);
     // record 1 and 2 as applied with their real checksums, then migrate the rest
     const fresh = openDatabase(':memory:');
     unwrap(migrate(fresh, { clock }));
@@ -195,7 +197,7 @@ describe('migration 0003', () => {
     );
     unwrap(pre.update(id, { content: 'kept comet note v2' }, PUBLIC, createTaint(PUBLIC)));
     expect(unwrap(migrate(db, { clock }))).toEqual([
-      3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+      3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
     ]);
     const post = createMemoryRepository(db, { clock, ids });
     expect(post.get(id, PUBLIC)?.content).toBe('kept comet note v2');

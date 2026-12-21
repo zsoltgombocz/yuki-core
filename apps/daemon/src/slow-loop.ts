@@ -785,7 +785,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
           llm: deps.mind.llm,
           run,
           checks: deps.productions.checks,
-          config: { productions: config.productions, content_filter: config.content_filter },
+          config: { productions: config.productions },
           formats: deps.productions.formats,
           clock,
           ids: deps.productions.ids,

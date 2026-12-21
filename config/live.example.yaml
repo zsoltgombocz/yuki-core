@@ -10,8 +10,10 @@ log:
 discord:
   enabled: true
   token_env: DISCORD_BOT_TOKEN
-  # Discord user ids allowed to DM Yuki (the owner always is).
-  allowed_users: ['1000000000000000001']
+  # Who may DM Yuki (the owner always may): owner_only | allowlist | everyone.
+  dm:
+    allowed: allowlist
+    allowlist: ['1000000000000000001']
   # Start with a PRIVATE test channel; public channels need the output guard (always on).
   channels: []
   #  - { id: '000000000000000000', visibility: private, audience: ['discord:1000000000000000001'], require_mention: false }

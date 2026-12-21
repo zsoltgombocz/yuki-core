@@ -170,6 +170,40 @@ const channelConfig = z
   });
 
 /** The configuration schema. Unknown keys are rejected everywhere. */
+/**
+ * Output filter profiles when the config names none; a config that names some
+ * gets these for the kinds it leaves out.
+ */
+export const DEFAULT_FILTER_PROFILES: Record<
+  string,
+  { topics: boolean; platform_rules: string[]; on_hit: 'rewrite' | 'deflect' | 'hold' | 'log' }
+> = {
+  discord_dm: { topics: false, platform_rules: [], on_hit: 'rewrite' },
+  discord_channel: { topics: true, platform_rules: [], on_hit: 'rewrite' },
+  video: {
+    topics: true,
+    platform_rules: [
+      'hate or harassment',
+      'sexual content',
+      'self-harm',
+      'dangerous challenges or acts',
+      'misleading health or medical claims',
+      'minors',
+    ],
+    on_hit: 'rewrite',
+  },
+};
+
+/** Whether a person (`discord:<id>`) may DM her under the DM policy (the owner always may). */
+export function dmAllowed(
+  dm: { allowed: 'owner_only' | 'allowlist' | 'everyone'; allowlist: readonly string[] },
+  ownerId: string,
+  personId: string,
+): boolean {
+  if (personId === ownerId || dm.allowed === 'everyone') return true;
+  return dm.allowed === 'allowlist' && dm.allowlist.some((id) => `discord:${id}` === personId);
+}
+
 export const configSchema = z
   .strictObject({
     timezone: z.string().refine(isValidTimeZone, 'unknown IANA time zone'),
@@ -188,7 +222,26 @@ export const configSchema = z
     discord: z.strictObject({
       enabled: z.boolean().default(true),
       token_env: envName,
-      allowed_users: z.array(snowflake).default([]),
+      /** Who may write to her in DMs, and what everyone else gets. */
+      dm: z
+        .strictObject({
+          /** owner_only | allowlist (the owner plus `allowlist`) | everyone. The owner is always allowed. */
+          allowed: z.enum(['owner_only', 'allowlist', 'everyone']).default('owner_only'),
+          /** Discord user ids allowed with `allowlist`. */
+          allowlist: z.array(snowflake).default([]),
+          /** A channel to point others to (`{channel}` in a line becomes its mention). */
+          redirect_channel_id: snowflake.optional(),
+          /**
+           * Lines in her voice for someone who may not DM her: one is sent, at most once a day
+           * per person, with no model call; nothing they wrote is stored.
+           */
+          redirect_lines: z
+            .array(z.string().trim().min(1).max(300))
+            .min(1)
+            .max(20)
+            .default(["I don't chat in DMs, sorry! Find me on the server instead."]),
+        })
+        .prefault({}),
       channels: z.array(channelConfig).default([]),
       log_channel_id: snowflake,
       alerts_channel_id: snowflake.optional(),
@@ -685,12 +738,18 @@ export const configSchema = z
         check_minutes: z.number().int().positive().max(60).default(10),
       })
       .prefault({}),
-    /** The output content filter: layer 1 blocklist, layer 2 topic and platform check. */
+    /**
+     * The output content filter: one layer every outgoing text passes (chat replies, her own
+     * messages, video scripts), driven by data the owner keeps.
+     */
     content_filter: z
       .strictObject({
-        /** Owner-only blocklist (one term per line, `#` comments, `[category]` headers, `word*` prefixes). */
-        blocklist_file: z.string().min(1).default('/etc/yuki/content-blocklist.txt'),
-        /** Topics to stay away from, in short words (layer 2). */
+        /**
+         * An older blocklist file (one term per line, `[category]` headers); still read when set.
+         * The blocklist now lives in `persona_dir/blocklist.yaml`.
+         */
+        blocklist_file: z.string().min(1).optional(),
+        /** Topics to stay away from, in short words (checked where a profile has `topics`). */
         avoid_topics: z
           .array(
             z.strictObject({
@@ -700,26 +759,29 @@ export const configSchema = z
           )
           .max(30)
           .default([]),
-        /** Platform rule categories per profile (layer 2); `video` checks every production script. */
+        /** Lines in her voice sent instead of a reply that kept hitting a rule (one picked at random). */
+        deflections: z
+          .array(z.string().trim().min(1).max(300))
+          .min(1)
+          .max(20)
+          .default(["Let's talk about something else."]),
+        /**
+         * One profile per kind of output: `discord_dm`, `discord_channel`, `video` (later voice
+         * and stream). A kind without a profile gets the blocklist only, with rewrite.
+         */
         profiles: z
-          .strictObject({
-            video: z
-              .strictObject({
-                platform_rules: z
-                  .array(z.string().trim().min(1).max(120))
-                  .max(20)
-                  .default([
-                    'hate or harassment',
-                    'sexual content',
-                    'self-harm',
-                    'dangerous challenges or acts',
-                    'misleading health or medical claims',
-                    'minors',
-                  ]),
-              })
-              .prefault({}),
-          })
-          .prefault({}),
+          .record(
+            z.string().regex(/^[a-z][a-z0-9_]{0,40}$/),
+            z.strictObject({
+              /** Check the avoid topics (one small model call per output). */
+              topics: z.boolean().default(true),
+              /** Platform rule categories, checked in the same call. */
+              platform_rules: z.array(z.string().trim().min(1).max(120)).max(20).default([]),
+              /** rewrite (then deflect) | deflect | hold (nothing sent, the owner is told) | log. */
+              on_hit: z.enum(['rewrite', 'deflect', 'hold', 'log']).default('rewrite'),
+            }),
+          )
+          .default(DEFAULT_FILTER_PROFILES),
       })
       .prefault({}),
     perception: z.strictObject({
