@@ -12,6 +12,7 @@ import type { Db } from './db.js';
 import { parseJsonColumn } from './json.js';
 import {
   canSee,
+  createTaint,
   joinTaint,
   visibilitySql,
   type Audience,
@@ -204,7 +205,17 @@ export interface MindRepository {
    * label): the lowest-scored beyond it get `status` with the reason. Returns how many.
    */
   trimOpen(type: MindNodeType, max: number, status: string, reason: string): number;
+  /**
+   * The owner undoes one node event: a change gets its previous values back,
+   * a creation archives the node. The undo is itself an event (`reverted`,
+   * naming the event it undid), so nothing is lost. Link and thought events
+   * cannot be undone this way.
+   */
+  revertEvent(eventId: number): Result<{ nodeId: string; event: string }, MindRevertError>;
 }
+
+/** Why an event could not be undone. */
+export type MindRevertError = AppError<'not_found' | 'not_revertible'>;
 
 type NodeRow = {
   id: string;
@@ -563,6 +574,62 @@ export function createMindRepository(
 
     pruneThoughts(beforeMs) {
       return db.prepare('DELETE FROM thoughts WHERE ts_ms < ?').run(beforeMs).changes;
+    },
+
+    revertEvent(eventId) {
+      const e = db
+        .prepare<[number], { id: number; node_id: string | null; type: string; data_json: string }>(
+          'SELECT id, node_id, type, data_json FROM mind_events WHERE id = ?',
+        )
+        .get(eventId);
+      if (!e) return err({ code: 'not_found', message: `no event ${String(eventId)}` });
+      if (
+        e.node_id === null ||
+        e.type === 'reverted' ||
+        e.type === 'linked' ||
+        e.type === 'thought'
+      )
+        return err({
+          code: 'not_revertible',
+          message: `event ${String(eventId)} (${e.type}) cannot be undone`,
+        });
+      const row = rowOf.get(e.node_id);
+      if (!row) return err({ code: 'not_found', message: `no node ${e.node_id}` });
+      const node = toNode(row);
+      let data: Record<string, unknown>;
+      try {
+        data = z.record(z.string(), z.unknown()).parse(JSON.parse(e.data_json));
+      } catch {
+        return err({
+          code: 'not_revertible',
+          message: `event ${String(eventId)} has no readable values`,
+        });
+      }
+      const patch: MindNodePatch = {};
+      if (e.type === 'created') patch.status = 'archived';
+      else {
+        const prev = z.record(z.string(), z.unknown()).safeParse(data.prev);
+        if (!prev.success || Object.keys(prev.data).length === 0)
+          return err({
+            code: 'not_revertible',
+            message: `event ${String(eventId)} kept no previous values`,
+          });
+        const p = prev.data;
+        if (typeof p.title === 'string') patch.title = p.title;
+        if (typeof p.body === 'string') patch.body = p.body;
+        if (typeof p.status === 'string') patch.status = p.status;
+        if (typeof p.score === 'number' || p.score === null) patch.score = p.score;
+        const d = z.record(z.string(), z.unknown()).safeParse(p.data);
+        if (d.success) patch.data = d.data;
+      }
+      // The owner's undo keeps the node's own label: it neither widens nor narrows who may see it.
+      const label = node.visibility;
+      const r = this.updateNode(node.id, patch, label, createTaint(label), {
+        event: 'reverted',
+        reason: `the owner undid event ${String(eventId)} (${e.type})`,
+      });
+      if (!r.ok) return err({ code: 'not_found', message: r.error.message });
+      return ok({ nodeId: node.id, event: e.type });
     },
 
     rescore(type, status, next, reason) {

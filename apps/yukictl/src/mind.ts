@@ -112,6 +112,36 @@ export function decideIdea(
     : { ok: false, code: 'failed', message: p.error.message.slice(0, 300) };
 }
 
+/** What `mind revert <event id> --json` did (the web's admin request reads it). */
+export const revertOutcomeSchema = z.union([
+  z.strictObject({
+    ok: z.literal(true),
+    event: z.number().int(),
+    node: z.string(),
+    undid: z.string(),
+  }),
+  z.strictObject({
+    ok: z.literal(false),
+    code: z.enum(['not_found', 'not_revertible', 'failed']),
+    message: z.string(),
+  }),
+]);
+/** What `mind revert` did. */
+export type RevertOutcome = z.infer<typeof revertOutcomeSchema>;
+
+/** The owner undoes one mind event (a change gets its previous values back, a creation is archived). */
+export function revertMindEvent(
+  db: ReturnType<typeof openDatabase>,
+  clock: Clock,
+  eventId: number,
+): RevertOutcome {
+  const mind = createMindRepository(db, { clock, ids: createIdGenerator({ clock }) });
+  const r = mind.revertEvent(eventId);
+  return r.ok
+    ? { ok: true, event: eventId, node: r.value.nodeId, undid: r.value.event }
+    : { ok: false, code: r.error.code, message: r.error.message.slice(0, 300) };
+}
+
 export function mindCommand(
   config: Config,
   sub: string | undefined,
@@ -191,6 +221,22 @@ export function mindCommand(
       for (const r of d.runs) deps.out(`  run ${r.runId} $${r.costUsd.toFixed(4)}`);
       return 0;
     }
+    if (sub === 'revert' && arg !== undefined) {
+      const id = Number(arg);
+      if (!Number.isInteger(id) || id <= 0) {
+        deps.out('usage: yukictl mind revert <event id> [--json]');
+        return 2;
+      }
+      const o = revertMindEvent(db, deps.clock, id);
+      deps.out(
+        opts.json
+          ? JSON.stringify(o)
+          : o.ok
+            ? `event ${String(o.event)} undone (${o.undid} of ${o.node})`
+            : `event ${arg}: ${o.message}`,
+      );
+      return o.ok ? 0 : 1;
+    }
     if (sub === 'idea' && arg !== undefined) {
       const d = opts.decision;
       if (d !== 'accept' && d !== 'defer' && d !== 'decline') {
@@ -208,7 +254,7 @@ export function mindCommand(
       return o.ok ? 0 : 1;
     }
     deps.out(
-      'usage: yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] | idea <id> accept|defer|decline | export [--from] [--to] [--out]',
+      'usage: yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] | idea <id> accept|defer|decline | revert <event id> | export [--from] [--to] [--out]',
     );
     return 2;
   } finally {

@@ -80,6 +80,7 @@ import {
   heartbeatLog,
   listOpenPromises,
   listClosedPromises,
+  type MindLoop,
   type Segmenter,
 } from '@yuki/slowloop';
 import { loadExpressions, loadFormats, loadPersona } from '@yuki/persona';
@@ -88,6 +89,7 @@ import {
   createBraveSearch,
   createBrowserClient,
   createBuiltinTools,
+  type HabitPort,
   createShellClient,
   createUserToolCatalog,
   TOOL_INSTRUCTIONS,
@@ -136,6 +138,7 @@ import {
 } from '@yuki/activity-log';
 import { createAdminResultsReader } from './admin-results.js';
 import { startFeedbackRecorder } from './feedback.js';
+import { startSparkDetector } from './sparks.js';
 import { createDeliveryRecorder, createTurnRunner } from './runner.js';
 import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
@@ -217,6 +220,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const clock = opts.clock ?? createSystemClock();
   const ids = createIdGenerator({ clock });
   const tz = config.timezone;
+  // Detectors built before the slow loop reach its sparks through this.
+  const sparkRef: { current?: MindLoop['spark'] } = {};
   const forward =
     opts.notify ??
     ((n: DaemonNotice) => {
@@ -368,7 +373,23 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const sharePool = createSharePoolRepository(db, { clock, ids });
   const promiseStates = createPromiseStateRepository(db, { clock });
   const mindStore = createMindRepository(db, { clock, ids });
+  // The habits live in the slow loop, built after the tools: the tool reaches them through this.
+  const habitsRef: { current?: HabitPort } = {};
   const tools = createBuiltinTools({
+    habits: {
+      create: (input, taint, runId) =>
+        habitsRef.current?.create(input, taint, runId) ?? { ok: false, code: 'not_available' },
+      change: (id, patch, audience, taint, runId) =>
+        habitsRef.current?.change(id, patch, audience, taint, runId) ?? {
+          ok: false,
+          code: 'not_available',
+        },
+      setStatus: (id, status, why, audience, taint, runId) =>
+        habitsRef.current?.setStatus(id, status, why, audience, taint, runId) ?? {
+          ok: false,
+          code: 'not_available',
+        },
+    },
     config,
     memories,
     persons,
@@ -735,6 +756,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
             nameOf,
             name: selfName,
             epoch,
+            spark: (input) => sparkRef.current?.({ kind: 'surprise', ...input }),
           }),
         }
       : {}),
@@ -777,7 +799,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const lastPublicMood = db.prepare<[], { mood: string | null }>(
     "SELECT mood FROM messages WHERE role = 'yuki' AND mood IS NOT NULL AND json_extract(visibility_json, '$.kind') = 'public' ORDER BY ts DESC LIMIT 1",
   );
-  const slowLoop = createSlowLoop({
+  const slowLoop: ReturnType<typeof createSlowLoop> = createSlowLoop({
+    toolNames: () => registry.names(),
     mind: {
       store: mindStore,
       llm,
@@ -855,6 +878,9 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     logger: log('slowloop'),
     notify,
   });
+  sparkRef.current = slowLoop.spark;
+  if (slowLoop.habits) habitsRef.current = slowLoop.habits;
+
   const orch = createOrchestrator({
     config,
     bus,
@@ -902,6 +928,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   });
   orchestratorRef.current = orch;
   let stopFeedback: (() => void) | undefined;
+  let stopSparks: (() => void) | undefined;
   /** Trace retention: at start, then every 6 hours. */
   let pruneTimer: ReturnType<typeof clock.setTimeout> | undefined;
   /** Retention of traces, log events and activity log entries: at start, then every 6 hours. */
@@ -1107,6 +1134,15 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         feedback,
         logger: log('feedback'),
       });
+      if (config.mind.enabled)
+        stopSparks = startSparkDetector({
+          bus,
+          db,
+          llm,
+          spark: slowLoop.spark,
+          nameOf,
+          logger: log('sparks'),
+        });
       const replayed = await bus.replay();
       reminderService.start();
       segmenter.start(60_000);
@@ -1174,6 +1210,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       if (adminTimer !== undefined) clock.clearTimeout(adminTimer);
       orch.stop();
       stopFeedback?.();
+      stopSparks?.();
       await bus.drain();
       logger.info('Yuki-core stopped');
       detachLogs?.();

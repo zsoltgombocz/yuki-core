@@ -43,6 +43,9 @@ import {
   createMindLoop,
   createNightly,
   createProductionWorker,
+  createHabits,
+  type Habits,
+  type MindLoop,
   type PackageChecks,
   createScheduler,
   createWebSlot,
@@ -97,6 +100,8 @@ export type SlowLoopDeps = {
     /** Her latest public mood. */
     mood: () => string | undefined;
   };
+  /** Names of the tools that exist (a habit may name only these). */
+  toolNames?: () => readonly string[];
   /** Short-video productions (they use the mind's model client and foreground); absent: none. */
   productions?: {
     repo: ProductionRepository;
@@ -128,6 +133,10 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
   paused(): boolean;
   /** This hour's web slot as the Mind page shows it (null without the mind loop). */
   webSlot(): WebSlotStatus | null;
+  /** Log a spark (nothing without the mind loop). */
+  spark: MindLoop['spark'];
+  /** Her habits (undefined without the mind loop). */
+  habits: Habits | undefined;
 } {
   const { config, clock } = deps;
   const tz = config.timezone;
@@ -317,9 +326,24 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     quietAt: (at) => inQuietHours(quietHours, at, tz),
     perDay: config.mind.research.web_slots_per_day,
   });
+  // Her habits replace the weighted inner activities (the built-ins start from those weights).
+  const habits =
+    deps.mind && config.mind.enabled
+      ? createHabits({
+          mind: deps.mind.store,
+          llm: deps.mind.llm,
+          config: config.mind.habits,
+          startWeights: config.slowloop.heartbeat.activity_weights,
+          toolNames: deps.toolNames ?? (() => []),
+          clock,
+          logger: log,
+          notify: deps.notify,
+        })
+      : undefined;
   const mindLoop =
     deps.mind && config.mind.enabled
       ? createMindLoop({
+          ...(habits ? { habits } : {}),
           config: { timezone: tz, mind: config.mind },
           mind: deps.mind.store,
           memories: deps.memories,
@@ -371,6 +395,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
 
   const heartbeat = createHeartbeat({
     ...(mindLoop ? { mind: mindLoop } : {}),
+    ...(habits ? { habits } : {}),
     config: {
       timezone: tz,
       heartbeat: config.slowloop.heartbeat,
@@ -647,9 +672,12 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     async start() {
       // Web runs a previous process left running were interrupted: they use up nothing.
       mindLoop?.recover();
+      habits?.seed();
       await scheduler.start();
     },
     webSlot: () => (mindLoop ? webSlot.status() : null),
+    spark: (input) => mindLoop?.spark(input),
+    habits,
     pause() {
       isPaused = true;
       scheduler.setPaused(true);

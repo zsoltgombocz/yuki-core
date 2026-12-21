@@ -9,7 +9,7 @@ import {
   privateTo,
 } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
-import { decideIdea } from '../src/mind.js';
+import { decideIdea, revertMindEvent } from '../src/mind.js';
 
 describe('yukictl mind idea', () => {
   it('records the owner decision on the project and the timeline; nothing without an idea', () => {
@@ -127,5 +127,36 @@ describe('accepting a video idea', () => {
     ]);
     const priv = idea(privateTo('discord:2'));
     expect(decideIdea(db, clock, priv, 'accept')).toMatchObject({ ok: false, code: 'not_public' });
+  });
+});
+
+describe('yukictl mind revert', () => {
+  it('undoes one change and reports what it undid', () => {
+    const clock = createFakeClock('2026-12-21T10:00:00.000Z');
+    const db = openDatabase(':memory:');
+    unwrap(migrate(db, { clock }));
+    const mind = createMindRepository(db, { clock, ids: createIdGenerator({ clock }) });
+    const id = unwrap(
+      mind.createNode(
+        {
+          type: 'curiosity',
+          title: 'Why do cats purr?',
+          status: 'open',
+          score: 0.4,
+          origin: 'own_thought',
+        },
+        createTaint(PUBLIC),
+      ),
+    ).id;
+    unwrap(mind.updateNode(id, { score: 0.9 }, PUBLIC, createTaint(PUBLIC)));
+    const last = db.prepare<[], { id: number }>('SELECT max(id) AS id FROM mind_events').get();
+    expect(revertMindEvent(db, clock, last?.id ?? 0)).toEqual({
+      ok: true,
+      event: last?.id,
+      node: id,
+      undid: 'score',
+    });
+    expect(mind.get(id, PUBLIC)?.score).toBe(0.4);
+    expect(revertMindEvent(db, clock, 12345)).toMatchObject({ ok: false, code: 'not_found' });
   });
 });

@@ -45,7 +45,7 @@ import { selfCommand } from './self.js';
 import { formatDoctor, realSystem, runDoctor } from './doctor.js';
 import { epochOutcomeSchema, personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
-import { ideaOutcomeSchema, mindCommand } from './mind.js';
+import { ideaOutcomeSchema, mindCommand, revertOutcomeSchema } from './mind.js';
 import { productionsCommand, reviewOutcomeSchema } from './productions.js';
 import { mindExportCommand } from './mind-export.js';
 import { analyzeCommand } from './analyze.js';
@@ -102,6 +102,9 @@ usage:
       Short-video productions from accepted video ideas: state, the script with its fact marks
       and sources, the history. approve freezes a script in review; changes (with --note) sends
       it back to her; reject ends it. The web's Productions page does the same.
+  yukictl mind revert <event id> [--json] [--config <file>]
+      Undo one change of her mind (a node's previous values come back; a new node is archived).
+      The undo is itself an event. The web's Mind page does the same.
   yukictl mind export [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--out <file>] [--config <file>]
       What her mind did in a day (default today) or a range of local days, for analysis: the graph
       at the start and the end, every node's history and itch over time, events, thoughts, runs
@@ -538,6 +541,32 @@ function main(): number | Promise<number> {
           const last = r.stdout.trim().split('\n').at(-1) ?? '';
           try {
             const o = reviewOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
+        // Undoing a mind change from the web: the mind command as yuki (on a server), else as this user.
+        mindRevert: (eventId) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'mind',
+            'revert',
+            String(eventId),
+            '--json',
+            '--config',
+            file,
+          ];
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = revertOutcomeSchema.safeParse(JSON.parse(last));
             return o.success ? o.data : undefined;
           } catch {
             return undefined;

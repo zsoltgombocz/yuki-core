@@ -1,6 +1,7 @@
 import { formatHhMm, zonedParts, type Clock, type Logger, type PersonId } from '@yuki/kernel';
 import type { JobRepository } from '@yuki/memory';
-import { PUBLIC, privateTo, type Audience } from '@yuki/memory';
+import { PUBLIC, privateTo, type Audience, type MindNode } from '@yuki/memory';
+import { habitData, type Habits } from './mind-habits.js';
 import { lastJsonObject, type BackgroundRun } from './background.js';
 import {
   decideGate,
@@ -208,6 +209,8 @@ export type HeartbeatDeps = {
   initiative: Initiative;
   /** The mind loop: a roam hour becomes its mind work (research a ready question, or discover). */
   mind?: Pick<MindLoop, 'chooseWork' | 'afterWork' | 'abandonWork'>;
+  /** Her habits: inner time runs a due habit chosen by strength (absent: the weighted activities). */
+  habits?: Pick<Habits, 'pick' | 'ran' | 'rate'>;
   /** Open, unexpired threads of a person, newest first, as the person may see them. */
   openThreads: (person: PersonId) => { id: string; text: string }[];
   /** The person's share pool. */
@@ -540,6 +543,7 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
       let person: { id: PersonId; name: string } | undefined;
       let task: string;
       let work: MindWork | undefined;
+      let habit: MindNode | undefined;
       let noWeb = false;
       // A roam hour of the mind's holds this hour's web slot, when it is free.
       if (!promise && decision.mode === 'roam' && deps.mind) work = deps.mind.chooseWork();
@@ -568,6 +572,27 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
       } else if (decision.mode === 'roam') {
         task =
           'Roam: pick a topic from your interests, open curiosities or recent notes. Read at least one full article with web_fetch (not only headlines), then write a note in your own words: what it was about, what caught your attention, your opinion. If it would interest someone in particular, keep it for them with share_later.';
+      } else if (decision.mode === 'inner' && deps.habits) {
+        const since = nowMs - 48 * 3_600_000;
+        const beats = heartbeatLog(raw).filter((e) => Date.parse(e.at) >= since).length;
+        habit = deps.habits.pick(PUBLIC, beats, deps.random, p.hour);
+        const builtin = habit ? habitData(habit).builtin : undefined;
+        const activity = habit ? builtin : 'reflect';
+        if (activity === 'people_threads') {
+          const all = deps.people();
+          const pick = all[Math.floor(deps.random() * all.length)];
+          if (pick) {
+            person = { id: pick.id, name: pick.name };
+            audience = privateTo(pick.id);
+          }
+        }
+        if (activity !== undefined) {
+          kind = activity;
+          task = `Inner time: ${ACTIVITY_TEXT[activity]}`;
+        } else {
+          kind = 'habit';
+          task = `Inner time, a habit of yours ("${habit?.title ?? ''}"): ${habit ? habitData(habit).task || habit.body : ''}`;
+        }
       } else if (decision.mode === 'inner') {
         const activity = decision.activity ?? 'reflect';
         if (activity === 'people_threads') {
@@ -625,6 +650,17 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
         if (work && deps.mind) {
           deps.mind.afterWork(work, final, result);
           workApplied = true;
+        }
+        if (habit && deps.habits) {
+          deps.habits.ran(habit.id, PUBLIC, result.runId);
+          // Rated by her alone from what she did: no one's replies or reactions go into it.
+          const used = [...new Set(result.toolCalls.filter((c) => c.ok).map((c) => c.name))];
+          const did = `${typeof final?.today === 'string' ? final.today : 'no summary'}${used.length > 0 ? ` (tools: ${used.join(', ')})` : ''}`;
+          try {
+            await deps.habits.rate(habit.id, PUBLIC, did, result.runId);
+          } catch {
+            // A failed rating leaves the strength as it was.
+          }
         }
         const pooled = result.toolCalls.some((c) => c.name === 'share_later' && c.ok);
         const reason =

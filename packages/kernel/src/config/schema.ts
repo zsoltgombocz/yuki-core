@@ -637,6 +637,15 @@ export const configSchema = z
         cascade: z
           .strictObject({ max_fanout: z.number().int().nonnegative().max(10).default(5) })
           .prefault({}),
+        /** Her habits: routines as data (the built-ins replace the weighted inner activities). */
+        habits: z
+          .strictObject({
+            /** Active habits at most. */
+            max_active: z.number().int().positive().max(50).default(12),
+            /** No habit takes more than this share of the heartbeats of 48 hours. */
+            max_share: ratio.default(0.25),
+          })
+          .prefault({}),
         boredom: z
           .strictObject({
             drop_after: z.number().int().positive().default(3),

@@ -6,6 +6,7 @@ import { miscTools } from './misc-tools.js';
 import { scheduleTools } from './schedule-tools.js';
 import { webTools } from './web-tools.js';
 import { shellTools } from './shell-tools.js';
+import { habitTools } from './habit-tools.js';
 
 export * from './deps.js';
 export { CONVERSATION_LOOKUP_LIMIT, type ConversationDeps } from './conversation-tools.js';
@@ -24,6 +25,7 @@ export const BUILTIN_TOOL_NAMES = [
   'remember',
   'memory_update',
   'person_page_update',
+  'habit',
   'forget',
   'promise_add',
   'promise_update',
@@ -54,6 +56,7 @@ export function createBuiltinTools(deps: BuiltinDeps): AnyTool[] {
     ...conversationTools(deps),
     ...scheduleTools(deps),
     ...miscTools(deps),
+    ...habitTools(deps),
     ...shellTools(deps),
   ];
 }

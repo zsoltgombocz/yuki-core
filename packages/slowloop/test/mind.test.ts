@@ -49,6 +49,7 @@ const MIND: Config['mind'] = {
   opinion: { major_delta: 0.3 },
   projects: { max_active: 3 },
   cascade: { max_fanout: 5 },
+  habits: { max_active: 12, max_share: 0.25 },
   boredom: { drop_after: 3, max_topic_share: 0.4 },
   thoughts: { keep_days: 90 },
 };
@@ -739,5 +740,66 @@ describe('opinions and projects in the loop', () => {
     const label = await s.loop.tick();
     expect(label).toContain(`cascade ${op?.id ?? ''} (1)`);
     expect((s.jobs.get(MIND_JOB)?.state as { cascades: unknown[] }).cascades).toEqual([]);
+  });
+});
+
+describe('sparks in the loop', () => {
+  it('a research run that turns one of her opinions makes a strong contradiction spark', async () => {
+    const s = setup({
+      research:
+        '{"today": "read", "research": {"outcome": "progress", "opinion": {"statement": "Tide pools refill only once a day.", "confidence": 0.7}}}',
+    });
+    s.mind.createNode(
+      {
+        type: 'opinion',
+        title: 'Tide pools refill twice a day.',
+        body: 'Tide pools refill twice a day.',
+        status: 'active',
+        score: 0.7,
+        origin: 'reading',
+      },
+      createTaint(PUBLIC),
+    );
+    s.curiosity('How often do tide pools refill?', 0.8);
+    await s.loop.tick();
+    expect(s.mind.list(PUBLIC, { types: ['opinion'] })).toHaveLength(1);
+    const sparks = s.mind.list(PUBLIC, { types: ['spark'] });
+    expect(sparks).toHaveLength(1);
+    expect(sparks[0]).toMatchObject({
+      status: 'open',
+      score: 0.7,
+      data: { kind: 'contradiction' },
+    });
+    expect(s.notices.some((n) => n.type === 'mind_spark')).toBe(true);
+  });
+
+  it('the next tick is shown the spark and records what she does about it', async () => {
+    const s = setup();
+    const id =
+      s.loop.spark({
+        kind: 'new_person',
+        text: 'Taylor wrote for the first time',
+        strength: 0.5,
+        audience: PUBLIC,
+      }) ?? '';
+    s.answers.push(
+      JSON.stringify({
+        thought: 'Taylor seems curious about tide pools.',
+        curiosity: { question: 'What does Taylor like about the sea?', origin: 'conversation' },
+        spark: { id, outcome: 'curiosity', note: 'get to know them' },
+      }),
+    );
+    await s.loop.tick();
+    const sent = JSON.stringify(s.prompts.at(-1)?.messages);
+    expect(sent).toContain('Something unusual happened');
+    expect(sent).toContain('Taylor wrote for the first time');
+    expect(s.mind.get(id, PUBLIC)).toMatchObject({
+      status: 'answered',
+      data: { outcome: 'curiosity' },
+    });
+    const q = s.mind.list(PUBLIC, { types: ['curiosity'] }).find((n) => n.title.includes('Taylor'));
+    expect(
+      s.mind.edgesOf([id], PUBLIC).some((e) => e.kind === 'triggered_by' && e.fromId === q?.id),
+    ).toBe(true);
   });
 });

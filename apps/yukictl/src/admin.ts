@@ -37,6 +37,7 @@ import {
   mergeActionParamsSchema,
   ideaDecideParamsSchema,
   productionReviewParamsSchema,
+  mindRevertParamsSchema,
   personaHistorySchema,
   personaRollbackParamsSchema,
   updateParamsSchema,
@@ -52,7 +53,7 @@ import type { EpochOutcome } from './persona-epoch.js';
 import type { PromiseOutcome } from './promises.js';
 import type { MemoryOutcome } from './memory.js';
 import type { MergeOutcome } from './merges.js';
-import type { IdeaOutcome } from './mind.js';
+import type { IdeaOutcome, RevertOutcome } from './mind.js';
 import type { ReviewOutcome } from './productions.js';
 import { checkPersonaFiles } from './persona-sync.js';
 import { isNewer, readReleases, RELEASES_MAX_AGE_MS, writeReleases } from './releases.js';
@@ -123,6 +124,8 @@ export type AdminSystem = {
     decision: 'approve' | 'changes' | 'reject',
     note: string | undefined,
   ) => ReviewOutcome | undefined;
+  /** Undoing a mind change from the web: `yukictl mind revert <event id> --json` as yuki. */
+  mindRevert?: (eventId: number) => RevertOutcome | undefined;
   /** Deciding a video idea from the web: `yukictl mind idea <id> <decision> --json` as yuki. */
   ideaDecide?: (id: string, decision: 'accept' | 'defer' | 'decline') => IdeaOutcome | undefined;
   /** `yukictl doctor` from the web: the checks, run by root here; absent where it cannot run. */
@@ -665,6 +668,7 @@ export async function processAdminRequests(deps: {
         action !== 'doctor_run' &&
         action !== 'idea_decide' &&
         action !== 'production_review' &&
+        action !== 'mind_revert' &&
         !(action in BACKUP_ACTIONS)
       )
         installed = true;
@@ -930,7 +934,8 @@ function handle(
     action !== 'merge_reject' &&
     action !== 'doctor_run' &&
     action !== 'idea_decide' &&
-    action !== 'production_review'
+    action !== 'production_review' &&
+    action !== 'mind_revert'
   )
     return refused('unknown_action', 'unknown action');
   const created = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
@@ -1010,6 +1015,28 @@ function handle(
       status: 'applied',
       code: 'ok',
       message: `memory ${o.id} reverted to rev ${String(o.rev)}`,
+    };
+  }
+  if (action === 'mind_revert') {
+    const p = mindRevertParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match mind_revert');
+    const run = ctx.sys.mindRevert;
+    if (!run) return refused('not_supported', 'mind changes cannot be undone from the web here');
+    const o = run(p.data.eventId);
+    if (!o) return { status: 'failed', code: 'revert_failed', message: 'the mind command failed' };
+    if (!o.ok)
+      return refused(
+        o.code === 'failed'
+          ? 'revert_failed'
+          : o.code === 'not_found'
+            ? 'unknown_event'
+            : 'not_revertible',
+        o.message.slice(0, 300),
+      );
+    return {
+      status: 'applied',
+      code: 'ok',
+      message: `event ${String(o.event)} undone (${o.undid} of ${o.node})`,
     };
   }
   if (action === 'production_review') {

@@ -29,3 +29,5 @@ export * from './web-slot.js';
 export * from './mind-opinions.js';
 export * from './mind-projects.js';
 export * from './productions.js';
+export * from './mind-habits.js';
+export * from './mind-sparks.js';

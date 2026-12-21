@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.23.0';
+export const CONTRACT_VERSION = '2.24.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -677,6 +677,7 @@ export const adminActionSchema = z.enum([
   'doctor_run',
   'idea_decide',
   'production_review',
+  'mind_revert',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -726,6 +727,9 @@ export const adminResultCodeSchema = z.enum([
   'idea_failed',
   'unknown_production',
   'production_failed',
+  'unknown_event',
+  'not_revertible',
+  'revert_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -1354,6 +1358,11 @@ export const productionReviewParamsSchema = z
     note: z.string().max(2000).optional(),
   })
   .meta({ title: 'ProductionReviewParams' });
+
+/** `mind_revert` params: the mind event to undo (its id from the node's history or the event log). */
+export const mindRevertParamsSchema = z
+  .strictObject({ eventId: z.number().int().positive() })
+  .meta({ title: 'MindRevertParams' });
 
 /** Query of `GET /mind/thoughts`. */
 export const thoughtsQuerySchema = z.strictObject({
@@ -2157,6 +2166,7 @@ export const CONTRACTS = {
   'production-list': productionListSchema,
   'production-detail': productionDetailSchema,
   'production-review-params': productionReviewParamsSchema,
+  'mind-revert-params': mindRevertParamsSchema,
   'merge-action-params': mergeActionParamsSchema,
   'open-promises': openPromiseListSchema,
   'closed-promise': closedPromiseSchema,

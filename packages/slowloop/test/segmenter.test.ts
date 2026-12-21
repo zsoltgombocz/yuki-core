@@ -2,7 +2,7 @@ import { createNullLogger } from '@yuki/kernel';
 import { createBudgetGuard, createFakeLlm, createLlmClient, type LlmRequest } from '@yuki/llm';
 import { PUBLIC, createLlmCallRepository, createTaint, privateTo } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
-import { createFactExtractor, createSegmenter } from '../src/index.js';
+import { createFactExtractor, createSegmenter, type FactExtractorDeps } from '../src/index.js';
 // The context fixtures give a real builder over the same tables.
 import {
   DM_Z,
@@ -113,6 +113,7 @@ function harness(
     notify?: (n: unknown) => void;
     name?: string;
     epoch?: () => { startedAt: string } | undefined;
+    spark?: FactExtractorDeps['spark'];
   } = {},
 ) {
   const fake = createFakeLlm();
@@ -160,6 +161,7 @@ function harness(
             nameOf,
             ...(opts.name !== undefined ? { name: opts.name } : {}),
             ...(opts.epoch ? { epoch: opts.epoch } : {}),
+            ...(opts.spark ? { spark: opts.spark } : {}),
           }),
         }
       : {}),
@@ -479,6 +481,33 @@ describe('durable facts at segment close', () => {
     const t = s.memories.list(audiences.morgan, { kinds: ['thread'] })[0];
     expect(t?.endsAt).toBe('2026-12-11T21:30:00.000Z');
     expect(t?.validUntil).toBe('2026-12-12T21:30:00.000Z');
+  });
+
+  it('a surprising stretch becomes a spark in its own compartment; an ordinary one does not', async () => {
+    const s = setup();
+    const sparks: Parameters<NonNullable<FactExtractorDeps['spark']>>[0][] = [];
+    const levels = [0.85, 0.2];
+    const { segmenter } = harness(s, {
+      facts: () =>
+        JSON.stringify({
+          facts: [],
+          threads: [],
+          surprise: { level: levels.shift() ?? 0, why: 'they quit their job' },
+        }),
+      spark: (x) => sparks.push(x),
+    });
+    dm(s, 'I quit my job today, moving to a farm');
+    dm(s, 'wait what', 'yuki');
+    s.clock.advance(11 * 60_000);
+    await segmenter.tick();
+    expect(sparks).toEqual([
+      {
+        text: 'A conversation surprised me: they quit their job',
+        strength: 0.85,
+        audience: audiences.morgan,
+        personId: MORGAN.id,
+      },
+    ]);
   });
 
   it('a fact already stored (by remember or earlier) is not written twice', async () => {

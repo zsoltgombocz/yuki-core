@@ -1,7 +1,9 @@
 import type { Config, Logger, PersonId } from '@yuki/kernel';
 import type { EventFactory, EventPublisher } from '@yuki/events';
 import type {
+  Audience,
   MemoryRepository,
+  Taint,
   PersonRepository,
   ProposalRepository,
   ReminderRepository,
@@ -86,8 +88,43 @@ export type BuiltinDeps = {
   personaDir?: string;
   /** Called after a reminder is stored so the scheduler can re-arm. */
   onReminderCreated: () => void;
+  /** Her habits, for the `habit` tool; absent: it answers that habits are not available. */
+  habits?: HabitPort;
   notify: (n: AgentNotice) => void;
   logger: Logger;
+};
+
+/** A habit as her tool asks for it. */
+export type HabitSpec = {
+  title: string;
+  task: string;
+  every_hours?: number;
+  window?: [number, number];
+  tools?: string[];
+  why: string;
+};
+
+/** What a habit change answers: ok, or a refusal code. */
+export type HabitAnswer = { ok: true; id?: string } | { ok: false; code: string };
+
+/** The habit store as the `habit` tool sees it (the mind loop's habits). */
+export type HabitPort = {
+  create(input: HabitSpec, taint: Taint, runId?: string): HabitAnswer;
+  change(
+    id: string,
+    patch: Partial<HabitSpec>,
+    audience: Audience,
+    taint: Taint,
+    runId?: string,
+  ): HabitAnswer;
+  setStatus(
+    id: string,
+    status: 'active' | 'paused' | 'dropped',
+    why: string,
+    audience: Audience,
+    taint: Taint,
+    runId?: string,
+  ): HabitAnswer;
 };
 
 /** Resolve a person argument (id or display name) or default to the run's subject/author. */

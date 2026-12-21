@@ -133,6 +133,8 @@ The mind loop: her own open questions, short thoughts between conversations, res
 | `opinion.major_delta`                      | `0.3`        | a confidence change this large (or a new statement) is a major opinion change      |
 | `projects.max_active`                      | `3`          | active projects at most                                                            |
 | `cascade.max_fanout`                       | `5`          | linked nodes looked at again after a major opinion change (one level)              |
+| `habits.max_active`                        | `12`         | active habits at most                                                              |
+| `habits.max_share`                         | `0.25`       | no habit takes more of the heartbeats of 48 hours                                  |
 | `boredom.drop_after`                       | `3`          | dropped after this many runs in a row without progress                             |
 | `boredom.max_topic_share`                  | `0.4`        | no topic takes more of the research of 48 hours                                    |
 | `thoughts.keep_days`                       | `90`         | how long thoughts are kept                                                         |

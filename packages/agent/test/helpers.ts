@@ -47,6 +47,7 @@ import {
   type UserToolCatalog,
   type WebFetcher,
   type WebSearchProvider,
+  type HabitPort,
 } from '../src/index.js';
 
 export const TZ = 'Europe/Budapest';
@@ -115,6 +116,7 @@ export function setup(
     start?: string;
     checker?: PromiseChecker;
     mood?: AgentDeps['mood'];
+    habits?: HabitPort;
     search?: WebSearchProvider;
     fetcher?: WebFetcher;
     render?: 'auto' | 'always' | 'never';
@@ -221,6 +223,7 @@ export function setup(
     ...(opts.renderer ? { renderer: opts.renderer } : {}),
     ...(opts.screenshots ? { screenshots: opts.screenshots } : {}),
     ...(opts.shell ? { shell: opts.shell } : {}),
+    ...(opts.habits ? { habits: opts.habits } : {}),
     ...(opts.userTools ? { userTools: opts.userTools } : {}),
     conversations: {
       messages,

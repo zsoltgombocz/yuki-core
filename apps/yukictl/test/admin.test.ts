@@ -43,6 +43,7 @@ function world(
     merge?: AdminSystem['merge'];
     ideaDecide?: AdminSystem['ideaDecide'];
     productionReview?: AdminSystem['productionReview'];
+    mindRevert?: AdminSystem['mindRevert'];
     doctor?: AdminSystem['doctor'];
   } = {},
 ) {
@@ -71,6 +72,7 @@ function world(
     ...(opts.merge ? { merge: opts.merge } : {}),
     ...(opts.ideaDecide ? { ideaDecide: opts.ideaDecide } : {}),
     ...(opts.productionReview ? { productionReview: opts.productionReview } : {}),
+    ...(opts.mindRevert ? { mindRevert: opts.mindRevert } : {}),
     ...(opts.doctor ? { doctor: opts.doctor } : {}),
     ...(opts.promise ? { promise: opts.promise } : {}),
     ...(opts.memoryRevert ? { memoryRevert: opts.memoryRevert } : {}),
@@ -851,6 +853,32 @@ describe('merge proposals from the web', () => {
       ['apply', 'NOPE'],
       ['reject', 'MP1'],
     ]);
+    expect(w.restarts()).toBe(0);
+  });
+});
+
+describe('undoing a mind change from the web', () => {
+  it('runs the mind command as yuki; an unknown or unrevertible event is refused', async () => {
+    const w = world({
+      mindRevert: (eventId) =>
+        eventId === 7
+          ? { ok: true, event: 7, node: 'N1', undid: 'score' }
+          : eventId === 8
+            ? { ok: false, code: 'not_revertible', message: 'event 8 (reverted) cannot be undone' }
+            : { ok: false, code: 'not_found', message: `no event ${String(eventId)}` },
+    });
+    const a = w.insert('mind_revert', { eventId: 7 });
+    const b = w.insert('mind_revert', { eventId: 8 });
+    const c = w.insert('mind_revert', { eventId: 9 });
+    const bad = w.insert('mind_revert', { eventId: 'x' });
+    await w.run();
+    expect(w.result(a)).toMatchObject({
+      status: 'applied',
+      message: 'event 7 undone (score of N1)',
+    });
+    expect(w.result(b)).toMatchObject({ status: 'refused', code: 'not_revertible' });
+    expect(w.result(c)).toMatchObject({ status: 'refused', code: 'unknown_event' });
+    expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
     expect(w.restarts()).toBe(0);
   });
 });

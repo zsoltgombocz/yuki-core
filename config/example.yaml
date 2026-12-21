@@ -525,9 +525,15 @@ mind:
   projects:
     # Active projects at most.
     max_active: 3
-  # After a major opinion change: how many linked nodes are looked at again (one level only).
+  # After a major opinion change or a strong spark: how many linked nodes are looked at again (one level only).
   cascade:
     max_fanout: 5
+  # Her habits: routines she keeps (the built-ins start from slowloop.heartbeat.activity_weights).
+  habits:
+    # Active habits at most.
+    max_active: 12
+    # No habit takes more than this share of the heartbeats of 48 hours.
+    max_share: 0.25
   # So no question or topic takes over.
   boredom:
     # Dropped after this many research runs in a row without progress.

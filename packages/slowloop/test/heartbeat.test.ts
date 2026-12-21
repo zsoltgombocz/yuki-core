@@ -6,6 +6,7 @@ import {
   privateTo,
   PUBLIC,
   type Audience,
+  type MindNode,
 } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
 import {
@@ -192,6 +193,7 @@ function harness(opts: {
   quiet?: boolean;
   taint?: Audience;
   mind?: HeartbeatDeps['mind'];
+  habits?: HeartbeatDeps['habits'];
 }) {
   const clock = createFakeClock('2026-12-12T09:13:00Z');
   const db = openDatabase(':memory:');
@@ -226,6 +228,7 @@ function harness(opts: {
     openPromises: () => opts.promises ?? [],
     markPromiseHeartbeat: (id) => marked.push(id),
     ...(opts.mind ? { mind: opts.mind } : {}),
+    ...(opts.habits ? { habits: opts.habits } : {}),
     initiative,
     openThreads: () => opts.threads ?? [],
     sharePool: {
@@ -776,5 +779,73 @@ describe('heartbeat run', () => {
     await expect(failing.hb.run()).rejects.toThrow('model down');
     expect(failing.submitted).toEqual([]);
     expect(failing.notices).toContainEqual(expect.objectContaining({ type: 'heartbeat' }));
+  });
+});
+
+describe('inner time runs her habits', () => {
+  const habit = (data: Record<string, unknown>, title = 'Sky watching'): MindNode => ({
+    id: 'H1',
+    type: 'habit',
+    title,
+    body: 'Look up the sky.',
+    status: 'active',
+    score: 0.6,
+    data,
+    visibility: PUBLIC,
+    origin: 'own_thought',
+    personId: null,
+    runId: null,
+    createdAt: NOW,
+    updatedAt: NOW,
+    lastTouchedAt: NOW,
+  });
+
+  it('a due habit of her own is the task, its run is recorded and rated from what she did only', async () => {
+    const ran: string[] = [];
+    const rated: { id: string; did: string }[] = [];
+    const h = harness({
+      config: { roam_probability: 0, inner_probability: 1 },
+      reply: '{"today": "looked at Jupiter", "reason": "x", "outreach": {"kind": "none"}}',
+      toolCalls: [{ name: 'web_search', ok: true }],
+      people: [{ id: 'discord:1', name: 'Morgan', hoursSinceLastMessage: 5 }],
+      habits: {
+        pick: () => habit({ task: 'Look up tonight’s sky and note one thing.' }),
+        ran: (id) => ran.push(id),
+        rate: (id, _a, did) => {
+          rated.push({ id, did });
+          return Promise.resolve('enjoyed');
+        },
+      },
+    });
+    expect(await h.hb.run()).toBe('habit');
+    expect(h.runs[0]?.instruction).toContain(
+      'a habit of yours ("Sky watching"): Look up tonight’s sky',
+    );
+    expect(ran).toEqual(['H1']);
+    expect(rated).toEqual([{ id: 'H1', did: 'looked at Jupiter (tools: web_search)' }]);
+    expect(rated[0]?.did).not.toContain('Morgan');
+  });
+
+  it('a built-in habit keeps its old activity; with nothing due she reflects', async () => {
+    const builtin = harness({
+      config: { roam_probability: 0, inner_probability: 1 },
+      reply: '{"today": "x"}',
+      habits: {
+        pick: () => habit({ builtin: 'connect_two_notes', task: '' }, 'connect two notes'),
+        ran: () => undefined,
+        rate: () => Promise.resolve(undefined),
+      },
+    });
+    expect(await builtin.hb.run()).toBe('connect_two_notes');
+    const none = harness({
+      config: { roam_probability: 0, inner_probability: 1 },
+      reply: '{"today": "x"}',
+      habits: {
+        pick: () => undefined,
+        ran: () => undefined,
+        rate: () => Promise.resolve(undefined),
+      },
+    });
+    expect(await none.hb.run()).toBe('reflect');
   });
 });
