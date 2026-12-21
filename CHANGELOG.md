@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- After an update from the web (or a rollback), the server stamps the versions installed now on its release list within a minute, so the Update page stops offering the release just installed.
+
 ## [0.12.0] - 2026-12-21
 
 ### Upgrade notes

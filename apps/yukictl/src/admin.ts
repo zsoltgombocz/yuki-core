@@ -498,7 +498,16 @@ export async function processAdminRequests(deps: {
       });
       return r.error;
     };
-    const known = readReleases(paths.adminDir);
+    let known = readReleases(paths.adminDir);
+    // After an update (or a rollback) the list still names the release it was fetched under:
+    // stamp the versions installed now, so the web does not offer the release just installed.
+    if (updates && known) {
+      const current = updates.installed();
+      if (current.core !== known.installed.core || current.web !== known.installed.web) {
+        known = { ...known, installed: current };
+        writeReleases(paths.adminDir, known);
+      }
+    }
     let refreshed = false;
     if (updates && (!known || clock.nowMs() - Date.parse(known.fetchedAt) > RELEASES_MAX_AGE_MS)) {
       await refresh();

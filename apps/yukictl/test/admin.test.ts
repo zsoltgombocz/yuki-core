@@ -323,9 +323,10 @@ function fakeUpdates(
 ) {
   const fetches: number[] = [];
   const started: { tag: string; file: string }[] = [];
+  let installed = { core: over.installed ?? '0.2.3', web: '0.1.1' as string | null };
   const list = (now: Date): Releases => ({
     fetchedAt: now.toISOString(),
-    installed: { core: over.installed ?? '0.2.3', web: '0.1.1' },
+    installed,
     releases: [
       {
         tag: 'v0.3.0',
@@ -355,7 +356,7 @@ function fakeUpdates(
   });
   let now = new Date('2026-12-15T10:00:00Z');
   const updates: UpdateSystem = {
-    installed: () => ({ core: over.installed ?? '0.2.3', web: '0.1.1' }),
+    installed: () => installed,
     fetchReleases: () => {
       fetches.push(1);
       return Promise.resolve(
@@ -370,7 +371,13 @@ function fakeUpdates(
       return over.startOk !== false;
     },
   };
-  return { updates, fetches, started, setNow: (d: Date) => (now = d) };
+  return {
+    updates,
+    fetches,
+    started,
+    setNow: (d: Date) => (now = d),
+    setInstalled: (core: string, web: string | null) => (installed = { core, web }),
+  };
 }
 
 describe('updates from the web', () => {
@@ -398,6 +405,19 @@ describe('updates from the web', () => {
     w.clock.advance(61 * 60_000);
     await w.run();
     expect(f.fetches).toHaveLength(3);
+  });
+
+  it('after an update the list names the release installed now, without a new fetch', async () => {
+    const f = fakeUpdates();
+    const w = world({ updates: f.updates });
+    await w.run();
+    expect(readReleases(w.paths.adminDir)?.installed).toEqual({ core: '0.2.3', web: '0.1.1' });
+    f.setInstalled('0.3.0', '0.2.0');
+    await w.run();
+    expect(f.fetches).toHaveLength(1);
+    const list = readReleases(w.paths.adminDir);
+    expect(list?.installed).toEqual({ core: '0.3.0', web: '0.2.0' });
+    expect(list?.releases).toHaveLength(3);
   });
 
   it('a failed fetch keeps the old list and says why', async () => {
