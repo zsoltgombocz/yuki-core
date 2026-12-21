@@ -8,10 +8,16 @@ export type ConfigPath = readonly (string | number)[];
 /**
  * Keys the web may not change, as patterns (`*` is one key, a leading `*_`
  * any key with that ending): they can lock the owner out, move the install,
- * or name an environment variable (secrets stay in `/etc/yuki/env`).
+ * name an environment variable (secrets stay in `/etc/yuki/env`), or name a
+ * host a secret is sent to (the model and embeddings endpoints get the API
+ * keys, a restic repository the rest-server credentials), so a web session
+ * can never redirect a key elsewhere.
  */
 export const CONFIG_READ_ONLY = [
   'paths.*',
+  'llm.base_url',
+  'embeddings.base_url',
+  'slowloop.backup.targets.*.repository',
   'observability.api.host',
   'observability.api.port',
   'observability.api.token_env',
@@ -27,11 +33,12 @@ export function isReadOnlyPath(path: ConfigPath): boolean {
   return CONFIG_READ_ONLY.some((pattern) => {
     if (pattern.startsWith('*_')) return false;
     const parts = pattern.split('.');
+    const same = (p: string, i: number): boolean => p === '*' || keys[i] === p;
     if (parts.at(-1) === '*') {
       const prefix = parts.slice(0, -1);
-      return keys.length > prefix.length && prefix.every((p, i) => keys[i] === p);
+      return keys.length > prefix.length && prefix.every(same);
     }
-    return keys.length >= parts.length && parts.every((p, i) => keys[i] === p);
+    return keys.length >= parts.length && parts.every(same);
   });
 }
 

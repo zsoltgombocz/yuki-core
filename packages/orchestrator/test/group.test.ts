@@ -112,6 +112,20 @@ describe('group channels in the orchestrator', () => {
     expect(t?.respond).toBe(true);
   });
 
+  it('a room turn of several people has no single author; one person asking has', async () => {
+    const w = world({ group: {} });
+    await w.say(TAYLOR, 'the new album is out', false);
+    await w.say(OWNER, 'yuki, forget what I said about it', false);
+    await w.advance(4100);
+    expect(w.started[0]?.turn.room?.mixed).toBe(true);
+    await w.finishAll();
+    await w.advance(60_000);
+    await w.say(OWNER, 'yuki what do you think?', false);
+    await w.advance(4100);
+    expect(w.started[1]?.turn.room?.trigger).toBe('mention');
+    expect(w.started[1]?.turn.room?.mixed).toBeUndefined();
+  });
+
   it('her name starts a mention turn; a second trigger inside the gap is kept as context only', async () => {
     const w = world({ group: {} });
     await w.say(TAYLOR, 'yuki what do you think?', false);

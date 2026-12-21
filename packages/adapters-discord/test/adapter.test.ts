@@ -522,4 +522,25 @@ describe('Discord adapter: presence', () => {
     await s.settle();
     expect(s.persons.get(`discord:${STRANGER_ID}`)?.settings.presence).toBe('off');
   });
+
+  it('a repeated or rapid !presence gets no reply, but an opt-out always takes effect', async () => {
+    const s = setup();
+    await s.adapter.start(s.bus);
+    const say = async (content: string) => {
+      s.fake.emit(s.fake.message({ authorId: TAYLOR_ID, content, channelId: PUBLIC_CH }));
+      await s.settle();
+    };
+    await say('!presence off');
+    const sent = s.fake.sent.length;
+    await say('!presence off');
+    expect(s.fake.sent.length).toBe(sent);
+    // Within a minute: no confirmation for turning it on…
+    await say('!presence on');
+    expect(s.fake.sent.length).toBe(sent);
+    // …and a later opt-out still applies at once.
+    s.fake.presence(TAYLOR_ID, [{ type: 'playing', name: 'Stardew Valley' }]);
+    await say('!presence off');
+    expect(s.persons.get(`discord:${TAYLOR_ID}`)?.settings.presence).toBe('off');
+    expect(s.presence.describe(`discord:${TAYLOR_ID}`)).toBeUndefined();
+  });
 });

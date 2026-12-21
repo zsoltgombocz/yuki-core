@@ -101,6 +101,8 @@ const MAX_SEND_ATTEMPTS = 4;
 /** Create the Discord text adapter. */
 export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
   const { config, gateway, logger, clock } = deps;
+  /** When each user last got a `!presence` confirmation (epoch ms; memory only). */
+  const presenceReplies = new Map<string, number>();
   const owner = config.owner.person_id;
   const allowed = (personId: string): boolean => dmAllowed(config.discord.dm, owner, personId);
   const channels = new Map(config.discord.channels.map((c) => [c.id, c]));
@@ -182,6 +184,26 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
     const presenceCmd = /^!presence\s+(on|off)\s*$/i.exec(m.content.trim());
     if (presenceCmd && (m.isDm || channels.has(m.channelId))) {
       const value = (presenceCmd[1] ?? 'on').toLowerCase() === 'off' ? 'off' : 'on';
+      const known = deps.persons.get(discordPerson(m.author.id));
+      // A repeat of the current setting changes nothing and gets no reply, and confirmations
+      // to one person are at least a minute apart, so the command cannot be used to spam.
+      const current = known?.settings.presence ?? 'on';
+      const lastMs = presenceReplies.get(m.author.id);
+      const quiet =
+        (known !== undefined && current === value) ||
+        (lastMs !== undefined && clock.nowMs() - lastMs < 60_000);
+      if (quiet) {
+        // An opt-out always takes effect, even when no confirmation is sent.
+        if (value === 'off') {
+          const who = deps.persons.ensure(discordPerson(m.author.id), m.author.displayName);
+          deps.persons.updateSettings(who.id, { presence: 'off' });
+          deps.presence?.clear(who.id);
+          deps.onPresenceOff?.(who.id);
+        }
+        return;
+      }
+      presenceReplies.set(m.author.id, clock.nowMs());
+      if (presenceReplies.size > 5000) presenceReplies.clear();
       const who = deps.persons.ensure(discordPerson(m.author.id), m.author.displayName);
       deps.persons.updateSettings(who.id, { presence: value });
       if (value === 'off') {

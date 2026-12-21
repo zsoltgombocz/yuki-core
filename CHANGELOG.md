@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Security
+
+- The web can no longer change the hosts a secret is sent to: `llm.base_url`, `embeddings.base_url` and a restic target's `repository` join the keys that change only on the server, so a web session (or someone holding it) cannot point the API keys or the rest-server credentials at another host.
+- `forget` with the owner's reach (anything, about anyone) works only in the owner's own DM. In a channel the owner forgets like anyone else (entries about themselves), because a room turn can carry other people's lines.
+- A group room turn with lines of more than one person, and a turn nobody asked for (a lull, a silence, a continuation), has no author: tools that act for the person asking (forget, reminders they requested) do not treat it as anyone's request. Channel initiatives no longer run in the owner's name.
+- `!presence` cannot be used to spam: repeating the current setting gets no reply, and confirmations to one person are at least a minute apart. An opt-out always takes effect at once, reply or not.
+
 ### Added
 
 - `yukictl status` (`--json`): one short, read-only look at the installation: version and service state, mode, today's spend against the daily budget (and the inner life's share), when someone last wrote to her and when she last wrote, the mind (ticks today, open curiosities), the last backup per restic target, and which optional features are on (semantic recall with its vector count, presence, web, group channels). No message or memory content.

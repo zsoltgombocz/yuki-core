@@ -187,6 +187,17 @@ describe('forget', () => {
     expect(s.memories.get(owners, privateTo(MORGAN.id))).toBeUndefined();
   });
 
+  it('in a channel the owner forgets like anyone else: only entries about themselves', async () => {
+    const { s, mine, owners } = seeded();
+    await s.call(
+      'forget',
+      { ids: [mine, owners], reason: 'someone in the room asked' },
+      s.ctx(PUBLIC, { turnAuthor: MORGAN }),
+    );
+    expect(s.memories.get(mine, privateTo(TAYLOR.id))).toBeDefined();
+    expect(s.memories.get(owners, privateTo(MORGAN.id))).toBeUndefined();
+  });
+
   it('needs a human author and is not offered to slow-loop runs', async () => {
     const { s, mine } = seeded();
     const r = await s.call('forget', { ids: [mine], reason: 'x' }, s.ctx(PUBLIC));

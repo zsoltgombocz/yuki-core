@@ -24,6 +24,11 @@ describe('config edits from the web', () => {
     expect(isReadOnlyPath(['observability', 'api', 'enabled'])).toBe(false);
     expect(isReadOnlyPath(['slowloop', 'heartbeat', 'cron'])).toBe(false);
     expect(isReadOnlyPath(['paths'])).toBe(false);
+    // Hosts a secret is sent to.
+    expect(isReadOnlyPath(['llm', 'base_url'])).toBe(true);
+    expect(isReadOnlyPath(['embeddings', 'base_url'])).toBe(true);
+    expect(isReadOnlyPath(['slowloop', 'backup', 'targets', 0, 'repository'])).toBe(true);
+    expect(isReadOnlyPath(['slowloop', 'backup', 'targets', 0, 'name'])).toBe(false);
   });
 
   it('lists changed leaf paths, and an added element naming a variable as read-only', () => {

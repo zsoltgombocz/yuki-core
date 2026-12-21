@@ -69,6 +69,12 @@ export type Turn = {
     participants: PersonRef[];
     /** She answered only this person lately while others wrote: turn to the room. */
     fairness?: PersonId;
+    /**
+     * More than one person wrote the lines of this turn, or nobody asked for it (a lull,
+     * a silence, a continuation): its `person` is only a reference, never the author of a
+     * request, so tools that act for the person asking get no author.
+     */
+    mixed?: boolean;
   };
 };
 

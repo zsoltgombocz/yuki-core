@@ -475,7 +475,14 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
               ),
             ),
           );
-        const isOwner = requester.id === deps.config.owner.person_id;
+        // Owner scope (anything, of anyone) only in the owner's own DM: in a channel the turn can
+        // carry other people's lines, so there the owner forgets like anyone else (their own).
+        const ownerId = deps.config.owner.person_id;
+        const isOwner =
+          requester.id === ownerId &&
+          ctx.audience.kind === 'private' &&
+          ctx.audience.audience.length === 1 &&
+          ctx.audience.audience[0] === ownerId;
         const found = deps.memories.forgetCandidates({
           requester: requester.id,
           isOwner,

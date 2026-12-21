@@ -533,7 +533,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           expiresAtMs: clock.nowMs() + 120_000,
           basePriority: basePriority('discord_channel', false),
           respond: true,
-          room: { trigger: 'lull', participants: participantRefs(lane, cfg) },
+          room: { trigger: 'lull', participants: participantRefs(lane, cfg), mixed: true },
         });
         pump();
       }, cfg.lull_after_seconds * 1000),
@@ -638,6 +638,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
               trigger,
               participants: participantRefs(lane, cfg),
               ...(fairness !== undefined ? { fairness } : {}),
+              ...(new Set(agg.events.map((e) => e.person.id)).size > 1 ? { mixed: true } : {}),
             },
           }
         : {}),
@@ -675,6 +676,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           ? l.queue.findLast((t) => t.kind === 'message' && t.room !== undefined)
           : l.queue.findLast((t) => t.kind === 'message' && t.person?.id === turn.person?.id);
     if (tail) {
+      // A room turn that now holds lines of another person has no single author.
+      if (tail.room && tail.person?.id !== turn.person?.id) tail.room.mixed = true;
       tail.text = [tail.text, turn.text].filter((t) => t !== '').join('\n');
       tail.attachments.push(...turn.attachments);
       tail.eventIds.push(...turn.eventIds);
@@ -1315,7 +1318,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           expiresAtMs: nowMs + 15 * 60_000,
           basePriority: basePriority('discord_channel', false),
           respond: true,
-          room: { trigger, participants: cfg ? participantRefs(lane, cfg) : [] },
+          room: { trigger, participants: cfg ? participantRefs(lane, cfg) : [], mixed: true },
         });
         done.push(`${trigger} ${c.id}`);
       }

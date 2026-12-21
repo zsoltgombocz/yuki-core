@@ -562,7 +562,10 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
               audience,
               taint,
               lane: turn.lane,
-              ...(turn.kind === 'message' && person ? { turnAuthor: person } : {}),
+              // A room turn of several people (or of nobody) has no author to act for.
+              ...(turn.kind === 'message' && person && turn.room?.mixed !== true
+                ? { turnAuthor: person }
+                : {}),
               ...(person ? { subject: person } : {}),
             },
             signal,
