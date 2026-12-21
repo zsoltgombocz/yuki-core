@@ -228,10 +228,25 @@ describe('shell and user tools as agent tools', () => {
       s.dmCtx(MORGAN),
     );
     expect(JSON.parse(bad.content).error.code).toBe('invalid_arguments');
+    // Someone else's DM, a channel or the slow loop: her tools run only in the owner's own DM.
+    const others = await s.call(
+      'run_user_tool',
+      { name: 'lyrics_lookup', args: { song: 'x' } },
+      s.dmCtx(TAYLOR),
+    );
+    expect(JSON.parse(others.content).error.code).toBe('not_allowed');
+    const slowRun = await s.call(
+      'run_user_tool',
+      { name: 'lyrics_lookup', args: { song: 'x' } },
+      s.ctx(PUBLIC, { runKind: 'slow' }),
+    );
+    expect(JSON.parse(slowRun.content).error.code).toBe('not_allowed');
+    const reloadOther = await s.call('tools_reload', {}, s.dmCtx(TAYLOR));
+    expect(JSON.parse(reloadOther.content).error.code).toBe('not_allowed');
     const okRun = await s.call(
       'run_user_tool',
       { name: 'lyrics_lookup', args: { song: 'Hollywood Undead - Bullet' } },
-      s.dmCtx(TAYLOR),
+      s.dmCtx(MORGAN),
     );
     expect(okRun.content).toContain('<data source="tool" kind="user_tool" name="lyrics_lookup">');
     expect(calls).toEqual([

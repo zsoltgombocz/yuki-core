@@ -6,7 +6,7 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ### Changed
 
-- The shell runs only in the owner's own DM. Background runs (heartbeat, research, nightly) are no longer offered `shell` or `tools_reload`, since they read web pages on their own; in a channel the shell is refused even when the owner asks, since its output would be posted there. Her own tools (`run_user_tool`) are unchanged.
+- The shell runs only in the owner's own DM. Background runs (heartbeat, research, nightly) are no longer offered `shell` or `tools_reload`, since they read web pages on their own; in a channel the shell is refused even when the owner asks, since its output would be posted there. Her own tools (`run_user_tool`) and `tools_reload` follow the same rule: they run code as the shell does.
 
 ### Added
 

@@ -13,7 +13,7 @@ function clip(s: string): string {
 }
 
 /**
- * `shell` runs only in the owner's own DM: a turn the owner wrote in a run
+ * `shell` (and her own tools, which run code the same way) run only in the owner's own DM: a turn the owner wrote in a run
  * private to the owner alone. Never in the slow loop (it reads arbitrary web
  * pages on its own) and never in a channel, even when the owner asks there
  * (its output would be posted for everyone).
@@ -100,6 +100,9 @@ export function shellTools(deps: BuiltinDeps): AnyTool[] {
       timeoutMs: timeoutMs + 15_000,
       resultCap: OUTPUT_CHARS + 1_000,
       async execute(args, ctx) {
+        // Her tools run code like the shell does: the same rule, the owner's own DM only.
+        if (!shellAllowed(deps.config.owner.person_id, ctx))
+          return err(toolError('not_allowed', "your own tools run only in the owner's own DM"));
         const tool = catalog.get(args.name);
         if (!tool)
           return err(
@@ -154,7 +157,11 @@ export function shellTools(deps: BuiltinDeps): AnyTool[] {
       schema: z.strictObject({}),
       timeoutMs: 10_000,
       resultCap: 4_000,
-      execute() {
+      execute(_args, ctx) {
+        if (!shellAllowed(deps.config.owner.person_id, ctx))
+          return Promise.resolve(
+            err(toolError('not_allowed', "tools are reloaded only in the owner's own DM")),
+          );
         const r = catalog.reload();
         const lines = [
           r.tools.length > 0
