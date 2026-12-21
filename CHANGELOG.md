@@ -4,14 +4,20 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
-### Changed
+## [0.14.0] - 2026-12-21
 
-- The shell runs only in the owner's own DM. Background runs (heartbeat, research, nightly) are no longer offered `shell` or `tools_reload`, since they read web pages on their own; in a channel the shell is refused even when the owner asks, since its output would be posted there. Her own tools (`run_user_tool`) and `tools_reload` follow the same rule: they run code as the shell does.
+### Upgrade notes
+
+- The shell and her own tools now run only in your own DM. If you used them in a channel or relied on the heartbeat running a tool, ask in the DM instead.
 
 ### Added
 
 - Weekly merge proposals for the web: `GET /api/v1/merges` (open by default, `status=all` for every one) with both entries as they are now, and the admin requests `merge_apply` / `merge_reject` (`{ id }`); root runs `yukictl merges apply | reject <id> --json` as yuki. `yukictl merges` gained `--json` for one proposal.
 - The doctor from the web: the admin request `doctor_run` runs the same checks as `sudo yukictl doctor` as root and returns each with its detail (`checks`). Contract 2.19.0 (additive).
+
+### Changed
+
+- The shell runs only in the owner's own DM. Background runs (heartbeat, research, nightly) are no longer offered `shell` or `tools_reload`, since they read web pages on their own; in a channel the shell is refused even when the owner asks, since its output would be posted there. Her own tools (`run_user_tool`) and `tools_reload` follow the same rule: they run code as the shell does.
 
 ### Fixed
 
@@ -596,7 +602,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.2...v0.13.0
 [0.12.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.0...v0.12.1
