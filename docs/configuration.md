@@ -111,6 +111,13 @@ A public channel requires `output_guard.ngram: true`.
 | `browser.*`               |                      | socket, page timeout, size cap, restart interval               |
 | `shell.*`                 |                      | socket, command timeout, output cap                            |
 
+## `slowloop.scheduler`
+
+| Key                                                   | Default   | Meaning                                                                                                  |
+| ----------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------- |
+| `slowloop.scheduler`                                  | `unified` | `unified`: the thought tick starts her own work and one runner runs it; `heartbeat`: the old hourly loop |
+| `slowloop.duties.outreach_check.min_interval_minutes` | `30`      | the outreach decision runs at most this often (unified)                                                  |
+
 ## `mind`
 
 The mind loop: her own open questions, short thoughts between conversations, research.

@@ -849,3 +849,38 @@ describe('inner time runs her habits', () => {
     expect(await none.hb.run()).toBe('reflect');
   });
 });
+
+describe('jobs of the unified scheduler', () => {
+  it('the outreach check carries the outreach step and acts on her choice; a promise or habit step does not', async () => {
+    const out = harness({
+      reply:
+        '{"today": "x", "reason": "x", "outreach": {"person": "Morgan", "kind": "check_in", "reason": "it has been a while"}}',
+      people: [{ id: 'discord:1', name: 'Morgan', hoursSinceLastMessage: 9 }],
+    });
+    expect(await out.hb.job({ kind: 'outreach' })).toBe('outreach_check');
+    expect(out.runs[0]?.instruction).toContain('2. Outreach');
+    expect(out.submitted.map((x) => x.person)).toEqual(['discord:1']);
+
+    const promise = harness({
+      reply: '{"today": "x", "outreach": {"person": "Morgan", "kind": "check_in", "reason": "x"}}',
+    });
+    expect(
+      await promise.hb.job({
+        kind: 'promise',
+        promise: { id: 'P1', content: 'Find the tide table', person: null },
+      }),
+    ).toBe('promise_step');
+    expect(promise.runs[0]?.instruction).toContain('Open promise (id P1)');
+    expect(promise.runs[0]?.instruction).not.toContain('Outreach');
+    // Her outreach line in a promise step is ignored: only the outreach check sends requests.
+    expect(promise.submitted).toEqual([]);
+    expect(promise.marked).toEqual(['P1']);
+  });
+
+  it('passes the abort signal to the run', async () => {
+    const h = harness({ reply: '{"today": "x"}' });
+    const ac = new AbortController();
+    await h.hb.job({ kind: 'outreach' }, ac.signal);
+    expect(h.runs[0]?.signal).toBe(ac.signal);
+  });
+});

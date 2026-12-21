@@ -353,10 +353,10 @@ export function outreachStep(
 }
 
 /** The final JSON line of a heartbeat; `extra` adds the mind work's fields. */
-function finalJson(extra?: string): string {
+function finalJson(extra?: string, outreach = true): string {
   return [
-    '3. Finish with one JSON object on the last line, nothing after it:',
-    `{"today": "<one or two sentences: what you did in this run with your tools and what you thought>", "reason": "<why you kept something for someone or did not>", "outreach": {"person": "<a name from the list>", "kind": "follow_up|check_in|ask_opinion|share", "reason": "<why you want to write to them now>"} or null${extra ? `, ${extra}` : ''}}`,
+    `${outreach ? '3' : '2'}. Finish with one JSON object on the last line, nothing after it:`,
+    `{"today": "<one or two sentences: what you did in this run with your tools and what you thought>", "reason": "<why you kept something for someone or did not>"${outreach ? ', "outreach": {"person": "<a name from the list>", "kind": "follow_up|check_in|ask_opinion|share", "reason": "<why you want to write to them now>"} or null' : ''}${extra ? `, ${extra}` : ''}}`,
     'Never describe an activity you did not do in this run with a tool: no reading, writing, walks, habits or plans that no tool call shows. Your today line is written by code from this.',
   ].join('\n');
 }
@@ -401,7 +401,42 @@ export function groundedTodayLine(
  * ({@link planOutreach}) before the request goes out, and every decision is
  * recorded with its reason.
  */
-export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<string> } {
+/**
+ * A job of the unified scheduler that used to be part of an hour: the outreach
+ * decision, a step on an open promise, or a habit run. Only the outreach job
+ * carries the outreach step.
+ */
+export type HeartbeatJob =
+  | { kind: 'outreach' }
+  | { kind: 'promise'; promise: OpenPromise }
+  | { kind: 'habit'; habit: MindNode };
+
+/** One planned heartbeat-style run (an hour of the old loop, or a job of the unified scheduler). */
+type ExecPlan = {
+  now: Date;
+  nowMs: number;
+  hour: string;
+  kind: string;
+  audience: Audience;
+  person?: { id: PersonId; name: string };
+  task: string;
+  work?: MindWork;
+  habit?: MindNode;
+  noWeb: boolean;
+  people: Candidate[];
+  /** What the heartbeat notice reports as the mode. */
+  mode: string;
+  group: HeartbeatGroup;
+  /** Include the outreach step (and act on her choice). */
+  outreach: boolean;
+  label: string;
+  signal?: AbortSignal;
+};
+
+export function createHeartbeat(deps: HeartbeatDeps): {
+  run: () => Promise<string>;
+  job: (spec: HeartbeatJob, signal?: AbortSignal) => Promise<string>;
+} {
   const historyState = (): Record<string, OutreachHistoryEntry[]> => {
     const raw = (deps.jobs.get(HEARTBEAT_JOB)?.state as { outreach_kinds?: unknown } | undefined)
       ?.outreach_kinds;
@@ -506,7 +541,228 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
         total: balance.total,
       });
   };
+  /** One background run of a planned job: its task, the share step, the outreach step when asked, and the records. */
+  const execute = async (plan: ExecPlan): Promise<string> => {
+    const {
+      now,
+      nowMs,
+      hour,
+      kind,
+      audience,
+      person,
+      task,
+      work,
+      habit,
+      noWeb,
+      people,
+      mode,
+      group,
+      outreach,
+    } = plan;
+    const instruction = [
+      `Heartbeat ${formatHhMm(now, deps.config.timezone)}.`,
+      task,
+      '',
+      'Mandatory, every time:',
+      SHARE_STEP,
+      ...(outreach ? [outreachStep(people, deps.outreach.checkin_after_hours, now.getTime())] : []),
+      finalJson(work?.json, outreach),
+    ].join('\n');
+
+    let runId: string | undefined;
+    let workApplied = false;
+    try {
+      const result = await deps.run({
+        job: 'heartbeat',
+        instruction,
+        ...(plan.signal ? { signal: plan.signal } : {}),
+        audience,
+        ...(person ? { person } : {}),
+        // The today line is written by code from the run's tool records, never by the model.
+        // Notes are public: a private run (a promise or people_threads) cannot write them.
+        // Heartbeats never message anyone directly: outreach goes out as a request.
+        // A research hour reads arbitrary pages for her own question: no shell (RESEARCH_NO_SHELL).
+        excludeTools: [
+          'today_log',
+          'send_message',
+          ...(audience.kind === 'public' ? [] : ['notes_write']),
+          ...(work?.kind === 'research' ? RESEARCH_NO_SHELL : []),
+          ...(noWeb ? ['web_search', 'web_fetch'] : []),
+        ],
+      });
+      runId = result.runId;
+      const final = lastJsonObject(result.reply);
+      deps.writeToday(
+        groundedTodayLine(
+          kind,
+          result.toolCalls,
+          typeof final?.today === 'string' ? final.today : undefined,
+        ),
+        audience,
+      );
+      if (work && deps.mind) {
+        deps.mind.afterWork(work, final, result);
+        workApplied = true;
+      }
+      if (habit && deps.habits) {
+        deps.habits.ran(habit.id, PUBLIC, result.runId);
+        // Rated by her alone from what she did: no one's replies or reactions go into it.
+        const used = [...new Set(result.toolCalls.filter((c) => c.ok).map((c) => c.name))];
+        const did = `${typeof final?.today === 'string' ? final.today : 'no summary'}${used.length > 0 ? ` (tools: ${used.join(', ')})` : ''}`;
+        try {
+          await deps.habits.rate(habit.id, PUBLIC, did, result.runId);
+        } catch {
+          // A failed rating leaves the strength as it was.
+        }
+      }
+      if (outreach) {
+        const pooled = result.toolCalls.some((c) => c.name === 'share_later' && c.ok);
+        const reason =
+          typeof final?.reason === 'string' && final.reason.trim() !== ''
+            ? final.reason.trim().slice(0, 500)
+            : 'no reason given';
+        const choice = outreachChoiceSchema.safeParse(final?.outreach);
+        const outcome = decideChoice(choice.success ? choice.data : undefined, people);
+        let decided: Extract<HeartbeatNotice, { type: 'outreach_decision' }>['decision'] =
+          outcome.decision;
+        let rule: Extract<HeartbeatNotice, { type: 'outreach_decision' }>['rule'] = outcome.rule;
+        if (outcome.decision === 'outreach') {
+          const why = choice.success ? choice.data.reason?.trim() : undefined;
+          // Her reason travels as a note for the message, only when the recipient may see what it was written from.
+          const eventId = deps.initiative.submit(
+            outcome.person,
+            hour,
+            why !== undefined && why !== ''
+              ? { text: why.slice(0, 500), visibility: result.taint }
+              : undefined,
+            outcome.plan,
+          );
+          if (eventId !== undefined) recordOutreach(outcome.person, outcome.plan);
+          else {
+            decided = 'rejected';
+            rule = 'not_submitted';
+          }
+        }
+        const outreachReason =
+          choice.success && choice.data.reason !== undefined
+            ? choice.data.reason.trim().slice(0, 500)
+            : undefined;
+        const entry = {
+          hour,
+          runId: result.runId,
+          decision: decided,
+          pooled,
+          reason,
+          ...(outcome.person !== undefined ? { person: outcome.person } : {}),
+          ...(outcome.plan ? { kind: outcome.plan.kind } : {}),
+          ...(rule !== undefined ? { rule } : {}),
+          ...(outreachReason ? { outreach_reason: outreachReason } : {}),
+        };
+        const latest = deps.jobs.get(HEARTBEAT_JOB)?.state as Record<string, unknown> | undefined;
+        const kept = Array.isArray(latest?.outreach) ? (latest.outreach as unknown[]) : [];
+        deps.jobs.saveState(HEARTBEAT_JOB, {
+          ...(latest ?? {}),
+          outreach: [...kept, entry].slice(-KEEP_OUTREACH),
+        });
+        deps.notify({
+          type: 'outreach_decision',
+          runId: result.runId,
+          hour,
+          decision: decided,
+          pooled,
+          count: people.filter((c) => c.blocked === undefined).length,
+          ...(outcome.person !== undefined ? { person: outcome.person } : {}),
+          ...(outcome.plan ? { kind: outcome.plan.kind } : {}),
+          ...(rule !== undefined ? { rule } : {}),
+        });
+      }
+    } finally {
+      // A run that broke off before its result gives this hour's web slot back.
+      if (work && !workApplied) deps.mind?.abandonWork(work);
+      deps.notify({
+        type: 'heartbeat',
+        hour,
+        mode,
+        kind,
+        ...(runId !== undefined ? { runId } : {}),
+      });
+      recordKind(kind, group, nowMs);
+    }
+    return plan.label;
+  };
+  /** The local hour key of now. */
+  const hourKey = (now: Date): string => {
+    const p = zonedParts(now, deps.config.timezone);
+    return `${String(p.year)}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}T${String(p.hour).padStart(2, '0')}`;
+  };
   return {
+    async job(spec, signal) {
+      const now = deps.clock.now();
+      const base = {
+        now,
+        nowMs: now.getTime(),
+        hour: hourKey(now),
+        noWeb: false,
+        ...(signal ? { signal } : {}),
+      };
+      if (spec.kind === 'outreach')
+        return execute({
+          ...base,
+          kind: 'outreach',
+          audience: PUBLIC,
+          task: 'No work of your own in this run: just the steps below.',
+          people: candidates(),
+          mode: 'rest',
+          group: 'rest',
+          outreach: true,
+          label: 'outreach_check',
+        });
+      if (spec.kind === 'promise') {
+        const promise = spec.promise;
+        deps.markPromiseHeartbeat(promise.id);
+        const person = promise.person ?? undefined;
+        return execute({
+          ...base,
+          kind: 'promise',
+          audience: person ? privateTo(person.id) : PUBLIC,
+          ...(person ? { person } : {}),
+          task: `Open promise (id ${promise.id}): "${promise.content}". If you can do it now on your own (for example read something), do it, then mark it with promise_done and id ${promise.id}. If it waits on ${person ? person.name : 'someone'} or anyone else, mark it with promise_update, id ${promise.id}, status waiting_on_other.${person ? ' This run is private to them: keep what you found with remember (kind note or person_fact), not in notes.' : ''}`,
+          people: [],
+          mode: 'promise',
+          group: 'promise',
+          outreach: false,
+          label: 'promise_step',
+        });
+      }
+      const habit = spec.habit;
+      const builtin = habitData(habit).builtin;
+      let audience: Audience = PUBLIC;
+      let person: { id: PersonId; name: string } | undefined;
+      if (builtin === 'people_threads') {
+        const all = deps.people();
+        const pick = all[Math.floor(deps.random() * all.length)];
+        if (pick) {
+          person = { id: pick.id, name: pick.name };
+          audience = privateTo(pick.id);
+        }
+      }
+      return execute({
+        ...base,
+        kind: builtin ?? 'habit',
+        audience,
+        ...(person ? { person } : {}),
+        habit,
+        task:
+          builtin !== undefined
+            ? `Inner time: ${ACTIVITY_TEXT[builtin]}`
+            : `Inner time, a habit of yours ("${habit.title}"): ${habitData(habit).task || habit.body}`,
+        people: [],
+        mode: 'inner',
+        group: 'inner',
+        outreach: false,
+        label: `habit ${builtin ?? habit.id}`,
+      });
+    },
     async run() {
       const now = deps.clock.now();
       const p = zonedParts(now, deps.config.timezone);
@@ -607,133 +863,23 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
       } else {
         task = 'Rest: no work of your own this hour; just the steps below.';
       }
-      const instruction = [
-        `Heartbeat ${formatHhMm(now, deps.config.timezone)}.`,
+      return execute({
+        now,
+        nowMs,
+        hour,
+        kind,
+        audience,
+        ...(person ? { person } : {}),
         task,
-        '',
-        'Mandatory, every time:',
-        SHARE_STEP,
-        outreachStep(people, deps.outreach.checkin_after_hours, now.getTime()),
-        finalJson(work?.json),
-      ].join('\n');
-
-      let runId: string | undefined;
-      let workApplied = false;
-      try {
-        const result = await deps.run({
-          job: 'heartbeat',
-          instruction,
-          audience,
-          ...(person ? { person } : {}),
-          // The today line is written by code from the run's tool records, never by the model.
-          // Notes are public: a private run (a promise or people_threads) cannot write them.
-          // Heartbeats never message anyone directly: outreach goes out as a request.
-          // A research hour reads arbitrary pages for her own question: no shell (RESEARCH_NO_SHELL).
-          excludeTools: [
-            'today_log',
-            'send_message',
-            ...(audience.kind === 'public' ? [] : ['notes_write']),
-            ...(work?.kind === 'research' ? RESEARCH_NO_SHELL : []),
-            ...(noWeb ? ['web_search', 'web_fetch'] : []),
-          ],
-        });
-        runId = result.runId;
-        const final = lastJsonObject(result.reply);
-        deps.writeToday(
-          groundedTodayLine(
-            kind,
-            result.toolCalls,
-            typeof final?.today === 'string' ? final.today : undefined,
-          ),
-          audience,
-        );
-        if (work && deps.mind) {
-          deps.mind.afterWork(work, final, result);
-          workApplied = true;
-        }
-        if (habit && deps.habits) {
-          deps.habits.ran(habit.id, PUBLIC, result.runId);
-          // Rated by her alone from what she did: no one's replies or reactions go into it.
-          const used = [...new Set(result.toolCalls.filter((c) => c.ok).map((c) => c.name))];
-          const did = `${typeof final?.today === 'string' ? final.today : 'no summary'}${used.length > 0 ? ` (tools: ${used.join(', ')})` : ''}`;
-          try {
-            await deps.habits.rate(habit.id, PUBLIC, did, result.runId);
-          } catch {
-            // A failed rating leaves the strength as it was.
-          }
-        }
-        const pooled = result.toolCalls.some((c) => c.name === 'share_later' && c.ok);
-        const reason =
-          typeof final?.reason === 'string' && final.reason.trim() !== ''
-            ? final.reason.trim().slice(0, 500)
-            : 'no reason given';
-        const choice = outreachChoiceSchema.safeParse(final?.outreach);
-        const outcome = decideChoice(choice.success ? choice.data : undefined, people);
-        let decided: Extract<HeartbeatNotice, { type: 'outreach_decision' }>['decision'] =
-          outcome.decision;
-        let rule: Extract<HeartbeatNotice, { type: 'outreach_decision' }>['rule'] = outcome.rule;
-        if (outcome.decision === 'outreach') {
-          const why = choice.success ? choice.data.reason?.trim() : undefined;
-          // Her reason travels as a note for the message, only when the recipient may see what it was written from.
-          const eventId = deps.initiative.submit(
-            outcome.person,
-            hour,
-            why !== undefined && why !== ''
-              ? { text: why.slice(0, 500), visibility: result.taint }
-              : undefined,
-            outcome.plan,
-          );
-          if (eventId !== undefined) recordOutreach(outcome.person, outcome.plan);
-          else {
-            decided = 'rejected';
-            rule = 'not_submitted';
-          }
-        }
-        const outreachReason =
-          choice.success && choice.data.reason !== undefined
-            ? choice.data.reason.trim().slice(0, 500)
-            : undefined;
-        const entry = {
-          hour,
-          runId: result.runId,
-          decision: decided,
-          pooled,
-          reason,
-          ...(outcome.person !== undefined ? { person: outcome.person } : {}),
-          ...(outcome.plan ? { kind: outcome.plan.kind } : {}),
-          ...(rule !== undefined ? { rule } : {}),
-          ...(outreachReason ? { outreach_reason: outreachReason } : {}),
-        };
-        const latest = deps.jobs.get(HEARTBEAT_JOB)?.state as Record<string, unknown> | undefined;
-        const kept = Array.isArray(latest?.outreach) ? (latest.outreach as unknown[]) : [];
-        deps.jobs.saveState(HEARTBEAT_JOB, {
-          ...(latest ?? gate.state),
-          outreach: [...kept, entry].slice(-KEEP_OUTREACH),
-        });
-        deps.notify({
-          type: 'outreach_decision',
-          runId: result.runId,
-          hour,
-          decision: decided,
-          pooled,
-          count: people.filter((c) => c.blocked === undefined).length,
-          ...(outcome.person !== undefined ? { person: outcome.person } : {}),
-          ...(outcome.plan ? { kind: outcome.plan.kind } : {}),
-          ...(rule !== undefined ? { rule } : {}),
-        });
-      } finally {
-        // A run that broke off before its result gives this hour's web slot back.
-        if (work && !workApplied) deps.mind?.abandonWork(work);
-        deps.notify({
-          type: 'heartbeat',
-          hour,
-          mode: decision.mode,
-          kind,
-          ...(runId !== undefined ? { runId } : {}),
-        });
-        recordKind(kind, promise ? 'promise' : noWeb ? 'inner' : decision.mode, nowMs);
-      }
-      return `${kind}${gate.reused ? ' (reused)' : ''}`;
+        ...(work ? { work } : {}),
+        ...(habit ? { habit } : {}),
+        noWeb,
+        people,
+        mode: decision.mode,
+        group: promise ? 'promise' : noWeb ? 'inner' : decision.mode,
+        outreach: true,
+        label: `${kind}${gate.reused ? ' (reused)' : ''}`,
+      });
     },
   };
 }

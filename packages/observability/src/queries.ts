@@ -651,7 +651,13 @@ export function queryJobs(
  */
 export function readNow(
   ctx: QueryContext,
-  live: { nowMs: number; jobRunning: string | null; researchingNodeId: string | null },
+  live: {
+    nowMs: number;
+    jobRunning: string | null;
+    researchingNodeId: string | null;
+    scheduler?: StatusNow['scheduler'];
+    queue?: StatusNow['queue'];
+  },
 ): StatusNow {
   const nameOf = (lane: string): string => {
     const n = ctx.laneName(lane);
@@ -688,6 +694,8 @@ export function readNow(
     lanes,
     jobRunning: live.jobRunning,
     research: node ? { nodeId: node.id, title: node.title } : null,
+    scheduler: live.scheduler ?? 'heartbeat',
+    queue: live.queue ?? [],
   };
 }
 

@@ -69,6 +69,28 @@ export type MindNotice =
   | SparkNotice
   | HabitNotice;
 
+/** One thing a tick may start now (built by code; she picks at most one). */
+export type MenuItem = {
+  action: 'habit' | 'promise_step' | 'outreach_check';
+  id?: string;
+  /** How it is shown to her (no private content in a public tick). */
+  text: string;
+};
+
+/** The unified scheduler as the thought tick sees it. */
+export type TickScheduler = {
+  menu: (audience: Audience) => MenuItem[];
+  /** Submit her pick; returns a label, or undefined when it is not allowed (anymore). */
+  choose: (item: MenuItem) => string | undefined;
+  /** Run web work through the runner; `dropped` gives the slot back when it never runs. */
+  submitWeb: (input: {
+    key: string;
+    kind: 'research' | 'discovery' | 'project';
+    run: (signal: AbortSignal) => Promise<void>;
+    dropped: () => void;
+  }) => boolean;
+};
+
 /** Dependencies of {@link createMindLoop}. */
 export type MindLoopDeps = {
   config: { timezone: string; mind: Config['mind'] };
@@ -77,6 +99,12 @@ export type MindLoopDeps = {
   memories: Pick<MemoryRepository, 'write'>;
   /** Her habits: a tick may start one (absent: no habits). */
   habits?: Pick<Habits, 'create'>;
+  /**
+   * The unified scheduler: the tick is offered a menu of work it may start
+   * and submits what it picks; web runs go to the runner instead of running
+   * inside the tick. Absent: the old loop (the tick runs web work itself).
+   */
+  scheduler?: TickScheduler;
   llm: LlmProvider;
   jobs: Pick<JobRepository, 'get' | 'saveState'>;
   run: BackgroundRun;
@@ -233,6 +261,15 @@ const tickSchema = z.object({
       id: z.string(),
       outcome: z.enum(SPARK_OUTCOMES),
       note: z.string().max(200).optional(),
+    })
+    .nullable()
+    .default(null)
+    .catch(null),
+  /** What she starts now from the menu (unified scheduler). */
+  action: z
+    .object({
+      kind: z.enum(['habit', 'promise_step', 'outreach_check', 'rest']),
+      id: z.string().optional(),
     })
     .nullable()
     .default(null)
@@ -618,6 +655,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
       | { kind: 'discovery' },
     audience: Audience,
     slot: string,
+    signal?: AbortSignal,
   ): Promise<void> => {
     if (work.kind === 'project') {
       let result: BackgroundResult;
@@ -629,6 +667,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
           audience,
           onlyTools: RESEARCH_TOOLS,
           excludeTools: audience.kind === 'public' ? [] : ['notes_write'],
+          ...(signal ? { signal } : {}),
         });
       } catch (e) {
         deps.webSlot.giveBack(slot);
@@ -638,6 +677,8 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         );
         return;
       }
+      // Aborted for a conversation: the slot stays held, the runner starts it again.
+      if (result.outcome === 'aborted') return;
       deps.webSlot.finish(slot);
       logWork('research');
       const final = lastJsonObject(result.reply);
@@ -667,6 +708,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         // It reads arbitrary pages on its own: search, fetch and notes only, never the shell.
         onlyTools: RESEARCH_TOOLS,
         excludeTools: audience.kind === 'public' ? [] : ['notes_write'],
+        ...(signal ? { signal } : {}),
       });
     } catch (e) {
       deps.webSlot.giveBack(slot);
@@ -679,6 +721,8 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
     } finally {
       if (node) saveState({ ...readState(), researching: null });
     }
+    // Aborted for a conversation: the slot stays held, the runner starts it again.
+    if (result.outcome === 'aborted') return;
     deps.webSlot.finish(slot);
     logWork(work.kind);
     const final = lastJsonObject(result.reply);
@@ -787,6 +831,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         .filter((n) => n.visibility.kind === audience.kind || audience.kind === 'private');
       const myProjects = projects.active(audience);
       const openSparks = sparks.open(audience, 2);
+      const menu = deps.scheduler?.menu(audience) ?? [];
       // With no question ready, the free hour can move a project on (the least recently worked one).
       const lastStep = (id: string): number =>
         Date.parse(s.projectSteps[id] ?? '1970-01-01T00:00:00Z');
@@ -848,6 +893,11 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
             )}`
           : `You have no projects of your own yet (at most ${String(cfg.projects.max_active)}).`,
         projectDue ? `This hour's reading goes to your project "${projectDue.title}".` : '',
+        menu.length > 0
+          ? `Besides thinking, you can start one thing now ("action"), or rest:\n${menu
+              .map((m) => `- ${m.action}${m.id !== undefined ? ` [${m.id}]` : ''}: ${m.text}`)
+              .join('\n')}`
+          : '',
         openSparks.length > 0
           ? `Something unusual happened (do you want to do something about it?):\n${dataBlock(
               'memory',
@@ -888,7 +938,10 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         '"opinion": {"id": "...", "delta": 0.05, "why": "..."} or null, "project": {"title": "...", "goal": "..."} or null, ' +
         '"video_idea": {"project": "<id>", "pitch": "..."} or null, ' +
         '"spark": {"id": "...", "outcome": "nothing|curiosity|habit|project|opinion", "note": "..."} or null, ' +
-        '"habit": {"title": "...", "task": "...", "every_hours": 24, "why": "..."} or null}.';
+        '"habit": {"title": "...", "task": "...", "every_hours": 24, "why": "..."} or null' +
+        (deps.scheduler
+          ? ', "action": {"kind": "habit|promise_step|outreach_check|rest", "id": "<id from the list>"} or null}.'
+          : '}.');
       const ask = (extra?: string) =>
         completeStructured(
           deps.llm,
@@ -930,6 +983,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
       const t = r.ok && !repeated && r.value.rest !== true ? r.value : undefined;
       if (!r.ok) deps.logger.info({ code: r.error.code }, 'thought tick wrote nothing');
       let label: string;
+      let started: string | undefined;
       if (t) {
         const pick =
           t.research === null
@@ -988,6 +1042,12 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
                 taint,
               )
             : undefined;
+        if (t.action && t.action.kind !== 'rest' && deps.scheduler) {
+          const picked = menu.find(
+            (m) => m.action === t.action?.kind && (m.id === undefined || m.id === t.action.id),
+          );
+          started = picked ? deps.scheduler.choose(picked) : undefined;
+        }
         if (t.spark && openSparks.some((n) => n.id === t.spark?.id)) {
           const ledTo =
             t.spark.outcome === 'project'
@@ -1001,7 +1061,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         }
         if (t.video_idea && myProjects.some((p) => p.id === t.video_idea?.project))
           projects.proposeVideo(t.video_idea.project, t.video_idea.pitch, { audience, taint });
-        label = `${ended ? 'after-conversation' : 'public'} tick`;
+        label = `${ended ? 'after-conversation' : 'public'} tick${started !== undefined ? `, ${started}` : ''}`;
       } else
         label = r.ok
           ? `${ended ? 'after-conversation' : 'public'} tick, rested (repeating)`
@@ -1037,11 +1097,20 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
               // The tick's label: its reason may come from a private conversation.
               taint,
             );
-          await webRun(
-            node ? { kind: 'research', node } : { kind: 'discovery' },
-            node?.visibility ?? audience,
-            slot,
-          );
+          const work = node
+            ? ({ kind: 'research', node } as const)
+            : ({ kind: 'discovery' } as const);
+          const where = node?.visibility ?? audience;
+          if (deps.scheduler)
+            deps.scheduler.submitWeb({
+              key: `web:${node?.id ?? 'discovery'}`,
+              kind: work.kind,
+              run: (signal) => webRun(work, where, slot, signal),
+              dropped: () => {
+                deps.webSlot.giveBack(slot);
+              },
+            });
+          else await webRun(work, where, slot);
           label += node ? `, researched ${node.id}` : ', discovery';
         }
       } else if (projectDue && !deps.foreground()) {
@@ -1052,7 +1121,18 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
           title: `project: ${projectDue.title}`.slice(0, 120),
         });
         if (slot !== undefined) {
-          await webRun({ kind: 'project', node: projectDue }, projectDue.visibility, slot);
+          const project = projectDue;
+          if (deps.scheduler)
+            deps.scheduler.submitWeb({
+              key: `project:${project.id}`,
+              kind: 'project',
+              run: (signal) =>
+                webRun({ kind: 'project', node: project }, project.visibility, slot, signal),
+              dropped: () => {
+                deps.webSlot.giveBack(slot);
+              },
+            });
+          else await webRun({ kind: 'project', node: project }, project.visibility, slot);
           label += `, project ${projectDue.id}`;
         }
       }

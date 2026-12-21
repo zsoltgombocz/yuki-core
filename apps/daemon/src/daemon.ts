@@ -929,6 +929,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   orchestratorRef.current = orch;
   let stopFeedback: (() => void) | undefined;
   let stopSparks: (() => void) | undefined;
+  let stopPreempt: (() => void) | undefined;
   /** Trace retention: at start, then every 6 hours. */
   let pruneTimer: ReturnType<typeof clock.setTimeout> | undefined;
   /** Retention of traces, log events and activity log entries: at start, then every 6 hours. */
@@ -1031,6 +1032,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         nowMs: clock.nowMs(),
         jobRunning: slowLoop.running()[0] ?? null,
         researchingNodeId: researchingNode(jobs.get(MIND_JOB)?.state),
+        scheduler: slowLoop.scheduler,
+        queue: slowLoop.queue(),
       }),
       mind: mindStatus(),
     };
@@ -1143,6 +1146,16 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           nameOf,
           logger: log('sparks'),
         });
+      // A message to her: the background job running now yields to the conversation.
+      stopPreempt = bus.subscribe(
+        'preempt',
+        (event) => {
+          if (event.kind === 'message' && (event.addressed || event.visibility.kind === 'private'))
+            slowLoop.preempt();
+          return { status: 'done' };
+        },
+        { kinds: ['message'] },
+      );
       const replayed = await bus.replay();
       reminderService.start();
       segmenter.start(60_000);
@@ -1211,6 +1224,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       orch.stop();
       stopFeedback?.();
       stopSparks?.();
+      stopPreempt?.();
       await bus.drain();
       logger.info('Yuki-core stopped');
       detachLogs?.();

@@ -480,6 +480,22 @@ export const configSchema = z
        * before the daemon exits anyway; no new job starts meanwhile.
        */
       shutdown_grace_seconds: z.number().int().nonnegative().default(60),
+      /**
+       * `unified`: the thought tick is the one clock that starts her own work, one runner runs
+       * it, and the heartbeat's duties are scheduled jobs. `heartbeat`: the old hourly loop
+       * (kept for one release).
+       */
+      scheduler: z.enum(['unified', 'heartbeat']).default('unified'),
+      /** Duties of the unified scheduler (they run even when she chooses nothing). */
+      duties: z
+        .strictObject({
+          outreach_check: z
+            .strictObject({
+              min_interval_minutes: z.number().int().positive().max(1440).default(30),
+            })
+            .prefault({}),
+        })
+        .prefault({}),
       heartbeat: z.strictObject({
         cron,
         roam_probability: ratio,

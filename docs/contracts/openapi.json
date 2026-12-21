@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "yuki-core observability API",
-    "version": "2.24.0",
+    "version": "2.25.0",
     "description": "Read-only, owner-only API of the yuki-core daemon. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`. JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`."
   },
   "servers": [
@@ -23259,13 +23259,72 @@
                             }
                           ],
                           "description": "The curiosity a research run is working on now."
+                        },
+                        "scheduler": {
+                          "type": "string",
+                          "enum": [
+                            "unified",
+                            "heartbeat"
+                          ],
+                          "description": "unified: the thought tick starts her own work and one runner runs it; heartbeat: the old hourly loop."
+                        },
+                        "queue": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string"
+                              },
+                              "class": {
+                                "type": "string",
+                                "enum": [
+                                  "deadline",
+                                  "project",
+                                  "inner"
+                                ]
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "waiting",
+                                  "running"
+                                ]
+                              },
+                              "submittedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "attempts": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "kind",
+                              "class",
+                              "state",
+                              "submittedAt",
+                              "attempts"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The runner's background jobs: the running one first, then the waiting ones by priority (deadline > project > inner life) and age. Empty with the heartbeat scheduler."
                         }
                       },
                       "required": [
                         "running",
                         "lanes",
                         "jobRunning",
-                        "research"
+                        "research",
+                        "scheduler",
+                        "queue"
                       ],
                       "additionalProperties": false
                     }

@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.24.0';
+export const CONTRACT_VERSION = '2.25.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -393,6 +393,25 @@ export const statusSchema = z
           .strictObject({ nodeId: z.string(), title: z.string() })
           .nullable()
           .meta({ description: 'The curiosity a research run is working on now.' }),
+        scheduler: z.enum(['unified', 'heartbeat']).meta({
+          description:
+            'unified: the thought tick starts her own work and one runner runs it; heartbeat: the old hourly loop.',
+        }),
+        queue: z
+          .array(
+            z.strictObject({
+              key: z.string(),
+              kind: z.string(),
+              class: z.enum(['deadline', 'project', 'inner']),
+              state: z.enum(['waiting', 'running']),
+              submittedAt: iso,
+              attempts: z.number().int(),
+            }),
+          )
+          .meta({
+            description:
+              "The runner's background jobs: the running one first, then the waiting ones by priority (deadline > project > inner life) and age. Empty with the heartbeat scheduler.",
+          }),
       })
       .optional()
       .meta({ description: 'What is going on right now.' }),

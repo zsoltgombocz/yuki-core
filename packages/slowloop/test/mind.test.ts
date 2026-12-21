@@ -32,6 +32,8 @@ import {
   wantsDiscovery,
   type BackgroundRun,
   type MindNotice,
+  type MenuItem,
+  type TickScheduler,
 } from '../src/index.js';
 
 const MORGAN = 'discord:1';
@@ -64,6 +66,7 @@ type Opts = {
   /** The background run throws instead of answering. */
   runThrows?: boolean;
   mind?: Partial<Config['mind']>;
+  scheduler?: TickScheduler;
 };
 
 function setup(opts: Opts = {}) {
@@ -111,6 +114,7 @@ function setup(opts: Opts = {}) {
   });
   const loop = createMindLoop({
     config: { timezone: 'Europe/Budapest', mind: { ...MIND, ...opts.mind } },
+    ...(opts.scheduler ? { scheduler: opts.scheduler } : {}),
     mind,
     memories,
     llm,
@@ -801,5 +805,46 @@ describe('sparks in the loop', () => {
     expect(
       s.mind.edgesOf([id], PUBLIC).some((e) => e.kind === 'triggered_by' && e.fromId === q?.id),
     ).toBe(true);
+  });
+});
+
+describe('the tick as the one clock (unified scheduler)', () => {
+  it('offers the menu, submits her pick, and hands web work to the runner instead of running it', async () => {
+    const chosen: MenuItem[] = [];
+    const web: { key: string; kind: string; run: (s: AbortSignal) => Promise<void> }[] = [];
+    const s = setup({
+      answers: [
+        JSON.stringify({
+          thought: 'I feel like writing a little poem.',
+          action: { kind: 'habit', id: 'H1' },
+        }),
+      ],
+      scheduler: {
+        menu: () => [
+          { action: 'habit', id: 'H1', text: 'your habit "Morning poem"' },
+          { action: 'outreach_check', text: 'decide now whether to write to someone' },
+        ],
+        choose: (item) => {
+          chosen.push(item);
+          return `habit ${item.id ?? ''} queued`;
+        },
+        submitWeb: (input) => {
+          web.push(input);
+          return true;
+        },
+      },
+    });
+    s.curiosity('Why do cats purr?', 0.8);
+    const label = await s.loop.tick();
+    expect(JSON.stringify(s.prompts[0]?.messages)).toContain(
+      'Besides thinking, you can start one thing now',
+    );
+    expect(chosen).toEqual([{ action: 'habit', id: 'H1', text: 'your habit "Morning poem"' }]);
+    expect(label).toContain('habit H1 queued');
+    // The research the slot offered went to the runner; nothing ran inside the tick.
+    expect(s.runs).toEqual([]);
+    expect(web.map((w) => w.kind)).toEqual(['research']);
+    await web[0]?.run(new AbortController().signal);
+    expect(s.runs).toHaveLength(1);
   });
 });

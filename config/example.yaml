@@ -385,7 +385,17 @@ output_guard:
 slowloop:
   # On a stop or restart (an update), how long running jobs may take to finish before the daemon exits.
   shutdown_grace_seconds: 60
-  # Hourly heartbeat gate.
+  # unified: her thought tick (mind.tick_minutes) is the one clock that starts her own work
+  # and one runner runs it; the outreach decision and promise steps are scheduled duties.
+  # heartbeat: the old hourly loop below (kept for one release).
+  scheduler: unified
+  # Duties of the unified scheduler.
+  duties:
+    # Whether to write to someone first is decided at most this often.
+    outreach_check:
+      # Minutes between outreach decisions at least.
+      min_interval_minutes: 30
+  # Hourly heartbeat gate (scheduler: heartbeat; the activity weights also start the built-in habits).
   heartbeat:
     # When the heartbeat runs.
     cron: '13 8-21 * * *'

@@ -52,6 +52,8 @@ const CATEGORY: Record<string, ActivityLogCategory> = {
   production: 'result',
   mind_habit: 'memory',
   mind_spark: 'memory',
+  job_dropped: 'decision',
+  job_preempted: 'decision',
   mind_tick_cap: 'heartbeat',
   // Everything else (fallback, budget_*, reply_held, output_held, delivery_failed,
   // send_failed, run_failed, turn_failed, reminder_failed, promise_unrecorded,

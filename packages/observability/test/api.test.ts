@@ -274,6 +274,8 @@ describe('status: right now', () => {
       ],
       jobRunning: 'heartbeat',
       research: { nodeId: 'N2', title: 'Morgan band' },
+      scheduler: 'heartbeat',
+      queue: [],
     });
     // A research node left in the job state means nothing when no job runs.
     expect(

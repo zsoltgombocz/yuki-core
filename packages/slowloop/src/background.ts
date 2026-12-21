@@ -21,6 +21,8 @@ export type BackgroundRun = (input: {
   onlyTools?: readonly string[];
   /** `mind` for the inner life's own runs (research): they count toward its budget share. */
   origin?: 'mind';
+  /** Aborts the run (the unified scheduler yields to a conversation); the outcome is then `aborted`. */
+  signal?: AbortSignal;
 }) => Promise<BackgroundResult>;
 
 /** What a background run returned. */
