@@ -958,6 +958,20 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     },
     extraJobs: [
       { name: 'backup', cron: backupCfg.cron, missed: 'catch_up_12h', run: backupJobs.backup },
+      ...(config.discord.channels.some((c) => c.proactive.enabled)
+        ? [
+            {
+              // Channels that allow it: a silent one may get a message, her unanswered last one a follow-up.
+              name: 'channel_initiative',
+              cron: '*/15 * * * *',
+              missed: 'skip' as const,
+              run: () =>
+                Promise.resolve(
+                  orchestratorRef.current?.checkChannels(opts.random) ?? 'not started',
+                ),
+            },
+          ]
+        : []),
       ...(embedder
         ? [
             {

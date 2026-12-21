@@ -65,7 +65,7 @@ export type Turn = {
   superseded?: boolean;
   /** A group channel's room turn: why it started, who is in the room. */
   room?: {
-    trigger: 'mention' | 'question' | 'topic' | 'lull';
+    trigger: 'mention' | 'question' | 'topic' | 'lull' | 'silence' | 'continuation';
     participants: PersonRef[];
     /** She answered only this person lately while others wrote: turn to the room. */
     fairness?: PersonId;

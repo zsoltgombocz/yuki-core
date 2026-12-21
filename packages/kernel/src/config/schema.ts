@@ -184,6 +184,22 @@ const channelConfig = z
         fairness_last_turns: z.number().int().positive().max(10).default(3),
       })
       .prefault({}),
+    /** Whether she may start a conversation here on her own (off by default). */
+    proactive: z
+      .strictObject({
+        enabled: z.boolean().default(false),
+        /** Silence: the channel had no message for this long. */
+        after_silence_minutes: z.number().int().positive().max(10_080).default(120),
+        /** Between two of her self-initiated messages here. */
+        min_gap_minutes: z.number().int().nonnegative().max(10_080).default(180),
+        /** Per local day. */
+        max_per_day: z.number().int().nonnegative().max(48).default(3),
+        /** Chance per check (every 15 minutes) that a silent channel gets one. */
+        probability: ratio.default(0.3),
+        /** Her message was the last and nobody answered this long: one follow-up (null: never). */
+        continuation_after_minutes: z.number().int().positive().max(1440).nullable().default(45),
+      })
+      .prefault({}),
     /** A persona mode overlay for this channel (`persona_dir/mode-<name>.md`), e.g. `stream`. */
     persona_mode: z
       .string()

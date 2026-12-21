@@ -3,6 +3,7 @@ import {
   createIdGenerator,
   createNullLogger,
   unwrap,
+  type Config,
   type Mode,
 } from '@yuki/kernel';
 import {
@@ -61,6 +62,8 @@ export function world(
     activityUntil?: (person: string, nowMs: number) => number | undefined;
     /** Make the public channel a group channel with these settings. */
     group?: Partial<RoomConfig>;
+    /** Channel proactivity of the public channel (turns `group` on as addressed when not set). */
+    proactive?: Partial<Config['discord']['channels'][number]['proactive']>;
   } = {},
 ) {
   const clock = createFakeClock(opts.start ?? '2026-12-11T09:00:00.000Z');
@@ -90,15 +93,24 @@ export function world(
       owner: { person_id: OWNER.id, display_name: OWNER.name },
       discord: {
         dm: { allowed: 'allowlist', allowlist: ['222222222222222222'], redirect_lines: ['x'] },
-        ...(opts.group
+        ...(opts.group || opts.proactive
           ? {
               channels: [
                 {
                   id: PUBLIC_CH.split(':')[2] ?? '',
                   visibility: 'public' as const,
                   require_mention: true,
+                  proactive: {
+                    enabled: opts.proactive !== undefined,
+                    after_silence_minutes: 120,
+                    min_gap_minutes: 180,
+                    max_per_day: 3,
+                    probability: 1,
+                    continuation_after_minutes: 45,
+                    ...opts.proactive,
+                  },
                   conversation: {
-                    mode: 'group' as const,
+                    mode: opts.group ? ('group' as const) : ('addressed' as const),
                     aliases: [],
                     active_window_minutes: 15,
                     min_gap_seconds: 45,

@@ -63,6 +63,19 @@ discord:
         lull_after_seconds: 120
         # After this many turns in a row to the same person, she turns to the room.
         fairness_last_turns: 3
+      # Whether she may start a conversation here on her own (off by default).
+      proactive:
+        enabled: false
+        # Silence: the channel had no message for this long.
+        after_silence_minutes: 120
+        # Between two of her self-initiated messages here.
+        min_gap_minutes: 180
+        # Per local day.
+        max_per_day: 3
+        # Chance per check (every 15 minutes) that a silent channel gets one.
+        probability: 0.3
+        # Her message was the last and nobody answered this long: one follow-up (null: never).
+        continuation_after_minutes: 45
     # A private guild channel.
     - id: '1000000000000000012'
       # Private channels must list who may see their content.

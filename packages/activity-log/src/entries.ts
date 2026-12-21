@@ -55,6 +55,7 @@ const CATEGORY: Record<string, ActivityLogCategory> = {
   job_dropped: 'decision',
   content_filter: 'decision',
   room_decision: 'decision',
+  channel_initiative: 'decision',
   job_preempted: 'decision',
   mind_tick_cap: 'heartbeat',
   // Everything else (fallback, budget_*, reply_held, output_held, delivery_failed,

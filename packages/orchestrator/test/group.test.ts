@@ -131,3 +131,31 @@ describe('group channels in the orchestrator', () => {
     });
   });
 });
+
+describe('channel proactivity', () => {
+  it('a silent channel gets one message within the rules; the gap and the daily cap hold', async () => {
+    const w = world({ proactive: { after_silence_minutes: 60, min_gap_minutes: 180 } });
+    expect(w.orchestrator.checkChannels(() => 0)).toBe('silence 555');
+    await w.advance(0);
+    expect(w.started.at(-1)?.turn.room).toMatchObject({ trigger: 'silence' });
+    await w.finishAll();
+    // Inside the minimum gap: rejected and logged.
+    await w.advance(61 * 60_000);
+    expect(w.orchestrator.checkChannels(() => 0)).toBe('nothing');
+    expect(w.notices).toContainEqual(
+      expect.objectContaining({ type: 'channel_initiative', outcome: 'rejected' }),
+    );
+  });
+
+  it('a conversation going on, quiet hours or a channel that does not allow it get nothing', async () => {
+    const w = world({ proactive: { after_silence_minutes: 60 } });
+    await w.say(TAYLOR, 'hello all', false);
+    await w.advance(5 * 60_000);
+    expect(w.orchestrator.checkChannels(() => 0)).toBe('nothing');
+    const off = world({ proactive: { enabled: false } });
+    expect(off.orchestrator.checkChannels(() => 0)).toBe('nothing');
+    const night = world({ start: '2026-12-11T01:00:00.000Z', proactive: {} });
+    expect(night.orchestrator.checkChannels(() => 0)).toBe('nothing');
+    expect(night.notices).toContainEqual(expect.objectContaining({ rule: 'quiet_hours' }));
+  });
+});

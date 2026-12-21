@@ -823,7 +823,12 @@ function roomText(turn: Turn): string {
   const room = turn.room;
   if (!room) return turn.text;
   const who = room.participants.map((p) => p.name).join(', ');
-  const lines = turn.text !== '' ? turn.text : '(The conversation went quiet.)';
+  const lines =
+    turn.text !== ''
+      ? turn.text
+      : room.trigger === 'lull'
+        ? '(The conversation went quiet.)'
+        : '(No new messages.)';
   return [
     lines,
     '',
@@ -834,7 +839,11 @@ function roomText(turn: Turn): string {
           ? 'A question to the room is still open. '
           : room.trigger === 'lull'
             ? 'The room went quiet: add something only if you really have something; otherwise write nothing. '
-            : 'You may join in if you have something real to add; otherwise write nothing. ') +
+            : room.trigger === 'silence'
+              ? 'Nobody has written here for a while: you may start something of your own (something from your day, a question, a find), to the room; or write nothing. '
+              : room.trigger === 'continuation'
+                ? 'Your last message here got no answer yet: follow up once, lightly, or take a new angle on it; never repeat it. '
+                : 'You may join in if you have something real to add; otherwise write nothing. ') +
       'Reply to the room, not to one message; you may address several people, and you do not need to answer everything. ' +
       'Stay in this channel: never suggest moving to DMs or a thread.' +
       (room.fairness !== undefined

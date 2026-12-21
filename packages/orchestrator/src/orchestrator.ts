@@ -78,6 +78,13 @@ export type OrchestratorNotice =
   | { type: 'lane_closed'; lane: ChannelId }
   | {
       /** A group channel: what started (or did not start) a room turn. Never the message text. */
+      type: 'channel_initiative';
+      lane: ChannelId;
+      trigger: 'silence' | 'continuation';
+      outcome: 'approved' | 'rejected';
+      rule: 'ok' | 'quiet_hours' | 'quiet_mode' | 'conversation_active' | 'min_gap' | 'max_per_day';
+    }
+  | {
       type: 'room_decision';
       lane: ChannelId;
       trigger: RoomTrigger | 'none';
@@ -153,12 +160,31 @@ export interface Orchestrator {
    * first message. Without an open aggregation it does nothing.
    */
   typing(lane: ChannelId, person: PersonId): void;
+  /**
+   * Channel proactivity (every 15 minutes): for each channel that allows it,
+   * a silent channel may get a message with its probability, and her
+   * unanswered last message one follow-up. Code checks quiet hours, mode,
+   * the active window, the minimum gap and the daily cap. Returns what it did.
+   */
+  checkChannels(random?: () => number): string;
 }
 
 const STATE_KEY = 'orchestrator';
 const stateSchema = z.object({
   mode: z.enum(['private', 'stream', 'quiet']).optional(),
   lastSelf: z.record(z.string(), z.number()).default({}),
+  /** Channels: her last self-initiated message, today's count, and the message a continuation followed. */
+  channelSelf: z
+    .record(
+      z.string(),
+      z.object({
+        lastMs: z.number(),
+        day: z.string(),
+        count: z.number(),
+        continuedMs: z.number().optional(),
+      }),
+    )
+    .default({}),
   approvals: z.record(z.string(), z.object({ day: z.string(), count: z.number() })).default({}),
 });
 type PersistentState = z.infer<typeof stateSchema>;
@@ -210,7 +236,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   const loaded = stateSchema.safeParse(deps.state.get(STATE_KEY)?.state ?? {});
   const persistent: PersistentState = loaded.success
     ? loaded.data
-    : { lastSelf: {}, approvals: {} };
+    : { lastSelf: {}, approvals: {}, channelSelf: {} };
   let mode: Mode = persistent.mode ?? oc.default_mode;
 
   const lanes = new Map<ChannelId, Lane>();
@@ -1164,5 +1190,90 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     status,
     mode: () => mode,
     typing,
+    checkChannels(random = Math.random) {
+      const nowMs = clock.nowMs();
+      const day = localDayKey(clock.now(), tz);
+      const done: string[] = [];
+      for (const c of config.discord.channels ?? []) {
+        const p = c.proactive;
+        if (!p.enabled) continue;
+        const lane = `discord:ch:${c.id}`;
+        const act = activityOf(lane);
+        const lastAny = Math.max(act.user ?? -1, act.yuki ?? -1);
+        const self = persistent.channelSelf[lane];
+        // Her unanswered last message gets one follow-up; a silent channel a message, by chance.
+        const trigger: 'silence' | 'continuation' | undefined =
+          p.continuation_after_minutes !== null &&
+          act.yuki !== undefined &&
+          act.yuki > (act.user ?? -1) &&
+          nowMs - act.yuki >= p.continuation_after_minutes * 60_000 &&
+          self?.continuedMs !== act.yuki
+            ? 'continuation'
+            : (lastAny < 0 || nowMs - lastAny >= p.after_silence_minutes * 60_000) &&
+                random() < p.probability
+              ? 'silence'
+              : undefined;
+        if (!trigger) continue;
+        const count = self?.day === day ? self.count : 0;
+        const rule:
+          'ok' | 'quiet_hours' | 'quiet_mode' | 'conversation_active' | 'min_gap' | 'max_per_day' =
+          inQuietHours(quiet, clock.now(), tz)
+            ? 'quiet_hours'
+            : mode === 'quiet'
+              ? 'quiet_mode'
+              : act.user !== undefined && nowMs - act.user < oc.conversation_active_minutes * 60_000
+                ? 'conversation_active'
+                : self && nowMs - self.lastMs < p.min_gap_minutes * 60_000
+                  ? 'min_gap'
+                  : count >= p.max_per_day
+                    ? 'max_per_day'
+                    : 'ok';
+        deps.notify({
+          type: 'channel_initiative',
+          lane,
+          trigger,
+          outcome: rule === 'ok' ? 'approved' : 'rejected',
+          rule,
+        });
+        if (rule !== 'ok') continue;
+        persistent.channelSelf[lane] = {
+          lastMs: nowMs,
+          day,
+          count: count + 1,
+          ...(trigger === 'continuation' && act.yuki !== undefined
+            ? { continuedMs: act.yuki }
+            : self?.continuedMs !== undefined
+              ? { continuedMs: self.continuedMs }
+              : {}),
+        };
+        save();
+        const visibility: Turn['visibility'] =
+          c.visibility === 'public'
+            ? { kind: 'public' }
+            : { kind: 'private', audience: c.audience ?? [] };
+        const cfg = groupCfg.get(lane);
+        enqueue({
+          id: deps.ids(),
+          kind: 'message',
+          lane,
+          source: 'discord_channel',
+          person: lastSpeaker.get(lane) ?? { id: owner, name: config.owner.display_name },
+          addressed: false,
+          visibility,
+          text: '',
+          attachments: [],
+          eventIds: [],
+          events: [],
+          tsMs: nowMs,
+          expiresAtMs: nowMs + 15 * 60_000,
+          basePriority: basePriority('discord_channel', false),
+          respond: true,
+          room: { trigger, participants: cfg ? participantRefs(lane, cfg) : [] },
+        });
+        done.push(`${trigger} ${c.id}`);
+      }
+      if (done.length > 0) pump();
+      return done.length > 0 ? done.join(', ') : 'nothing';
+    },
   };
 }
