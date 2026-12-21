@@ -726,6 +726,28 @@ export const configSchema = z
           .prefault({}),
       })
       .prefault({}),
+    /**
+     * Semantic recall: her memories as vectors, so recall finds what is meant, not only the
+     * same words. Off without the API key; every call is recorded with its cost.
+     */
+    embeddings: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        /** An OpenAI-compatible embeddings endpoint. */
+        base_url: z.url().default('https://api.openai.com/v1'),
+        /** Environment variable holding its API key. */
+        api_key_env: envName.default('OPENAI_API_KEY'),
+        model: z.string().min(1).default('text-embedding-3-small'),
+        /** Vector size asked for (smaller is cheaper to keep and compare). */
+        dimensions: z.number().int().positive().max(3072).default(512),
+        /** USD per million input tokens, for the cost record. */
+        usd_per_mtok: z.number().nonnegative().default(0.02),
+        /** Memories embedded per indexing run (every 10 minutes). */
+        index_batch: z.number().int().positive().max(500).default(100),
+        /** A semantic hit needs at least this cosine similarity. */
+        min_similarity: z.number().min(0).max(1).default(0.35),
+      })
+      .prefault({}),
     /** Short-video productions: an accepted video idea becomes a reviewed script. */
     productions: z
       .strictObject({

@@ -4,6 +4,14 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- Semantic recall: her memories (notes, journal, facts, threads, segments, lessons, what she found out about herself) are turned into vectors by an OpenAI-compatible embeddings endpoint (`embeddings.*`, default `text-embedding-3-small` at 512 dimensions), a batch every 10 minutes, and each chat turn's text too, so recall finds what was meant and not only the same words. A memory found both ways ranks highest. Vectors are compared only for memories the audience may see, so a private memory never comes up in a public turn. Every embedding call is recorded in `llm_calls` (role `embedding`) with its cost and stops when the day's budget is spent. Without the key (`OPENAI_API_KEY` by default) recall uses words only, as before.
+
+### Upgrade notes
+
+- For semantic recall add `OPENAI_API_KEY=…` to `/etc/yuki/env` and restart; existing memories are embedded over the next hours (100 every 10 minutes, `embeddings.index_batch`).
+
 ## [0.17.0] - 2026-12-21
 
 ### Added

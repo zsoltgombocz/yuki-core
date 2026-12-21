@@ -18,3 +18,4 @@ export * from './client.js';
 export * from './structured.js';
 export * from './openrouter.js';
 export * from './fake.js';
+export * from './embeddings.js';

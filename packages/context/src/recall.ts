@@ -1,5 +1,11 @@
 import type { Config, MemoryId } from '@yuki/kernel';
-import type { Audience, MemoryKind, MemoryRecord, MemoryRepository } from '@yuki/memory';
+import type {
+  Audience,
+  EmbeddingStore,
+  MemoryKind,
+  MemoryRecord,
+  MemoryRepository,
+} from '@yuki/memory';
 
 /** Memory kinds recall searches. Messages are searched separately. */
 export const RECALL_KINDS = [
@@ -17,15 +23,59 @@ export const RECALL_KINDS = [
 export type RecallCandidate = { memory: MemoryRecord; relevance: number };
 
 /**
- * Search backend for recall. The FTS implementation is v1; an embeddings
- * index can be added later without changing callers.
+ * Search backend for recall: full-text search, and with a query vector the
+ * semantic index too ({@link createHybridRecallIndex}).
  */
 export interface RecallIndex {
   search(
     audience: Audience,
     terms: string[],
-    opts: { excludeIds: readonly MemoryId[]; limit: number },
+    opts: { excludeIds: readonly MemoryId[]; limit: number; vector?: Float32Array },
   ): RecallCandidate[];
+}
+
+/**
+ * Full-text and semantic recall together. A memory found by both scores
+ * higher than by either (`1 − (1 − words)(1 − meaning)`); the meaning score is
+ * the similarity above `minSimilarity`, stretched to (0, 1]. Without a query
+ * vector it is the full-text index alone. Vectors are only compared for
+ * memories the audience may see.
+ */
+export function createHybridRecallIndex(deps: {
+  fts: RecallIndex;
+  vectors: Pick<EmbeddingStore, 'search'>;
+  memories: Pick<MemoryRepository, 'get'>;
+  model: string;
+  minSimilarity: number;
+}): RecallIndex {
+  return {
+    search(audience, terms, opts) {
+      const words = deps.fts.search(audience, terms, opts);
+      if (opts.vector === undefined) return words;
+      const hits = deps.vectors.search(audience, deps.model, opts.vector, {
+        kinds: RECALL_KINDS,
+        excludeIds: opts.excludeIds,
+        limit: opts.limit,
+        minSimilarity: deps.minSimilarity,
+      });
+      const span = Math.max(1 - deps.minSimilarity, Number.EPSILON);
+      const byId = new Map(words.map((c) => [c.memory.id, c]));
+      for (const h of hits) {
+        const meaning = Math.max((h.similarity - deps.minSimilarity) / span, Number.EPSILON);
+        const known = byId.get(h.id);
+        if (known) {
+          byId.set(h.id, {
+            memory: known.memory,
+            relevance: 1 - (1 - known.relevance) * (1 - meaning),
+          });
+          continue;
+        }
+        const memory = deps.memories.get(h.id, audience);
+        if (memory) byId.set(h.id, { memory, relevance: meaning });
+      }
+      return [...byId.values()].sort((a, b) => b.relevance - a.relevance).slice(0, opts.limit);
+    },
+  };
 }
 
 /** FTS5-backed {@link RecallIndex}: bm25 normalized to (0, 1] against the best hit. */

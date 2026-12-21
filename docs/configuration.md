@@ -149,6 +149,21 @@ The mind loop: her own open questions, short thoughts between conversations, res
 | `boredom.max_topic_share`                  | `0.4`        | no topic takes more of the research of 48 hours                                    |
 | `thoughts.keep_days`                       | `90`         | how long thoughts are kept                                                         |
 
+## `embeddings`
+
+Semantic recall. Off without the API key in the environment.
+
+| Key              | Default                     | Meaning                                               |
+| ---------------- | --------------------------- | ----------------------------------------------------- |
+| `enabled`        | `true`                      | use it when the key is set                            |
+| `base_url`       | `https://api.openai.com/v1` | an OpenAI-compatible `/embeddings` endpoint           |
+| `api_key_env`    | `OPENAI_API_KEY`            | environment variable with its key                     |
+| `model`          | `text-embedding-3-small`    | embedding model                                       |
+| `dimensions`     | `512`                       | vector size asked for                                 |
+| `usd_per_mtok`   | `0.02`                      | price per million input tokens, for the cost record   |
+| `index_batch`    | `100`                       | memories embedded per indexing run (every 10 minutes) |
+| `min_similarity` | `0.35`                      | a semantic hit needs at least this cosine similarity  |
+
 ## `productions`
 
 Short videos: an accepted video idea becomes a production (research, a script package with marked facts and sources, a fact check and filters), which waits for the owner's review. Nothing is published by her.

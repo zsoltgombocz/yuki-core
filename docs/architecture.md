@@ -133,11 +133,12 @@ The context builder produces the full model input for one run, deterministically
 | 2   | Now     | local time, mode, front, channel, speaker; 3–5 style examples picked for this turn                                                     | 600                   |
 | 3   | Person  | her page about the speaker first, then their threads (activities marked running or ended), facts, open promises, curiosities, settings | 1500                  |
 | 4   | Today   | one chronological view of the local day across every lane the audience may see                                                         | 1500                  |
-| 5   | Recall  | full-text hits from memories, segment summaries and messages, with dates and sources                                                   | 2500                  |
+| 5   | Recall  | full-text and semantic hits from memories, segment summaries and messages, with dates and sources                                      | 2500                  |
 | 6   | History | the lane's current session: closed segments as summaries when long, the open segment verbatim                                          | the rest, ≥ 4000      |
 | 7   | Turn    | the inner state block, then the turn itself, with images or their captions                                                             | as is                 |
 
 - **Visibility first.** Every item passes the visibility check for the run's output audience before it is scored (section 7).
+- **Semantic recall** (`embeddings.*`, with its key): an indexing job embeds new and changed recall memories every 10 minutes through an OpenAI-compatible endpoint (`createOpenAiEmbedder`, recorded in `llm_calls` as role `embedding`, refused once the day is spent) into `embeddings` (one vector per memory and model, with a hash of the text). A chat turn's text is embedded before the context is built; `createHybridRecallIndex` merges full-text and vector hits (`1 − (1 − words)(1 − meaning)`), comparing vectors only for memories the audience may see (the SQL visibility filter runs first). Vectors are cached in memory and refreshed from the rows changed since. No embedding: words only.
 - **Packing.** When over budget, the lowest-scoring Recall hits go first, then the lowest-priority Today items, then History is compacted. Core, Now and Turn are never trimmed.
 - **Window clamp.** The total is clamped to the window of the model that will be called: `max_context − max_output − 10%`. On a fallback to a smaller model the context is rebuilt. A "too long" rejection is retried once with a 30% smaller context.
 - **Inner state block** (about 150 tokens, before the turn):

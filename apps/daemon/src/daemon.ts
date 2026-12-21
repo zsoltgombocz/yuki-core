@@ -41,6 +41,7 @@ import {
   createPersonaEpochRepository,
   createPromiseStateRepository,
   createMindRepository,
+  createEmbeddingStore,
   createProductionRepository,
   createTaint,
   privateTo,
@@ -61,13 +62,17 @@ import {
   createBudgetGuard,
   createFakeLlm,
   createLlmClient,
+  createOpenAiEmbedder,
   createOpenRouterBackend,
   type ModelBackend,
   moodModeOf,
 } from '@yuki/llm';
 import {
+  RECALL_KINDS,
   createContextBuilder,
   createDmAwarenessSource,
+  createFtsRecallIndex,
+  createHybridRecallIndex,
   createLaneNamer,
   type LaneNamer,
 } from '@yuki/context';
@@ -460,7 +465,37 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     { chars: toolSchemas.length, tools: registry.definitions('chat').length },
     'tool schemas',
   );
+  // Semantic recall: vectors of her memories (OpenAI-compatible endpoint), only with its key.
+  const embCfg = config.embeddings;
+  const embedder =
+    embCfg.enabled && secrets.embeddingsApiKey !== undefined && secrets.embeddingsApiKey !== ''
+      ? createOpenAiEmbedder({
+          apiKey: secrets.embeddingsApiKey,
+          baseUrl: embCfg.base_url,
+          model: embCfg.model,
+          dimensions: embCfg.dimensions,
+          usdPerMtok: embCfg.usd_per_mtok,
+          calls,
+          budget,
+          clock,
+          logger: log('embeddings'),
+        })
+      : undefined;
+  if (embCfg.enabled && !embedder)
+    logger.info({ env: embCfg.api_key_env }, 'embeddings key not set: recall uses words only');
+  const embeddingStore = createEmbeddingStore(db, { clock });
   const builder = createContextBuilder({
+    ...(embedder
+      ? {
+          recall: createHybridRecallIndex({
+            fts: createFtsRecallIndex(memories),
+            vectors: embeddingStore,
+            memories,
+            model: embedder.model,
+            minSimilarity: embCfg.min_similarity,
+          }),
+        }
+      : {}),
     config,
     persona: persona.value,
     // The slow loop is built after the builder: its runner is reached through this.
@@ -664,6 +699,14 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   /** The runner asks the orchestrator for the mode; both are created here. */
   const orchestratorRef: { current?: Orchestrator } = {};
   const runner = createTurnRunner({
+    ...(embedder
+      ? {
+          embedQuery: async (text: string) => {
+            const r = await embedder.embed([text.slice(0, 2000)], 'recall_query');
+            return r.ok ? r.value[0] : undefined;
+          },
+        }
+      : {}),
     contentFilter,
     ownerId: config.owner.person_id,
     clock,
@@ -857,6 +900,38 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     },
     extraJobs: [
       { name: 'backup', cron: backupCfg.cron, missed: 'catch_up_12h', run: backupJobs.backup },
+      ...(embedder
+        ? [
+            {
+              // New and changed memories get their vectors (a batch every 10 minutes).
+              name: 'embeddings_index',
+              cron: '*/10 * * * *',
+              missed: 'skip' as const,
+              run: async () => {
+                const todo = embeddingStore.pending(
+                  embedder.model,
+                  RECALL_KINDS,
+                  embCfg.index_batch,
+                );
+                let done = 0;
+                for (let i = 0; i < todo.length; i += 50) {
+                  const chunk = todo.slice(i, i + 50);
+                  const r = await embedder.embed(
+                    chunk.map((t) => t.text),
+                    'recall_index',
+                  );
+                  if (!r.ok) return `stopped after ${String(done)}: ${r.error.code}`;
+                  chunk.forEach((t, k) => {
+                    const v = r.value[k];
+                    if (v) embeddingStore.put(t.id, embedder.model, v, t.hash);
+                  });
+                  done += chunk.length;
+                }
+                return `${String(done)} embedded`;
+              },
+            },
+          ]
+        : []),
       { name: 'backup_check', cron: backupCfg.check.cron, missed: 'skip', run: backupJobs.check },
       {
         name: 'restore_test',

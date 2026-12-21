@@ -49,6 +49,8 @@ export const BUDGET_APOLOGY =
 /** Dependencies of {@link createTurnRunner}. */
 export type TurnRunnerDeps = {
   ownerId: PersonId;
+  /** The turn text as a vector for semantic recall (undefined on any failure). */
+  embedQuery?: (text: string) => Promise<Float32Array | undefined>;
   /** The output content filter: every reply passes it with its front's profile. */
   contentFilter?: ContentFilter;
   clock: Clock;
@@ -464,6 +466,11 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             : undefined;
         const input = await turnInput(turn, audience, taint, signal);
         if (!input) return { status: 'failed', error: 'turn without a person' };
+        // The turn as a vector for semantic recall; words only when it is not available.
+        const queryVector =
+          input.kind === 'message' && deps.embedQuery
+            ? await deps.embedQuery(input.text)
+            : undefined;
         const closing = closingCheck ? await closingCheck : undefined;
         // Built for the model that will be called; the client rebuilds for a smaller fallback.
         const modelLimit = deps.contextLimit?.();
@@ -479,6 +486,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           excludeMessageIds: stored,
           ...(audience.kind === 'public' && turn.person ? { participants: [turn.person] } : {}),
           ...(closing ? { closing: closing.verdict } : {}),
+          ...(queryVector ? { queryVector } : {}),
         };
         const buildFor = (limit: number | undefined) =>
           deps.builder.build({

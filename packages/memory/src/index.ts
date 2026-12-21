@@ -39,3 +39,4 @@ export * from './promise-states.js';
 export * from './mind.js';
 export * from './person-pages.js';
 export * from './productions.js';
+export * from './embeddings.js';

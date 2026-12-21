@@ -92,6 +92,8 @@ export type TurnInput =
 export type ContextRequest = {
   /** Who will see the output. Every item is filtered against it. */
   audience: Audience;
+  /** The turn as a vector (semantic recall); absent: recall uses words only. */
+  queryVector?: Float32Array;
   /** The run's taint; joined with every item placed in the context. */
   taint: Taint;
   lane: ChannelId;
@@ -891,7 +893,11 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         ...(previousSummary ? [previousSummary.id] : []),
       ];
       const memoryHits: RecallEntry[] = rankRecall(
-        recallIndex.search(req.audience, terms, { excludeIds: shownMemoryIds, limit: 40 }),
+        recallIndex.search(req.audience, terms, {
+          excludeIds: shownMemoryIds,
+          limit: 40,
+          ...(req.queryVector ? { vector: req.queryVector } : {}),
+        }),
         now.getTime(),
         deps.config.context.kind_weights,
       ).map((r) => ({ kind: 'memory', memory: r.memory, score: r.score }));

@@ -564,6 +564,25 @@ mind:
     # Thoughts are kept this many days.
     keep_days: 90
 
+# Semantic recall: her memories as vectors, so recall finds what is meant, not only the same
+# words. Needs the key below in /etc/yuki/env; without it recall uses words only.
+embeddings:
+  enabled: true
+  # An OpenAI-compatible embeddings endpoint.
+  base_url: https://api.openai.com/v1
+  # Environment variable holding its key.
+  api_key_env: OPENAI_API_KEY
+  # Embedding model.
+  model: text-embedding-3-small
+  # Vector size asked for.
+  dimensions: 512
+  # USD per million input tokens, for the cost record.
+  usd_per_mtok: 0.02
+  # Memories embedded per indexing run (every 10 minutes).
+  index_batch: 100
+  # A semantic hit needs at least this similarity (0-1).
+  min_similarity: 0.35
+
 # Short videos: when you accept one of her video ideas it becomes a production
 # (research, a script with marked facts and sources, a fact check), which waits
 # for your review in the web's Productions page. Nothing is published by her.

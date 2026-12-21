@@ -23,6 +23,8 @@ export type Secrets = {
   readonly discordToken: string | undefined;
   readonly llmApiKey: string | undefined;
   readonly webSearchApiKey: string | undefined;
+  /** Key of the embeddings endpoint (semantic recall); absent: recall uses words only. */
+  readonly embeddingsApiKey?: string | undefined;
   /** Bearer token of the observability API. */
   readonly apiToken: string | undefined;
 };
@@ -170,6 +172,7 @@ export function parseConfig(input: unknown, opts: LoadOptions): Result<LoadedCon
     discordToken: opts.env[config.discord.token_env],
     llmApiKey: opts.env[config.llm.api_key_env],
     webSearchApiKey: opts.env[config.tools.web_search.api_key_env],
+    embeddingsApiKey: opts.env[config.embeddings.api_key_env],
     apiToken: opts.env[config.observability.api.token_env],
   };
 
