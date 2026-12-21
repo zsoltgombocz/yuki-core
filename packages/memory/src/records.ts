@@ -14,6 +14,11 @@ export interface RunRepository {
   setTaint(id: RunId, taint: Visibility): void;
   /** Record the end of a run. */
   finish(id: RunId, outcome: string, error?: string): void;
+  /**
+   * After a restart: runs a previous process left without an end are marked
+   * `interrupted` now. Returns their ids.
+   */
+  interruptOpen(): RunId[];
 }
 
 /** One LLM attempt. */
@@ -86,6 +91,19 @@ export function createRunRepository(
     },
     setTaint(id, taint) {
       db.prepare('UPDATE runs SET taint_json = ? WHERE id = ?').run(JSON.stringify(taint), id);
+    },
+    interruptOpen() {
+      const ids = db
+        .prepare<[], { id: string }>(
+          'SELECT id FROM runs WHERE outcome IS NULL AND ended_at IS NULL',
+        )
+        .all()
+        .map((r) => r.id);
+      if (ids.length > 0)
+        db.prepare(
+          "UPDATE runs SET ended_at = ?, outcome = 'interrupted', error = ? WHERE outcome IS NULL AND ended_at IS NULL",
+        ).run(deps.clock.now().toISOString(), 'the process stopped while the run was going');
+      return ids;
     },
     finish(id, outcome, error) {
       db.prepare('UPDATE runs SET ended_at = ?, outcome = ?, error = ? WHERE id = ?').run(

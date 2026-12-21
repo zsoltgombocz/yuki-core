@@ -475,6 +475,11 @@ export const configSchema = z
       .prefault({}),
 
     slowloop: z.strictObject({
+      /**
+       * On a stop or restart (an update), how long running background jobs may take to finish
+       * before the daemon exits anyway; no new job starts meanwhile.
+       */
+      shutdown_grace_seconds: z.number().int().nonnegative().default(60),
       heartbeat: z.strictObject({
         cron,
         roam_probability: ratio,
@@ -601,12 +606,23 @@ export const configSchema = z
           .prefault({}),
         itch: z.strictObject({ decay_per_day: ratio.default(0.93) }).prefault({}),
         curiosities: z
-          .strictObject({ max_open: z.number().int().positive().default(40) })
+          .strictObject({
+            max_open: z.number().int().positive().default(40),
+            /**
+             * At most this share of the open curiosities may be about herself (her own
+             * curiosity, persona, inner states); beyond it a new one merges into the closest.
+             */
+            self_share: ratio.default(0.2),
+          })
           .prefault({}),
         research: z
           .strictObject({
             itch_threshold: ratio.default(0.6),
-            extra_per_day: z.number().int().nonnegative().default(3),
+            /**
+             * Web-using runs (research or roam) per day at most; on top of that, at most one per
+             * clock hour, whoever starts it, and none in quiet hours.
+             */
+            web_slots_per_day: z.number().int().nonnegative().default(10),
             /** At least this share of the heartbeat's mind work is a discovery roam. */
             discovery_share: ratio.default(0.2),
           })

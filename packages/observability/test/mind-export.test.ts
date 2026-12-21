@@ -175,6 +175,9 @@ describe('mind export', () => {
     const a = node.get(ids.a);
     expect(a?.createdInRange).toBe(false);
     expect(a?.score).toBe(0.9); // the record as it is now
+    // Its itch at the end and at the start of the range, as top-level fields.
+    expect(a?.itch).toBe(0.65);
+    expect(a?.itchAtStart).toBe(0.5);
     expect(a?.scoreSeries).toEqual([
       { ts: SINCE, score: 0.5 },
       { ts: '2026-12-10T08:00:00.000Z', score: 0.7 },
@@ -189,6 +192,7 @@ describe('mind export', () => {
     expect(a?.history[0]?.data).toMatchObject({ score: 0.7, prev: { score: 0.5 } });
     const b = node.get(ids.b);
     expect(b?.createdInRange).toBe(true);
+    expect(b?.itchAtStart).toBeNull();
     expect(b?.scoreSeries).toEqual([
       { ts: '2026-12-10T09:00:00.000Z', score: 0.6 },
       { ts: '2026-12-10T10:02:00.000Z', score: 0.1 },

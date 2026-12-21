@@ -104,6 +104,26 @@ function renameOldKeys(raw: unknown): { raw: unknown; deprecations: string[] } {
     }
     top.slowloop = sl;
   }
+  // Since 0.12.1 web-using runs share one slot per hour (mind.research.web_slots_per_day).
+  const mind = top.mind;
+  if (typeof mind === 'object' && mind !== null && !Array.isArray(mind)) {
+    const m: Record<string, unknown> = { ...(mind as Record<string, unknown>) };
+    const research = m.research;
+    if (
+      typeof research === 'object' &&
+      research !== null &&
+      !Array.isArray(research) &&
+      'extra_per_day' in research
+    ) {
+      const r: Record<string, unknown> = { ...(research as Record<string, unknown>) };
+      delete r.extra_per_day;
+      m.research = r;
+      deprecations.push(
+        'mind.research.extra_per_day is no longer used (web-using runs share one slot per hour, at most mind.research.web_slots_per_day a day); remove it',
+      );
+    }
+    top.mind = m;
+  }
   return { raw: top, deprecations };
 }
 

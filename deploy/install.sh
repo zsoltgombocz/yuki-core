@@ -175,7 +175,9 @@ rollback() {
     ln -sfn "$PREV_WEB" /opt/yuki-web/current.rollback && mv -T /opt/yuki-web/current.rollback /opt/yuki-web/current
     systemctl restart yuki-web || true
   fi
-  systemctl restart yuki-egress yuki-shd yuki-browserd yuki-core || true
+  systemctl stop yuki-core || true
+  systemctl restart yuki-egress yuki-shd yuki-browserd || true
+  systemctl start yuki-core || true
   say "   rolled back; the failed release is kept in $PREFIX.failed for a look"
   return 0
 }
@@ -575,9 +577,12 @@ for u in "${UNITS[@]}"; do
   if systemctl is-enabled --quiet "$u" 2>/dev/null; then ok "$u enabled"; else run systemctl enable "$u"; fi
 done
 if [ "$NO_START" -eq 0 ]; then
+  # The daemon stops first: it lets running background jobs finish (slowloop.shutdown_grace_seconds,
+  # systemd waits for it) while the shell, browser and egress it may be using still run.
+  run systemctl stop yuki-core
   run systemctl restart yuki-egress
   run systemctl restart yuki-shd yuki-browserd
-  run systemctl restart yuki-core
+  run systemctl start yuki-core
 fi
 
 # The clone is not needed after a release install (updates come from releases). Removed

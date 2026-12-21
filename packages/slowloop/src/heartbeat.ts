@@ -200,7 +200,7 @@ export type HeartbeatDeps = {
   markPromiseHeartbeat: (id: string) => void;
   initiative: Initiative;
   /** The mind loop: a roam hour becomes its mind work (research a ready question, or discover). */
-  mind?: Pick<MindLoop, 'chooseWork' | 'afterWork'>;
+  mind?: Pick<MindLoop, 'chooseWork' | 'afterWork' | 'abandonWork'>;
   /** Open, unexpired threads of a person, newest first, as the person may see them. */
   openThreads: (person: PersonId) => { id: string; text: string }[];
   /** The person's share pool. */
@@ -528,14 +528,21 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
       let person: { id: PersonId; name: string } | undefined;
       let task: string;
       let work: MindWork | undefined;
+      let noWeb = false;
+      // A roam hour of the mind's holds this hour's web slot, when it is free.
+      if (!promise && decision.mode === 'roam' && deps.mind) work = deps.mind.chooseWork();
       if (promise) {
         kind = 'promise';
         person = promise.person ?? undefined;
         audience = person ? privateTo(person.id) : PUBLIC;
         // The id is given so promise_done can close it (run 01M9QZDR4EAKTF1649JBG46K7J had none to use).
         task = `Open promise first (id ${promise.id}): "${promise.content}". If you can do it now on your own (for example read something), do it, then mark it with promise_done and id ${promise.id}. If it waits on ${person ? person.name : 'someone'} or anyone else (an answer, a decision, something they must do first), mark it with promise_update, id ${promise.id}, status waiting_on_other: it comes back when you talk with them, and your hours stay your own.${person ? ' This run is private to them: keep what you found with remember (kind note or person_fact), not in notes.' : ''}`;
-      } else if (decision.mode === 'roam' && deps.mind) {
-        work = deps.mind.chooseWork();
+      } else if (decision.mode === 'roam' && deps.mind && work === undefined) {
+        // This hour's web slot is taken (the mind used it, quiet hours, the day's cap): no web work now.
+        kind = 'reflect';
+        noWeb = true;
+        task = `Inner time: ${ACTIVITY_TEXT.reflect} This hour's web reading is already taken: no web this hour.`;
+      } else if (work) {
         task = work.task;
         audience = work.audience;
         if (work.kind === 'research') {
@@ -574,6 +581,7 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
       ].join('\n');
 
       let runId: string | undefined;
+      let workApplied = false;
       try {
         const result = await deps.run({
           job: 'heartbeat',
@@ -589,6 +597,7 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
             'send_message',
             ...(audience.kind === 'public' ? [] : ['notes_write']),
             ...(work?.kind === 'research' ? RESEARCH_NO_SHELL : []),
+            ...(noWeb ? ['web_search', 'web_fetch'] : []),
           ],
         });
         runId = result.runId;
@@ -601,7 +610,10 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
           ),
           audience,
         );
-        if (work && deps.mind) deps.mind.afterWork(work, final, result);
+        if (work && deps.mind) {
+          deps.mind.afterWork(work, final, result);
+          workApplied = true;
+        }
         const pooled = result.toolCalls.some((c) => c.name === 'share_later' && c.ok);
         const reason =
           typeof final?.reason === 'string' && final.reason.trim() !== ''
@@ -662,6 +674,8 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
           ...(rule !== undefined ? { rule } : {}),
         });
       } finally {
+        // A run that broke off before its result gives this hour's web slot back.
+        if (work && !workApplied) deps.mind?.abandonWork(work);
         deps.notify({
           type: 'heartbeat',
           hour,
@@ -669,7 +683,7 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
           kind,
           ...(runId !== undefined ? { runId } : {}),
         });
-        recordKind(kind, promise ? 'promise' : decision.mode, nowMs);
+        recordKind(kind, promise ? 'promise' : noWeb ? 'inner' : decision.mode, nowMs);
       }
       return `${kind}${gate.reused ? ' (reused)' : ''}`;
     },

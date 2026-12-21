@@ -2,7 +2,7 @@
 
 This folder is everything a separate viewer app needs to talk to a yuki-core daemon. The `*.schema.json` files and `openapi.json` are **generated** from the zod schemas in `packages/observability/src/contracts.ts` (`pnpm contracts`); do not edit them by hand.
 
-Contract version: **2.14.0** (also in every schema as `x-contract-version`, in `GET /api/v1/status` as `contractVersion`, and in the `X-Yuki-Contract` response header). Breaking changes bump the major version and are listed in `CHANGELOG.md`; additions bump the minor version, so clients should ignore unknown fields.
+Contract version: **2.15.0** (also in every schema as `x-contract-version`, in `GET /api/v1/status` as `contractVersion`, and in the `X-Yuki-Contract` response header). Breaking changes bump the major version and are listed in `CHANGELOG.md`; additions bump the minor version, so clients should ignore unknown fields.
 
 ## Files
 
@@ -99,8 +99,8 @@ A `: ping` comment arrives every 15 s. To resume after a disconnect, send `Last-
 7. **People:** `GET /people` (the most recent DM first) and `GET /people/{id}`. Ids contain a colon (`discord:…`); encode it or not, both work.
 8. **Search:** `GET /search?q=…&limit=5`: one call, six groups, each hit with `id`, `kind`, `title`, `snippet`, `personName`, `when`, `visibility` (null for people) and `runId`.
 9. **Counts:** `GET /turns/stats` and `GET /activity-log/stats` take the filters of their lists and return totals for filter chips and headers.
-10. **Mind export:** `GET /mind/export?from=…&to=…` is a gzip download like `/export` (same day validation and limits). Analyse `nodes[].scoreSeries` for the itch over time, `events` to replay the range on `graphAtStart`, `runs` for what research cost, and `ticks` against `innerLifeCapUsd`.
-11. **Right now:** `GET /status` → `now`: `running` runs, `lanes` that moved today, `jobRunning`, and `research` (the curiosity a research run is on).
+10. **Mind export:** `GET /mind/export?from=…&to=…` is a gzip download like `/export` (same day validation and limits). Analyse `nodes[].itch` and `itchAtStart` for the itch at the end and start of the range, `nodes[].scoreSeries` for the itch over time, `events` to replay the range on `graphAtStart`, `runs` for what research cost, and `ticks` against `innerLifeCapUsd`.
+11. **Right now:** `GET /status` → `now`: `running` runs, `lanes` that moved today, `jobRunning`, and `research` (the curiosity a research run is on). `mind.webSlot` is the hourly web slot (free or not and why, who has it, the day's count, when the next opens, the curiosity planned for it) and `mind.facing` counts the last 24 hours of thoughts that turned outward or inward (each thought has `facing` too). A run a restart broke off ends with the outcome `interrupted`.
 12. **Deep links:** `/runs/{runId}` and `/messages/{discordMessageId}` (resolve through `GET /messages/{id}/run`). Activity log lines in Discord link to `{viewer_base_url}/runs/{runId}` when the daemon has `observability.viewer_base_url`.
 
 Private content (DMs, private traces) is served to the owner token. The viewer is a single-user, owner-only tool: do not add sharing, do not cache responses on shared storage, and keep it reachable only through a private path you control (VPN, TLS proxy with authentication, SSH tunnel).

@@ -684,8 +684,10 @@ describe('heartbeat run', () => {
           audience: PUBLIC,
           task: 'Research Tides.',
           json: '"research": {}',
+          slot: 'S1',
         }),
         afterWork: (w) => after.push(w.kind),
+        abandonWork: (w) => after.push(`abandoned ${w.slot}`),
       },
     });
     expect(await h.hb.run()).toBe('research');
@@ -697,6 +699,41 @@ describe('heartbeat run', () => {
       'tools_reload',
     ]);
     expect(after).toEqual(['research']);
+  });
+
+  it('a roam hour whose web slot is taken reflects without web tools; a broken run gives the slot back', async () => {
+    const taken = harness({
+      reply: '{"today": "t"}',
+      config: { roam_probability: 1 },
+      mind: {
+        chooseWork: () => undefined,
+        afterWork: () => undefined,
+        abandonWork: () => undefined,
+      },
+    });
+    expect(await taken.hb.run()).toBe('reflect');
+    expect(taken.runs[0]?.instruction).toContain('no web this hour');
+    expect(taken.runs[0]?.excludeTools).toEqual(
+      expect.arrayContaining(['web_search', 'web_fetch']),
+    );
+    const given: string[] = [];
+    const broken = harness({
+      throws: true,
+      config: { roam_probability: 1 },
+      mind: {
+        chooseWork: () => ({
+          kind: 'discovery',
+          audience: PUBLIC,
+          task: 'Roam.',
+          json: '"curiosities": []',
+          slot: 'S2',
+        }),
+        afterWork: () => undefined,
+        abandonWork: (w) => given.push(w.slot),
+      },
+    });
+    await expect(broken.hb.run()).rejects.toThrow('model down');
+    expect(given).toEqual(['S2']);
   });
 
   it('her reason goes with the request labelled by the run taint; a failed run sends nothing', async () => {

@@ -299,6 +299,18 @@ describe('old config keys (activity log rename, 2026-12-13)', () => {
     const current = parseConfigYaml(readFileSync(examplePath, 'utf8'), { env: {} });
     expect(current.ok && current.value.deprecations).toEqual([]);
   });
+  it('drops mind.research.extra_per_day (web runs share an hourly slot now) and says so', () => {
+    const text = readFileSync(examplePath, 'utf8').replace(
+      '    web_slots_per_day: 10',
+      '    web_slots_per_day: 10\n    extra_per_day: 3',
+    );
+    const r = parseConfigYaml(text, { env: {} });
+    if (!r.ok) throw new Error(r.error.message);
+    expect(r.value.config.mind.research.web_slots_per_day).toBe(10);
+    expect(r.value.deprecations).toEqual([
+      'mind.research.extra_per_day is no longer used (web-using runs share one slot per hour, at most mind.research.web_slots_per_day a day); remove it',
+    ]);
+  });
   it('drops slowloop.heartbeat.initiative_probability (0.1.7: she decides outreach) and says so', () => {
     const text = readFileSync(examplePath, 'utf8').replace(
       '    initiative_min_hours: 2',

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/mind-event.schema.json",
-  "x-contract-version": "2.14.0",
+  "x-contract-version": "2.15.0",
   "type": "object",
   "properties": {
     "id": {
@@ -147,6 +147,21 @@
               "additionalProperties": false
             }
           ]
+        },
+        "facing": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "inward",
+                "outward"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Outward (the world, people, something read) or inward (herself, her own questions); null for thoughts from before this was recorded."
         }
       },
       "required": [
@@ -156,7 +171,8 @@
         "mood",
         "nodeIds",
         "runId",
-        "visibility"
+        "visibility",
+        "facing"
       ],
       "additionalProperties": false,
       "title": "Thought"

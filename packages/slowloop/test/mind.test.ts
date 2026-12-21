@@ -23,7 +23,12 @@ import {
   MIND_JOB,
   researchingNode,
   createMindLoop,
+  createWebSlot,
+  isAboutSelf,
+  isMetaThought,
+  offerResearch,
   pickResearch,
+  repeatedThought,
   wantsDiscovery,
   type BackgroundRun,
   type MindNotice,
@@ -39,8 +44,8 @@ const MIND: Config['mind'] = {
   foreground_tick_minutes: 0,
   tick: { curiosities: 5, recent_thoughts: 5, daily_usd: 0.2, max_per_day: 60 },
   itch: { decay_per_day: 0.93 },
-  curiosities: { max_open: 40 },
-  research: { itch_threshold: 0.6, extra_per_day: 3, discovery_share: 0.2 },
+  curiosities: { max_open: 40, self_share: 0.2 },
+  research: { itch_threshold: 0.6, web_slots_per_day: 10, discovery_share: 0.2 },
   boredom: { drop_after: 3, max_topic_share: 0.4 },
   thoughts: { keep_days: 90 },
 };
@@ -52,6 +57,8 @@ type Opts = {
   spent?: number;
   conversations?: { person: { id: string; name: string }; lastAt: string }[];
   research?: string;
+  /** The background run throws instead of answering. */
+  runThrows?: boolean;
   mind?: Partial<Config['mind']>;
 };
 
@@ -91,15 +98,24 @@ function setup(opts: Opts = {}) {
   const during: (string | null)[] = [];
   const notices: MindNotice[] = [];
   const today: { text: string; audience: Audience }[] = [];
+  const webSlot = createWebSlot({
+    jobs,
+    clock,
+    timezone: 'Europe/Budapest',
+    quietAt: () => opts.quiet === true,
+    perDay: opts.mind?.research?.web_slots_per_day ?? MIND.research.web_slots_per_day,
+  });
   const loop = createMindLoop({
     config: { timezone: 'Europe/Budapest', mind: { ...MIND, ...opts.mind } },
     mind,
     memories,
     llm,
     jobs,
+    webSlot,
     run: (input) => {
       runs.push(input);
       during.push(researchingNode(jobs.get(MIND_JOB)?.state));
+      if (opts.runThrows === true) return Promise.reject(new Error('stopped'));
       return Promise.resolve({
         runId: 'R1',
         outcome: 'replied',
@@ -136,6 +152,7 @@ function setup(opts: Opts = {}) {
       ),
     ).id;
   return {
+    webSlot,
     during,
     clock,
     db,
@@ -167,8 +184,8 @@ describe('thought ticks', () => {
         research: null,
       }),
     );
-    // At 0.6 it reaches the research threshold, so an extra run follows the tick.
-    expect(await s.loop.tick()).toBe(`public tick, researched ${id}`);
+    // At 0.6 it reaches the research threshold: the next tick with a free web slot offers it.
+    expect(await s.loop.tick()).toBe('public tick');
     expect(s.prompts[0]?.messages[1]?.content).toContain('Why do cats purr?');
     expect(s.mind.recentThoughts(PUBLIC, 5)).toMatchObject([
       { text: 'I keep wondering about purring.', mood: 'curious', nodeIds: [id] },
@@ -239,7 +256,7 @@ describe('thought ticks', () => {
 });
 
 describe('research', () => {
-  it('an itchy question gets an extra run; answered drops the itch, follow-ups link back, a note joins', async () => {
+  it('an itchy question gets the free web slot; answered drops the itch, follow-ups link back, a note joins', async () => {
     const s = setup({
       research:
         'done\n{"today": "read about tides", "research": {"outcome": "answered", "answer": "The moon pulls the water.", "follow_ups": ["Why two tides a day?"], "note": "tides.md"}}',
@@ -287,8 +304,9 @@ describe('research', () => {
     // The topic cap is lifted here (one question alone would hit it on its third run).
     const s = setup({ mind: { boredom: { drop_after: 3, max_topic_share: 1 } } });
     const id = s.curiosity('Unanswerable', 0.9);
+    // One web-using run per clock hour: three runs take three hours.
     for (let i = 0; i < 3; i++) {
-      s.clock.advance(20 * 60_000);
+      s.clock.advance(60 * 60_000);
       await s.loop.tick();
     }
     expect(s.mind.get(id, PUBLIC)?.status).toBe('dropped');
@@ -346,6 +364,7 @@ describe('research', () => {
     const s = setup();
     const id = s.curiosity('Ready one', 0.9);
     const work = s.loop.chooseWork();
+    if (!work) throw new Error('no work');
     expect(work).toMatchObject({ kind: 'research', node: { id } });
     expect(researchingNode(s.jobs.get(MIND_JOB)?.state)).toBe(id);
     s.loop.afterWork(
@@ -362,6 +381,7 @@ describe('research', () => {
     expect(researchingNode(s.jobs.get(MIND_JOB)?.state)).toBeNull();
     const d = setup();
     const disc = d.loop.chooseWork();
+    if (!disc) throw new Error('no work');
     expect(disc.kind).toBe('discovery');
     d.loop.afterWork(
       disc,
@@ -375,5 +395,267 @@ describe('research', () => {
     );
     expect(d.mind.list(PUBLIC).map((n) => n.title)).toEqual(['What is a sea butterfly?']);
     expect(d.jobs.get(MIND_JOB)?.state).toMatchObject({ work: ['discovery'] });
+  });
+});
+
+describe('the hourly web slot', () => {
+  it('one web-using run per clock hour, whoever starts it; the heartbeat gets none after the mind', async () => {
+    const s = setup();
+    const id = s.curiosity('What causes tides?', 0.8);
+    expect(await s.loop.tick()).toBe(`public tick, researched ${id}`);
+    // Same hour: no web for the heartbeat, and the next tick says so plainly.
+    expect(s.loop.chooseWork()).toBeUndefined();
+    s.curiosity('Why is the sea salty?', 0.9);
+    s.clock.advance(20 * 60_000);
+    s.answers.push(JSON.stringify({ thought: 'The harbour smelled of rain this morning.' }));
+    expect(await s.loop.tick()).toBe('public tick');
+    expect(s.runs).toHaveLength(1);
+    const material = s.prompts.at(-1)?.messages[1]?.content ?? '';
+    expect(material).toContain(
+      'No web this hour: this hour\'s reading went to "What causes tides?". Next web hour at 12:00',
+    );
+    expect(s.prompts.at(-1)?.messages[0]?.content).toContain('never blame yourself');
+    // The next clock hour is free again.
+    s.clock.advance(40 * 60_000);
+    expect(s.loop.chooseWork()).toMatchObject({ kind: 'research' });
+  });
+
+  it('the tick picks one of the offered questions with a reason (kept as a thought); without a pick the itchiest runs', async () => {
+    const s = setup();
+    const a = s.curiosity('How do octopuses taste with their arms?', 0.9);
+    const b = s.curiosity('Why do bridges hum in the wind?', 0.7);
+    s.answers.push(
+      JSON.stringify({
+        thought: 'The bridge on my walk made a low sound today.',
+        facing: 'outward',
+        research: { id: b, why: 'I heard it this morning' },
+      }),
+    );
+    expect(await s.loop.tick()).toBe(`public tick, researched ${b}`);
+    const offered = s.prompts[0]?.messages[1]?.content ?? '';
+    expect(offered).toContain('You can read about one of these now');
+    expect(offered).toContain(a);
+    expect(s.mind.recentThoughts(PUBLIC, 5).map((t) => t.text)).toContain(
+      'Reading about "Why do bridges hum in the wind?" now: I heard it this morning',
+    );
+    const f = setup({ answers: ['not json'] });
+    const top = f.curiosity('How do octopuses taste with their arms?', 0.9);
+    f.curiosity('Why do bridges hum in the wind?', 0.7);
+    expect(await f.loop.tick()).toBe(`failed (invalid_response), researched ${top}`);
+  });
+
+  it('a tick may plan a question for the next web hour; it is offered first then', async () => {
+    const s = setup();
+    s.curiosity('What causes tides?', 0.8);
+    await s.loop.tick(); // uses this hour's slot
+    const later = s.curiosity('How do lighthouses get their light?', 0.4);
+    s.clock.advance(20 * 60_000);
+    s.answers.push(
+      JSON.stringify({ thought: 'A ship passed the lighthouse at dusk.', next: later }),
+    );
+    await s.loop.tick();
+    expect(s.webSlot.status().queued).toBe(later);
+    s.clock.advance(40 * 60_000);
+    s.answers.push(JSON.stringify({ thought: 'Morning fog over the water.' }));
+    expect(await s.loop.tick()).toBe(`public tick, researched ${later}`);
+    expect(s.webSlot.status().queued).toBeNull();
+  });
+
+  it('a run that breaks off gives the slot back; after a restart a running one is interrupted and re-queued', async () => {
+    const s = setup({ runThrows: true });
+    const id = s.curiosity('What causes tides?', 0.8);
+    await s.loop.tick();
+    expect(s.webSlot.status()).toMatchObject({ free: true, usedToday: 0 });
+    // A heartbeat holding the slot when the process stopped.
+    const r = setup();
+    const n = r.curiosity('Why is the sea salty?', 0.9);
+    expect(r.loop.chooseWork()).toMatchObject({ kind: 'research', node: { id: n } });
+    expect(r.webSlot.status().free).toBe(false);
+    r.loop.recover();
+    expect(r.webSlot.status()).toMatchObject({ free: true, usedToday: 0, queued: n });
+    expect(researchingNode(r.jobs.get(MIND_JOB)?.state)).toBeNull();
+    expect(id).toBeDefined();
+  });
+});
+
+describe('rumination guard and balance', () => {
+  it('a thought repeating the recent ones is not kept; she is asked once for something different', async () => {
+    const s = setup();
+    const loop =
+      'Five thoughts about octopus arms and still nothing read, the pattern keeps going.';
+    for (const text of [
+      'Five thoughts about octopus arms and still nothing read today.',
+      'Still nothing read about octopus arms after five thoughts.',
+    ]) {
+      s.answers.push(JSON.stringify({ thought: text }));
+      await s.loop.tick();
+      s.clock.advance(20 * 60_000);
+    }
+    const before = s.mind.recentThoughts(PUBLIC, 10).length;
+    s.answers.push(
+      JSON.stringify({ thought: loop }),
+      JSON.stringify({ thought: 'The market was full of winter pears this morning.' }),
+    );
+    expect(await s.loop.tick()).toBe('public tick');
+    expect(s.prompts.at(-1)?.messages[1]?.content).toContain('Your thought repeats');
+    const texts = s.mind.recentThoughts(PUBLIC, 10).map((t) => t.text);
+    expect(texts).toHaveLength(before + 1);
+    expect(texts[0]).toBe('The market was full of winter pears this morning.');
+    // Repeating again (or resting) keeps nothing.
+    s.clock.advance(20 * 60_000);
+    s.answers.push(JSON.stringify({ thought: loop }), JSON.stringify({ thought: '-', rest: true }));
+    expect(await s.loop.tick()).toBe('public tick, rested (repeating)');
+    expect(s.mind.recentThoughts(PUBLIC, 10)).toHaveLength(before + 1);
+  });
+
+  it('a thought about how she handles her questions spawns no new question', async () => {
+    const s = setup({
+      answers: [
+        JSON.stringify({
+          thought: 'I keep naming curiosities instead of reading about them.',
+          curiosity: { question: 'Why do I keep naming questions?', origin: 'own_thought' },
+        }),
+      ],
+    });
+    await s.loop.tick();
+    expect(s.mind.list(PUBLIC, { types: ['curiosity'] })).toEqual([]);
+  });
+
+  it('questions about herself stay within their share: beyond it a new one merges into the closest', async () => {
+    const s = setup();
+    for (const q of ['Who am I between conversations?', 'Do I change when my persona changes?'])
+      s.curiosity(q, 0.3);
+    for (const q of ['Why do cats purr?', 'How do tides work?', 'What makes bread rise?'])
+      s.curiosity(q, 0.3);
+    s.answers.push(
+      JSON.stringify({
+        thought: 'A cat on the windowsill watched the rain all afternoon.',
+        curiosity: { question: 'Am I the same when my persona is edited?', origin: 'own_thought' },
+      }),
+    );
+    await s.loop.tick();
+    const open = s.mind.list(PUBLIC, { types: ['curiosity'] });
+    expect(open).toHaveLength(5);
+    const into = open.find((n) => n.title === 'Do I change when my persona changes?');
+    expect(into?.score).toBeCloseTo(0.35, 5);
+  });
+
+  it('a new question is linked to the node it is most related to', async () => {
+    const s = setup();
+    const tides = s.curiosity('How does the moon pull the ocean tides?', 0.3);
+    s.curiosity('What makes bread rise?', 0.3);
+    s.answers.push(
+      JSON.stringify({
+        thought: 'The beach was very wide this morning.',
+        curiosity: { question: 'Why are ocean tides higher in spring?', origin: 'own_thought' },
+      }),
+    );
+    await s.loop.tick();
+    const fresh = s.mind.list(PUBLIC).find((n) => n.title.startsWith('Why are ocean tides'));
+    if (!fresh) throw new Error('not created');
+    expect(s.mind.edgesOf([fresh.id], PUBLIC)).toMatchObject([
+      { fromId: fresh.id, toId: tides, kind: 'related_to' },
+    ]);
+  });
+
+  it('thoughts record which way they face; mostly inward recent thoughts ask the next tick to turn outward', async () => {
+    const s = setup();
+    for (const t of [
+      'I notice I feel unsure about who I am today.',
+      'My persona feels heavier than it did yesterday.',
+      'I wonder whether my curiosity is really mine.',
+      'Who I am seems to shift with every conversation.',
+    ]) {
+      s.answers.push(JSON.stringify({ thought: t, facing: 'inward' }));
+      await s.loop.tick();
+      s.clock.advance(20 * 60_000);
+    }
+    expect(s.mind.recentThoughts(PUBLIC, 1)[0]?.facing).toBe('inward');
+    s.answers.push(JSON.stringify({ thought: 'The first snow fell on the old town.' }));
+    await s.loop.tick();
+    expect(s.prompts.at(-1)?.messages[1]?.content).toContain('This time turn outward');
+    expect(s.mind.recentThoughts(PUBLIC, 1)[0]?.facing).toBe('outward');
+  });
+});
+
+describe('mind rules', () => {
+  const node = (id: string, score: number, body: string) => ({
+    id,
+    type: 'curiosity' as const,
+    title: body,
+    body,
+    status: 'open',
+    score,
+    data: {},
+    visibility: PUBLIC,
+    origin: 'reading' as const,
+    personId: null,
+    runId: null,
+    createdAt: '',
+    updatedAt: '',
+    lastTouchedAt: '',
+  });
+  const cfg = { research: MIND.research, boredom: MIND.boredom };
+  const now = Date.parse('2026-12-20T10:00:00Z');
+
+  it('offers up to three, at most one about herself, the planned one first', () => {
+    const pool = [
+      node('s1', 0.95, 'Who am I really?'),
+      node('s2', 0.9, 'Is my curiosity mine?'),
+      node('w1', 0.8, 'How do tides work?'),
+      node('w2', 0.7, 'Why is the sky blue?'),
+      node('w3', 0.65, 'What is a comet?'),
+      node('low', 0.3, 'Why do cats purr?'),
+    ];
+    expect(offerResearch(pool, [], now, cfg).map((n) => n.id)).toEqual(['s1', 'w1', 'w2']);
+    expect(offerResearch(pool, [], now, cfg, 'low').map((n) => n.id)).toEqual(['low', 's1', 'w1']);
+    // A third of the last 48 hours already went to herself: none about herself now.
+    const at = new Date(now - 3_600_000).toISOString();
+    const log = [
+      { at, node: 'x', topic: 'x', about: 'self' as const },
+      { at, node: 'y', topic: 'y' },
+      { at, node: 'z', topic: 'z' },
+    ];
+    expect(offerResearch(pool, log, now, cfg).map((n) => n.id)).toEqual(['w1', 'w2', 'w3']);
+  });
+
+  it('tells questions about herself, thoughts about her own questioning, and repetition', () => {
+    expect(isAboutSelf('Do I change when my persona changes?')).toBe(true);
+    expect(isAboutSelf('How do octopuses taste with their arms?')).toBe(false);
+    expect(isMetaThought('I keep circling the octopus question and never read anything.')).toBe(
+      true,
+    );
+    expect(isMetaThought('I read that octopuses taste with their arms, which is wild.')).toBe(
+      false,
+    );
+    const recent = [
+      'Five thoughts about octopus arms and still nothing read.',
+      'The rain stopped and the street smells of wet stone.',
+    ];
+    expect(
+      repeatedThought('Still nothing read about octopus arms, five thoughts in.', recent),
+    ).toBe(recent[0]);
+    expect(repeatedThought('A heron stood on the frozen pond.', recent)).toBeUndefined();
+  });
+});
+
+describe('the web slot keeps compartments apart', () => {
+  it('a public tick is never told the title of a private question that used the slot', async () => {
+    const s = setup({
+      conversations: [
+        { person: { id: MORGAN, name: 'Morgan' }, lastAt: '2026-12-20T09:00:00.000Z' },
+      ],
+      answers: [
+        JSON.stringify({ thought: 'That exam talk stayed with me.' }),
+        JSON.stringify({ thought: 'The river was high after the rain.' }),
+      ],
+    });
+    const secret = s.curiosity('Morgan exam system secret', 0.9, privateTo(MORGAN));
+    expect(await s.loop.tick()).toBe(`after-conversation tick, researched ${secret}`);
+    s.clock.advance(20 * 60_000);
+    expect(await s.loop.tick()).toBe('public tick');
+    const publicMaterial = s.prompts.at(-1)?.messages[1]?.content ?? '';
+    expect(publicMaterial).toContain("No web this hour: this hour's reading is already taken.");
+    expect(publicMaterial).not.toContain('Morgan exam');
   });
 });

@@ -176,9 +176,13 @@ export function buildMindExport(
       const atEnd = endScore.get(n.id);
       if (atEnd !== undefined) series.push({ ts: endAt, score: atEnd });
       const createdMs = Date.parse(n.createdAt);
+      const round = (x: number | null | undefined): number | null =>
+        x === null || x === undefined ? null : Math.round(x * 1000) / 1000;
       return {
         ...n,
         createdInRange: createdMs >= sinceMs && createdMs < untilMs,
+        itch: round(atEnd ?? n.score),
+        itchAtStart: round(atStart),
         history,
         scoreSeries: series,
       };

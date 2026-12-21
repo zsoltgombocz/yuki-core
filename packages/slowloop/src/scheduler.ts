@@ -16,7 +16,13 @@ export type ScheduledJob = {
 /** The in-process scheduler of the slow loop. */
 export interface Scheduler {
   start(): Promise<void>;
+  /** Stop arming jobs: none starts any more (one already running goes on). */
   stop(): void;
+  /**
+   * Wait until the running jobs finish, at most `maxMs`; returns the jobs
+   * still running then (a stop or restart exits anyway).
+   */
+  drain(maxMs: number): Promise<string[]>;
   /** Run a job now (owner command, tests); resolves with its outcome. */
   runNow(name: string): Promise<string | undefined>;
   /** Pause or resume all jobs (`!pause slow`). */
@@ -57,16 +63,26 @@ export function createScheduler(deps: {
   }
   const timers = new Map<string, ReturnType<Clock['setTimeout']>>();
   const running = new Set<string>();
+  const inflight = new Map<string, Promise<string | undefined>>();
   let paused = false;
   let stopped = true;
 
-  const execute = async (name: string, at: Date): Promise<string | undefined> => {
+  const execute = (name: string, at: Date): Promise<string | undefined> => {
     const entry = parsed.get(name);
-    if (!entry || running.has(name)) return undefined;
+    if (!entry || running.has(name)) return Promise.resolve(undefined);
+    const p = executeEntry(name, entry.job, at).finally(() => inflight.delete(name));
+    inflight.set(name, p);
+    return p;
+  };
+  const executeEntry = async (
+    name: string,
+    job: ScheduledJob,
+    at: Date,
+  ): Promise<string | undefined> => {
     running.add(name);
     let outcome: string;
     try {
-      outcome = await entry.job.run(at);
+      outcome = await job.run(at);
     } catch (e) {
       deps.logger.error({ err: toError(e), job: name }, 'job failed');
       outcome = 'failed';
@@ -88,7 +104,7 @@ export function createScheduler(deps: {
       name,
       deps.clock.setTimeout(() => {
         timers.delete(name);
-        const run = paused ? Promise.resolve(undefined) : execute(name, next);
+        const run = paused || stopped ? Promise.resolve(undefined) : execute(name, next);
         void run.finally(() => {
           arm(name);
         });
@@ -117,6 +133,19 @@ export function createScheduler(deps: {
       stopped = true;
       for (const t of timers.values()) deps.clock.clearTimeout(t);
       timers.clear();
+    },
+    async drain(maxMs) {
+      if (inflight.size === 0) return [];
+      let timer: ReturnType<Clock['setTimeout']> | undefined;
+      const timeout = new Promise<void>((resolve) => {
+        timer = deps.clock.setTimeout(resolve, maxMs);
+      });
+      await Promise.race([
+        Promise.allSettled([...inflight.values()]).then(() => undefined),
+        timeout,
+      ]);
+      if (timer !== undefined) deps.clock.clearTimeout(timer);
+      return [...running];
     },
     runNow: (name) => execute(name, deps.clock.now()),
     setPaused(p) {

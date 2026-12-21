@@ -46,6 +46,7 @@ export type ThoughtRow = {
   node_ids_json: string;
   run_id: string | null;
   visibility_json: string;
+  facing?: string | null;
 };
 
 export const record = z.record(z.string(), z.unknown());
@@ -95,4 +96,5 @@ export const toThought = (r: ThoughtRow): ThoughtItem => ({
   nodeIds: parse(ids, r.node_ids_json, []),
   runId: r.run_id,
   visibility: label(r.visibility_json),
+  facing: r.facing === 'inward' || r.facing === 'outward' ? r.facing : null,
 });

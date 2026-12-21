@@ -112,6 +112,7 @@ import {
   createObservabilityApi,
   primaryModelOf,
   readNow,
+  readThoughtFacing,
   type QueryContext,
   type Status,
 } from '@yuki/observability';
@@ -958,8 +959,35 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         jobRunning: slowLoop.running()[0] ?? null,
         researchingNodeId: researchingNode(jobs.get(MIND_JOB)?.state),
       }),
+      mind: mindStatus(),
     };
   };
+  /** The mind loop for the status: this hour's web slot and the balance of the day's thoughts. */
+  function mindStatus(): NonNullable<Status['mind']> {
+    const slot = slowLoop.webSlot();
+    const titleOf = (id: string): string | undefined =>
+      db.prepare<[string], { title: string }>('SELECT title FROM mind_nodes WHERE id = ?').get(id)
+        ?.title;
+    const queuedTitle = slot?.queued != null ? titleOf(slot.queued) : undefined;
+    return {
+      webSlot:
+        slot === null
+          ? null
+          : {
+              free: slot.free,
+              reason: slot.reason,
+              ...(slot.used ? { used: slot.used } : {}),
+              usedToday: slot.usedToday,
+              perDay: slot.perDay,
+              nextAt: slot.nextAt,
+              queued:
+                slot.queued !== null && queuedTitle !== undefined
+                  ? { id: slot.queued, title: queuedTitle }
+                  : null,
+            },
+      facing: readThoughtFacing(queryContext, clock.nowMs() - 86_400_000),
+    };
+  }
   const apiConfig = config.observability.api;
   // The web platform needs the API: web.enabled turns it on too.
   const api =
@@ -1007,6 +1035,10 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     orchestrator: orch,
     sink,
     async start() {
+      // Runs the previous process left going (a restart mid-run) end as interrupted, never running forever.
+      const interrupted = runs.interruptOpen();
+      if (interrupted.length > 0)
+        logger.info({ runs: interrupted }, 'runs left by the previous process marked interrupted');
       orch.start();
       stopFeedback = startFeedbackRecorder({
         bus,
@@ -1063,6 +1095,14 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       );
     },
     async stop() {
+      // No new background job starts; the running ones get a grace period to finish (an update waits for it).
+      slowLoop.stop();
+      const graceMs = config.slowloop.shutdown_grace_seconds * 1000;
+      if (slowLoop.running().length > 0) {
+        logger.info({ jobs: slowLoop.running(), graceMs }, 'waiting for running jobs to finish');
+        const left = await slowLoop.drain(graceMs);
+        if (left.length > 0) logger.warn({ jobs: left }, 'jobs still running at shutdown');
+      }
       if (api) await api.stop();
       await publisher?.stop();
       if (adapter) await adapter.stop();

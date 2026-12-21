@@ -88,7 +88,12 @@ export type Thought = {
   nodeIds: string[];
   runId: string | null;
   visibility: Visibility;
+  /** Outward (the world, people, something read) or inward (herself); null when not recorded. */
+  facing: ThoughtFacing | null;
 };
+
+/** Which way a thought turned. */
+export type ThoughtFacing = 'inward' | 'outward';
 
 /** A new node. Its label is the run's taint: never looser than what it was made from. */
 export type NewMindNode = {
@@ -162,7 +167,13 @@ export interface MindRepository {
   edgesOf(ids: readonly string[], audience: Audience): MindEdge[];
   /** Write a thought with the run's taint. */
   addThought(
-    input: { text: string; mood?: string; nodeIds?: readonly string[]; runId?: string },
+    input: {
+      text: string;
+      mood?: string;
+      nodeIds?: readonly string[];
+      runId?: string;
+      facing?: ThoughtFacing;
+    },
     taint: Taint,
   ): Result<{ id: string }, TaintError>;
   /** The newest thoughts the audience may see, newest first. */
@@ -227,6 +238,7 @@ type ThoughtRow = {
   node_ids_json: string;
   run_id: string | null;
   visibility_json: string;
+  facing?: string | null;
 };
 
 const dataSchema = z.record(z.string(), z.unknown());
@@ -268,6 +280,7 @@ const toThought = (r: ThoughtRow): Thought => ({
   nodeIds: parseJsonColumn(idsSchema, r.node_ids_json, 'thoughts.node_ids_json'),
   runId: r.run_id,
   visibility: parseJsonColumn(visibilitySchema, r.visibility_json, 'thoughts.visibility_json'),
+  facing: r.facing === 'inward' || r.facing === 'outward' ? r.facing : null,
 });
 
 const clampScore = (s: number | null | undefined): number | null =>
@@ -507,7 +520,7 @@ export function createMindRepository(
       const nodeIds = [...(input.nodeIds ?? [])];
       db.transaction(() => {
         db.prepare(
-          'INSERT INTO thoughts (id, ts, ts_ms, text, mood, node_ids_json, run_id, visibility_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO thoughts (id, ts, ts_ms, text, mood, node_ids_json, run_id, visibility_json, facing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         ).run(
           id,
           t.iso,
@@ -517,6 +530,7 @@ export function createMindRepository(
           JSON.stringify(nodeIds),
           input.runId ?? null,
           vis,
+          input.facing ?? null,
         );
         event.run(
           t.iso,

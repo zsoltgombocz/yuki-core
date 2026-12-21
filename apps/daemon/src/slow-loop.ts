@@ -37,8 +37,10 @@ import {
   createMindLoop,
   createNightly,
   createScheduler,
+  createWebSlot,
   createWeekly,
   type BackgroundRun,
+  type WebSlotStatus,
   type Compartment,
   type OpenPromise,
   listOpenPromises,
@@ -109,6 +111,8 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
   pause(): void;
   resume(): void;
   paused(): boolean;
+  /** This hour's web slot as the Mind page shows it (null without the mind loop). */
+  webSlot(): WebSlotStatus | null;
 } {
   const { config, clock } = deps;
   const tz = config.timezone;
@@ -284,6 +288,14 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     notify: deps.notify,
   });
 
+  // One web-using run per clock hour, whoever starts it (a thought tick or the heartbeat).
+  const webSlot = createWebSlot({
+    jobs: deps.jobs,
+    clock,
+    timezone: tz,
+    quietAt: (at) => inQuietHours(quietHours, at, tz),
+    perDay: config.mind.research.web_slots_per_day,
+  });
   const mindLoop =
     deps.mind && config.mind.enabled
       ? createMindLoop({
@@ -293,6 +305,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
           llm: deps.mind.llm,
           jobs: deps.jobs,
           run,
+          webSlot,
           inQuietHours: () => inQuietHours(quietHours, clock.now(), tz),
           foreground: deps.mind.foreground,
           tickSpendToday: deps.mind.tickSpendToday,
@@ -558,6 +571,12 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
   let isPaused = false;
   return {
     ...scheduler,
+    async start() {
+      // Web runs a previous process left running were interrupted: they use up nothing.
+      mindLoop?.recover();
+      await scheduler.start();
+    },
+    webSlot: () => (mindLoop ? webSlot.status() : null),
     pause() {
       isPaused = true;
       scheduler.setPaused(true);

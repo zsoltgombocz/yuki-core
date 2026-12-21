@@ -698,3 +698,21 @@ export function primaryModelOf(
 ): string | undefined {
   return config.llm.roles[role]?.model;
 }
+
+/** Thoughts since `sinceMs` by which way they turned (the Mind page's balance). */
+export function readThoughtFacing(
+  ctx: QueryContext,
+  sinceMs: number,
+): { outward: number; inward: number; unknown: number } {
+  const out = { outward: 0, inward: 0, unknown: 0 };
+  for (const r of ctx.db
+    .prepare<[number], { facing: string | null; n: number }>(
+      'SELECT facing, count(*) AS n FROM thoughts WHERE ts_ms >= ? GROUP BY facing',
+    )
+    .all(sinceMs)) {
+    if (r.facing === 'outward') out.outward += r.n;
+    else if (r.facing === 'inward') out.inward += r.n;
+    else out.unknown += r.n;
+  }
+  return out;
+}

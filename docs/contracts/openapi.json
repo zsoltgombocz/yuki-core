@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "yuki-core observability API",
-    "version": "2.14.0",
+    "version": "2.15.0",
     "description": "Read-only, owner-only API of the yuki-core daemon. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`. JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`."
   },
   "servers": [
@@ -10701,6 +10701,21 @@
                                     "additionalProperties": false
                                   }
                                 ]
+                              },
+                              "facing": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "inward",
+                                      "outward"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Outward (the world, people, something read) or inward (herself, her own questions); null for thoughts from before this was recorded."
                               }
                             },
                             "required": [
@@ -10710,7 +10725,8 @@
                               "mood",
                               "nodeIds",
                               "runId",
-                              "visibility"
+                              "visibility",
+                              "facing"
                             ],
                             "additionalProperties": false,
                             "title": "Thought"
@@ -11184,6 +11200,21 @@
                               "additionalProperties": false
                             }
                           ]
+                        },
+                        "facing": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "inward",
+                                "outward"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Outward (the world, people, something read) or inward (herself, her own questions); null for thoughts from before this was recorded."
                         }
                       },
                       "required": [
@@ -11193,7 +11224,8 @@
                         "mood",
                         "nodeIds",
                         "runId",
-                        "visibility"
+                        "visibility",
+                        "facing"
                       ],
                       "additionalProperties": false,
                       "title": "Thought"
@@ -11770,6 +11802,21 @@
                                     "additionalProperties": false
                                   }
                                 ]
+                              },
+                              "facing": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "inward",
+                                      "outward"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Outward (the world, people, something read) or inward (herself, her own questions); null for thoughts from before this was recorded."
                               }
                             },
                             "required": [
@@ -11779,7 +11826,8 @@
                               "mood",
                               "nodeIds",
                               "runId",
-                              "visibility"
+                              "visibility",
+                              "facing"
                             ],
                             "additionalProperties": false,
                             "title": "Thought"
@@ -11965,6 +12013,21 @@
                                 "additionalProperties": false
                               }
                             ]
+                          },
+                          "facing": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "inward",
+                                  "outward"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Outward (the world, people, something read) or inward (herself, her own questions); null for thoughts from before this was recorded."
                           }
                         },
                         "required": [
@@ -11974,7 +12037,8 @@
                           "mood",
                           "nodeIds",
                           "runId",
-                          "visibility"
+                          "visibility",
+                          "facing"
                         ],
                         "additionalProperties": false,
                         "title": "Thought"
@@ -12450,6 +12514,21 @@
                                 "additionalProperties": false
                               }
                             ]
+                          },
+                          "facing": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "inward",
+                                  "outward"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Outward (the world, people, something read) or inward (herself, her own questions); null for thoughts from before this was recorded."
                           }
                         },
                         "required": [
@@ -12459,7 +12538,8 @@
                           "mood",
                           "nodeIds",
                           "runId",
-                          "visibility"
+                          "visibility",
+                          "facing"
                         ],
                         "additionalProperties": false,
                         "title": "Thought"
@@ -13456,6 +13536,20 @@
                           "createdInRange": {
                             "type": "boolean"
                           },
+                          "itch": {
+                            "description": "The score (itch for a curiosity) at the end of the range, rounded to three decimals; null when it has none.",
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "itchAtStart": {
+                            "description": "The score at the start of the range, rounded; null when the node did not exist then or has none.",
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "history": {
                             "type": "array",
                             "items": {
@@ -13590,6 +13684,8 @@
                           "updatedAt",
                           "lastTouchedAt",
                           "createdInRange",
+                          "itch",
+                          "itchAtStart",
                           "history",
                           "scoreSeries"
                         ],
@@ -13841,6 +13937,21 @@
                                     "additionalProperties": false
                                   }
                                 ]
+                              },
+                              "facing": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "inward",
+                                      "outward"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Outward (the world, people, something read) or inward (herself, her own questions); null for thoughts from before this was recorded."
                               }
                             },
                             "required": [
@@ -13850,7 +13961,8 @@
                               "mood",
                               "nodeIds",
                               "runId",
-                              "visibility"
+                              "visibility",
+                              "facing"
                             ],
                             "additionalProperties": false,
                             "title": "Thought"
@@ -13942,6 +14054,21 @@
                                 "additionalProperties": false
                               }
                             ]
+                          },
+                          "facing": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "inward",
+                                  "outward"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Outward (the world, people, something read) or inward (herself, her own questions); null for thoughts from before this was recorded."
                           }
                         },
                         "required": [
@@ -13951,7 +14078,8 @@
                           "mood",
                           "nodeIds",
                           "runId",
-                          "visibility"
+                          "visibility",
+                          "facing"
                         ],
                         "additionalProperties": false,
                         "title": "Thought"
@@ -18624,6 +18752,171 @@
                         "total",
                         "counts",
                         "dominant"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "mind": {
+                      "description": "The mind loop right now.",
+                      "type": "object",
+                      "properties": {
+                        "webSlot": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "free": {
+                                  "type": "boolean"
+                                },
+                                "reason": {
+                                  "type": "string",
+                                  "enum": [
+                                    "free",
+                                    "used",
+                                    "quiet_hours",
+                                    "daily_cap",
+                                    "off"
+                                  ]
+                                },
+                                "used": {
+                                  "description": "The run that has this hour's slot, when one has.",
+                                  "type": "object",
+                                  "properties": {
+                                    "by": {
+                                      "type": "string",
+                                      "enum": [
+                                        "mind",
+                                        "heartbeat"
+                                      ]
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "research",
+                                        "discovery"
+                                      ]
+                                    },
+                                    "node": {
+                                      "type": "string"
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "status": {
+                                      "type": "string",
+                                      "enum": [
+                                        "running",
+                                        "done"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "by",
+                                    "kind",
+                                    "at",
+                                    "status"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "usedToday": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "perDay": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "nextAt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "When the next slot opens, when it is not free now."
+                                },
+                                "queued": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "title": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "title"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "The curiosity planned for the next slot."
+                                }
+                              },
+                              "required": [
+                                "free",
+                                "reason",
+                                "usedToday",
+                                "perDay",
+                                "nextAt",
+                                "queued"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The hourly web slot: at most one web-using run (research or roam) per clock hour, a daily cap, none in quiet hours. Null without the mind loop."
+                        },
+                        "facing": {
+                          "type": "object",
+                          "properties": {
+                            "outward": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "inward": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "unknown": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "outward",
+                            "inward",
+                            "unknown"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Thoughts of the last 24 hours by which way they turned: outward (the world, people, something read) or inward (herself)."
+                        }
+                      },
+                      "required": [
+                        "webSlot",
+                        "facing"
                       ],
                       "additionalProperties": false
                     },

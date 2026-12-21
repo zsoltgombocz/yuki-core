@@ -21,7 +21,7 @@ describe('migrations', () => {
   it('run from empty, create every table, and are idempotent', () => {
     const db = openDatabase(':memory:');
     const first = unwrap(migrate(db, { clock }));
-    expect(first).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(first).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
     expect(unwrap(migrate(db, { clock }))).toEqual([]);
     const tables = db
       .prepare<[], { name: string }>(

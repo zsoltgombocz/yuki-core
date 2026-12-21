@@ -4,8 +4,26 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- One web slot per clock hour: at most one web-using run (research or a discovery roam) per hour, whoever starts it, at most `mind.research.web_slots_per_day` (10) a day, none in quiet hours. When the slot is free a thought tick is offered the three itchiest questions that fit the variety rules and picks one with a one-line reason (kept as a thought); without a pick the itchiest runs. Ticks read the slot in plain words ("no web this hour; next web hour at 13:00") and may plan a question for the next one. A heartbeat roam hour whose slot is taken reflects without web tools.
+- Rumination guard: a thought that repeats her recent ones is not kept and the tick is asked once for something different (or rests). Questions about herself stay within `mind.curiosities.self_share` (20 %) of the open ones; beyond it a new one merges into the closest. A thought about how she handles her own questions spawns no new question.
+- Thought ticks lean outward (the world, people, what she read); each thought records whether it turned outward or inward, and mostly inward recent thoughts ask the next tick to look outward.
+- A new question is linked (`related_to`) to the node it is most related to, so the mind grows as a network.
+- `GET /api/v1/status` → `mind`: the hourly web slot and the outward/inward balance of the last 24 hours of thoughts; thoughts carry `facing`; mind export nodes carry `itch` and `itchAtStart`. Contract 2.15.0 (additive).
+- `slowloop.shutdown_grace_seconds` (60): on a stop or restart, running background jobs get this long to finish; no new one starts meanwhile.
+
+### Changed
+
+- The installer stops the daemon before it restarts the shell, browser and egress services, so a job finishing during the stop still has them.
+
+### Removed
+
+- `mind.research.extra_per_day`: replaced by the hourly web slot. An old config with it still loads (a deprecation notice says to remove it).
+
 ### Fixed
 
+- A restart during a background run (an update from the web) no longer leaves the run "running" forever and the day's research used up: on start, such runs end as `interrupted`, use up nothing, and the question being researched is planned for the next web slot.
 - After an update from the web (or a rollback), the server stamps the versions installed now on its release list within a minute, so the Update page stops offering the release just installed.
 
 ## [0.12.0] - 2026-12-21

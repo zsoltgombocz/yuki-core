@@ -80,6 +80,7 @@ A public channel requires `output_guard.ngram: true`.
 
 | Key                                   | Default         | Meaning                                                                                      |
 | ------------------------------------- | --------------- | -------------------------------------------------------------------------------------------- |
+| `shutdown_grace_seconds`              | `60`            | on a stop or restart, how long running jobs may finish before the daemon exits               |
 | `heartbeat.cron`                      | `13 8-21 * * *` | when the heartbeat runs                                                                      |
 | `heartbeat.roam_probability`          | `0.45`          | chance to roam                                                                               |
 | `heartbeat.inner_probability`         | `0.55`          | chance of inner time when not roaming                                                        |
@@ -114,23 +115,24 @@ A public channel requires `output_guard.ngram: true`.
 
 The mind loop: her own open questions, short thoughts between conversations, research.
 
-| Key                                        | Default      | Meaning                                                                           |
-| ------------------------------------------ | ------------ | --------------------------------------------------------------------------------- |
-| `enabled`                                  | `true`       | run thought ticks and research; the heartbeat's roam hours become mind work       |
-| `inner_state`                              | `false`      | show her latest thought and finding in the chat inner state                       |
-| `tick_minutes`                             | `20`         | minutes between thought ticks, outside quiet hours (must divide 60)               |
-| `foreground_minutes`                       | `15`         | a lane she took part in within this is in the foreground: ticks and research wait |
-| `foreground_tick_minutes`                  | `0`          | ticks while in the foreground (0 pauses them)                                     |
-| `tick.curiosities`, `tick.recent_thoughts` | `5`, `5`     | what a tick is shown                                                              |
-| `tick.daily_usd`, `tick.max_per_day`       | `0.20`, `60` | hard caps per local day, whichever comes first                                    |
-| `itch.decay_per_day`                       | `0.93`       | open questions fade by this per day (faster without progress)                     |
-| `curiosities.max_open`                     | `40`         | open questions per compartment; the least itchy is dropped beyond it              |
-| `research.itch_threshold`                  | `0.6`        | a question this itchy is researched                                               |
-| `research.extra_per_day`                   | `3`          | research runs per day outside the heartbeat                                       |
-| `research.discovery_share`                 | `0.2`        | at least this share of mind work reads something new                              |
-| `boredom.drop_after`                       | `3`          | dropped after this many runs in a row without progress                            |
-| `boredom.max_topic_share`                  | `0.4`        | no topic takes more of the research of 48 hours                                   |
-| `thoughts.keep_days`                       | `90`         | how long thoughts are kept                                                        |
+| Key                                        | Default      | Meaning                                                                            |
+| ------------------------------------------ | ------------ | ---------------------------------------------------------------------------------- |
+| `enabled`                                  | `true`       | run thought ticks and research; the heartbeat's roam hours become mind work        |
+| `inner_state`                              | `false`      | show her latest thought and finding in the chat inner state                        |
+| `tick_minutes`                             | `20`         | minutes between thought ticks, outside quiet hours (must divide 60)                |
+| `foreground_minutes`                       | `15`         | a lane she took part in within this is in the foreground: ticks and research wait  |
+| `foreground_tick_minutes`                  | `0`          | ticks while in the foreground (0 pauses them)                                      |
+| `tick.curiosities`, `tick.recent_thoughts` | `5`, `5`     | what a tick is shown                                                               |
+| `tick.daily_usd`, `tick.max_per_day`       | `0.20`, `60` | hard caps per local day, whichever comes first                                     |
+| `itch.decay_per_day`                       | `0.93`       | open questions fade by this per day (faster without progress)                      |
+| `curiosities.max_open`                     | `40`         | open questions per compartment; the least itchy is dropped beyond it               |
+| `curiosities.self_share`                   | `0.2`        | at most this share of open questions about herself; beyond it new ones merge       |
+| `research.itch_threshold`                  | `0.6`        | a question this itchy is offered for research                                      |
+| `research.web_slots_per_day`               | `10`         | web-using runs (research or roam) a day; at most one per clock hour, none at night |
+| `research.discovery_share`                 | `0.2`        | at least this share of the web-using runs reads something new                      |
+| `boredom.drop_after`                       | `3`          | dropped after this many runs in a row without progress                             |
+| `boredom.max_topic_share`                  | `0.4`        | no topic takes more of the research of 48 hours                                    |
+| `thoughts.keep_days`                       | `90`         | how long thoughts are kept                                                         |
 
 ## Other sections
 

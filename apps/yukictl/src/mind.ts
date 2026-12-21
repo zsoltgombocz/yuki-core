@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { formatHhMm, localDayKey, type Clock, type Config } from '@yuki/kernel';
 import { createJobRepository, openDatabase } from '@yuki/memory';
 import { mindGraph, mindNodeDetail, mindThoughts } from '@yuki/observability';
-import { MIND_JOB } from '@yuki/slowloop';
+import { MIND_JOB, WEB_SLOT_JOB } from '@yuki/slowloop';
 
 /** Dependencies of {@link mindCommand}. */
 export type MindCommandDeps = {
@@ -32,20 +32,25 @@ export function mindCommand(
   try {
     if (sub === undefined || sub === 'status') {
       const g = mindGraph(db, { nowIso: deps.clock.now().toISOString() });
-      const state = (createJobRepository(db, { clock: deps.clock }).get(MIND_JOB)?.state ?? {}) as {
-        day?: string;
-        ticks?: number;
-        extras?: number;
+      const jobs = createJobRepository(db, { clock: deps.clock });
+      const state = (jobs.get(MIND_JOB)?.state ?? {}) as { day?: string; ticks?: number };
+      // Web hours used today (a use a restart interrupted counts for nothing).
+      const day = localDayKey(deps.clock.now(), tz);
+      const slot = (jobs.get(WEB_SLOT_JOB)?.state ?? {}) as {
+        entries?: { day?: string; status?: string }[];
       };
+      const webHours = (slot.entries ?? []).filter(
+        (e) => e.day === day && e.status !== 'interrupted',
+      ).length;
       const counts: Record<string, number> = {};
       for (const n of g.nodes)
         counts[`${n.type} ${n.status}`] = (counts[`${n.type} ${n.status}`] ?? 0) + 1;
       if (opts.json) {
-        deps.out(JSON.stringify({ counts, edges: g.edges.length, ...state }));
+        deps.out(JSON.stringify({ counts, edges: g.edges.length, ...state, webHours }));
         return 0;
       }
       deps.out(
-        `mind ${config.mind.enabled ? 'on' : 'off'}; inner state lines ${config.mind.inner_state ? 'on' : 'off'}; today ${String(state.ticks ?? 0)} ticks, ${String(state.extras ?? 0)} extra research runs`,
+        `mind ${config.mind.enabled ? 'on' : 'off'}; inner state lines ${config.mind.inner_state ? 'on' : 'off'}; today ${String(state.ticks ?? 0)} ticks, ${String(webHours)} of ${String(config.mind.research.web_slots_per_day)} web hours`,
       );
       for (const [k, v] of Object.entries(counts).sort()) deps.out(`  ${k}: ${String(v)}`);
       deps.out(`  links: ${String(g.edges.length)}`);

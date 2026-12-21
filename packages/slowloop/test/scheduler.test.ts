@@ -172,3 +172,34 @@ describe('scheduler: what runs now', () => {
     expect(t.s.running()).toEqual([]);
   });
 });
+
+describe('scheduler: stopping', () => {
+  it('starts nothing after stop and waits for a running job, at most the grace period', async () => {
+    let release = (): void => undefined;
+    const t = setup('2026-12-12T09:00:00Z', () => [
+      {
+        name: 'nightly',
+        cron: '30 3 * * *',
+        missed: 'skip',
+        run: () =>
+          new Promise<string>((resolve) => {
+            release = () => {
+              resolve('done');
+            };
+          }),
+      },
+    ]);
+    expect(await t.s.drain(1000)).toEqual([]);
+    const done = t.s.runNow('nightly');
+    t.s.stop();
+    const waiting = t.s.drain(60_000);
+    release();
+    expect(await waiting).toEqual([]);
+    await done;
+    // A job that does not finish in time is reported, and the wait ends anyway.
+    void t.s.runNow('nightly');
+    const late = t.s.drain(60_000);
+    t.clock.advance(60_000);
+    expect(await late).toEqual(['nightly']);
+  });
+});

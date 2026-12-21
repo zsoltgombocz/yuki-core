@@ -383,6 +383,8 @@ output_guard:
 
 # Slow loop. Cron expressions have 5 fields and use the local time zone.
 slowloop:
+  # On a stop or restart (an update), how long running jobs may take to finish before the daemon exits.
+  shutdown_grace_seconds: 60
   # Hourly heartbeat gate.
   heartbeat:
     # When the heartbeat runs.
@@ -506,13 +508,15 @@ mind:
   curiosities:
     # Most open questions per compartment; the least itchy one is dropped beyond it.
     max_open: 40
+    # At most this share of open questions may be about herself; beyond it a new one merges into the closest.
+    self_share: 0.2
   # When questions get researched.
   research:
-    # A question this itchy is researched (by the heartbeat or an extra run).
+    # A question this itchy is offered for research.
     itch_threshold: 0.6
-    # Extra research runs per day, outside the heartbeat.
-    extra_per_day: 3
-    # At least this share of the heartbeat's mind work reads something new.
+    # Web-using runs (research or roam) per day; at most one per clock hour, none in quiet hours.
+    web_slots_per_day: 10
+    # At least this share of the web-using runs reads something new.
     discovery_share: 0.2
   # So no question or topic takes over.
   boredom:

@@ -22,6 +22,8 @@ PrivateTmp=yes
 ReadWritePaths=/var/lib/yuki /srv/yuki-workspace /run/yuki
 Restart=on-failure
 RestartSec=5
+# A stop lets running background jobs finish (slowloop.shutdown_grace_seconds, 60 by default).
+TimeoutStopSec=120
 
 [Install]
 WantedBy=multi-user.target

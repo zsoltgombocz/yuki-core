@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.14.0';
+export const CONTRACT_VERSION = '2.15.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -321,6 +321,51 @@ export const statusSchema = z
       })
       .optional()
       .meta({ description: 'The balance of the last 24 hours of heartbeats.' }),
+    mind: z
+      .strictObject({
+        webSlot: z
+          .strictObject({
+            free: z.boolean(),
+            reason: z.enum(['free', 'used', 'quiet_hours', 'daily_cap', 'off']),
+            used: z
+              .strictObject({
+                by: z.enum(['mind', 'heartbeat']),
+                kind: z.enum(['research', 'discovery']),
+                node: z.string().optional(),
+                title: z.string().optional(),
+                at: iso,
+                status: z.enum(['running', 'done']),
+              })
+              .optional()
+              .meta({ description: "The run that has this hour's slot, when one has." }),
+            usedToday: z.number().int(),
+            perDay: z.number().int(),
+            nextAt: iso.nullable().meta({
+              description: 'When the next slot opens, when it is not free now.',
+            }),
+            queued: z
+              .strictObject({ id: z.string(), title: z.string() })
+              .nullable()
+              .meta({ description: 'The curiosity planned for the next slot.' }),
+          })
+          .nullable()
+          .meta({
+            description:
+              'The hourly web slot: at most one web-using run (research or roam) per clock hour, a daily cap, none in quiet hours. Null without the mind loop.',
+          }),
+        facing: z
+          .strictObject({
+            outward: z.number().int(),
+            inward: z.number().int(),
+            unknown: z.number().int(),
+          })
+          .meta({
+            description:
+              'Thoughts of the last 24 hours by which way they turned: outward (the world, people, something read) or inward (herself).',
+          }),
+      })
+      .optional()
+      .meta({ description: 'The mind loop right now.' }),
     now: z
       .strictObject({
         running: z
@@ -888,6 +933,10 @@ export const thoughtSchema = z
     nodeIds: z.array(z.string()),
     runId: z.string().nullable(),
     visibility: visibilitySchema,
+    facing: z.enum(['inward', 'outward']).nullable().meta({
+      description:
+        'Outward (the world, people, something read) or inward (herself, her own questions); null for thoughts from before this was recorded.',
+    }),
   })
   .meta({ title: 'Thought' });
 
@@ -1024,6 +1073,14 @@ export const mindHistoryEntrySchema = z
 export const mindExportNodeSchema = mindNodeSchema
   .extend({
     createdInRange: z.boolean(),
+    itch: z.number().nullable().meta({
+      description:
+        'The score (itch for a curiosity) at the end of the range, rounded to three decimals; null when it has none.',
+    }),
+    itchAtStart: z.number().nullable().meta({
+      description:
+        'The score at the start of the range, rounded; null when the node did not exist then or has none.',
+    }),
     history: z
       .array(mindHistoryEntrySchema)
       .meta({ description: 'Its events in the range, in order.' }),
