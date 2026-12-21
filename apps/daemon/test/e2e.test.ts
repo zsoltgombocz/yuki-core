@@ -310,9 +310,12 @@ describe('end to end with FakeLlm', () => {
           'SELECT last_outcome FROM jobs WHERE name = ?',
         )
         .get(name)?.last_outcome;
+    // On a loaded machine a job's async work may need more settle rounds than the clock step.
+    await s.settleUntil(() => job('nightly') !== undefined);
     expect(job('nightly')).toBeDefined();
     // 14:00 local → the 14:13 heartbeat.
     await s.settle(14 * 60_000);
+    await s.settleUntil(() => job('heartbeat') !== undefined);
     expect(job('heartbeat')).toBeDefined();
     const today = s.daemon.db
       .prepare<[], { content: string }>("SELECT content FROM memories WHERE kind = 'today'")
