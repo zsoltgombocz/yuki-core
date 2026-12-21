@@ -57,7 +57,7 @@ describe('yukictl status', () => {
       clock: s.clock,
       ids: createIdGenerator({ clock: s.clock }),
     }).record({
-      runId: null,
+      runId: 'r1',
       role: 'chat',
       model: 'm',
       purpose: 'reply',
