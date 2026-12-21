@@ -32,6 +32,10 @@ const CATEGORY: Record<string, ActivityLogCategory> = {
   backup_local: 'backup',
   backup_check: 'backup',
   restore_test: 'backup',
+  // Failures stay with their job's lines (the Backup page's history) and still go out as alerts.
+  backup_failed: 'backup',
+  backup_check_failed: 'backup',
+  restore_test_failed: 'backup',
   delivery_recovered: 'result',
   delivery_queued: 'decision',
   ignored_not_allowed: 'decision',
@@ -127,6 +131,14 @@ const SAFE_KEYS = [
   'rev',
 ];
 // A key listed twice would print twice: keep SAFE_KEYS unique (checked by a test).
+
+/**
+ * Whether an entry goes to the alerts channel: every `alert`, and a failed
+ * backup, repository check or restore test (kept in the backup category).
+ */
+export function isAlertEntry(e: { category: string; type: string }): boolean {
+  return e.category === 'alert' || (e.category === 'backup' && e.type.endsWith('_failed'));
+}
 
 /** Deep link of a run in the viewer, when a base URL is configured. */
 export function viewerRunLink(base: string | undefined, runId: string | undefined): string | null {

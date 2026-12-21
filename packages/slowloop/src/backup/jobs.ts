@@ -156,6 +156,8 @@ export function createBackupJobs(deps: BackupJobsDeps): {
       return failed === 0 ? 'ok' : failed === deps.targets.length ? 'failed' : 'partial';
     },
     async check() {
+      // Nothing to check is no passed check.
+      if (deps.targets.length === 0) return 'no targets';
       const s = state();
       let failed = 0;
       for (const t of deps.targets) {
@@ -173,6 +175,7 @@ export function createBackupJobs(deps: BackupJobsDeps): {
       return failed === 0 ? 'ok' : 'failed';
     },
     async restoreTest() {
+      if (deps.targets.length === 0) return 'no targets';
       const s = state();
       let failed = 0;
       for (const t of deps.targets) {

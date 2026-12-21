@@ -1,5 +1,6 @@
 import { formatHhMm, redactSecrets, toError, type Clock, type Logger } from '@yuki/kernel';
 import type { ActivityLogEntry, ActivityLogRepository } from '@yuki/memory';
+import { isAlertEntry } from './entries.js';
 
 /** Send one message (≤ the Discord limit) to a channel; rejects on failure. */
 export type ActivityLogSend = (channelId: string, text: string) => Promise<void>;
@@ -150,7 +151,7 @@ export function createNaploPublisher(deps: ActivityLogPublisherDeps): ActivityLo
         await deliver('activity_log', deps.logChannelId, () => true);
       }
       if (deps.alertsChannelId !== undefined)
-        await deliver('alerts', deps.alertsChannelId, (e) => e.category === 'alert');
+        await deliver('alerts', deps.alertsChannelId, (e) => isAlertEntry(e));
     });
     return busy;
   };

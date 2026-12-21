@@ -120,6 +120,7 @@ import {
   createNaploPublisher,
   createNaploSummaries,
   activityLogEntryOf,
+  isAlertEntry,
   type ActivityLogPublisher,
 } from '@yuki/activity-log';
 import { createAdminResultsReader } from './admin-results.js';
@@ -544,7 +545,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         ...(viewerBaseUrl !== null ? { viewerBaseUrl } : {}),
       });
       activityLog.append(e);
-      if (e.category === 'alert') publisher?.alertSoon();
+      if (isAlertEntry(e)) publisher?.alertSoon();
     } catch (e) {
       logger.warn({ err: toError(e), type: n.type }, 'activity log entry not stored');
     }

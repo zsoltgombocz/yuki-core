@@ -326,4 +326,12 @@ describe('backup job', () => {
     });
     expect(existsSync(join(f.dataDir, 'restore-test-'))).toBe(false);
   });
+
+  it('with no target, the check and the restore test say so instead of passing', async () => {
+    const f = fixture();
+    const { jobs, notices } = jobsFor(f, fakeRestic().restic, []);
+    expect(await jobs.check()).toBe('no targets');
+    expect(await jobs.restoreTest()).toBe('no targets');
+    expect(notices).toEqual([]);
+  });
 });

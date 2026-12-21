@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activityLogEntryOf, viewerRunLink } from '../src/index.js';
+import { activityLogEntryOf, isAlertEntry, viewerRunLink } from '../src/index.js';
 
 describe('activity log entries from notices', () => {
   it('keeps codes, numbers, the lane name and the run id; drops free text', () => {
@@ -79,5 +79,18 @@ describe('activity log safe keys', () => {
   it('each field is printed once', () => {
     const e = activityLogEntryOf({ type: 'job_run', job: 'prune', pruned: 3 }, {});
     expect(e.text).toBe('💓 job run · job prune · pruned 3');
+  });
+});
+
+describe('backup failures', () => {
+  it('stay with the backup lines (the Backup page history) and still go to the alerts channel', () => {
+    for (const type of ['backup_failed', 'backup_check_failed', 'restore_test_failed']) {
+      const e = activityLogEntryOf({ type, target: 'homelab', code: 'restic_failed' }, {});
+      expect(e.category).toBe('backup');
+      expect(isAlertEntry(e)).toBe(true);
+    }
+    const ok = activityLogEntryOf({ type: 'backup', target: 'homelab', count: 9 }, {});
+    expect(isAlertEntry(ok)).toBe(false);
+    expect(isAlertEntry({ category: 'alert', type: 'run_failed' })).toBe(true);
   });
 });
