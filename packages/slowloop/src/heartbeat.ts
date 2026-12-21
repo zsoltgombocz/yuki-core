@@ -104,8 +104,13 @@ export type HeartbeatBalance = {
 const DAY_MS = 86_400_000;
 /** Fewer heartbeats than this in 24 hours are too few to call one kind dominant. */
 const BALANCE_MIN_HEARTBEATS = 6;
-/** Heartbeats kept in the balance log (more than a day's worth). */
-const KEEP_KINDS_LOG = 72;
+/**
+ * Heartbeats kept in the balance log: about a month of hourly heartbeats, so
+ * an analysis of a range can count them. The balance itself reads only the
+ * last 24 hours.
+ */
+export const HEARTBEAT_LOG_KEEP = 750;
+const KEEP_KINDS_LOG = HEARTBEAT_LOG_KEEP;
 
 /** The heartbeat balance log in the job state (missing or broken: empty). */
 export function heartbeatLog(state: unknown): HeartbeatLogEntry[] {

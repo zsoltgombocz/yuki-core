@@ -313,6 +313,9 @@ importers:
       '@yuki/memory':
         specifier: workspace:*
         version: link:../memory
+      '@yuki/slowloop':
+        specifier: workspace:*
+        version: link:../slowloop
       zod:
         specifier: ^4.6.7
         version: 4.6.7

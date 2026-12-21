@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/backup-status.schema.json",
-  "x-contract-version": "2.19.0",
+  "x-contract-version": "2.20.0",
   "type": "object",
   "properties": {
     "lastRunAt": {
@@ -175,6 +175,47 @@
                 "required": [
                   "at",
                   "ok"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastProblem": {
+            "description": "The last failed step of the target. A later success does not clear it, so a failure followed by a good backup stays visible. Absent from cores before 2.20.0; null when none is recorded.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "step": {
+                    "type": "string",
+                    "enum": [
+                      "backup",
+                      "check",
+                      "restore_test"
+                    ]
+                  },
+                  "code": {
+                    "type": "string",
+                    "description": "unreachable | not_initialized | restic_failed | no_password | integrity | …"
+                  },
+                  "message": {
+                    "type": "string",
+                    "description": "The redacted error, clipped."
+                  }
+                },
+                "required": [
+                  "at",
+                  "step",
+                  "code",
+                  "message"
                 ],
                 "additionalProperties": false
               },

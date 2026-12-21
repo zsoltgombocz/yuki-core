@@ -81,6 +81,7 @@ describe('restic against an append-only rest-server', () => {
       password_env: 'YUKI_RESTIC_PW',
     };
     expect((await restic.init(target)).ok).toBe(true);
+    expect((await restic.ping(target)).ok).toBe(true);
 
     const data = mkdtempSync(join(tmpdir(), 'data-'));
     mkdirSync(join(data, 'export', 'memories'), { recursive: true });
@@ -121,4 +122,17 @@ describe('restic against an append-only rest-server', () => {
     expect(del.status).toBe(403);
     expect((await restic.check(target, '5%')).ok).toBe(true);
   }, 120_000);
+
+  it('a repository that does not exist does not answer the ping', async (ctx) => {
+    need(ctx);
+    const env = { ...process.env, YUKI_RESTIC_PW: 'test-password-123' };
+    const cache = mkdtempSync(join(tmpdir(), 'restic-cache-'));
+    const restic = createRestic({ cacheDir: cache, env, clock: createSystemClock() });
+    const r = await restic.ping({
+      name: 'missing',
+      repository: `${repoUrl}nothing-here/`,
+      password_env: 'YUKI_RESTIC_PW',
+    });
+    expect(r.ok).toBe(false);
+  }, 60_000);
 });

@@ -17,6 +17,8 @@ import {
   mindNodeDetailSchema,
   mindExportDocumentSchema,
   mindExportQuerySchema,
+  analysisSchema,
+  analysisQuerySchema,
   thoughtPageSchema,
   thoughtsQuerySchema,
   livePersonaSchema,
@@ -275,6 +277,15 @@ export const ROUTES = [
       'Local days, inclusive, at most `export_max_days`: the graph at the start and at the end, every node created or touched with its history and score over time, new links, the raw event log, thoughts, the runs that worked on the mind with their cost, thought ticks and inner-life spend per day, and counts. Every item with its label (owner only). 413 when the document would exceed `export_max_bytes`. Not paged.',
     query: mindExportQuerySchema,
     response: { download: mindExportDocumentSchema },
+  },
+  {
+    id: 'getAnalysis',
+    path: '/api/v1/analysis',
+    summary: 'Analyse her inner life over a date range (read only)',
+    description:
+      'Local days, inclusive, at most 31: per day thoughts (outward and inward), thought ticks, research and discovery runs, web slots, heartbeats by kind, inner-life spend against its cap and total spend; research topics; thoughts that repeat recent ones; curiosities and promises; and warnings computed by code with the numbers behind them. Every compartment, examples with their labels (owner only). Changes nothing.',
+    query: analysisQuerySchema,
+    response: analysisSchema,
   },
   {
     id: 'listMemories',

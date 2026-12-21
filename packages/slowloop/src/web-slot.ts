@@ -29,6 +29,8 @@ const entrySchema = z.object({
   status: z.enum(['running', 'done', 'interrupted']),
 });
 type Entry = z.infer<typeof entrySchema>;
+/** One use of the web slot as its job state keeps it. */
+export type WebSlotEntry = Entry;
 
 const stateSchema = z.object({
   entries: z.array(entrySchema).default([]),
@@ -37,8 +39,19 @@ const stateSchema = z.object({
 });
 type State = z.infer<typeof stateSchema>;
 
-const KEEP = 100;
+/**
+ * Uses kept in the job state: about a month of hourly slots, so an analysis
+ * of a range can count them. Only the current day matters to the slot itself.
+ */
+export const WEB_SLOT_KEEP = 750;
+const KEEP = WEB_SLOT_KEEP;
 const HOUR_MS = 3_600_000;
+
+/** The uses in the web slot's job state, oldest first (missing or broken: none). */
+export function webSlotEntries(state: unknown): WebSlotEntry[] {
+  const r = stateSchema.safeParse(state ?? {});
+  return r.success ? r.data.entries : [];
+}
 
 /** The slot as a tick, the heartbeat and the Mind page see it. */
 export type WebSlotStatus = {

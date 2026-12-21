@@ -17,6 +17,7 @@ export * from './export.js';
 export * from './persona-files.js';
 export * from './mind-queries.js';
 export * from './mind-export.js';
+export * from './analysis.js';
 export * from './memory-queries.js';
 export * from './people-queries.js';
 export * from './search-queries.js';

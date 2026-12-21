@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.19.0';
+export const CONTRACT_VERSION = '2.20.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -1311,6 +1311,209 @@ export const mindExportDocumentSchema = z
   })
   .meta({ title: 'MindExport' });
 
+// ── analysis ──
+
+/** Query of `GET /analysis`. */
+export const analysisQuerySchema = z.strictObject({
+  from: localDay.meta({ description: 'First local day (config timezone), inclusive.' }),
+  to: localDay
+    .optional()
+    .meta({ description: 'Last local day, inclusive (default: from). At most 31 days.' }),
+});
+
+/** Codes of the analysis warnings. */
+export const ANALYSIS_WARNING_CODES = [
+  'topic_dominates',
+  'inward_days',
+  'repetition_run',
+  'web_underuse',
+  'web_overuse',
+  'inner_life_cap',
+  'silent_days',
+  'promise_heavy',
+  'interrupted_runs',
+] as const;
+
+/** One warning of the analysis: computed by code, with the numbers behind it. */
+export const analysisWarningSchema = z
+  .strictObject({
+    code: z.enum(ANALYSIS_WARNING_CODES),
+    text: z.string().meta({ description: 'One plain sentence for the owner.' }),
+    days: z.array(localDay).meta({ description: 'The days it concerns (empty: the whole range).' }),
+    numbers: z
+      .record(z.string(), z.number())
+      .meta({ description: 'The numbers behind it (counts, shares 0-1, limits).' }),
+  })
+  .meta({ title: 'AnalysisWarning' });
+
+/** One local day of the analysis. */
+export const analysisDaySchema = z
+  .strictObject({
+    day: localDay,
+    complete: z.boolean().meta({
+      description: 'The day is over (the current day is partial; warnings about days skip it).',
+    }),
+    thoughts: z.strictObject({
+      total: z.number().int(),
+      outward: z.number().int(),
+      inward: z.number().int(),
+      inferred: z.number().int().meta({
+        description:
+          'Thoughts whose facing was not recorded, judged by their words (counted in outward or inward).',
+      }),
+    }),
+    ticks: z.number().int().meta({ description: 'Thought ticks (first calls of mind_tick).' }),
+    researchRuns: z
+      .number()
+      .int()
+      .meta({ description: 'Research runs on a curiosity (its research events).' }),
+    discoveryRuns: z
+      .number()
+      .int()
+      .meta({ description: "Discovery roams: the mind's own runs and the heartbeat's web slots." }),
+    webSlots: z
+      .strictObject({
+        used: z.number().int(),
+        interrupted: z
+          .number()
+          .int()
+          .meta({ description: 'Slots whose run broke off or was stopped (they use up nothing).' }),
+        cap: z.number().int().meta({ description: 'mind.research.web_slots_per_day.' }),
+      })
+      .nullable()
+      .meta({ description: 'null before the web slot log reaches back (see coverage).' }),
+    readyCuriosities: z.number().int().meta({
+      description:
+        'Open curiosities at or above mind.research.itch_threshold at the end of the day.',
+    }),
+    heartbeats: z
+      .strictObject({
+        promise: z.number().int(),
+        roam: z.number().int(),
+        inner: z.number().int(),
+        rest: z.number().int(),
+        total: z.number().int(),
+      })
+      .nullable()
+      .meta({ description: 'null before the heartbeat log reaches back (see coverage).' }),
+    innerLifeUsd: z.number(),
+    innerLifeCapUsd: z.number().nullable().meta({
+      description:
+        'llm.budget.daily_usd × inner_life_share of the current config; null when unknown.',
+    }),
+    spendUsd: z.number().meta({ description: 'Every model call of the day.' }),
+  })
+  .meta({ title: 'AnalysisDay' });
+
+/** One thought in a repetition example. */
+export const analysisThoughtSchema = z
+  .strictObject({
+    id: z.string(),
+    ts: iso,
+    excerpt: z.string().meta({ description: 'The first 160 characters of the thought.' }),
+    visibility: visibilitySchema,
+  })
+  .meta({ title: 'AnalysisThought' });
+
+/** `GET /api/v1/analysis`: a read-only analysis of a range of local days, for the owner. */
+export const analysisSchema = z
+  .strictObject({
+    contractVersion: z.string(),
+    timezone: z.string(),
+    from: localDay,
+    to: localDay,
+    generatedAt: iso,
+    coverage: z
+      .strictObject({
+        heartbeatsFrom: iso.nullable().meta({
+          description:
+            'The heartbeat log holds a limited number of entries: days before this time have no heartbeat counts. null: it holds everything recorded.',
+        }),
+        webSlotsFrom: iso
+          .nullable()
+          .meta({ description: 'The same for the web slot log; null: it holds everything.' }),
+        thoughtsKeptDays: z.number().int().nullable().meta({
+          description: 'Thoughts older than mind.thoughts.keep_days are pruned and not counted.',
+        }),
+      })
+      .meta({ description: 'How far back the bounded logs reach.' }),
+    warnings: z.array(analysisWarningSchema).meta({ description: 'Most important first.' }),
+    days: z.array(analysisDaySchema).meta({ description: 'Every local day of the range.' }),
+    topics: z.strictObject({
+      researchRuns: z.number().int(),
+      selfRuns: z
+        .number()
+        .int()
+        .meta({ description: 'Research runs on curiosities about herself.' }),
+      selfShare: z.number().nullable(),
+      maxTopicShare: z.number().meta({ description: 'mind.boredom.max_topic_share.' }),
+      top: z
+        .array(
+          z.strictObject({
+            topic: z.string().meta({ description: 'The id of the topic root (a curiosity).' }),
+            title: z.string(),
+            runs: z.number().int(),
+            share: z.number(),
+            about: z.enum(['self', 'world']),
+            visibility: visibilitySchema,
+          }),
+        )
+        .meta({ description: 'Topics by research runs, most first (at most 10).' }),
+    }),
+    repetition: z.strictObject({
+      thoughts: z.number().int(),
+      repeating: z.number().int().meta({
+        description: 'Thoughts that repeat one of the recent ones, by the rumination guard rule.',
+      }),
+      share: z.number().nullable(),
+      longestRun: z.number().int().meta({ description: 'Most repeating thoughts in a row.' }),
+      longestRunAt: iso.nullable().meta({ description: 'When that run started.' }),
+      window: z.number().int().meta({ description: 'Recent thoughts compared with each one.' }),
+      clusters: z
+        .array(
+          z.strictObject({
+            size: z.number().int(),
+            thoughts: z
+              .array(analysisThoughtSchema)
+              .meta({ description: 'At most 4, oldest first.' }),
+          }),
+        )
+        .meta({ description: 'Up to 5 groups of thoughts that repeat each other, largest first.' }),
+    }),
+    curiosities: z.strictObject({
+      openAtStart: z.number().int(),
+      openAtEnd: z.number().int(),
+      created: z.number().int(),
+      answered: z.number().int(),
+      dropped: z.strictObject({
+        bored: z.number().int(),
+        crowdedOut: z.number().int(),
+        other: z.number().int(),
+      }),
+      merged: z.number().int().meta({ description: 'New questions merged into an open one.' }),
+      selfShareAtEnd: z
+        .number()
+        .nullable()
+        .meta({ description: 'Share of the open curiosities at the end that are about herself.' }),
+      selfShareCap: z.number().meta({ description: 'mind.curiosities.self_share.' }),
+      relatedLinksCreated: z.number().int(),
+      nodesCreated: z.number().int().meta({ description: 'Mind nodes of every type created.' }),
+    }),
+    promises: z.strictObject({
+      created: z.number().int(),
+      closed: z.number().int(),
+      dropped: z.number().int(),
+      openAtEnd: z.number().int(),
+      waitingOnOther: z
+        .number()
+        .int()
+        .meta({ description: 'Open promises waiting on someone (as recorded now).' }),
+      heartbeats: z.number().int().meta({ description: 'Heartbeats spent on promises.' }),
+      heartbeatShare: z.number().nullable(),
+    }),
+  })
+  .meta({ title: 'Analysis' });
+
 /** One open promise (`GET /api/v1/promises`). Owner only, like every route. */
 export const openPromiseSchema = z
   .strictObject({
@@ -1643,6 +1846,22 @@ export const backupStatusSchema = z
               error: z.string().optional(),
             })
             .nullable(),
+          lastProblem: z
+            .strictObject({
+              at: iso,
+              step: z.enum(['backup', 'check', 'restore_test']),
+              code: z.string().meta({
+                description:
+                  'unreachable | not_initialized | restic_failed | no_password | integrity | …',
+              }),
+              message: z.string().meta({ description: 'The redacted error, clipped.' }),
+            })
+            .nullable()
+            .optional()
+            .meta({
+              description:
+                'The last failed step of the target. A later success does not clear it, so a failure followed by a good backup stays visible. Absent from cores before 2.20.0; null when none is recorded.',
+            }),
         }),
       )
       .meta({ description: 'The restic targets by name (repository addresses are left out).' }),
@@ -1707,6 +1926,7 @@ export const CONTRACTS = {
   'mind-event': mindEventSchema,
   'mind-node-detail': mindNodeDetailSchema,
   'mind-export': mindExportDocumentSchema,
+  analysis: analysisSchema,
   thought: thoughtSchema,
   'update-params': updateParamsSchema,
   releases: releasesSchema,
@@ -1736,6 +1956,9 @@ export type Job = z.infer<typeof jobSchema>;
 export type Status = z.infer<typeof statusSchema>;
 export type ErrorBody = z.infer<typeof errorBodySchema>;
 export type ExportDocument = z.infer<typeof exportDocumentSchema>;
+export type Analysis = z.infer<typeof analysisSchema>;
+export type AnalysisWarning = z.infer<typeof analysisWarningSchema>;
+export type AnalysisDay = z.infer<typeof analysisDaySchema>;
 export type PersonaApplyParams = z.infer<typeof personaApplyParamsSchema>;
 export type PersonaRollbackParams = z.infer<typeof personaRollbackParamsSchema>;
 export type AdminRequest = z.infer<typeof adminRequestSchema>;

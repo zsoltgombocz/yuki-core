@@ -110,6 +110,7 @@ import {
   type FrontAdapter,
 } from '@yuki/adapters-discord';
 import {
+  analysisSettingsOf,
   createObservabilityApi,
   primaryModelOf,
   readConfigView,
@@ -1015,6 +1016,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           status,
           personaDir: config.paths.persona_dir,
           innerLifeCapUsd: config.llm.budget.daily_usd * config.llm.budget.inner_life_share,
+          analysis: analysisSettingsOf(config),
           backup: () => backupStatusOf(jobs, config.slowloop.backup.targets),
           ...(opts.configFile !== undefined
             ? {

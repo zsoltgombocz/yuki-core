@@ -26,6 +26,22 @@ export type BackupState = {
   >;
   checks: Record<string, { at: string; ok: boolean; error?: string }>;
   restoreTests: Record<string, { at: string; ok: boolean; snapshot?: string; error?: string }>;
+  /**
+   * The last failed step per target. A later success does not clear it, so a
+   * failure followed by a good manual backup stays visible. Absent in state
+   * written before it was kept.
+   */
+  problems?: Record<string, BackupProblem>;
+};
+
+/** One failed backup step of a target, kept after later successes. */
+export type BackupProblem = {
+  at: string;
+  step: 'backup' | 'check' | 'restore_test';
+  /** The error code (`unreachable`, `not_initialized`, `restic_failed`, `integrity`, …). */
+  code: string;
+  /** The redacted error text. */
+  message: string;
 };
 
 /** Job name and state key in `jobs`. */
@@ -105,6 +121,16 @@ export function createBackupJobs(deps: BackupJobsDeps): {
     deps.jobs.saveState(BACKUP_JOB, s);
   };
   const now = (): string => deps.clock.now().toISOString();
+  /** Remember a failed step of a target (kept until the next failure replaces it). */
+  const problem = (
+    s: BackupState,
+    target: string,
+    step: BackupProblem['step'],
+    code: string,
+    message: string,
+  ): void => {
+    s.problems = { ...(s.problems ?? {}), [target]: { at: now(), step, code, message } };
+  };
 
   return {
     state,
@@ -144,6 +170,7 @@ export function createBackupJobs(deps: BackupJobsDeps): {
         } else {
           failed++;
           s.targets[t.name] = { at: now(), ok: false, error: r.error.message };
+          problem(s, t.name, 'backup', r.error.code, r.error.message);
           deps.logger.warn(
             { target: t.name, code: r.error.code, error: r.error.message },
             'backup target failed',
@@ -168,6 +195,7 @@ export function createBackupJobs(deps: BackupJobsDeps): {
         if (r.ok) deps.notify({ type: 'backup_check', target: t.name, outcome: 'ok' });
         else {
           failed++;
+          problem(s, t.name, 'check', r.error.code, r.error.message);
           deps.notify({ type: 'backup_check_failed', target: t.name, code: r.error.code });
         }
       }
@@ -182,6 +210,7 @@ export function createBackupJobs(deps: BackupJobsDeps): {
         const fail = (code: string, message: string): void => {
           failed++;
           s.restoreTests[t.name] = { at: now(), ok: false, error: message };
+          problem(s, t.name, 'restore_test', code, message);
           deps.notify({ type: 'restore_test_failed', target: t.name, code });
         };
         const snaps = await deps.restic.snapshots(t);

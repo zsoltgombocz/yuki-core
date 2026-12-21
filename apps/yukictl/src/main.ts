@@ -11,7 +11,7 @@ import { formatTrace, resolveTraceRun } from './trace.js';
 import { voicelabCommand } from './voicelab/cli.js';
 import { resolveConfigPath } from './config-path.js';
 import { waitForDaemon } from './daemon-health.js';
-import { backupPurge, backupRun, backupStatus } from './backup.js';
+import { backupPing, backupPurge, backupRun, backupStatus } from './backup.js';
 import { exportCommand } from './export.js';
 import {
   realWebSystem,
@@ -47,6 +47,7 @@ import { epochOutcomeSchema, personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
 import { mindCommand } from './mind.js';
 import { mindExportCommand } from './mind-export.js';
+import { analyzeCommand } from './analyze.js';
 import { heartbeatsCommand, promiseCommand, promiseOutcomeSchema } from './promises.js';
 import { memoryCommand, memoryOutcomeSchema } from './memory.js';
 import { createInterface } from 'node:readline/promises';
@@ -78,7 +79,12 @@ usage:
       Training data from the rankings: {data_dir}/finetune/<run>/sft.jsonl and dpo.jsonl.
       Only models in finetune.export_models are exported; Anthropic models never are.
   yukictl backup status [--config <file>]
-      Last backup, snapshot ids, check and restore-test results per restic target.
+      Last backup, snapshot ids, check and restore-test results per restic target, and each
+      target's last problem (kept after a later success).
+  yukictl backup ping [<target>] [--json] [--config <file>]
+      Whether each restic target answers (read-only restic cat config, 15 s limit), with the
+      target secrets of this environment: ok, or unreachable / not_initialized / restic_failed.
+      The doctor runs it as yuki with /etc/yuki/env.
   yukictl backup run [--config <file>]
       Run the daily backup now (DB copy, export, restic to every target).
   yukictl promise list | done <id> | drop <id> [--json] [--config <file>]
@@ -96,6 +102,13 @@ usage:
       at the start and the end, every node's history and itch over time, events, thoughts, runs
       with cost, daily ticks and counts. gzip JSON (plain JSON when --out ends with .json),
       written 0600. The same document as GET /api/v1/mind/export.
+  yukictl analyze [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json] [--config <file>]
+      Read-only analysis of her inner life over local days (default the last 7, at most 31):
+      warnings first (a topic taking over research, inward days, repeating thoughts, web slots
+      under- or over-used, the inner-life cap, silent days, promise-heavy heartbeats,
+      interrupted runs), then per day thoughts, ticks, research, web slots, heartbeats and
+      spend; topics, repetition examples, curiosities and promises. The same as
+      GET /api/v1/analysis.
   yukictl heartbeats [--json] [--config <file>]
       The last 24 hours of heartbeats by kind (promise, roam, inner, rest) and whether one dominates.
   yukictl doctor [--quiet] [--json] [--config <file>]
@@ -188,6 +201,7 @@ function main(): number | Promise<number> {
       cmd !== 'memory' &&
       cmd !== 'heartbeats' &&
       cmd !== 'mind' &&
+      cmd !== 'analyze' &&
       cmd !== 'doctor')
   ) {
     console.log(USAGE);
@@ -667,6 +681,24 @@ function main(): number | Promise<number> {
     console.log(value);
     return 0;
   }
+  if (cmd === 'analyze')
+    return analyzeCommand(
+      config,
+      {
+        ...(values.from !== undefined ? { from: values.from } : {}),
+        ...(values.to !== undefined ? { to: values.to } : {}),
+        json: values.json === true,
+      },
+      {
+        clock,
+        out: (l) => {
+          console.log(l);
+        },
+        err: (l) => {
+          console.error(l);
+        },
+      },
+    );
   if (cmd === 'mind' && positionals[1] === 'export')
     return mindExportCommand(
       config,
@@ -812,7 +844,11 @@ function main(): number | Promise<number> {
     if (sub === 'run' || sub === 'check' || sub === 'restore-test')
       return backupRun(config, process.env, out, sub);
     if (sub === 'purge') return backupPurge(config, positionals[2], out);
-    console.error('usage: yukictl backup status | run | check | restore-test | purge <memory_id>');
+    if (sub === 'ping')
+      return backupPing(config, process.env, positionals[2], out, { json: values.json === true });
+    console.error(
+      'usage: yukictl backup status | run | check | restore-test | ping [<target>] | purge <memory_id>',
+    );
     return 2;
   }
   const limit = Number(values.limit);

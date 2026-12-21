@@ -53,6 +53,8 @@ export interface Restic {
     snapshotId: string,
     dir: string,
   ): Promise<Result<void, ResticError>>;
+  /** `restic cat config`: whether the repository answers (read-only and cheap; the doctor's check). */
+  ping(target: ResticTarget): Promise<Result<void, ResticError>>;
   /** Only for tests: an append-only server must refuse it. */
   forget(target: ResticTarget, snapshotId: string): Promise<Result<void, ResticError>>;
   init(target: ResticTarget): Promise<Result<void, ResticError>>;
@@ -109,6 +111,7 @@ export function createRestic(deps: ResticDeps): Restic {
     return new Promise((resolve) => {
       let out = '';
       let errText = '';
+      let timedOut = false;
       let child;
       try {
         child = spawn(binary, [...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -116,10 +119,11 @@ export function createRestic(deps: ResticDeps): Restic {
         resolve(err({ code: 'restic_missing', message: `${binary} could not be started` }));
         return;
       }
-      const timer = deps.clock.setTimeout(
-        () => child.kill('SIGKILL'),
-        deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      );
+      const limitMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+      const timer = deps.clock.setTimeout(() => {
+        timedOut = true;
+        child.kill('SIGKILL');
+      }, limitMs);
       child.stdout.on('data', (c: Buffer) => {
         out += c.toString('utf8');
       });
@@ -139,6 +143,15 @@ export function createRestic(deps: ResticDeps): Restic {
         deps.clock.clearTimeout(timer);
         if (code === 0) {
           resolve(ok(out));
+          return;
+        }
+        if (timedOut) {
+          resolve(
+            err({
+              code: 'unreachable',
+              message: `restic gave no answer within ${String(Math.round(limitMs / 1000))} s`,
+            }),
+          );
           return;
         }
         let msg = redactSecrets(errText).split(password).join('[REDACTED]').trim();
@@ -193,6 +206,10 @@ export function createRestic(deps: ResticDeps): Restic {
     },
     async restore(target, snapshotId, dir) {
       const r = await call(target, ['restore', snapshotId, '--target', dir]);
+      return r.ok ? ok(undefined) : r;
+    },
+    async ping(target) {
+      const r = await call(target, ['cat', 'config']);
       return r.ok ? ok(undefined) : r;
     },
     async forget(target, snapshotId) {

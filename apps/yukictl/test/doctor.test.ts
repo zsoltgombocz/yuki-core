@@ -317,6 +317,110 @@ describe('yukictl doctor', () => {
     expect(lines.at(-1)).toMatch(/^all \d+ checks passed, 2 warning\(s\) for you to decide$/);
   });
 
+  describe('restic targets', () => {
+    const withTargets: Config = {
+      ...config,
+      slowloop: {
+        ...config.slowloop,
+        backup: {
+          ...config.slowloop.backup,
+          targets: [
+            { name: 'homelab', repository: 'rest:http://100.64.1.2:8000/yuki/', password_env: 'P' },
+          ],
+        },
+      },
+    };
+    /** The healthy host, with `backup ping` answering as given (or the env file unreadable). */
+    const pinging = (answer: object | string | undefined, envReadable = true) => {
+      const base = host();
+      const calls: { cmd: string; args: readonly string[] }[] = [];
+      const sys: DoctorSystem = {
+        ...base,
+        exec(cmd, args, opts) {
+          if (cmd === 'systemd-run') {
+            calls.push({ cmd, args });
+            if (answer === undefined) return { code: 1, stdout: '', stderr: 'Failed to start' };
+            return {
+              code: 0,
+              stdout: typeof answer === 'string' ? answer : `${JSON.stringify(answer)}\n`,
+              stderr: '',
+            };
+          }
+          return base.exec(cmd, args, opts);
+        },
+        readFile: (path) =>
+          path === '/etc/yuki/env' && !envReadable
+            ? undefined
+            : path === '/etc/yuki/env'
+              ? `${base.readFile(path) ?? ''}P=secret-password\n`
+              : base.readFile(path),
+      };
+      return { sys, calls };
+    };
+    const named = (sys: DoctorSystem) =>
+      runDoctor(withTargets, sys).find((r) => r.name === 'restic target homelab answers');
+
+    it('passes when the target answers; runs as yuki with the env file, no secret on the command line', () => {
+      const { sys, calls } = pinging({ target: 'homelab', ok: true });
+      expect(named(sys)).toEqual({ name: 'restic target homelab answers', ok: true });
+      const args = calls[0]?.args ?? [];
+      expect(args).toEqual(
+        expect.arrayContaining(['--uid=yuki', 'EnvironmentFile=/etc/yuki/env', 'ping', 'homelab']),
+      );
+      expect(args.join(' ')).not.toContain('secret-password');
+    });
+
+    it('fails with the code and a short reason when it does not answer', () => {
+      const { sys } = pinging({
+        target: 'homelab',
+        ok: false,
+        code: 'unreachable',
+        message: 'Fatal: unable to open config file: dial tcp 100.64.1.2:8000: i/o timeout',
+      });
+      expect(named(sys)).toEqual({
+        name: 'restic target homelab answers',
+        ok: false,
+        detail:
+          'unreachable: Fatal: unable to open config file: dial tcp 100.64.1.2:8000: i/o timeout',
+      });
+      const { sys: missing } = pinging({
+        target: 'homelab',
+        ok: false,
+        code: 'not_initialized',
+        message: 'Is there a repository at the following location?',
+      });
+      expect(named(missing)).toMatchObject({
+        ok: false,
+        detail: expect.stringMatching(/^not_initialized: /),
+      });
+    });
+
+    it('warns instead of failing when the environment is not available to the doctor', () => {
+      expect(named(pinging(undefined, false).sys)).toMatchObject({
+        ok: true,
+        warn: true,
+        detail: expect.stringContaining('/etc/yuki/env cannot be read here'),
+      });
+      expect(named(pinging(undefined).sys)).toMatchObject({
+        ok: true,
+        warn: true,
+        detail: expect.stringContaining('could not run the check as yuki'),
+      });
+      expect(named(pinging('not json').sys)).toMatchObject({ ok: true, warn: true });
+      expect(
+        named(
+          pinging({ target: 'homelab', ok: false, code: 'no_password', message: 'P is not set' })
+            .sys,
+        ),
+      ).toEqual({
+        name: 'restic target homelab answers',
+        ok: true,
+        warn: true,
+        detail: 'no_password: P is not set',
+      });
+    });
+  });
+
   it('the AppArmor profile satisfies the userns check on Ubuntu 24.04+', () => {
     expect(failed(host({ restricted: true, profileLoaded: true }))).toEqual([]);
   });

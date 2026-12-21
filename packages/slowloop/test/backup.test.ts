@@ -236,6 +236,7 @@ function fakeRestic(opts: { failBackup?: string; restoreFrom?: string } = {}) {
         cpSync(opts.restoreFrom, join(dir, 'restored'), { recursive: true });
       return Promise.resolve(ok(undefined));
     },
+    ping: () => Promise.resolve(ok(undefined)),
     forget: () => Promise.resolve(err({ code: 'restic_failed', message: 'append-only' })),
     init: () => Promise.resolve(ok(undefined)),
   };
@@ -293,6 +294,40 @@ describe('backup job', () => {
       ok: true,
       snapshot: 'second0123456789abcdef',
       files: 9,
+    });
+  });
+
+  it('keeps the last problem of a target after a later success', async () => {
+    const f = fixture();
+    const failing = fakeRestic({ failBackup: 'homelab' });
+    const first = jobsFor(f, failing.restic, [T1, T2]);
+    await first.jobs.backup();
+    expect(first.jobs.state().problems).toEqual({
+      homelab: {
+        at: '2026-12-02T10:00:00.000Z',
+        step: 'backup',
+        code: 'restic_failed',
+        message: 'connection refused',
+      },
+    });
+    f.clock.advance(3_600_000);
+    const again = jobsFor(f, fakeRestic().restic, [T1, T2]);
+    expect(await again.jobs.backup()).toBe('ok');
+    const s = again.jobs.state();
+    expect(s.targets.homelab).toMatchObject({ ok: true });
+    expect(s.problems?.homelab).toMatchObject({ step: 'backup', code: 'restic_failed' });
+    expect(s.problems?.second).toBeUndefined();
+    // A failed check replaces it.
+    const checkFails = fakeRestic();
+    checkFails.restic.check = () =>
+      Promise.resolve(err({ code: 'unreachable', message: 'dial tcp: i/o timeout' }));
+    const third = jobsFor(f, checkFails.restic, [T1]);
+    expect(await third.jobs.check()).toBe('failed');
+    expect(third.jobs.state().problems?.homelab).toEqual({
+      at: '2026-12-02T11:00:00.000Z',
+      step: 'check',
+      code: 'unreachable',
+      message: 'dial tcp: i/o timeout',
     });
   });
 

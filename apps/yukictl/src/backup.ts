@@ -7,7 +7,80 @@ import {
   integrityCheck,
   openDatabase,
 } from '@yuki/memory';
-import { BACKUP_JOB, createBackupJobs, createRestic, type BackupState } from '@yuki/slowloop';
+import {
+  BACKUP_JOB,
+  createBackupJobs,
+  createRestic,
+  type BackupProblem,
+  type BackupState,
+  type Restic,
+} from '@yuki/slowloop';
+import { z } from 'zod';
+
+const stepName = (step: BackupProblem['step']): string =>
+  step === 'restore_test' ? 'restore test' : step;
+
+/** One line of `yukictl backup ping --json`: whether a target answered. */
+export const backupPingResultSchema = z.union([
+  z.strictObject({ target: z.string(), ok: z.literal(true) }),
+  z.strictObject({
+    target: z.string(),
+    ok: z.literal(false),
+    code: z.string(),
+    message: z.string(),
+  }),
+]);
+/** One line of `yukictl backup ping --json`. */
+export type BackupPingResult = z.infer<typeof backupPingResultSchema>;
+
+/** Time limit of one ping: a reachable repository answers in a few seconds. */
+const PING_TIMEOUT_MS = 15_000;
+
+/**
+ * `yukictl backup ping [<target>] [--json]`: whether each restic target (or
+ * the one named) answers a read-only `restic cat config`, with the target
+ * secrets of this process's environment (the doctor runs it as yuki with
+ * `/etc/yuki/env`). Prints one line per target: `ok`, or the error code and
+ * the redacted reason. Exits 1 when a target does not answer.
+ */
+export async function backupPing(
+  config: Config,
+  env: NodeJS.ProcessEnv,
+  name: string | undefined,
+  out: (l: string) => void,
+  opts: { json: boolean; restic?: Restic },
+): Promise<number> {
+  const all = config.slowloop.backup.targets;
+  const targets = name === undefined ? all : all.filter((t) => t.name === name);
+  if (targets.length === 0) {
+    out(name === undefined ? 'no restic targets configured' : `no restic target named ${name}`);
+    return 2;
+  }
+  const restic =
+    opts.restic ??
+    createRestic({
+      cacheDir: join(config.paths.data_dir, 'restic-cache'),
+      env,
+      clock: createSystemClock(),
+      timeoutMs: PING_TIMEOUT_MS,
+    });
+  let failed = 0;
+  for (const t of targets) {
+    const r = await restic.ping(t);
+    const line: BackupPingResult = r.ok
+      ? { target: t.name, ok: true }
+      : { target: t.name, ok: false, code: r.error.code, message: r.error.message.slice(0, 300) };
+    if (!line.ok) failed++;
+    out(
+      opts.json
+        ? JSON.stringify(line)
+        : line.ok
+          ? `${t.name}: ok`
+          : `${t.name}: ${line.code}: ${line.message}`,
+    );
+  }
+  return failed === 0 ? 0 : 1;
+}
 
 /** `yukictl backup status`: last run, snapshot ids, check and restore-test results per target. */
 export function backupStatus(config: Config, out: (l: string) => void): number {
@@ -36,6 +109,11 @@ export function backupStatus(config: Config, out: (l: string) => void): number {
       out(`  check: ${c ? `${c.at} ${c.ok ? 'ok' : `FAILED: ${c.error ?? ''}`}` : 'never'}`);
       out(
         `  restore test: ${r ? `${r.at} ${r.ok ? `ok (snapshot ${r.snapshot ?? '?'})` : `FAILED: ${r.error ?? ''}`}` : 'never'}`,
+      );
+      const p = s.problems?.[t.name];
+      // Kept after later successes: a failure that a good backup followed stays visible.
+      out(
+        `  last problem: ${p ? `${p.at} ${p.code} (${stepName(p.step)}): ${p.message}` : 'none'}`,
       );
     }
     return 0;

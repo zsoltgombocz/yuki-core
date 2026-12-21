@@ -22,6 +22,7 @@
     "@yuki/events": "workspace:*",
     "@yuki/kernel": "workspace:*",
     "@yuki/memory": "workspace:*",
+    "@yuki/slowloop": "workspace:*",
     "zod": "^4.6.7"
   }
 }

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { unknownToolMentions } from '@yuki/agent';
 import { containsSecret, isLoopbackHost, type Config } from '@yuki/kernel';
 import { PERSONA_TARGETS } from '@yuki/persona';
+import { backupPingResultSchema, type BackupPingResult } from './backup.js';
 
 /** The operating system as the doctor sees it (injected for tests). */
 export interface DoctorSystem {
@@ -136,7 +137,7 @@ const connectOnly = (socket: string): string =>
  * `yukictl doctor`: every machine-checkable item of the installation
  * checklist (README.md, Security model): users and groups, owners and modes, what
  * `yuki-sh` and `yuki-browser` cannot read or reach, the runner's uid and
- * environment, the egress rules, restic, the user-namespace setting for
+ * environment, the egress rules, restic and whether each restic target answers, the user-namespace setting for
  * Chromium, the services, secrets out of the config, the persona and
  * presets outside the code tree and read-only to `yuki`. Run as root. Warnings
  * (other passwordless sudoers, root-run agents) never fail the run. Live
@@ -393,6 +394,14 @@ export function runDoctor(config: Config, sys: DoctorSystem): DoctorResult[] {
     'restic is on the PATH of yuki',
     () => as('yuki', 'sh', ['-c', 'command -v restic']).code === 0 || 'not found',
   );
+  // Each restic target answers a read-only command, run as yuki with the daemon's env file.
+  for (const t of config.slowloop.backup.targets) {
+    const name = `restic target ${t.name} answers`;
+    const r = resticPing(config, sys, t.name, cfgPath);
+    if (r.kind === 'ok') out.push({ name, ok: true });
+    else if (r.kind === 'failed') out.push({ name, ok: false, detail: r.detail });
+    else out.push({ name, ok: true, warn: true, detail: r.detail });
+  }
   check('user namespaces available for Chromium', () => {
     const clone = sys.readFile('/proc/sys/kernel/unprivileged_userns_clone')?.trim();
     if (clone === '0') return 'kernel.unprivileged_userns_clone=0';
@@ -494,6 +503,74 @@ export function runDoctor(config: Config, sys: DoctorSystem): DoctorResult[] {
       `${co.agents.join('; ')}: a root process can read /etc/yuki/env (owner decides)`,
   );
   return out;
+}
+
+/** Time limit of the restic check, the ping's own 15 s plus starting the unit. */
+const PING_UNIT_TIMEOUT_MS = 45_000;
+
+/**
+ * Whether one restic target answers: `yukictl backup ping <target> --json`
+ * as yuki in a transient unit that loads `/etc/yuki/env` like the daemon's,
+ * so the secrets reach restic through the environment only (never a command
+ * line, never this output). When the environment cannot be had here, the
+ * answer is a warning that says so rather than a failure.
+ */
+export function resticPing(
+  config: Config,
+  sys: DoctorSystem,
+  target: string,
+  cfgPath: string,
+): { kind: 'ok' } | { kind: 'failed' | 'unknown'; detail: string } {
+  if (sys.readFile('/etc/yuki/env') === undefined)
+    return {
+      kind: 'unknown',
+      detail: '/etc/yuki/env cannot be read here: the target secrets are not available to check',
+    };
+  const r = sys.exec(
+    'systemd-run',
+    [
+      '--wait',
+      '--pipe',
+      '--quiet',
+      '--collect',
+      '--uid=yuki',
+      '--gid=yuki',
+      '-p',
+      'EnvironmentFile=/etc/yuki/env',
+      '-p',
+      `WorkingDirectory=${config.paths.data_dir}`,
+      '-p',
+      'RuntimeMaxSec=40',
+      process.execPath,
+      fileURLToPath(new URL('./main.js', import.meta.url)),
+      'backup',
+      'ping',
+      target,
+      '--json',
+      '--config',
+      cfgPath,
+    ],
+    { timeoutMs: PING_UNIT_TIMEOUT_MS },
+  );
+  let parsed: BackupPingResult | undefined;
+  try {
+    const p = backupPingResultSchema.safeParse(
+      JSON.parse(r.stdout.trim().split('\n').at(-1) ?? ''),
+    );
+    parsed = p.success ? p.data : undefined;
+  } catch {
+    parsed = undefined;
+  }
+  if (parsed === undefined)
+    return {
+      kind: 'unknown',
+      detail: 'could not run the check as yuki with /etc/yuki/env (systemd-run gave no answer)',
+    };
+  if (parsed.ok) return { kind: 'ok' };
+  const reason = parsed.message.replace(/\s+/g, ' ').slice(0, 160);
+  if (parsed.code === 'no_password' || parsed.code === 'restic_missing')
+    return { kind: 'unknown', detail: `${parsed.code}: ${reason}` };
+  return { kind: 'failed', detail: `${parsed.code}: ${reason}` };
 }
 
 /**

@@ -1,0 +1,735 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/analysis.schema.json",
+  "x-contract-version": "2.20.0",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "type": "string"
+    },
+    "timezone": {
+      "type": "string"
+    },
+    "from": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "to": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "coverage": {
+      "type": "object",
+      "properties": {
+        "heartbeatsFrom": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The heartbeat log holds a limited number of entries: days before this time have no heartbeat counts. null: it holds everything recorded."
+        },
+        "webSlotsFrom": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same for the web slot log; null: it holds everything."
+        },
+        "thoughtsKeptDays": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Thoughts older than mind.thoughts.keep_days are pruned and not counted."
+        }
+      },
+      "required": [
+        "heartbeatsFrom",
+        "webSlotsFrom",
+        "thoughtsKeptDays"
+      ],
+      "additionalProperties": false,
+      "description": "How far back the bounded logs reach."
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "topic_dominates",
+              "inward_days",
+              "repetition_run",
+              "web_underuse",
+              "web_overuse",
+              "inner_life_cap",
+              "silent_days",
+              "promise_heavy",
+              "interrupted_runs"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "One plain sentence for the owner."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "description": "The days it concerns (empty: the whole range)."
+          },
+          "numbers": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "The numbers behind it (counts, shares 0-1, limits)."
+          }
+        },
+        "required": [
+          "code",
+          "text",
+          "days",
+          "numbers"
+        ],
+        "additionalProperties": false,
+        "title": "AnalysisWarning"
+      },
+      "description": "Most important first."
+    },
+    "days": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "The day is over (the current day is partial; warnings about days skip it)."
+          },
+          "thoughts": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "outward": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "inward": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "inferred": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Thoughts whose facing was not recorded, judged by their words (counted in outward or inward)."
+              }
+            },
+            "required": [
+              "total",
+              "outward",
+              "inward",
+              "inferred"
+            ],
+            "additionalProperties": false
+          },
+          "ticks": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Thought ticks (first calls of mind_tick)."
+          },
+          "researchRuns": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Research runs on a curiosity (its research events)."
+          },
+          "discoveryRuns": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Discovery roams: the mind's own runs and the heartbeat's web slots."
+          },
+          "webSlots": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "used": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "interrupted": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "Slots whose run broke off or was stopped (they use up nothing)."
+                  },
+                  "cap": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "mind.research.web_slots_per_day."
+                  }
+                },
+                "required": [
+                  "used",
+                  "interrupted",
+                  "cap"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null before the web slot log reaches back (see coverage)."
+          },
+          "readyCuriosities": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Open curiosities at or above mind.research.itch_threshold at the end of the day."
+          },
+          "heartbeats": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "promise": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "roam": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "inner": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "rest": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "total": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "promise",
+                  "roam",
+                  "inner",
+                  "rest",
+                  "total"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null before the heartbeat log reaches back (see coverage)."
+          },
+          "innerLifeUsd": {
+            "type": "number"
+          },
+          "innerLifeCapUsd": {
+            "description": "llm.budget.daily_usd × inner_life_share of the current config; null when unknown.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "spendUsd": {
+            "type": "number",
+            "description": "Every model call of the day."
+          }
+        },
+        "required": [
+          "day",
+          "complete",
+          "thoughts",
+          "ticks",
+          "researchRuns",
+          "discoveryRuns",
+          "webSlots",
+          "readyCuriosities",
+          "heartbeats",
+          "innerLifeUsd",
+          "innerLifeCapUsd",
+          "spendUsd"
+        ],
+        "additionalProperties": false,
+        "title": "AnalysisDay"
+      },
+      "description": "Every local day of the range."
+    },
+    "topics": {
+      "type": "object",
+      "properties": {
+        "researchRuns": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "selfRuns": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Research runs on curiosities about herself."
+        },
+        "selfShare": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "maxTopicShare": {
+          "type": "number",
+          "description": "mind.boredom.max_topic_share."
+        },
+        "top": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "topic": {
+                "type": "string",
+                "description": "The id of the topic root (a curiosity)."
+              },
+              "title": {
+                "type": "string"
+              },
+              "runs": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "share": {
+                "type": "number"
+              },
+              "about": {
+                "type": "string",
+                "enum": [
+                  "self",
+                  "world"
+                ]
+              },
+              "visibility": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "public"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "private"
+                      },
+                      "audience": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z]+:[^\\s:]+$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "audience"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "topic",
+              "title",
+              "runs",
+              "share",
+              "about",
+              "visibility"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Topics by research runs, most first (at most 10)."
+        }
+      },
+      "required": [
+        "researchRuns",
+        "selfRuns",
+        "selfShare",
+        "maxTopicShare",
+        "top"
+      ],
+      "additionalProperties": false
+    },
+    "repetition": {
+      "type": "object",
+      "properties": {
+        "thoughts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "repeating": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Thoughts that repeat one of the recent ones, by the rumination guard rule."
+        },
+        "share": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "longestRun": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Most repeating thoughts in a row."
+        },
+        "longestRunAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When that run started."
+        },
+        "window": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Recent thoughts compared with each one."
+        },
+        "clusters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "size": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "thoughts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "ts": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "excerpt": {
+                      "type": "string",
+                      "description": "The first 160 characters of the thought."
+                    },
+                    "visibility": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "public"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "private"
+                            },
+                            "audience": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "pattern": "^[a-z]+:[^\\s:]+$"
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "audience"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "ts",
+                    "excerpt",
+                    "visibility"
+                  ],
+                  "additionalProperties": false,
+                  "title": "AnalysisThought"
+                },
+                "description": "At most 4, oldest first."
+              }
+            },
+            "required": [
+              "size",
+              "thoughts"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Up to 5 groups of thoughts that repeat each other, largest first."
+        }
+      },
+      "required": [
+        "thoughts",
+        "repeating",
+        "share",
+        "longestRun",
+        "longestRunAt",
+        "window",
+        "clusters"
+      ],
+      "additionalProperties": false
+    },
+    "curiosities": {
+      "type": "object",
+      "properties": {
+        "openAtStart": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "openAtEnd": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "created": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "answered": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "dropped": {
+          "type": "object",
+          "properties": {
+            "bored": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "crowdedOut": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "other": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "bored",
+            "crowdedOut",
+            "other"
+          ],
+          "additionalProperties": false
+        },
+        "merged": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "New questions merged into an open one."
+        },
+        "selfShareAtEnd": {
+          "description": "Share of the open curiosities at the end that are about herself.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "selfShareCap": {
+          "type": "number",
+          "description": "mind.curiosities.self_share."
+        },
+        "relatedLinksCreated": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "nodesCreated": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Mind nodes of every type created."
+        }
+      },
+      "required": [
+        "openAtStart",
+        "openAtEnd",
+        "created",
+        "answered",
+        "dropped",
+        "merged",
+        "selfShareAtEnd",
+        "selfShareCap",
+        "relatedLinksCreated",
+        "nodesCreated"
+      ],
+      "additionalProperties": false
+    },
+    "promises": {
+      "type": "object",
+      "properties": {
+        "created": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "closed": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "dropped": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "openAtEnd": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "waitingOnOther": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Open promises waiting on someone (as recorded now)."
+        },
+        "heartbeats": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Heartbeats spent on promises."
+        },
+        "heartbeatShare": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "created",
+        "closed",
+        "dropped",
+        "openAtEnd",
+        "waitingOnOther",
+        "heartbeats",
+        "heartbeatShare"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "contractVersion",
+    "timezone",
+    "from",
+    "to",
+    "generatedAt",
+    "coverage",
+    "warnings",
+    "days",
+    "topics",
+    "repetition",
+    "curiosities",
+    "promises"
+  ],
+  "additionalProperties": false,
+  "title": "Analysis"
+}

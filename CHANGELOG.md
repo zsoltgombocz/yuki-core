@@ -4,6 +4,17 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- A read-only analysis of her inner life over a range of local days (at most 31): `GET /api/v1/analysis?from=…&to=…` and `yukictl analyze [--from …] [--to …] [--json]` (default the last 7 days; a readable summary with warnings first). Per day: thoughts facing outward and inward, thought ticks, research and discovery runs, web slots used and broken off, heartbeats by kind, inner-life spend against its cap and total spend. Research topics with their share and the share about herself; thoughts that repeat recent ones (by the rumination guard's own rule) with the longest run and example clusters; curiosities opened, answered, dropped, merged and linked; promises created, closed, dropped and open. Warnings computed by code, each with a plain sentence and its numbers: one topic above `mind.boredom.max_topic_share`, inward days, three or more repeating thoughts in a row, web slots under- or over-used, the inner-life cap reached, silent days, promises taking a third of the heartbeats, runs left interrupted. It changes nothing she does. Contract 2.20.0 (additive).
+- Backups keep each restic target's last problem (when, which step, the error code and message), and a later success does not clear it: `GET /api/v1/backup` (`targets[].lastProblem`, clipped like the errors) and `yukictl backup status` show it, so a failure followed by a good manual backup stays visible.
+- `yukictl doctor` checks that each restic target answers: a read-only `restic cat config` run as yuki with `/etc/yuki/env` (15 s limit), reported as ok or the error code (`unreachable`, `not_initialized`, `restic_failed`) with a short reason; a warning instead when the environment is not available to the doctor. `yukictl backup ping [<target>] [--json]` runs the same check by hand.
+
+### Changed
+
+- The heartbeat balance log and the web slot log keep about a month of entries (750 each, up from 72 and 100) so the analysis can count them; only the last day is used for decisions, as before. Days before a log reaches back show no counts.
+- A restic call that times out is reported as `unreachable` with the time limit, not as a generic failure.
+
 ## [0.14.0] - 2026-12-21
 
 ### Upgrade notes

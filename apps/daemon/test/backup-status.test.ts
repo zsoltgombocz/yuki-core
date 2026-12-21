@@ -19,7 +19,9 @@ describe('backup status for the web', () => {
         { name: 'backup_check', lastRunAt: null, outcome: null },
         { name: 'restore_test', lastRunAt: null, outcome: null },
       ],
-      targets: [{ name: 'homelab', backup: null, check: null, restoreTest: null }],
+      targets: [
+        { name: 'homelab', backup: null, check: null, restoreTest: null, lastProblem: null },
+      ],
     });
     jobs.saveState('backup', {
       lastRunAt: '2026-12-19T03:00:00.000Z',
@@ -30,6 +32,14 @@ describe('backup status for the web', () => {
       },
       checks: { homelab: { at: '2026-12-18T04:00:00.000Z', ok: true } },
       restoreTests: {},
+      problems: {
+        homelab: {
+          at: '2026-12-18T22:00:00.000Z',
+          step: 'backup',
+          code: 'unreachable',
+          message: `dial tcp 100.64.1.2:8000: i/o timeout ${'y'.repeat(400)}`,
+        },
+      },
     });
     const s = backupStatusOf(jobs, [{ name: 'homelab' }, { name: 'offsite' }]);
     expect(backupStatusSchema.parse(s)).toEqual(s);
@@ -38,5 +48,13 @@ describe('backup status for the web', () => {
     expect(s.targets[0]?.backup).toMatchObject({ ok: true, snapshot: 'abc123' });
     expect(s.targets[0]?.check).toMatchObject({ ok: true });
     expect(s.targets[1]?.backup?.error).toHaveLength(301);
+    // The earlier failure stays beside the later success, clipped like the errors.
+    expect(s.targets[0]?.lastProblem).toMatchObject({
+      at: '2026-12-18T22:00:00.000Z',
+      step: 'backup',
+      code: 'unreachable',
+    });
+    expect(s.targets[0]?.lastProblem?.message).toHaveLength(301);
+    expect(s.targets[1]?.lastProblem).toBeNull();
   });
 });

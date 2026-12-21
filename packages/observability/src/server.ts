@@ -46,6 +46,7 @@ import {
   mindEventsQuerySchema,
   mindStreamQuerySchema,
   mindExportQuerySchema,
+  analysisQuerySchema,
   thoughtsQuerySchema,
   memoriesQuerySchema,
   searchQuerySchema,
@@ -80,6 +81,7 @@ import {
 import { ROUTES, type RouteDef, type RouteId } from './routes.js';
 import { buildExport, exportFileName } from './export.js';
 import { buildMindExport, mindExportFileName } from './mind-export.js';
+import { buildAnalysis, type AnalysisSettings } from './analysis.js';
 
 /** Dependencies of {@link createObservabilityApi}. */
 export type ObservabilityApiDeps = {
@@ -108,6 +110,8 @@ export type ObservabilityApiDeps = {
   closedPromises?: () => ClosedPromiseItem[];
   /** The inner life's daily cap in USD, for the mind export's days; absent: null there. */
   innerLifeCapUsd?: number;
+  /** The settings `GET /api/v1/analysis` compares against; absent: 503. */
+  analysis?: AnalysisSettings;
 };
 
 /** The read-only observability API. */
@@ -679,6 +683,18 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         );
       sendDownload(req, res, built.value, mindExportFileName(request), 'api mind export', request);
       return STREAMING;
+    },
+    getAnalysis: (_req, _res, url) => {
+      const q = parseQuery(url, analysisQuerySchema);
+      if (deps.analysis === undefined)
+        throw new HttpError(503, 'unavailable', 'the analysis settings are not known here');
+      const built = buildAnalysis(
+        { query: deps.query, settings: deps.analysis },
+        { from: q.from, to: q.to ?? q.from },
+        deps.clock.now(),
+      );
+      if (!built.ok) throw new HttpError(400, 'bad_request', built.error.message);
+      return built.value;
     },
     getPersona: (_req, _res, url) => {
       parseQuery(url, emptyQuerySchema);

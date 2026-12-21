@@ -750,12 +750,14 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/activity-log/stats': 'activity-log-stats',
     };
     for (const r of ROUTES) {
-      // The live tails are SSE and the exports gzip downloads (their own tests).
+      // The live tails are SSE, the exports gzip downloads, and the analysis needs a range
+      // and its settings (their own tests).
       if (
         r.id === 'streamLogs' ||
         r.id === 'streamMind' ||
         r.id === 'getExport' ||
-        r.id === 'getMindExport'
+        r.id === 'getMindExport' ||
+        r.id === 'getAnalysis'
       )
         continue;
       const path =
