@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-21
+
 ### Added
 
 - Semantic recall: her memories (notes, journal, facts, threads, segments, lessons, what she found out about herself) are turned into vectors by an OpenAI-compatible embeddings endpoint (`embeddings.*`, default `text-embedding-3-small` at 512 dimensions), a batch every 10 minutes, and each chat turn's text too, so recall finds what was meant and not only the same words. A memory found both ways ranks highest. Vectors are compared only for memories the audience may see, so a private memory never comes up in a public turn. Every embedding call is recorded in `llm_calls` (role `embedding`) with its cost and stops when the day's budget is spent. Without the key (`OPENAI_API_KEY` by default) recall uses words only, as before.
@@ -674,7 +676,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.14.0...v0.15.0
