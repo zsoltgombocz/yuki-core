@@ -18,6 +18,8 @@ export interface PresenceStore {
   set(personId: string, activities: readonly PresenceActivity[]): void;
   /** One short line for a member, if they are doing something. */
   describe(personId: string): string | undefined;
+  /** Everyone she sees doing something now. */
+  active(): string[];
   /** Forget a member (opt-out). */
   clear(personId: string): void;
 }
@@ -60,6 +62,7 @@ export function createPresenceStore(): PresenceStore {
       else now.set(personId, line);
     },
     describe: (personId) => now.get(personId),
+    active: () => [...now.keys()],
     clear(personId) {
       now.delete(personId);
     },

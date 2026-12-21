@@ -735,4 +735,20 @@ describe('presence awareness', () => {
     expect(room.ok && render(room.value.messages)).toContain('Taylor: listening to Nocturne');
     expect(room.ok && render(room.value.messages)).not.toContain('Stardew');
   });
+
+  it('someone the turn names is shown too, once, next to the speaker', () => {
+    const presence = new Map([
+      [MORGAN.id, 'playing Stardew Valley'],
+      [TAYLOR.id, 'listening to Nocturne'],
+    ]);
+    const s = setup({ presence: (id) => presence.get(id) });
+    s.clock.set('2026-12-11T09:00:00Z');
+    const r = s.builder.build({
+      ...dmRequest(s, 'what is Taylor up to?'),
+      named: [TAYLOR, MORGAN],
+    });
+    const text = r.ok ? render(r.value.messages) : '';
+    expect(text).toContain('Taylor: listening to Nocturne');
+    expect(text.match(/Morgan: playing Stardew Valley/g)).toHaveLength(1);
+  });
 });

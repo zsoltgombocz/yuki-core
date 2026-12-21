@@ -111,6 +111,11 @@ export type ContextRequest = {
   /** People in a public conversation, for awareness stubs. */
   participants?: readonly { id: PersonId; name: string }[];
   /**
+   * People the turn names who are doing something on Discord now (Discord presence
+   * is public): their presence is shown too, so "what is Taylor up to?" can be answered.
+   */
+  named?: readonly { id: PersonId; name: string }[];
+  /**
    * The closing classifier's verdict for a message turn. Leaving: a
    * short reply, no new topic, no "on your mind" item. Not leaving or absent:
    * the turn carries {@link NO_SELF_CLOSING}.
@@ -863,12 +868,18 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
       }
       // Presence (public, in memory only): the people in the room, or the owner in the owner's DM.
       if (deps.presence && req.turn.kind === 'message') {
-        const people =
+        const people: { id: PersonId; name: string }[] =
           req.participants && req.participants.length > 0
-            ? req.participants
+            ? [...req.participants]
             : req.turn.speaker.id === deps.config.owner.person_id
               ? [req.turn.speaker]
               : [];
+        const seen = new Set(people.map((p) => p.id));
+        for (const p of req.named ?? [])
+          if (!seen.has(p.id)) {
+            seen.add(p.id);
+            people.push(p);
+          }
         const lines = people.flatMap((p) => {
           const d = deps.presence?.(p.id);
           return d !== undefined ? [`${p.name}: ${d}`] : [];
@@ -876,7 +887,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         if (lines.length > 0) {
           const block = [
             dataBlock('presence', {}, lines.join('\n')),
-            'What they are doing right now on Discord. Mention it lightly only when it fits the conversation; never say for how long, never list people, never bring it up for someone not in this conversation.',
+            'What they are doing right now on Discord. Mention it lightly only when it fits the conversation; never say for how long, never list people, never bring it up for someone who is neither in this conversation nor named in it.',
           ].join('\n');
           innerText = innerText === '' ? block : `${innerText}\n${block}`;
         }

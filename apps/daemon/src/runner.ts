@@ -57,6 +57,8 @@ export type TurnRunnerDeps = {
   roomCheck?: (roomText: string) => Promise<boolean>;
   /** The persona mode of a lane (a channel's `persona_mode`), if any. */
   personaModeFor?: (lane: ChannelId) => string | undefined;
+  /** People a text names whose Discord presence she sees now (presence on only). */
+  presenceNamed?: (text: string) => readonly { id: PersonId; name: string }[];
   /** The turn text as a vector for semantic recall (undefined on any failure). */
   embedQuery?: (text: string) => Promise<Float32Array | undefined>;
   /** The output content filter: every reply passes it with its front's profile. */
@@ -513,6 +515,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           ...(closing ? { closing: closing.verdict } : {}),
           ...(queryVector ? { queryVector } : {}),
           ...((m) => (m !== undefined ? { personaMode: m } : {}))(deps.personaModeFor?.(turn.lane)),
+          ...((n) => (n && n.length > 0 ? { named: n } : {}))(
+            input.kind === 'message' ? deps.presenceNamed?.(input.text) : undefined,
+          ),
         };
         const buildFor = (limit: number | undefined) =>
           deps.builder.build({

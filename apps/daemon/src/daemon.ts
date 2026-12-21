@@ -120,7 +120,7 @@ import {
   noSearch,
   type WebSearchProvider,
 } from '@yuki/agent';
-import { createOrchestrator, type Orchestrator } from '@yuki/orchestrator';
+import { createOrchestrator, namesHer, type Orchestrator } from '@yuki/orchestrator';
 import { createPerception } from '@yuki/perception';
 import {
   combineGuards,
@@ -811,6 +811,19 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       return !r.ok || r.value.decision === 'reply';
     },
     personaModeFor: (lane) => modeOfLane.get(lane),
+    ...(presenceStore
+      ? {
+          // Someone named in the turn (by name or first name) whose presence she sees now.
+          presenceNamed: (text: string) =>
+            presenceStore.active().flatMap((id) => {
+              const name = persons.get(id)?.displayName;
+              if (name === undefined) return [];
+              const first = name.split(/\s+/u)[0] ?? '';
+              const names = first.length >= 3 && first !== name ? [name, first] : [name];
+              return namesHer(text, names) ? [{ id, name }] : [];
+            }),
+        }
+      : {}),
     ...(embedder
       ? {
           embedQuery: async (text: string) => {

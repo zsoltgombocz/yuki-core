@@ -6,6 +6,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ### Added
 
+- Presence for someone the conversation names: when a message names a person (by name or first name) whose Discord presence she sees, that presence is shown to her too, so "what is Taylor up to?" gets a real answer. Only for people doing something now and who have not turned it off (`!presence off`); Discord presence is public to the server anyway.
+
 - Group channels keep their room across a restart: the first time a group room is used after a start it is rebuilt from its stored messages of the active window (who wrote when, and her replies as turns), so the minimum gap, the turns per 10 minutes and fairness hold, and she does not jump into a busy room as if it were new. Nothing more is kept than before (who and when, no text).
 
 - The output guard's meaning check (`output_guard.semantic`, on by default where semantic recall has its key): after the word-sequence check, each sentence of a public output (and the whole) is compared in meaning with her private memories, and one at or above `threshold` (0.82) holds it, so a private fact retold in other words does not reach a public channel either. One embeddings call per public output. When the embeddings endpoint fails the output passes with a warning in the log, since the word check has already run. The held activity log line names which check held it (`layer: ngram | semantic`) and the memory ids, never the text.
