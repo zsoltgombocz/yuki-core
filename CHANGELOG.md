@@ -4,6 +4,17 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- Short-video productions, up to a reviewed script. Accepting one of her video ideas creates a production (one per project; a private project can neither pitch an idea nor become a video). She researches it (search and fetch, sources kept with ids), writes a script package in her own voice (narration lines marked fact, interpretation, speculation or joke with their sources; scenes with performance and visual directions; on-screen text; captions) in one of the formats of the new owner-only `persona/formats.yaml`, and the package is checked before you see it: fact lines without a source or that the fact check calls unsupported, the content blocklist, the private-text guard and a topic and platform check send it back to her (at most `productions.max_self_revisions` times, then it fails). Review it with `yukictl productions show <id>` and `yukictl productions review <id> approve|changes|reject [--note …]` or the web (admin request `production_review`). Every state change is logged (`production`, ids and states only); spend per production is capped by `productions.max_usd`. Nothing is produced or published after approval yet.
+- `GET /api/v1/productions` and `GET /api/v1/productions/{id}`. Contract 2.23.0 (additive).
+- The content filter's first layer: a blocklist file you keep (`content_filter.blocklist_file`, default `/etc/yuki/content-blocklist.txt`, one term per line with `[category]` headers and `word*` prefixes), matched on whole words after folding case, diacritics, common character substitutions and repeated letters. With `content_filter.avoid_topics` and `content_filter.profiles.video.platform_rules` (layer 2) it checks every production script; chat replies are not filtered by it yet.
+
+### Upgrade notes
+
+- `persona/formats.yaml` is new and is not installed over an existing persona: create it in the web persona editor (the repository's `persona/formats.yaml` is an example). Without it she picks a free form.
+- To use the blocklist, create `/etc/yuki/content-blocklist.txt` (root-owned, readable by yuki). Without it layer 1 blocks nothing.
+
 ## [0.15.0] - 2026-12-21
 
 ### Added

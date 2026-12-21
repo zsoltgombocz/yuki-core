@@ -539,6 +539,44 @@ mind:
     # Thoughts are kept this many days.
     keep_days: 90
 
+# Short videos: when you accept one of her video ideas it becomes a production
+# (research, a script with marked facts and sources, a fact check), which waits
+# for your review in the web's Productions page. Nothing is published by her.
+productions:
+  enabled: true
+  # Model spend cap per production, all its runs together (USD).
+  max_usd: 2
+  # Revisions she makes on her own after the fact check or a filter, before it fails.
+  max_self_revisions: 2
+  # Minutes between checks for production work.
+  check_minutes: 10
+
+# The content filter. Layer 1: a blocklist file you keep (one term per line,
+# `[category]` headers, `word*` for word starts); it cannot be turned off, and a
+# missing file blocks nothing. Layer 2: a model check against the topics below
+# and the platform rules of a profile (every production script uses `video`).
+content_filter:
+  # Owner-only, readable by yuki; a missing file blocks nothing.
+  blocklist_file: /etc/yuki/content-blocklist.txt
+  # Topics she stays away from in public (an example: change or remove it).
+  avoid_topics:
+    # A short description of the topic.
+    - topic: current party politics
+      # Words that hint at it (used to skip bait cheaply later).
+      keywords: [election, party]
+  # Platform rules per profile.
+  profiles:
+    # Every production script is checked against these.
+    video:
+      # Rule categories, in short words.
+      platform_rules:
+        - hate or harassment
+        - sexual content
+        - self-harm
+        - dangerous challenges or acts
+        - misleading health or medical claims
+        - minors
+
 # Attachments.
 perception:
   # Largest image stored, in bytes.

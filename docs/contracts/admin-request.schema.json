@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/admin-request.schema.json",
-  "x-contract-version": "2.22.0",
+  "x-contract-version": "2.23.0",
   "type": "object",
   "properties": {
     "id": {
@@ -30,7 +30,8 @@
         "merge_apply",
         "merge_reject",
         "doctor_run",
-        "idea_decide"
+        "idea_decide",
+        "production_review"
       ]
     },
     "params": {

@@ -648,6 +648,55 @@ export const configSchema = z
           .prefault({}),
       })
       .prefault({}),
+    /** Short-video productions: an accepted video idea becomes a reviewed script. */
+    productions: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        /** Model spend cap per production (all its runs); beyond it the production fails. */
+        max_usd: z.number().positive().max(100).default(2),
+        /** Revisions she makes on her own after a fact check or a filter, before it fails. */
+        max_self_revisions: z.number().int().nonnegative().max(5).default(2),
+        /** Minutes between checks for production work (stages run one at a time, outside quiet hours). */
+        check_minutes: z.number().int().positive().max(60).default(10),
+      })
+      .prefault({}),
+    /** The output content filter: layer 1 blocklist, layer 2 topic and platform check. */
+    content_filter: z
+      .strictObject({
+        /** Owner-only blocklist (one term per line, `#` comments, `[category]` headers, `word*` prefixes). */
+        blocklist_file: z.string().min(1).default('/etc/yuki/content-blocklist.txt'),
+        /** Topics to stay away from, in short words (layer 2). */
+        avoid_topics: z
+          .array(
+            z.strictObject({
+              topic: z.string().trim().min(1).max(200),
+              keywords: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
+            }),
+          )
+          .max(30)
+          .default([]),
+        /** Platform rule categories per profile (layer 2); `video` checks every production script. */
+        profiles: z
+          .strictObject({
+            video: z
+              .strictObject({
+                platform_rules: z
+                  .array(z.string().trim().min(1).max(120))
+                  .max(20)
+                  .default([
+                    'hate or harassment',
+                    'sexual content',
+                    'self-harm',
+                    'dangerous challenges or acts',
+                    'misleading health or medical claims',
+                    'minors',
+                  ]),
+              })
+              .prefault({}),
+          })
+          .prefault({}),
+      })
+      .prefault({}),
     perception: z.strictObject({
       max_image_bytes: z.number().int().positive(),
       allowed_mime: z.array(z.string().regex(/^image\/[a-z0-9.+-]+$/)).min(1),

@@ -48,7 +48,8 @@ export interface Projects {
   ): void;
   /**
    * Propose a project to the owner as a video idea (once per project while
-   * one is open). Nothing is produced: the owner accepts, defers or declines.
+   * one is open; public projects only). Nothing is produced: the owner
+   * accepts, defers or declines.
    */
   proposeVideo(
     id: string,
@@ -159,7 +160,8 @@ export function createProjects(deps: ProjectDeps): Projects {
     },
     proposeVideo(id, pitch, ctx) {
       const n = deps.mind.get(id, ctx.audience);
-      if (n?.type !== 'project') return false;
+      // A video is public by construction: an idea from a private project could carry private things.
+      if (n?.type !== 'project' || n.visibility.kind !== 'public') return false;
       const open = videoIdeaOf(n);
       if (open && (open.status === 'proposed' || open.status === 'accepted')) return false;
       const video: VideoIdea = {

@@ -313,6 +313,9 @@ importers:
       '@yuki/memory':
         specifier: workspace:*
         version: link:../memory
+      '@yuki/persona':
+        specifier: workspace:*
+        version: link:../persona
       '@yuki/slowloop':
         specifier: workspace:*
         version: link:../slowloop

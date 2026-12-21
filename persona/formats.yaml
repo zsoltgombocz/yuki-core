@@ -1,0 +1,24 @@
+# Short-video formats (owner-only, like the other persona files).
+# A production picks one of these when she writes a script. Edit freely in the
+# web persona editor; the names are what the target mix refers to.
+formats:
+  - name: Field notes
+    description: Something odd she noticed about everyday life, explained with curiosity and a light joke.
+    structure: [hook with the odd thing, what is going on, a surprising detail, a short ending line]
+    seconds: 45
+    do: [one idea per video, concrete examples]
+    dont: [lecturing, more than three facts]
+  - name: Deep dive
+    description: A small discovery from her own research, told in her own words with sources.
+    structure: [question as the hook, what she found, why it matters, what she still wonders]
+    seconds: 60
+    do: [say where a claim comes from]
+  - name: Question for you
+    description: A question she cannot settle alone, asked to the viewers so they answer in the comments.
+    structure: [the question, her two best guesses, ask the viewer]
+    seconds: 30
+# A hint shown to her with the actual mix of the last 30 productions; never enforced.
+target_mix:
+  Field notes: 0.4
+  Deep dive: 0.35
+  Question for you: 0.25

@@ -4,7 +4,7 @@ import { connect } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createIdGenerator, isAllowedApiHost, parseConfig, unwrap } from '@yuki/kernel';
-import { createMindRepository, createTaint } from '@yuki/memory';
+import { createMindRepository, createProductionRepository, createTaint } from '@yuki/memory';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import {
@@ -749,7 +749,19 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/search': 'search-result',
       '/api/v1/turns/stats': 'turn-stats',
       '/api/v1/activity-log/stats': 'activity-log-stats',
+      '/api/v1/productions/{id}': 'production-detail',
     };
+    const production = unwrap(
+      createProductionRepository(s.db, {
+        clock: s.clock,
+        ids: createIdGenerator({ clock: s.clock }),
+      }).create({
+        projectId: 'N1',
+        title: 'Tide pools',
+        pitch: 'p',
+        origin: {},
+      }),
+    ).id;
     for (const r of ROUTES) {
       // The live tails are SSE, the exports gzip downloads, and the analysis needs a range
       // and its settings (their own tests).
@@ -762,7 +774,9 @@ describe('contracts (docs/contracts)', () => {
       )
         continue;
       const path =
-        r.path === '/api/v1/runs/{id}/trace' ? '/api/v1/runs/R2/trace' : concrete(r.path);
+        r.path === '/api/v1/runs/{id}/trace'
+          ? '/api/v1/runs/R2/trace'
+          : concrete(r.path).replace('/productions/{id}', `/productions/${production}`);
       const res = await s.get(path);
       expect(res.status, path).toBe(200);
       const body = (await res.json()) as { items?: unknown[] };
@@ -948,5 +962,63 @@ describe('GET /api/v1/mind/timeline and /ideas', () => {
     expect(ideas.items).toMatchObject([
       { nodeId: p, status: 'proposed', pitch: 'Ten weird tide pool creatures.' },
     ]);
+  });
+});
+
+describe('GET /api/v1/productions', () => {
+  it('lists productions with cost and the format mix, and one with its revisions and events', async () => {
+    const t = await start();
+    const repo = createProductionRepository(t.db, {
+      clock: t.clock,
+      ids: createIdGenerator({ clock: t.clock }),
+    });
+    const p = unwrap(
+      repo.create({
+        projectId: 'N1',
+        title: 'Tide pools',
+        pitch: 'Ten weird creatures.',
+        origin: { node: 'N1' },
+      }),
+    );
+    unwrap(repo.move(p.id, 'researching', { actor: 'system' }));
+    unwrap(
+      repo.move(
+        p.id,
+        'scripting',
+        { actor: 'yuki' },
+        { sources: [{ id: 'S1', url: 'https://example.org', title: 'Ex', note: 'n' }] },
+      ),
+    );
+    repo.addRevision(
+      p.id,
+      {
+        workingTitle: 'Tide pools',
+        format: 'Field notes',
+        coreIdea: 'c',
+        takeaway: 't',
+        lines: [{ text: 'Anemones sting.', mark: 'fact', sources: ['S1'] }],
+        scenes: [{ lines: [0], performance: 'curious', visual: 'character', assets: [] }],
+        onScreenText: [],
+        captions: '',
+        sources: [{ id: 'S1', url: 'https://example.org', title: 'Ex', note: 'n' }],
+        reviewNotes: '',
+      },
+      'R1',
+    );
+    const list = (await (await t.get('/api/v1/productions')).json()) as {
+      items: { id: string; state: string; format: string | null }[];
+      formatMix: Record<string, number>;
+    };
+    expect(list.items).toMatchObject([{ id: p.id, state: 'scripting', format: 'Field notes' }]);
+    expect(list.formatMix).toEqual({ 'Field notes': 1 });
+    const res = await t.get(`/api/v1/productions/${p.id}`);
+    expect(res.status).toBe(200);
+    const d = (await res.json()) as {
+      revisions: { package: { lines: unknown[] } }[];
+      events: { to: string }[];
+    };
+    expect(d.revisions[0]?.package.lines).toHaveLength(1);
+    expect(d.events.map((e) => e.to)).toEqual(['idea_accepted', 'researching', 'scripting']);
+    expect((await t.get('/api/v1/productions/NOPE')).status).toBe(404);
   });
 });

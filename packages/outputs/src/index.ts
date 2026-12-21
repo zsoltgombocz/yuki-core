@@ -12,3 +12,4 @@ export * from './guard.js';
 export * from './guarded-sink.js';
 export * from './similarity.js';
 export * from './outbox.js';
+export * from './content-filter.js';

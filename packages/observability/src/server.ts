@@ -7,6 +7,8 @@ import {
   mindThoughts,
   mindTimeline,
 } from './mind-queries.js';
+import { listProductions, productionDetail } from './production-queries.js';
+import { loadFormats } from '@yuki/persona';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readLivePersona } from './persona-files.js';
 import { promisify } from 'node:util';
@@ -706,6 +708,21 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       const r = readLivePersona(deps.personaDir);
       if (!r.ok) throw new HttpError(503, 'unavailable', `persona: ${r.error.message}`);
       return r.value;
+    },
+    listProductions: (_req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      const formats = deps.personaDir !== undefined ? loadFormats(deps.personaDir) : undefined;
+      return listProductions(
+        deps.query.db,
+        deps.clock,
+        formats?.ok === true ? (formats.value?.target_mix ?? null) : null,
+      );
+    },
+    getProduction: (_req, _res, url, params) => {
+      parseQuery(url, emptyQuerySchema);
+      const d = productionDetail(deps.query.db, deps.clock, params.id ?? '');
+      if (!d) throw new HttpError(404, 'not_found', 'no such production');
+      return d;
     },
     getMindTimeline: (_req, _res, url) => {
       const q = parseQuery(url, mindTimelineQuerySchema);

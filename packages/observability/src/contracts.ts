@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.22.0';
+export const CONTRACT_VERSION = '2.23.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -676,6 +676,7 @@ export const adminActionSchema = z.enum([
   'merge_reject',
   'doctor_run',
   'idea_decide',
+  'production_review',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -723,6 +724,8 @@ export const adminResultCodeSchema = z.enum([
   'merge_failed',
   'unknown_idea',
   'idea_failed',
+  'unknown_production',
+  'production_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -1197,6 +1200,160 @@ export const ideaDecideParamsSchema = z
     decision: z.enum(['accept', 'defer', 'decline']),
   })
   .meta({ title: 'IdeaDecideParams' });
+
+/** States of a production. */
+export const productionStateSchema = z.enum([
+  'idea_accepted',
+  'researching',
+  'scripting',
+  'fact_check',
+  'script_review',
+  'producing',
+  'video_review',
+  'approved',
+  'published',
+  'revising',
+  'deferred',
+  'rejected',
+  'failed',
+]);
+
+/** One production in the list. */
+export const productionSummarySchema = z
+  .strictObject({
+    id: z.string(),
+    projectId: z.string(),
+    title: z.string(),
+    pitch: z.string(),
+    format: z.string().nullable(),
+    state: productionStateSchema,
+    revision: z.number().int(),
+    approvedRevision: z.number().int().nullable(),
+    failure: z.string().nullable(),
+    costUsd: z.number(),
+    createdAt: iso,
+    updatedAt: iso,
+  })
+  .meta({ title: 'ProductionSummary' });
+
+/** `GET /api/v1/productions`: newest first, with the format mix of the last 30. */
+export const productionListSchema = z
+  .strictObject({
+    items: z.array(productionSummarySchema),
+    formatMix: z.record(z.string(), z.number()).meta({
+      description: 'Share of each format among the last 30 productions that have one.',
+    }),
+    targetMix: z
+      .record(z.string(), z.number())
+      .nullable()
+      .meta({ description: 'The target mix of persona/formats.yaml (a hint), null without one.' }),
+  })
+  .meta({ title: 'ProductionList' });
+
+const productionSourceSchema = z.strictObject({
+  id: z.string(),
+  url: z.string(),
+  title: z.string(),
+  accessedAt: z.string().nullable(),
+  note: z.string(),
+});
+
+/** One revision of a production's script package, with its checks. */
+export const productionRevisionSchema = z
+  .strictObject({
+    revision: z.number().int(),
+    createdAt: iso,
+    runId: z.string().nullable(),
+    package: z.strictObject({
+      workingTitle: z.string(),
+      format: z.string(),
+      coreIdea: z.string(),
+      takeaway: z.string(),
+      lines: z.array(
+        z.strictObject({
+          text: z.string(),
+          mark: z.enum(['fact', 'interpretation', 'speculation', 'joke']),
+          sources: z.array(z.string()),
+        }),
+      ),
+      scenes: z.array(
+        z.strictObject({
+          lines: z.array(z.number().int()),
+          performance: z.string(),
+          visual: z.string(),
+          assets: z.array(z.string()),
+          seconds: z.number().nullable(),
+        }),
+      ),
+      targetSeconds: z.number().nullable(),
+      onScreenText: z.array(z.string()),
+      captions: z.string(),
+      sources: z.array(productionSourceSchema),
+      reviewNotes: z.string(),
+    }),
+    check: z
+      .strictObject({
+        lines: z.array(
+          z.strictObject({
+            line: z.number().int(),
+            verdict: z.enum(['supported', 'weak', 'unsupported']),
+            reason: z.string(),
+          }),
+        ),
+      })
+      .nullable()
+      .meta({ description: 'The fact check per `fact` line; null before it ran.' }),
+    filter: z
+      .strictObject({
+        ok: z.boolean(),
+        hits: z.array(
+          z.strictObject({
+            layer: z.enum(['blocklist', 'topic', 'private']),
+            category: z.string(),
+          }),
+        ),
+        unchecked: z.boolean(),
+      })
+      .nullable()
+      .meta({
+        description:
+          'Content filters and the private-text guard (categories only); null before they ran.',
+      }),
+  })
+  .meta({ title: 'ProductionRevision' });
+
+/** `GET /api/v1/productions/{id}`: the production, every revision and every state change. */
+export const productionDetailSchema = z
+  .strictObject({
+    production: productionSummarySchema.extend({
+      note: z.string().nullable().meta({ description: "The owner's latest change request." }),
+      research: z.string().nullable(),
+      sources: z.array(productionSourceSchema),
+      origin: z.record(z.string(), z.unknown()),
+    }),
+    revisions: z.array(productionRevisionSchema),
+    events: z.array(
+      z.strictObject({
+        id: z.number().int(),
+        ts: iso,
+        actor: z.enum(['owner', 'yuki', 'system']),
+        from: productionStateSchema.nullable(),
+        to: productionStateSchema,
+        reason: z.string().nullable(),
+        runId: z.string().nullable(),
+      }),
+    ),
+  })
+  .meta({ title: 'ProductionDetail' });
+
+/** `production_review` params: approve a script, ask for changes (note required) or reject. */
+export const productionReviewParamsSchema = z
+  .strictObject({
+    id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    decision: z.enum(['approve', 'changes', 'reject']),
+    note: z.string().max(2000).optional(),
+  })
+  .meta({ title: 'ProductionReviewParams' });
 
 /** Query of `GET /mind/thoughts`. */
 export const thoughtsQuerySchema = z.strictObject({
@@ -1997,6 +2154,9 @@ export const CONTRACTS = {
   'mind-timeline': mindTimelineSchema,
   'mind-ideas': mindIdeasSchema,
   'idea-decide-params': ideaDecideParamsSchema,
+  'production-list': productionListSchema,
+  'production-detail': productionDetailSchema,
+  'production-review-params': productionReviewParamsSchema,
   'merge-action-params': mergeActionParamsSchema,
   'open-promises': openPromiseListSchema,
   'closed-promise': closedPromiseSchema,
@@ -2087,3 +2247,7 @@ export type MergeList = z.infer<typeof mergeListSchema>;
 export type MindTimeline = z.infer<typeof mindTimelineSchema>;
 /** `GET /api/v1/mind/ideas`. */
 export type MindIdeas = z.infer<typeof mindIdeasSchema>;
+/** `GET /api/v1/productions`. */
+export type ProductionList = z.infer<typeof productionListSchema>;
+/** `GET /api/v1/productions/{id}`. */
+export type ProductionDetail = z.infer<typeof productionDetailSchema>;

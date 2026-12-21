@@ -137,6 +137,29 @@ The mind loop: her own open questions, short thoughts between conversations, res
 | `boredom.max_topic_share`                  | `0.4`        | no topic takes more of the research of 48 hours                                    |
 | `thoughts.keep_days`                       | `90`         | how long thoughts are kept                                                         |
 
+## `productions`
+
+Short videos: an accepted video idea becomes a production (research, a script package with marked facts and sources, a fact check and filters), which waits for the owner's review. Nothing is published by her.
+
+| Key                  | Default | Meaning                                                                        |
+| -------------------- | ------- | ------------------------------------------------------------------------------ |
+| `enabled`            | `true`  | work on productions (one stage at a time, outside quiet hours, never mid-chat) |
+| `max_usd`            | `2`     | model spend cap per production, all its runs; beyond it the production fails   |
+| `max_self_revisions` | `2`     | revisions she makes on her own after the fact check or a filter, then it fails |
+| `check_minutes`      | `10`    | minutes between checks for production work                                     |
+
+Formats come from the owner-only `persona_dir/formats.yaml` (names, descriptions, structure, typical length, do/don't lines, an optional `target_mix` hint); without it she picks a free form.
+
+## `content_filter`
+
+| Key                             | Default                           | Meaning                                                                                                       |
+| ------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `blocklist_file`                | `/etc/yuki/content-blocklist.txt` | layer 1, owner-only: one term per line, `#` comments, `[category]` headers, `word*` prefixes; missing = empty |
+| `avoid_topics`                  | `[]`                              | layer 2: topics to stay away from (`topic`, optional `keywords`)                                              |
+| `profiles.video.platform_rules` | six rule categories               | layer 2 platform rules every production script is checked against                                             |
+
+Layer 1 folds case, diacritics, common substitutions (`4→a`, `0→o`, `$→s`, …) and repeated letters before matching whole words. Records keep the category only, never the matched text. Both layers check production scripts; chat replies are not filtered by them yet.
+
 ## Other sections
 
 | Section         | Keys                                                                                                                                                                                                        |

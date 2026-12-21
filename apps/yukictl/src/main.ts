@@ -46,6 +46,7 @@ import { formatDoctor, realSystem, runDoctor } from './doctor.js';
 import { epochOutcomeSchema, personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
 import { ideaOutcomeSchema, mindCommand } from './mind.js';
+import { productionsCommand, reviewOutcomeSchema } from './productions.js';
 import { mindExportCommand } from './mind-export.js';
 import { analyzeCommand } from './analyze.js';
 import { heartbeatsCommand, promiseCommand, promiseOutcomeSchema } from './promises.js';
@@ -97,6 +98,10 @@ usage:
       revisions, and restoring a revision (the revert is a new revision and an activity log line).
   yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] [--config <file>]
       Her mind: open curiosities with their itch, the thought stream, one node's history and cost.
+  yukictl productions [list] | show <id> | review <id> approve|changes|reject [--note <text>] [--json] [--config <file>]
+      Short-video productions from accepted video ideas: state, the script with its fact marks
+      and sources, the history. approve freezes a script in review; changes (with --note) sends
+      it back to her; reject ends it. The web's Productions page does the same.
   yukictl mind export [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--out <file>] [--config <file>]
       What her mind did in a day (default today) or a range of local days, for analysis: the graph
       at the start and the end, every node's history and itch over time, events, thoughts, runs
@@ -180,6 +185,7 @@ function main(): number | Promise<number> {
       epoch: { type: 'string' },
       kind: { type: 'string' },
       person: { type: 'string' },
+      note: { type: 'string' },
     },
   });
   const cmd = positionals[0];
@@ -201,6 +207,7 @@ function main(): number | Promise<number> {
       cmd !== 'memory' &&
       cmd !== 'heartbeats' &&
       cmd !== 'mind' &&
+      cmd !== 'productions' &&
       cmd !== 'analyze' &&
       cmd !== 'doctor')
   ) {
@@ -508,6 +515,34 @@ function main(): number | Promise<number> {
         },
         // The doctor from the web: root runs the same checks as `sudo yukictl doctor`.
         ...(isRoot ? { doctor: () => runDoctor(config, realSystem) } : {}),
+        // Script reviews from the web: the productions command as yuki (on a server), else as this user.
+        productionReview: (id, decision, note) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'productions',
+            'review',
+            id,
+            decision,
+            ...(note !== undefined && note !== '' ? ['--note', note] : []),
+            '--json',
+            '--config',
+            file,
+          ];
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = reviewOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
         // Video ideas from the web: the mind command as yuki (on a server), else as this user.
         ideaDecide: (id, decision) => {
           const args = [
@@ -742,6 +777,23 @@ function main(): number | Promise<number> {
         },
         err: (l) => {
           console.error(l);
+        },
+      },
+    );
+  if (cmd === 'productions')
+    return productionsCommand(
+      config,
+      positionals[1],
+      {
+        ...(positionals[2] !== undefined ? { id: positionals[2] } : {}),
+        ...(positionals[3] !== undefined ? { decision: positionals[3] } : {}),
+        ...(values.note !== undefined ? { note: values.note } : {}),
+        json: values.json === true,
+      },
+      {
+        clock,
+        out: (l) => {
+          console.log(l);
         },
       },
     );

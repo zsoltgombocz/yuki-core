@@ -6,6 +6,8 @@ import {
   backupStatusSchema,
   configViewSchema,
   mindIdeasSchema,
+  productionDetailSchema,
+  productionListSchema,
   mindTimelineQuerySchema,
   mindTimelineSchema,
   mergeListSchema,
@@ -271,6 +273,25 @@ export const ROUTES = [
     summary: 'Her stream of thoughts, newest first',
     query: thoughtsQuerySchema,
     response: thoughtPageSchema,
+  },
+  {
+    id: 'listProductions',
+    path: '/api/v1/productions',
+    summary: 'Short-video productions, newest first, with the format mix',
+    description:
+      'An accepted video idea becomes a production: research, a script package with marked facts and sources, a fact check and filters, then the owner review (`production_review` admin request). Nothing is published by her.',
+    query: emptyQuerySchema,
+    response: productionListSchema,
+  },
+  {
+    id: 'getProduction',
+    path: '/api/v1/productions/{id}',
+    summary:
+      'One production: every script revision with its fact check and filters, and every state change',
+    params: { id: runIdParam },
+    query: emptyQuerySchema,
+    response: productionDetailSchema,
+    notFound: true,
   },
   {
     id: 'getMindTimeline',

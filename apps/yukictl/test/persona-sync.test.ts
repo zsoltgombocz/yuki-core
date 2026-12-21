@@ -129,6 +129,6 @@ describe('yukictl persona sync (README, Persona)', () => {
     expect(await personaSync(repo, dest, { yes: true, checkOnly: true }, t.d)).toBe(0);
     expect(t.lines).toContain('skipped (not a persona file): linked.md');
     expect(t.lines).toContain('skipped (not a persona file): modes');
-    expect(t.lines.at(-1)).toMatch(/: 6 file\(s\), ok$/);
+    expect(t.lines.at(-1)).toMatch(/: 7 file\(s\), ok$/);
   });
 });

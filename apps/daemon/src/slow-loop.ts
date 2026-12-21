@@ -9,9 +9,11 @@ import {
   zonedParts,
   type Clock,
   type Config,
+  type IdGenerator,
   type Logger,
   type PersonId,
 } from '@yuki/kernel';
+import type { VideoFormats } from '@yuki/persona';
 import { inQuietHours, parseQuietHours } from '@yuki/orchestrator';
 import {
   activityUntil,
@@ -32,6 +34,7 @@ import {
   type SegmentRepository,
   type SessionRepository,
   type MindRepository,
+  type ProductionRepository,
 } from '@yuki/memory';
 import type { LlmProvider } from '@yuki/llm';
 import {
@@ -39,6 +42,8 @@ import {
   createInitiative,
   createMindLoop,
   createNightly,
+  createProductionWorker,
+  type PackageChecks,
   createScheduler,
   createWebSlot,
   createWeekly,
@@ -91,6 +96,13 @@ export type SlowLoopDeps = {
     tickSpendToday: () => number;
     /** Her latest public mood. */
     mood: () => string | undefined;
+  };
+  /** Short-video productions (they use the mind's model client and foreground); absent: none. */
+  productions?: {
+    repo: ProductionRepository;
+    checks: PackageChecks;
+    formats: () => VideoFormats | undefined;
+    ids: IdGenerator;
   };
   clock: Clock;
   logger: Logger;
@@ -557,6 +569,24 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     notify: deps.notify,
   });
 
+  const productionWorker =
+    deps.productions && deps.mind && config.productions.enabled
+      ? createProductionWorker({
+          productions: deps.productions.repo,
+          mind: deps.mind.store,
+          llm: deps.mind.llm,
+          run,
+          checks: deps.productions.checks,
+          config: { productions: config.productions, content_filter: config.content_filter },
+          formats: deps.productions.formats,
+          clock,
+          ids: deps.productions.ids,
+          logger: log,
+          notify: deps.notify,
+          foreground: deps.mind.foreground,
+        })
+      : undefined;
+
   const scheduler = createScheduler({
     jobs: [
       {
@@ -589,6 +619,17 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
               cron: `*/${String(config.mind.tick_minutes)} * * * *`,
               missed: 'skip' as const,
               run: () => mindLoop.tick(),
+            },
+          ]
+        : []),
+      ...(productionWorker
+        ? [
+            {
+              name: 'productions',
+              cron: `*/${String(config.productions.check_minutes)} * * * *`,
+              missed: 'skip' as const,
+              run: async () =>
+                inQuietHours(quietHours, clock.now(), tz) ? 'quiet hours' : productionWorker.step(),
             },
           ]
         : []),

@@ -36,6 +36,7 @@ import {
   memoryRevertParamsSchema,
   mergeActionParamsSchema,
   ideaDecideParamsSchema,
+  productionReviewParamsSchema,
   personaHistorySchema,
   personaRollbackParamsSchema,
   updateParamsSchema,
@@ -52,6 +53,7 @@ import type { PromiseOutcome } from './promises.js';
 import type { MemoryOutcome } from './memory.js';
 import type { MergeOutcome } from './merges.js';
 import type { IdeaOutcome } from './mind.js';
+import type { ReviewOutcome } from './productions.js';
 import { checkPersonaFiles } from './persona-sync.js';
 import { isNewer, readReleases, RELEASES_MAX_AGE_MS, writeReleases } from './releases.js';
 
@@ -115,6 +117,12 @@ export type AdminSystem = {
    * merges apply | reject <id> --json` as yuki; absent where it cannot run.
    */
   merge?: (action: 'apply' | 'reject', id: string) => MergeOutcome | undefined;
+  /** A script review from the web: `yukictl productions review <id> <decision> [--note] --json` as yuki. */
+  productionReview?: (
+    id: string,
+    decision: 'approve' | 'changes' | 'reject',
+    note: string | undefined,
+  ) => ReviewOutcome | undefined;
   /** Deciding a video idea from the web: `yukictl mind idea <id> <decision> --json` as yuki. */
   ideaDecide?: (id: string, decision: 'accept' | 'defer' | 'decline') => IdeaOutcome | undefined;
   /** `yukictl doctor` from the web: the checks, run by root here; absent where it cannot run. */
@@ -656,6 +664,7 @@ export async function processAdminRequests(deps: {
         !action.startsWith('merge_') &&
         action !== 'doctor_run' &&
         action !== 'idea_decide' &&
+        action !== 'production_review' &&
         !(action in BACKUP_ACTIONS)
       )
         installed = true;
@@ -920,7 +929,8 @@ function handle(
     action !== 'merge_apply' &&
     action !== 'merge_reject' &&
     action !== 'doctor_run' &&
-    action !== 'idea_decide'
+    action !== 'idea_decide' &&
+    action !== 'production_review'
   )
     return refused('unknown_action', 'unknown action');
   const created = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
@@ -1002,6 +1012,29 @@ function handle(
       message: `memory ${o.id} reverted to rev ${String(o.rev)}`,
     };
   }
+  if (action === 'production_review') {
+    const p = productionReviewParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match production_review');
+    const run = ctx.sys.productionReview;
+    if (!run) return refused('not_supported', 'productions cannot be reviewed from the web here');
+    const o = run(p.data.id, p.data.decision, p.data.note);
+    if (!o)
+      return {
+        status: 'failed',
+        code: 'production_failed',
+        message: 'the productions command failed',
+      };
+    if (!o.ok)
+      return refused(
+        o.code === 'unknown_production'
+          ? 'unknown_production'
+          : o.code === 'failed'
+            ? 'production_failed'
+            : 'invalid_request',
+        o.message.slice(0, 300),
+      );
+    return { status: 'applied', code: 'ok', message: `production ${o.id}: ${o.state}` };
+  }
   if (action === 'idea_decide') {
     const p = ideaDecideParamsSchema.safeParse(params);
     if (!p.success) return refused('invalid_request', 'params do not match idea_decide');
@@ -1017,7 +1050,7 @@ function handle(
     return {
       status: 'applied',
       code: 'ok',
-      message: `video idea ${o.id}: ${o.decision === 'accept' ? 'accepted' : o.decision === 'defer' ? 'deferred' : 'declined'}`,
+      message: `video idea ${o.id}: ${o.decision === 'accept' ? 'accepted' : o.decision === 'defer' ? 'deferred' : 'declined'}${o.production !== undefined ? `, production ${o.production}` : ''}`,
     };
   }
   if (action === 'doctor_run') {

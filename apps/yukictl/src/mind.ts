@@ -1,6 +1,12 @@
 import { join } from 'node:path';
 import { createIdGenerator, formatHhMm, localDayKey, type Clock, type Config } from '@yuki/kernel';
-import { createJobRepository, createMindRepository, createTaint, openDatabase } from '@yuki/memory';
+import {
+  createJobRepository,
+  createMindRepository,
+  createProductionRepository,
+  createTaint,
+  openDatabase,
+} from '@yuki/memory';
 import { visibilitySchema } from '@yuki/events';
 import { z } from 'zod';
 import { mindGraph, mindNodeDetail, mindThoughts } from '@yuki/observability';
@@ -24,10 +30,12 @@ export const ideaOutcomeSchema = z.union([
     ok: z.literal(true),
     id: z.string(),
     decision: z.enum(['accept', 'defer', 'decline']),
+    /** The production an accepted idea became. */
+    production: z.string().optional(),
   }),
   z.strictObject({
     ok: z.literal(false),
-    code: z.enum(['unknown_idea', 'failed']),
+    code: z.enum(['unknown_idea', 'not_public', 'failed']),
     message: z.string(),
   }),
 ]);
@@ -60,6 +68,13 @@ export function decideIdea(
   const video = node ? videoIdeaOf(node) : undefined;
   if (!node || !video)
     return { ok: false, code: 'unknown_idea', message: `project ${id} has no video idea` };
+  // A production is public by construction: a private project cannot become one.
+  if (decision === 'accept' && vis.data.kind !== 'public')
+    return {
+      ok: false,
+      code: 'not_public',
+      message: `project ${id} is private: it cannot become a video`,
+    };
   const r = mind.updateNode(
     id,
     {
@@ -76,9 +91,25 @@ export function decideIdea(
       timeline: `the owner ${DECIDED[decision]} the video idea: ${node.title}`.slice(0, 200),
     },
   );
-  return r.ok
-    ? { ok: true, id, decision }
-    : { ok: false, code: 'failed', message: r.error.message.slice(0, 300) };
+  if (!r.ok) return { ok: false, code: 'failed', message: r.error.message.slice(0, 300) };
+  if (decision !== 'accept') return { ok: true, id, decision };
+  // Accepting hands the idea to a production (exactly one while it is live).
+  const productions = createProductionRepository(db, { clock, ids: createIdGenerator({ clock }) });
+  const live = productions.forProject(id);
+  if (live) return { ok: true, id, decision, production: live.id };
+  const p = productions.create({
+    projectId: id,
+    title: node.title,
+    pitch: video.pitch,
+    origin: {
+      node: id,
+      proposedAt: video.proposedAt,
+      ...(node.runId !== null ? { runId: node.runId } : {}),
+    },
+  });
+  return p.ok
+    ? { ok: true, id, decision, production: p.value.id }
+    : { ok: false, code: 'failed', message: p.error.message.slice(0, 300) };
 }
 
 export function mindCommand(
@@ -168,7 +199,11 @@ export function mindCommand(
       }
       const o = decideIdea(db, deps.clock, arg, d);
       deps.out(
-        opts.json ? JSON.stringify(o) : o.ok ? `${arg}: ${DECIDED[d]}` : `${arg}: ${o.message}`,
+        opts.json
+          ? JSON.stringify(o)
+          : o.ok
+            ? `${arg}: ${DECIDED[d]}${o.production !== undefined ? ` (production ${o.production})` : ''}`
+            : `${arg}: ${o.message}`,
       );
       return o.ok ? 0 : 1;
     }

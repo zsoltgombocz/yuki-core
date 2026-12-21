@@ -42,6 +42,7 @@ function world(
     memoryRevert?: AdminSystem['memoryRevert'];
     merge?: AdminSystem['merge'];
     ideaDecide?: AdminSystem['ideaDecide'];
+    productionReview?: AdminSystem['productionReview'];
     doctor?: AdminSystem['doctor'];
   } = {},
 ) {
@@ -69,6 +70,7 @@ function world(
     ...(opts.backup ? { backup: opts.backup } : {}),
     ...(opts.merge ? { merge: opts.merge } : {}),
     ...(opts.ideaDecide ? { ideaDecide: opts.ideaDecide } : {}),
+    ...(opts.productionReview ? { productionReview: opts.productionReview } : {}),
     ...(opts.doctor ? { doctor: opts.doctor } : {}),
     ...(opts.promise ? { promise: opts.promise } : {}),
     ...(opts.memoryRevert ? { memoryRevert: opts.memoryRevert } : {}),
@@ -848,6 +850,36 @@ describe('merge proposals from the web', () => {
       ['apply', 'MP1'],
       ['apply', 'NOPE'],
       ['reject', 'MP1'],
+    ]);
+    expect(w.restarts()).toBe(0);
+  });
+});
+
+describe('production reviews from the web', () => {
+  it('passes the decision and note to the productions command as yuki; strict params', async () => {
+    const calls: [string, string, string | undefined][] = [];
+    const w = world({
+      productionReview: (id, decision, note) => {
+        calls.push([id, decision, note]);
+        return id === 'P1'
+          ? { ok: true, id, decision, state: decision === 'approve' ? 'producing' : 'revising' }
+          : { ok: false, code: 'unknown_production', message: `no production ${id}` };
+      },
+    });
+    const a = w.insert('production_review', {
+      id: 'P1',
+      decision: 'changes',
+      note: 'Shorter hook.',
+    });
+    const u = w.insert('production_review', { id: 'P9', decision: 'approve' });
+    const bad = w.insert('production_review', { id: 'P1', decision: 'publish' });
+    await w.run();
+    expect(w.result(a)).toMatchObject({ status: 'applied', message: 'production P1: revising' });
+    expect(w.result(u)).toMatchObject({ status: 'refused', code: 'unknown_production' });
+    expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect([...calls].sort()).toEqual([
+      ['P1', 'changes', 'Shorter hook.'],
+      ['P9', 'approve', undefined],
     ]);
     expect(w.restarts()).toBe(0);
   });

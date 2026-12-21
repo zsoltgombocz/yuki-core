@@ -40,6 +40,7 @@ import {
   createPersonaEpochRepository,
   createPromiseStateRepository,
   createMindRepository,
+  createProductionRepository,
   createTaint,
   privateTo,
   activityUntil,
@@ -81,7 +82,7 @@ import {
   listClosedPromises,
   type Segmenter,
 } from '@yuki/slowloop';
-import { loadExpressions, loadPersona } from '@yuki/persona';
+import { loadExpressions, loadFormats, loadPersona } from '@yuki/persona';
 import {
   createAgent,
   createBraveSearch,
@@ -103,7 +104,13 @@ import {
 } from '@yuki/agent';
 import { createOrchestrator, type Orchestrator } from '@yuki/orchestrator';
 import { createPerception } from '@yuki/perception';
-import { createGuardedSink, createNgramGuard, createOutbox, type TextSink } from '@yuki/outputs';
+import {
+  createGuardedSink,
+  createNgramGuard,
+  createOutbox,
+  loadBlocklist,
+  type TextSink,
+} from '@yuki/outputs';
 import {
   createDiscordAdapter,
   createDiscordJsGateway,
@@ -786,6 +793,34 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       mood: () => lastPublicMood.get()?.mood ?? undefined,
     },
     sharePool,
+    productions: {
+      repo: createProductionRepository(db, { clock, ids }),
+      checks: (() => {
+        const { blocklist, missing } = loadBlocklist(config.content_filter.blocklist_file);
+        if (missing)
+          log('productions').info(
+            { file: config.content_filter.blocklist_file },
+            'content blocklist not found: layer 1 blocks nothing',
+          );
+        // Productions are public: the private-text guard always runs on their scripts.
+        const privateGuard = createNgramGuard({
+          source: createPrivateTextSource(db),
+          clock,
+          windowDays: config.output_guard.window_days,
+        });
+        return {
+          blocklist: (text: string) => blocklist.match(text),
+          privateText: (text: string) => !privateGuard.check(text).ok,
+        };
+      })(),
+      formats: () => {
+        const f = loadFormats(config.paths.persona_dir);
+        if (f.ok) return f.value;
+        log('productions').warn({ err: f.error.message }, 'formats.yaml is invalid: free form');
+        return undefined;
+      },
+      ids,
+    },
     extraJobs: [
       { name: 'backup', cron: backupCfg.cron, missed: 'catch_up_12h', run: backupJobs.backup },
       { name: 'backup_check', cron: backupCfg.check.cron, missed: 'skip', run: backupJobs.check },

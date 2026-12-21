@@ -2,7 +2,7 @@
   "name": "@yuki/observability",
   "version": "0.0.0",
   "private": true,
-  "description": "Observability contracts (zod → JSON Schema/OpenAPI), shared read queries and the read-only API.",
+  "description": "Observability contracts (zod \u2192 JSON Schema/OpenAPI), shared read queries and the read-only API.",
   "type": "module",
   "exports": {
     ".": {
@@ -22,6 +22,7 @@
     "@yuki/events": "workspace:*",
     "@yuki/kernel": "workspace:*",
     "@yuki/memory": "workspace:*",
+    "@yuki/persona": "workspace:*",
     "@yuki/slowloop": "workspace:*",
     "zod": "^4.6.7"
   }
