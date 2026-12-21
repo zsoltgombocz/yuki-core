@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-21
+
 ### Added
 
 - One output content filter for everything she sends: chat replies and her own messages as well as video scripts (later voice and stream), driven by data you keep. The blocklist is the owner-only persona file `blocklist.yaml` (`category: [terms]`, edited in the web persona editor, read again when it changes) and is always checked; avoid topics and platform rules are a small model check where a profile asks for it. Each kind of output has a profile (`content_filter.profiles.discord_dm`, `discord_channel`, `video`) with what a hit does: `rewrite` (written again once, told only the category; a second hit sends one of your `content_filter.deflections`), `deflect`, `hold` (nothing goes out, you are told) or `log`. The run trace and the activity log (`content_filter`) keep the front, layer, category and action, never the words. Contract 2.26.0 (additive: the trace's `contentFilter`).
@@ -664,7 +666,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.13.0...v0.14.0
