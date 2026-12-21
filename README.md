@@ -506,9 +506,7 @@ docs/                architecture.md, configuration.md; contracts/: generated AP
 **Planned:**
 
 - read coverage of everything through the API and owner commands;
-- group conversation mode;
 - presence awareness;
-- per-mode persona overlays;
 - a semantic output guard;
 - the migration from the previous runtime;
 - Discord voice, Twitch and a stage avatar;

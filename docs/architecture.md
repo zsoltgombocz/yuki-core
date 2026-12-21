@@ -100,6 +100,7 @@ event → validate → access check → persist → aggregate → enqueue (prior
 ```
 
 - **Access.**
+  - **Group channels** (`conversation.mode: group`): the orchestrator aggregates the whole room into one turn (`Name: text` lines) and keeps a room state in memory (who wrote when, questions to the room, her turns and whom they answered; no text). `triggerOf` picks mention / question / topic (a favoured person's chatter: none), `gate` checks the minimum gap and turns per 10 minutes before any model call, and a lull timer gives one turn to a busy room gone quiet. The runner adds the room instructions, runs a `room_check` utility call for topic turns, replies with a reference only to a mention and strips DM invitations. Each decision is a `room_decision` activity log line. A channel's `persona_mode` picks a `mode-<name>.md` overlay for its turns.
   - DMs follow `discord.dm.allowed` (`owner_only`, `allowlist`, `everyone`; the owner always). A DM from anyone else never reaches the bus, memory or a model: no person is created and nothing they wrote is stored; the adapter sends one of the owner's `redirect_lines` at most once a local day per person (`dm_redirects` keeps only their id and the day) and logs `dm_not_allowed`.
   - Channels are accepted only if configured, optionally only when Yuki is mentioned.
   - Others are stored as `ignored_not_allowed` and get no reply.
@@ -379,9 +380,7 @@ The interfaces exist for:
 Also designed:
 
 - interest arcs for her own reading;
-- a group conversation mode for busy channels;
 - presence awareness;
-- per-mode persona overlays;
 - a semantic output guard;
 - live sessions across several fronts.
 

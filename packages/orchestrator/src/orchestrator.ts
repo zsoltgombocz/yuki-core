@@ -442,12 +442,12 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         if (!person || !last || !lullDue(room, clock.nowMs(), cfg)) return;
         room.lullAfterMs = last.ms;
         const g = gate(room, clock.nowMs(), cfg);
-        deps.notify({ type: 'room_decision', lane: lane as ChannelId, trigger: 'lull', gate: g });
+        deps.notify({ type: 'room_decision', lane: lane, trigger: 'lull', gate: g });
         if (g !== 'ok') return;
         enqueue({
           id: deps.ids(),
           kind: 'message',
-          lane: lane as ChannelId,
+          lane: lane,
           source: 'discord_channel',
           person,
           addressed: false,
