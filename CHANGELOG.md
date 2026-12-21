@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- `yukictl backup check` and `yukictl backup restore-test` run the repository check and the restore test now, with the same activity log lines as the scheduled ones. From the web they are admin requests `backup_check` and `backup_restore_test` (root runs them as yuki in the background, one backup step at a time). Contract 2.16.0 (additive).
+
 ## [0.12.2] - 2026-12-21
 
 ### Fixed

@@ -491,7 +491,7 @@ function main(): number | Promise<number> {
           ? {
               backup: {
                 running: () => run('systemctl', ['is-active', '--quiet', BACKUP_UNIT]) === 0,
-                start: () =>
+                start: (step) =>
                   run('systemd-run', [
                     `--unit=${BACKUP_UNIT}`,
                     '--quiet',
@@ -505,7 +505,7 @@ function main(): number | Promise<number> {
                     process.execPath,
                     fileURLToPath(import.meta.url),
                     'backup',
-                    'run',
+                    step,
                     '--config',
                     file,
                   ]) === 0,
@@ -743,9 +743,10 @@ function main(): number | Promise<number> {
     };
     const sub = positionals[1];
     if (sub === 'status') return backupStatus(config, out);
-    if (sub === 'run') return backupRun(config, process.env, out);
+    if (sub === 'run' || sub === 'check' || sub === 'restore-test')
+      return backupRun(config, process.env, out, sub);
     if (sub === 'purge') return backupPurge(config, positionals[2], out);
-    console.error('usage: yukictl backup status | run | purge <memory_id>');
+    console.error('usage: yukictl backup status | run | check | restore-test | purge <memory_id>');
     return 2;
   }
   const limit = Number(values.limit);

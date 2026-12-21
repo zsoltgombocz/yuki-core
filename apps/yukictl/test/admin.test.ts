@@ -744,6 +744,38 @@ describe('a backup from the web', () => {
     expect(starts).toBe(1);
   });
 
+  it('starts a repository check or a restore test the same way, one step at a time', async () => {
+    let running = false;
+    const steps: string[] = [];
+    const w = world({
+      backup: {
+        running: () => running,
+        start: (step) => {
+          steps.push(step);
+          running = true;
+          return true;
+        },
+      },
+    });
+    const check = w.insert('backup_check', {});
+    await w.run();
+    expect(w.result(check)).toMatchObject({
+      status: 'applied',
+      code: 'ok',
+      message:
+        'repository check started; its result appears on the backup page and in the activity log',
+    });
+    const test = w.insert('backup_restore_test', {});
+    await w.run();
+    expect(w.result(test)).toMatchObject({ status: 'refused', code: 'busy' });
+    running = false;
+    const again = w.insert('backup_restore_test', {});
+    await w.run();
+    expect(w.result(again)).toMatchObject({ status: 'applied', code: 'ok' });
+    expect(steps).toEqual(['check', 'restore-test']);
+    expect(w.restarts()).toBe(0);
+  });
+
   it('a host without it says so; a failed start is reported', async () => {
     const none = world();
     const a = none.insert('backup_run', {});

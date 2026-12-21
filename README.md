@@ -178,7 +178,7 @@ On the server (`sudo yukictl …` switches to the right user by itself):
 | What Yuki learned about herself | `sudo yukictl self`                                                                                                 |
 | Her persona proposals           | `sudo yukictl proposals list \| show <id> \| apply <id> \| reject <id>`                                             |
 | Weekly merge proposals          | `sudo yukictl merges list \| apply <id> \| reject <id>`                                                             |
-| Backups                         | `sudo yukictl backup status \| run`, or the web's Backup page                                                       |
+| Backups                         | `sudo yukictl backup status \| run \| check \| restore-test`, or the web's Backup page                              |
 | Open promises                   | `sudo yukictl promise list \| done <id> \| drop <id>`, or the web's Promises page                                   |
 | Heartbeat balance (last 24 h)   | `sudo yukictl heartbeats`                                                                                           |
 | Memories and their history      | `sudo yukictl memory search <text> [--kind] [--person]`, `memory show <id>`, `memory revert <id> <rev>`, or the web |
@@ -383,7 +383,7 @@ Every day at 04:17, Yuki:
 
 A failing target raises an alert, and the other targets still run. Every week, `restic check` reads 5% of the data. Every month, a restore test checks the database integrity and the export. Traces and logs are never backed up.
 
-The web platform's Backup page shows the same state as `sudo yukictl backup status` (last run, and per target the last snapshot, check and restore test) and has **Back up now**: root runs `yukictl backup run` as yuki in the background (unit `yuki-backup`, one at a time), and its lines go to the activity log like a scheduled run's. Restoring stays on the server, on purpose.
+The web platform's Backup page shows the same state as `sudo yukictl backup status` (last run, and per target the last snapshot, check and restore test) and has **Back up now**, **Check now** and **Test restore**: root runs `yukictl backup run`, `check` or `restore-test` as yuki in the background (unit `yuki-backup`, one at a time, since restic locks the repository), and its lines go to the activity log like a scheduled run's. Restoring stays on the server, on purpose.
 
 - **Keep the restic password offline too.** Without it the backups cannot be read.
 - **Homelab rest-server (recommended).** On the homelab, run `rest-server --path /srv/restic --listen <tailscale-ip>:8000 --append-only --private-repos --htpasswd-file /srv/restic/.htpasswd`. Allow only the server's tailnet address to reach it. Append-only means the server can add snapshots but never delete them. Retention and prune run on the homelab only:

@@ -44,11 +44,16 @@ export function backupStatus(config: Config, out: (l: string) => void): number {
   }
 }
 
-/** `yukictl backup run`: run the daily backup now, in this process. */
+/**
+ * `yukictl backup run | check | restore-test`: the daily backup, the
+ * repository check or the restore test now, in this process, with the same
+ * activity log lines as the scheduled job.
+ */
 export async function backupRun(
   config: Config,
   env: NodeJS.ProcessEnv,
   out: (l: string) => void,
+  step: 'run' | 'check' | 'restore-test' = 'run',
 ): Promise<number> {
   const clock = createSystemClock();
   const db = openDatabase(join(config.paths.data_dir, 'yuki.db'));
@@ -79,16 +84,25 @@ export async function backupRun(
         out(
           n.type === 'backup'
             ? `  ${n.target}: snapshot ${n.snapshot}`
-            : n.type === 'backup_failed'
+            : n.type === 'backup_failed' ||
+                n.type === 'backup_check_failed' ||
+                n.type === 'restore_test_failed'
               ? `  ${n.target}: FAILED (${n.code})`
               : n.type === 'backup_local'
                 ? `  local: DB copy and export (${String(n.count)} files)`
-                : `  ${n.type}`,
+                : n.type === 'backup_check'
+                  ? `  ${n.target}: repository check ok`
+                  : `  ${n.target}: restore test ok (snapshot ${n.snapshot})`,
         );
       },
     });
-    const outcome = await jobs.backup();
-    out(`backup: ${outcome}`);
+    const outcome =
+      step === 'check'
+        ? await jobs.check()
+        : step === 'restore-test'
+          ? await jobs.restoreTest()
+          : await jobs.backup();
+    out(`${step === 'run' ? 'backup' : step}: ${outcome}`);
     return outcome === 'failed' ? 1 : 0;
   } finally {
     db.close();

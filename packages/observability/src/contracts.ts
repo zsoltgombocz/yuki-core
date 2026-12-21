@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.15.0';
+export const CONTRACT_VERSION = '2.16.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -665,6 +665,8 @@ export const adminActionSchema = z.enum([
   'persona_epoch_new',
   'persona_epoch_revert',
   'backup_run',
+  'backup_check',
+  'backup_restore_test',
   'promise_close',
   'promise_drop',
   'memory_revert',

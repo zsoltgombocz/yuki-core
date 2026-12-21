@@ -83,14 +83,15 @@ export type AdminSystem = {
     action: { kind: 'new' } | { kind: 'revert'; epochId: string },
   ) => EpochOutcome | undefined;
   /**
-   * A backup from the web: `yukictl backup run` as yuki with the env file, in
-   * the background (unit `yuki-backup`); absent where it cannot run.
+   * A backup, repository check or restore test from the web: `yukictl backup
+   * run | check | restore-test` as yuki with the env file, in the background
+   * (unit `yuki-backup`, one at a time); absent where it cannot run.
    */
   backup?: {
-    /** Whether a backup started this way is still running. */
+    /** Whether one started this way is still running. */
     running(): boolean;
     /** Start one; returns whether it started. */
-    start(): boolean;
+    start(step: BackupStep): boolean;
   };
   /**
    * Closing or dropping a promise from the web: runs `yukictl promise done |
@@ -174,6 +175,16 @@ export type AdminError = { code: 'unsafe_db' | 'unreadable_db'; message: string 
 
 /** The installer an update runs (it replaces the code it lives in; bash keeps the old file open). */
 export const INSTALLER = '/opt/yuki-core/deploy/install.sh';
+
+/** A backup step started from the web. */
+export type BackupStep = 'run' | 'check' | 'restore-test';
+
+/** The admin actions that start a backup step, and the step each starts. */
+const BACKUP_ACTIONS: Record<string, { step: BackupStep; what: string }> = {
+  backup_run: { step: 'run', what: 'backup' },
+  backup_check: { step: 'check', what: 'repository check' },
+  backup_restore_test: { step: 'restore-test', what: 'restore test' },
+};
 
 /** The transient unit of a backup started from the web. */
 export const BACKUP_UNIT = 'yuki-backup';
@@ -613,7 +624,7 @@ export async function processAdminRequests(deps: {
         !action.startsWith('persona_epoch_') &&
         !action.startsWith('promise_') &&
         !action.startsWith('memory_') &&
-        action !== 'backup_run'
+        !(action in BACKUP_ACTIONS)
       )
         installed = true;
       done.push({ id, action, outcome });
@@ -868,7 +879,7 @@ function handle(
     action !== 'voicelab_run' &&
     action !== 'persona_epoch_new' &&
     action !== 'persona_epoch_revert' &&
-    action !== 'backup_run' &&
+    !(action in BACKUP_ACTIONS) &&
     action !== 'promise_close' &&
     action !== 'promise_drop' &&
     action !== 'memory_revert'
@@ -950,22 +961,25 @@ function handle(
       message: `memory ${o.id} reverted to rev ${String(o.rev)}`,
     };
   }
-  if (action === 'backup_run') {
+  const backupAction = BACKUP_ACTIONS[action];
+  if (backupAction !== undefined) {
     if (params === null || typeof params !== 'object' || Object.keys(params).length > 0)
-      return refused('invalid_request', 'backup_run takes no params');
+      return refused('invalid_request', `${action} takes no params`);
     const backup = ctx.sys.backup;
     if (!backup) return refused('not_supported', 'backups from the web are not available here');
-    if (backup.running()) return refused('busy', 'a backup is already running');
-    if (!backup.start())
+    // restic locks the repository: one step at a time.
+    if (backup.running())
+      return refused('busy', 'a backup, check or restore test is already running');
+    if (!backup.start(backupAction.step))
       return {
         status: 'failed',
         code: 'backup_failed',
-        message: 'the backup could not be started',
+        message: `the ${backupAction.what} could not be started`,
       };
     return {
       status: 'applied',
       code: 'ok',
-      message: 'backup started; its result appears on the backup page and in the activity log',
+      message: `${backupAction.what} started; its result appears on the backup page and in the activity log`,
     };
   }
 

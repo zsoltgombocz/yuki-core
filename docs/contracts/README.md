@@ -2,7 +2,7 @@
 
 This folder is everything a separate viewer app needs to talk to a yuki-core daemon. The `*.schema.json` files and `openapi.json` are **generated** from the zod schemas in `packages/observability/src/contracts.ts` (`pnpm contracts`); do not edit them by hand.
 
-Contract version: **2.15.0** (also in every schema as `x-contract-version`, in `GET /api/v1/status` as `contractVersion`, and in the `X-Yuki-Contract` response header). Breaking changes bump the major version and are listed in `CHANGELOG.md`; additions bump the minor version, so clients should ignore unknown fields.
+Contract version: **2.16.0** (also in every schema as `x-contract-version`, in `GET /api/v1/status` as `contractVersion`, and in the `X-Yuki-Contract` response header). Breaking changes bump the major version and are listed in `CHANGELOG.md`; additions bump the minor version, so clients should ignore unknown fields.
 
 ## Files
 
@@ -95,7 +95,7 @@ A `: ping` comment arrives every 15 s. To resume after a disconnect, send `Last-
 3. **Live logs:** the SSE stream with level and module filters.
 4. **Costs:** `GET /costs?since=…`, grouped by `day` and `role`; `budget` holds today's spend and limit.
 5. **Jobs and reminders:** `GET /jobs`, `GET /reminders?status=pending`.
-6. **Memories:** `GET /memories?q=…` (full-text, best match first; without `q` newest first) and `GET /memories/{id}` with its revisions. Reverting one is an admin request `memory_revert` with `{ "id", "rev" }`; the result codes `unknown_memory` (no such memory or revision) and `memory_failed` (the memory store refused it: its code leads the message) are added.
+6. **Memories:** `GET /memories?q=…` (full-text, best match first; without `q` newest first) and `GET /memories/{id}` with its revisions. Reverting one is an admin request `memory_revert` with `{ "id", "rev" }`; the result codes `unknown_memory` (no such memory or revision) and `memory_failed` (the memory store refused it: its code leads the message) are added. A repository check and a restore test are admin requests `backup_check` and `backup_restore_test` without params, like `backup_run` (`busy` while any of them runs).
 7. **People:** `GET /people` (the most recent DM first) and `GET /people/{id}`. Ids contain a colon (`discord:…`); encode it or not, both work.
 8. **Search:** `GET /search?q=…&limit=5`: one call, six groups, each hit with `id`, `kind`, `title`, `snippet`, `personName`, `when`, `visibility` (null for people) and `runId`.
 9. **Counts:** `GET /turns/stats` and `GET /activity-log/stats` take the filters of their lists and return totals for filter chips and headers.
