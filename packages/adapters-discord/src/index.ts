@@ -10,3 +10,4 @@ export * from './gateway.js';
 export * from './channels.js';
 export * from './adapter.js';
 export { createDiscordJsGateway } from './discordjs-gateway.js';
+export * from './presence.js';

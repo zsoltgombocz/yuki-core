@@ -124,6 +124,8 @@ export function setup(
     mind?: boolean;
     /** Persona mode overlays. */
     modes?: PersonaModes;
+    /** Presence lines by person. */
+    presence?: (personId: string) => string | undefined;
     /** The background job running now. */
     busy?: () => { text: string; visibility: Visibility; sinceMs: number } | undefined;
   } = {},
@@ -183,6 +185,7 @@ export function setup(
     ...(opts.moodTags !== undefined ? { moodTags: opts.moodTags } : {}),
     ...(opts.busy ? { busy: opts.busy } : {}),
     ...(opts.modes ? { modes: opts.modes } : {}),
+    ...(opts.presence ? { presence: opts.presence } : {}),
     toolInstructions: '## Tools\n\nUse tools when they help.',
     ...(opts.toolSchemas !== undefined ? { toolSchemas: opts.toolSchemas } : {}),
     memories,

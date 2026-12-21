@@ -178,6 +178,8 @@ export interface ContextBuilder {
 export type ContextBuilderDeps = {
   config: Pick<Config, 'timezone' | 'owner' | 'context'>;
   persona: PersonaFiles;
+  /** Presence awareness: what a person is doing now (memory only, no times); absent: off. */
+  presence?: (personId: PersonId) => string | undefined;
   /** Persona mode overlays by name (`mode-<name>.md`). */
   modes?: PersonaModes;
   /** Stable tool instructions appended to the core layer. */
@@ -858,6 +860,26 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
       if (req.turn.kind === 'message' && unanswered) {
         const note = repliedAfterOutreach(req.turn.speaker.name, unanswered);
         innerText = innerText === '' ? note : `${innerText}\n${note}`;
+      }
+      // Presence (public, in memory only): the people in the room, or the owner in the owner's DM.
+      if (deps.presence && req.turn.kind === 'message') {
+        const people =
+          req.participants && req.participants.length > 0
+            ? req.participants
+            : req.turn.speaker.id === deps.config.owner.person_id
+              ? [req.turn.speaker]
+              : [];
+        const lines = people.flatMap((p) => {
+          const d = deps.presence?.(p.id);
+          return d !== undefined ? [`${p.name}: ${d}`] : [];
+        });
+        if (lines.length > 0) {
+          const block = [
+            dataBlock('presence', {}, lines.join('\n')),
+            'What they are doing right now on Discord. Mention it lightly only when it fits the conversation; never say for how long, never list people, never bring it up for someone not in this conversation.',
+          ].join('\n');
+          innerText = innerText === '' ? block : `${innerText}\n${block}`;
+        }
       }
       const turnMessage = prependText(renderTurn(req.turn, tz, unanswered), innerText);
       const turnTokens = messageTokens(turnMessage, est);

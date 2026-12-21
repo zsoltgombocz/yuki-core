@@ -2,6 +2,7 @@ import {
   ChannelType,
   Client,
   Events,
+  ActivityType,
   GatewayIntentBits,
   Partials,
   type Message,
@@ -27,9 +28,17 @@ function nameOf(user: User | PartialUser, nickname?: string | null): string {
  * DMs, guild messages, message content and reactions. Outgoing messages never
  * ping anyone (`allowedMentions: { parse: [] }`).
  */
-export function createDiscordJsGateway(deps: { token: string; logger: Logger }): DiscordGateway {
+export function createDiscordJsGateway(deps: {
+  token: string;
+  logger: Logger;
+  /** Read members' presence (needs the privileged presence and members intents). */
+  presence?: boolean;
+}): DiscordGateway {
   const client = new Client({
     intents: [
+      ...(deps.presence === true
+        ? [GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildMembers]
+        : []),
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.MessageContent,
@@ -131,6 +140,40 @@ export function createDiscordJsGateway(deps: { token: string; logger: Logger }):
       const remove = reactionHandler(handler, true);
       client.on(Events.MessageReactionAdd, (r, u) => void add(r, u));
       client.on(Events.MessageReactionRemove, (r, u) => void remove(r, u));
+    },
+    onPresence(handler) {
+      if (deps.presence !== true) return;
+      client.on(Events.PresenceUpdate, (_old, p) => {
+        const user = p.user;
+        if (!user) return;
+        handler({
+          userId: user.id,
+          bot: user.bot,
+          // Only the kind, name and text: start times and durations are dropped here.
+          activities: p.activities.flatMap((a) => {
+            const type =
+              a.type === ActivityType.Playing
+                ? 'playing'
+                : a.type === ActivityType.Streaming
+                  ? 'streaming'
+                  : a.type === ActivityType.Listening
+                    ? 'listening'
+                    : a.type === ActivityType.Watching
+                      ? 'watching'
+                      : a.type === ActivityType.Competing
+                        ? 'competing'
+                        : 'custom';
+            return [
+              {
+                type,
+                name: a.name,
+                ...(a.details ? { details: a.details } : {}),
+                ...(a.state ? { state: a.state } : {}),
+              } as const,
+            ];
+          }),
+        });
+      });
     },
     onTyping(handler) {
       client.on(Events.TypingStart, (t) => {

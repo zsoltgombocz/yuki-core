@@ -1,3 +1,4 @@
+import type { PresenceActivity } from './presence.js';
 /** An attachment on an incoming Discord message. */
 export type IncomingAttachment = {
   name: string;
@@ -61,6 +62,10 @@ export interface DiscordGateway {
   onMessage(handler: (m: IncomingMessage) => void): void;
   onReaction(handler: (r: IncomingReaction) => void): void;
   onTyping(handler: (t: IncomingTyping) => void): void;
+  /** Presence updates (only when presence is enabled; activities carry no times). */
+  onPresence?(
+    handler: (p: { userId: string; bot: boolean; activities: PresenceActivity[] }) => void,
+  ): void;
   /** Send one message (≤ 2000 chars); returns its id. */
   send(target: SendTarget, content: string, replyTo?: string): Promise<string>;
   typing(target: SendTarget): Promise<void>;

@@ -19,6 +19,8 @@ export const personSettingsSchema = z.looseObject({
   rhythm: z.string().optional(),
   /** Preferred language tag. */
   language: z.string().optional(),
+  /** `off`: her presence (game, music, stream) is never read for this person (`!presence off`). */
+  presence: z.enum(['on', 'off']).optional(),
 });
 /** Per-person settings. */
 export type PersonSettings = z.infer<typeof personSettingsSchema>;

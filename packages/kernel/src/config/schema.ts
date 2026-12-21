@@ -285,6 +285,11 @@ export const configSchema = z
         })
         .prefault({}),
       channels: z.array(channelConfig).default([]),
+      /**
+       * Presence awareness (off by default): what members are playing, streaming or listening
+       * to, kept in memory only, without times. Needs the presence and members intents.
+       */
+      presence: z.strictObject({ enabled: z.boolean().default(false) }).prefault({}),
       log_channel_id: snowflake,
       alerts_channel_id: snowflake.optional(),
     }),

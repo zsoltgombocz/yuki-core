@@ -633,6 +633,12 @@ export function splitRationale(content: string): { text: string; rationale?: str
 }
 
 /** A copy of request messages for the trace: the loop keeps appending, and image bytes are left out. */
+/** Presence is never kept: its data blocks are blanked in the stored trace. */
+const PRESENCE_BLOCK = /<data source="presence"[^>]*>[\s\S]*?<\/data>/g;
+/** A text with its presence data blanked (what a stored trace keeps). */
+export const withoutPresence = (text: string): string =>
+  text.replace(PRESENCE_BLOCK, '<data source="presence">[not kept]</data>');
+
 function traceSnapshot(messages: readonly LlmMessage[]): unknown[] {
   return messages.map((m) =>
     m.role === 'user' && typeof m.content !== 'string'
@@ -646,9 +652,11 @@ function traceSnapshot(messages: readonly LlmMessage[]): unknown[] {
                   bytes: Math.floor((p.dataBase64.length * 3) / 4),
                   omitted: true,
                 }
-              : { ...p },
+              : { ...p, text: withoutPresence(p.text) },
           ),
         }
-      : structuredClone(m),
+      : m.role === 'user' && typeof m.content === 'string'
+        ? { ...m, content: withoutPresence(m.content) }
+        : structuredClone(m),
   );
 }

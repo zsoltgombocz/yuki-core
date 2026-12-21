@@ -506,7 +506,6 @@ docs/                architecture.md, configuration.md; contracts/: generated AP
 **Planned:**
 
 - read coverage of everything through the API and owner commands;
-- presence awareness;
 - a semantic output guard;
 - the migration from the previous runtime;
 - Discord voice, Twitch and a stage avatar;

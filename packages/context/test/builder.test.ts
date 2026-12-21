@@ -718,3 +718,21 @@ describe('person pages and activity threads in the person layer', () => {
     expect(text).toMatch(/Morgan had a driving exam.*\[ended .*: you can ask how it went\]/);
   });
 });
+
+describe('presence awareness', () => {
+  it('the owner sees their own presence in their DM; a public turn shows only the people in the room', () => {
+    const presence = new Map([
+      [MORGAN.id, 'playing Stardew Valley'],
+      [TAYLOR.id, 'listening to Nocturne'],
+    ]);
+    const s = setup({ presence: (id) => presence.get(id) });
+    s.clock.set('2026-12-11T09:00:00Z');
+    const dm = render(build(s, dmRequest(s, 'hi')).messages);
+    expect(dm).toContain('<data source="presence">');
+    expect(dm).toContain('Morgan: playing Stardew Valley');
+    expect(dm).not.toContain('Nocturne');
+    const room = s.builder.build({ ...publicRequest(s, '@Yuki hi'), participants: [TAYLOR] });
+    expect(room.ok && render(room.value.messages)).toContain('Taylor: listening to Nocturne');
+    expect(room.ok && render(room.value.messages)).not.toContain('Stardew');
+  });
+});

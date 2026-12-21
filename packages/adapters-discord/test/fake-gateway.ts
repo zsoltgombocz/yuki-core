@@ -1,3 +1,4 @@
+import type { PresenceActivity } from '../src/presence.js';
 import type {
   DiscordGateway,
   IncomingMessage,
@@ -13,6 +14,8 @@ export function createFakeGateway() {
   let onMessage: ((m: IncomingMessage) => void) | undefined;
   let onReaction: ((r: IncomingReaction) => void) | undefined;
   let onTyping: ((t: IncomingTyping) => void) | undefined;
+  let onPresence:
+    ((p: { userId: string; bot: boolean; activities: PresenceActivity[] }) => void) | undefined;
   const sent: { target: SendTarget; content: string; replyTo?: string; id: string }[] = [];
   const typing: SendTarget[] = [];
   const files = new Map<string, Buffer>();
@@ -26,6 +29,9 @@ export function createFakeGateway() {
     },
     onTyping: (h) => {
       onTyping = h;
+    },
+    onPresence: (h) => {
+      onPresence = h;
     },
     onReaction: (h) => {
       onReaction = h;
@@ -73,5 +79,7 @@ export function createFakeGateway() {
     emit: (m: IncomingMessage) => onMessage?.(m),
     react: (r: IncomingReaction) => onReaction?.(r),
     typingStart: (t: IncomingTyping) => onTyping?.(t),
+    presence: (userId: string, activities: PresenceActivity[]) =>
+      onPresence?.({ userId, bot: false, activities }),
   };
 }

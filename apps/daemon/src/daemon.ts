@@ -125,6 +125,7 @@ import { createGuardedSink, createNgramGuard, createOutbox, type TextSink } from
 import {
   createDiscordAdapter,
   createDiscordJsGateway,
+  createPresenceStore,
   type DiscordGateway,
   type FrontAdapter,
 } from '@yuki/adapters-discord';
@@ -511,7 +512,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     ),
   );
   const expressionModes = loadExpressionModes(config.paths.persona_dir);
+  // Presence awareness (off by default): what members are doing, in memory only.
+  const presenceStore =
+    config.discord.enabled && config.discord.presence.enabled ? createPresenceStore() : undefined;
   const builder = createContextBuilder({
+    ...(presenceStore ? { presence: (id: PersonId) => presenceStore.describe(id) } : {}),
     modes: personaModes,
     ...(embedder
       ? {
@@ -615,7 +620,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   if (config.discord.enabled) {
     gateway =
       opts.gateway ??
-      createDiscordJsGateway({ token: secrets.discordToken ?? '', logger: log('discord') });
+      createDiscordJsGateway({
+        token: secrets.discordToken ?? '',
+        logger: log('discord'),
+        presence: config.discord.presence.enabled,
+      });
     // Someone who may not DM her gets one redirect line a day; only their id and the day are kept.
     const lastRedirect = db.prepare<[string], { last_day: string }>(
       'SELECT last_day FROM dm_redirects WHERE platform_user_id = ?',
@@ -624,6 +633,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       'INSERT INTO dm_redirects (platform_user_id, last_day) VALUES (?, ?) ON CONFLICT(platform_user_id) DO UPDATE SET last_day = excluded.last_day',
     );
     adapter = createDiscordAdapter({
+      ...(presenceStore ? { presence: presenceStore } : {}),
       redirectDue: (userId) => {
         const day = localDayKey(clock.now(), tz);
         if (lastRedirect.get(userId)?.last_day === day) return false;

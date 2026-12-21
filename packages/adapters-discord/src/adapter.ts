@@ -18,6 +18,7 @@ import type { Attachment, EventFactory, EventPublisher, Visibility } from '@yuki
 import { PUBLIC, privateTo, type AttachmentRepository, type PersonRepository } from '@yuki/memory';
 import { splitMessage, type OutputGuard, type TextSink } from '@yuki/outputs';
 import { discordPerson, dmChannel, guildChannel, targetOf } from './channels.js';
+import type { PresenceStore } from './presence.js';
 import {
   RateLimitedError,
   type DiscordGateway,
@@ -37,6 +38,7 @@ export interface FrontAdapter {
 /** Adapter notices for the activity log. */
 export type DiscordNotice =
   | { type: 'dm_not_allowed'; person: string }
+  | { type: 'presence_setting'; person: string; value: 'on' | 'off' }
   | { type: 'send_failed'; channel: ChannelId; error: string };
 
 /** Dependencies of {@link createDiscordAdapter}. */
@@ -46,7 +48,9 @@ export type DiscordAdapterDeps = {
     paths: Pick<Config['paths'], 'data_dir'>;
   };
   gateway: DiscordGateway;
-  persons: Pick<PersonRepository, 'ensure'>;
+  persons: Pick<PersonRepository, 'ensure' | 'get' | 'resolve' | 'updateSettings'>;
+  /** Presence awareness: members' presence in memory (absent: off). */
+  presence?: PresenceStore;
   attachments: Pick<AttachmentRepository, 'recordForEvent'>;
   events: EventFactory;
   clock: Clock;
@@ -169,6 +173,30 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
     let channel: ChannelId;
     let visibility: Visibility;
     let addressed: boolean;
+    // `!presence off|on` works for anyone, in a channel or any DM, before the DM policy;
+    // it never reaches the bus or a model and gets a fixed confirmation.
+    const presenceCmd = /^!presence\s+(on|off)\s*$/i.exec(m.content.trim());
+    if (presenceCmd && (m.isDm || channels.has(m.channelId))) {
+      const value = (presenceCmd[1] ?? 'on').toLowerCase() === 'off' ? 'off' : 'on';
+      const who = deps.persons.ensure(discordPerson(m.author.id), m.author.displayName);
+      deps.persons.updateSettings(who.id, { presence: value });
+      if (value === 'off') deps.presence?.clear(who.id);
+      deps.notify({ type: 'presence_setting', person: who.id, value });
+      const target: SendTarget = m.isDm
+        ? { kind: 'dm', userId: m.author.id }
+        : { kind: 'channel', channelId: m.channelId };
+      try {
+        await gateway.send(
+          target,
+          value === 'off'
+            ? 'Okay, I will not look at what you are playing or listening to.'
+            : 'Okay, I may notice what you are playing or listening to again.',
+        );
+      } catch (e) {
+        logger.warn({ err: toError(e) }, 'presence confirmation not sent');
+      }
+      return;
+    }
     // A DM from someone who may not write to her never reaches the bus, memory or a model:
     // no person, no stored text; at most one redirect line a day.
     if (m.isDm && !allowed(discordPerson(m.author.id))) {
@@ -382,6 +410,13 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
         onMessage(m).catch((e: unknown) => {
           logger.error({ err: toError(e) }, 'handling a Discord message failed');
         });
+      });
+      // Presence: in memory only, never for someone who opted out.
+      gateway.onPresence?.((p) => {
+        if (!deps.presence || p.bot) return;
+        const id = deps.persons.resolve(discordPerson(p.userId)) ?? discordPerson(p.userId);
+        if (deps.persons.get(id)?.settings.presence === 'off') return;
+        deps.presence.set(id, p.activities);
       });
       gateway.onTyping((t) => {
         if (!bus || t.user.bot || t.user.id === botId || !deps.onTyping) return;

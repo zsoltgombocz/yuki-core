@@ -15,7 +15,15 @@ function attr(value: string): string {
  */
 export function dataBlock(
   source:
-    'memory' | 'web' | 'tool' | 'image' | 'message' | 'today' | 'conversation' | 'inner_state',
+    | 'memory'
+    | 'web'
+    | 'tool'
+    | 'image'
+    | 'message'
+    | 'today'
+    | 'conversation'
+    | 'inner_state'
+    | 'presence',
   attrs: Record<string, string | undefined>,
   body: string,
 ): string {

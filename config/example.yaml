@@ -34,6 +34,11 @@ discord:
     # What someone who may not DM her gets (one line, at most once a day each; nothing they wrote is kept).
     redirect_lines:
       - "I don't chat in DMs, sorry! Come say hi in {channel}."
+  # Presence awareness: what members are playing, streaming or listening to, in memory
+  # only and without times (needs the presence and members intents in the Developer Portal).
+  # Anyone can turn it off for themselves with !presence off.
+  presence:
+    enabled: false
   # Guild channels Yuki listens to.
   channels:
     # Channel id.

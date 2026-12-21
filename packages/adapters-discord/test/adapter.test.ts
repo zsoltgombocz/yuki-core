@@ -24,6 +24,7 @@ import {
   AdapterConfigError,
   RateLimitedError,
   createDiscordAdapter,
+  createPresenceStore,
   type DiscordNotice,
 } from '../src/index.js';
 import { BOT_ID, createFakeGateway } from './fake-gateway.js';
@@ -36,6 +37,7 @@ const PRIVATE_CH = '300000000000000002';
 const passGuard: OutputGuard = { check: () => ({ ok: true }) };
 
 function setup(opts: { guard?: OutputGuard | undefined; publicChannel?: boolean } = {}) {
+  const presence = createPresenceStore();
   const clock = createFakeClock('2026-12-11T09:00:00Z');
   const ids = createIdGenerator({ clock });
   const db = openDatabase(':memory:');
@@ -136,6 +138,7 @@ function setup(opts: { guard?: OutputGuard | undefined; publicChannel?: boolean 
     notify: (n) => notices.push(n),
     onTyping: (lane, person) => typing.push([lane, person]),
     // Once a day per person, as the daemon's table keeps it.
+    presence,
     redirectDue: (id) => {
       if (redirected.has(id)) return false;
       redirected.add(id);
@@ -146,7 +149,20 @@ function setup(opts: { guard?: OutputGuard | undefined; publicChannel?: boolean 
     await flushMicrotasks();
     await bus.drain();
   };
-  return { clock, db, bus, adapter, fake, published, notices, settle, dataDir, typing };
+  return {
+    clock,
+    db,
+    bus,
+    adapter,
+    fake,
+    published,
+    notices,
+    settle,
+    dataDir,
+    typing,
+    presence,
+    persons,
+  };
 }
 
 describe('Discord adapter: incoming', () => {
@@ -476,5 +492,34 @@ describe('public channels need the output guard', () => {
       .deliver({ runId: 'r', channel: `discord:ch:${PUBLIC_CH}`, audience: PUBLIC, text: 'x' });
     expect(r.ok ? '' : r.error.code).toBe('no_guard');
     expect(s.fake.sent).toEqual([]);
+  });
+});
+
+describe('Discord adapter: presence', () => {
+  it('keeps presence in memory without times; !presence off stops it, with a fixed reply and nothing published', async () => {
+    const s = setup();
+    await s.adapter.start(s.bus);
+    s.fake.presence(TAYLOR_ID, [{ type: 'playing', name: 'Stardew Valley' }]);
+    expect(s.presence.describe(`discord:${TAYLOR_ID}`)).toBe('playing Stardew Valley');
+    s.fake.emit(
+      s.fake.message({ authorId: TAYLOR_ID, content: '!presence off', channelId: PUBLIC_CH }),
+    );
+    await s.settle();
+    expect(s.published).toEqual([]);
+    expect(s.presence.describe(`discord:${TAYLOR_ID}`)).toBeUndefined();
+    expect(s.fake.sent.at(-1)?.content).toContain('will not look');
+    expect(s.notices).toContainEqual({
+      type: 'presence_setting',
+      person: `discord:${TAYLOR_ID}`,
+      value: 'off',
+    });
+    s.fake.presence(TAYLOR_ID, [
+      { type: 'listening', name: 'Spotify', details: 'Nocturne', state: 'Morgan' },
+    ]);
+    expect(s.presence.describe(`discord:${TAYLOR_ID}`)).toBeUndefined();
+    // Even from someone who may not DM her.
+    s.fake.emit(s.fake.message({ authorId: STRANGER_ID, content: '!presence off' }));
+    await s.settle();
+    expect(s.persons.get(`discord:${STRANGER_ID}`)?.settings.presence).toBe('off');
   });
 });
