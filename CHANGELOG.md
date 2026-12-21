@@ -6,6 +6,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ### Added
 
+- `yukictl status` (`--json`): one short, read-only look at the installation: version and service state, mode, today's spend against the daily budget (and the inner life's share), when someone last wrote to her and when she last wrote, the mind (ticks today, open curiosities), the last backup per restic target, and which optional features are on (semantic recall with its vector count, presence, web, group channels). No message or memory content.
+
 - Presence for someone the conversation names: when a message names a person (by name or first name) whose Discord presence she sees, that presence is shown to her too, so "what is Taylor up to?" gets a real answer. Only for people doing something now and who have not turned it off (`!presence off`); Discord presence is public to the server anyway.
 
 - Group channels keep their room across a restart: the first time a group room is used after a start it is rebuilt from its stored messages of the active window (who wrote when, and her replies as turns), so the minimum gap, the turns per 10 minutes and fairness hold, and she does not jump into a busy room as if it were new. Nothing more is kept than before (who and when, no text).

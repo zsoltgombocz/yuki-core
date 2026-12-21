@@ -31,6 +31,7 @@ import {
   type UpdateSystem,
 } from './admin.js';
 import { fetchReleases, readCoreVersion, readReleaseRepo } from './releases.js';
+import { statusCommand } from './status.js';
 import { realVoicelabSystem } from './voicelab-system.js';
 import {
   downloadWebRelease,
@@ -56,6 +57,9 @@ import { createInterface } from 'node:readline/promises';
 const USAGE = `Config: --config <file>, else $YUKI_CONFIG, else /etc/yuki/config.yaml, else config/local.yaml.
 
 usage:
+  yukictl status [--json] [--config <file>]
+      One short look: version and service, mode, today's spend against the budget, when someone
+      last wrote and she last replied, the mind, the last backup per target, optional features.
   yukictl logs [--lane <name|id>] [--since <HH:MM|30m|2h|1d|ISO>] [--limit <n>] [--config <file>]
       One line per agent run: time, lane, kind, outcome, model, tools (! = failed), latency, cost.
   yukictl trace <run-id | message-id | discord-message-id> [--full] [--config <file>]
@@ -198,6 +202,7 @@ function main(): number | Promise<number> {
   if (
     values.help === true ||
     (cmd !== 'logs' &&
+      cmd !== 'status' &&
       cmd !== 'trace' &&
       cmd !== 'voicelab' &&
       cmd !== 'backup' &&
@@ -260,6 +265,26 @@ function main(): number | Promise<number> {
     console.error(since.error);
     return 2;
   }
+  if (cmd === 'status')
+    return statusCommand(
+      config,
+      { json: values.json === true },
+      {
+        clock,
+        out: (l) => {
+          console.log(l);
+        },
+        version: readCoreVersion(fileURLToPath(new URL('../../../package.json', import.meta.url))),
+        serviceState: () => {
+          const r = spawnSync('systemctl', ['is-active', 'yuki-core'], {
+            encoding: 'utf8',
+            timeout: 10_000,
+          });
+          const state = typeof r.stdout === 'string' ? r.stdout.trim() : '';
+          return r.error || state === '' ? undefined : state;
+        },
+      },
+    );
   if (cmd === 'trace') return trace(config, positionals[1], values);
   if (cmd === 'web') {
     const sub = positionals[1];
