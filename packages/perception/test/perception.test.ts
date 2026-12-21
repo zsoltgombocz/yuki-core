@@ -12,7 +12,7 @@ import {
   privateTo,
 } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
-import { createPerception } from '../src/index.js';
+import { createPerception, renderCaption, VISIBLE_TEXT_CHARS } from '../src/index.js';
 
 const MORGAN = 'discord:1000000000000000001';
 const SHA = 'b'.repeat(64);
@@ -202,5 +202,18 @@ describe('perception', () => {
       { kind: 'note', text: '[file: report.pdf, not read]' },
       { kind: 'note', text: '[image: could not be described]' },
     ]);
+  });
+});
+
+describe('captions of text-heavy images', () => {
+  it('keep a short excerpt of the visible text, never the whole page', () => {
+    const long = 'quote '.repeat(200);
+    const c = renderCaption({ description: 'A page of quotes.', visible_text: long });
+    expect(c.startsWith('A page of quotes. Visible text: "')).toBe(true);
+    expect(c.length).toBeLessThan(VISIBLE_TEXT_CHARS + 60);
+    expect(c.endsWith('…"')).toBe(true);
+    expect(renderCaption({ description: 'A cat.', visible_text: 'hi' })).toBe(
+      'A cat. Visible text: "hi"',
+    );
   });
 });

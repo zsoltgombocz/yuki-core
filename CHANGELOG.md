@@ -13,6 +13,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 - Weekly merge proposals for the web: `GET /api/v1/merges` (open by default, `status=all` for every one) with both entries as they are now, and the admin requests `merge_apply` / `merge_reject` (`{ id }`); root runs `yukictl merges apply | reject <id> --json` as yuki. `yukictl merges` gained `--json` for one proposal.
 - The doctor from the web: the admin request `doctor_run` runs the same checks as `sudo yukictl doctor` as root and returns each with its detail (`checks`). Contract 2.19.0 (additive).
 
+### Fixed
+
+- Captions of text-heavy images (a screenshot of a page full of text) no longer fail: the vision reply has room for the description and a short excerpt of the visible text (at most 400 characters) instead of being cut off mid-JSON.
+
 ## [0.13.0] - 2026-12-21
 
 ### Added
