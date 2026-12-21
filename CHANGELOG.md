@@ -4,9 +4,11 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-21
+
 ### Fixed
 
-- Presence: what members were already playing, streaming or listening to is read at login (and when she joins a server). Discord only sends a presence update on a change, so after every restart she knew nothing about anyone until their activity changed.
+- Presence: what members were already playing, streaming or listening to is read at login (and when she joins a server). Discord only sends a presence update on a change, so after every restart she knew nothing about anyone until their activity changed. The log gets one line at login with the number of servers and of members with an activity (never who or what), so it is easy to see whether presence data reaches her.
 
 ## [0.19.0] - 2026-12-21
 
@@ -689,7 +691,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.19.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.16.0...v0.17.0

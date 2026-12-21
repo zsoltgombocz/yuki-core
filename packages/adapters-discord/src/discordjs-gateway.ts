@@ -183,15 +183,29 @@ export function createDiscordJsGateway(deps: {
       // Discord only sends a presence update on a change; what members were already doing
       // arrives with the guild at login, so it is read once here (else she is blind after
       // every restart until someone's activity changes).
-      const seed = (guild: Guild): void => {
-        for (const p of guild.presences.cache.values()) emit(p);
+      const seed = (guild: Guild): number => {
+        let n = 0;
+        for (const p of guild.presences.cache.values()) {
+          if (p.activities.length > 0) n++;
+          emit(p);
+        }
+        return n;
       };
       client.on(Events.PresenceUpdate, (_old, p) => {
         emit(p);
       });
-      client.on(Events.GuildCreate, seed);
+      client.on(Events.GuildCreate, (g) => {
+        seed(g);
+      });
       const seedAll = (): void => {
-        for (const g of client.guilds.cache.values()) seed(g);
+        let guilds = 0;
+        let withActivity = 0;
+        for (const g of client.guilds.cache.values()) {
+          guilds++;
+          withActivity += seed(g);
+        }
+        // Only counts, never who or what: shows whether presence data reaches her at all.
+        deps.logger.info({ guilds, members_with_activity: withActivity }, 'presence read at login');
       };
       if (client.isReady()) seedAll();
       else client.once(Events.ClientReady, seedAll);
