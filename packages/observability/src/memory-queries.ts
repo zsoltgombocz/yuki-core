@@ -33,6 +33,7 @@ type Row = {
   created_at: string;
   updated_at: string;
   revisions: number;
+  ends_at?: string | null;
 };
 
 type RevisionRow = {
@@ -57,7 +58,7 @@ export function labelOf(text: string): Visibility {
 }
 
 const SELECT = `SELECT m.id, m.kind, m.person_id, p.display_name AS person_name, m.title, m.section, m.content,
-  m.status, m.visibility_json, m.created_at, m.updated_at,
+  m.status, m.visibility_json, m.created_at, m.updated_at, m.ends_at,
   (SELECT count(*) FROM memory_revisions r WHERE r.memory_id = m.id) AS revisions
   FROM memories m LEFT JOIN persons p ON p.id = m.person_id`;
 
@@ -74,6 +75,7 @@ const toItem = (r: Row): MemoryItem => ({
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   revisions: r.revisions,
+  endsAt: r.ends_at ?? null,
 });
 
 /** Memories matching a filter; `limit + 1` rows tell whether there is a next page. */

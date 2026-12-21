@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/memory-detail.schema.json",
-  "x-contract-version": "2.20.0",
+  "x-contract-version": "2.21.0",
   "type": "object",
   "properties": {
     "memory": {
@@ -12,7 +12,7 @@
         },
         "kind": {
           "type": "string",
-          "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self."
+          "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self, person_page."
         },
         "personId": {
           "description": "Who it is about (PersonId).",
@@ -106,6 +106,19 @@
           "minimum": -9007199254740991,
           "maximum": 9007199254740991,
           "description": "How many earlier states are kept."
+        },
+        "endsAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A thread that is a time-bound activity (a movie, an exam): its estimated end. Self-initiated messages wait until then."
         }
       },
       "required": [
@@ -120,7 +133,8 @@
         "visibility",
         "createdAt",
         "updatedAt",
-        "revisions"
+        "revisions",
+        "endsAt"
       ],
       "additionalProperties": false,
       "title": "MemoryItem"

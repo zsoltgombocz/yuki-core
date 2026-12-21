@@ -88,6 +88,12 @@ describe('nightly reflection', () => {
               ],
               own: [],
               promises: [{ id: 'P7', content: 'read the CRM release notes' }],
+              pages: [
+                {
+                  person: { id: OWNER, name: 'Morgan' },
+                  current: 'Who they are to me: my friend who ships CRMs.',
+                },
+              ],
             },
       postReflection: (text) => reflections.push(text),
       notify: (x) => notices.push(x),
@@ -123,8 +129,14 @@ describe('nightly reflection', () => {
     // Live day 3: promises with their ids where they live, and promise_done only there.
     expect(ownerRun?.instruction).toContain('- [P7] read the CRM release notes');
     expect(ownerRun?.instruction).toContain('promise_done and its id in brackets');
+    // Her page about the person she talked with here, and the step to update it.
+    expect(ownerRun?.instruction).toContain(
+      '## Morgan\nWho they are to me: my friend who ships CRMs.',
+    );
+    expect(ownerRun?.instruction).toContain('person_page_update');
     const publicRun = runs.find((r) => r.job === 'nightly' && r.audience.kind === 'public');
     expect(publicRun?.instruction).not.toContain('promise_done');
+    expect(publicRun?.instruction).not.toContain('person_page_update');
     // The public side knows a private conversation happened (a count), never what or with whom.
     for (const t of [publicRun?.instruction ?? '', refText]) {
       expect(t).toContain('You also had 1 private conversation in DMs with 1 person');

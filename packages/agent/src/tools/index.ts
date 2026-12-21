@@ -23,6 +23,7 @@ export const BUILTIN_TOOL_NAMES = [
   'memory_search',
   'remember',
   'memory_update',
+  'person_page_update',
   'forget',
   'promise_add',
   'promise_update',

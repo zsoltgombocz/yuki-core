@@ -182,7 +182,13 @@ function harness(opts: {
   config?: Partial<GateConfig & { imbalance_warn_share: number }>;
   threads?: { id: string; text: string }[];
   share?: { id: string; item: string; why: string };
-  people?: { id: string; name: string; hoursSinceLastMessage: number; lastHeardAt?: string }[];
+  people?: {
+    id: string;
+    name: string;
+    hoursSinceLastMessage: number;
+    lastHeardAt?: string;
+    busyUntilMs?: number;
+  }[];
   quiet?: boolean;
   taint?: Audience;
   mind?: HeartbeatDeps['mind'];
@@ -501,6 +507,23 @@ describe('heartbeat run', () => {
     await recent.hb.run();
     expect(recent.submitted).toEqual([]);
     expect(recent.notices).toContainEqual(expect.objectContaining({ rule: 'talked_recently' }));
+
+    // Doing something they told her about (an activity thread): not offered until it ends.
+    const busy = harness({
+      reply: choice,
+      people: [
+        {
+          id: 'discord:1',
+          name: 'Morgan',
+          hoursSinceLastMessage: 5,
+          busyUntilMs: Date.parse('2026-12-12T12:00:00Z'),
+        },
+      ],
+    });
+    await busy.hb.run();
+    expect(busy.submitted).toEqual([]);
+    expect(busy.notices).toContainEqual(expect.objectContaining({ rule: 'busy' }));
+    expect(busy.runs[0]?.instruction).toContain('until about');
 
     const unknown = harness({
       reply: '{"today": "t", "outreach": {"person": "Taylor", "kind": "check_in"}}',

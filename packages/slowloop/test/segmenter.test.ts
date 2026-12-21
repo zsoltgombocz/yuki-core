@@ -457,6 +457,30 @@ describe('durable facts at segment close', () => {
     ).toHaveLength(0);
   });
 
+  it('a time-bound activity gets its end: asking about it makes sense until a day after', async () => {
+    const s = setup();
+    const { segmenter } = harness(s, {
+      facts: () =>
+        JSON.stringify({
+          facts: [],
+          threads: [
+            {
+              about: 'p1',
+              text: 'Morgan is watching a movie tonight (2026-12-11).',
+              ends_at: '2026-12-11 22:30',
+            },
+          ],
+        }),
+    });
+    dm(s, 'movie night, starting now');
+    dm(s, 'enjoy!!', 'yuki');
+    s.clock.advance(11 * 60_000);
+    await segmenter.tick();
+    const t = s.memories.list(audiences.morgan, { kinds: ['thread'] })[0];
+    expect(t?.endsAt).toBe('2026-12-11T21:30:00.000Z');
+    expect(t?.validUntil).toBe('2026-12-12T21:30:00.000Z');
+  });
+
   it('a fact already stored (by remember or earlier) is not written twice', async () => {
     const s = setup();
     const { segmenter } = harness(s, {

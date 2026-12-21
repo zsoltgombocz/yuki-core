@@ -39,6 +39,8 @@ export const MEMORY_KINDS = [
   'consent',
   /** Yuki's own discoveries about herself: interests, changed opinions, what she learned about herself. */
   'self',
+  /** A short living page about a person in her own words, one per person and compartment. */
+  'person_page',
 ] as const;
 /** A memory kind. */
 export type MemoryKind = (typeof MEMORY_KINDS)[number];
@@ -82,6 +84,8 @@ export type MemoryRecord = {
   validUntil: string | null;
   /** Set on an archived entry that was merged into another one. */
   mergedInto: MemoryId | null;
+  /** A thread that is a time-bound activity: its estimated end (ISO). */
+  endsAt: string | null;
 };
 
 /** Who changed an entry and why; stored on the revision. */
@@ -127,6 +131,8 @@ export type NewMemory = {
   status?: Exclude<MemoryStatus, 'deleted'>;
   sourceRefs?: SourceRef[];
   validUntil?: string;
+  /** A thread that is a time-bound activity: its estimated end (ISO). */
+  endsAt?: string;
   /** Optional label that can only make the result stricter than the run's taint. */
   stricter?: Visibility;
 };
@@ -274,6 +280,7 @@ type Row = {
   updated_at: string;
   valid_until: string | null;
   merged_into: string | null;
+  ends_at?: string | null;
 };
 
 type RevisionRow = {
@@ -326,6 +333,7 @@ export function createMemoryRepository(
       updatedAt: row.updated_at,
       validUntil: row.valid_until,
       mergedInto: row.merged_into,
+      endsAt: row.ends_at ?? null,
     };
   };
 
@@ -371,8 +379,8 @@ export function createMemoryRepository(
       const id = deps.ids();
       db.prepare(
         `INSERT INTO memories (id, kind, person_id, title, section, content, original_text, lang, orig_lang,
-          visibility_json, status, source_refs_json, created_at, updated_at, valid_until)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          visibility_json, status, source_refs_json, created_at, updated_at, valid_until${input.endsAt !== undefined ? ', ends_at' : ''})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${input.endsAt !== undefined ? ', ?' : ''})`,
       ).run(
         id,
         input.kind,
@@ -389,6 +397,8 @@ export function createMemoryRepository(
         now,
         now,
         input.validUntil ?? null,
+        // Only an activity thread names the column (older schemas in upgrade tests have none).
+        ...(input.endsAt !== undefined ? [input.endsAt] : []),
       );
       return ok({ id, storedAs: label });
     },

@@ -357,3 +357,22 @@ describe('heartbeat initiative requests', () => {
     expect(w.decisions().find((d) => d.eventId === plain.id)).not.toHaveProperty('initiative');
   });
 });
+
+describe('self-initiated requests during an activity', () => {
+  it('waits until the activity they told her about ends, then goes out', async () => {
+    const end = Date.parse(local('16:30'));
+    const w = world({
+      start: local('14:00'),
+      runMs: 1000,
+      activityUntil: (person, nowMs) => (person === OWNER.id && nowMs < end ? end : undefined),
+    });
+    const e = await w.proactive({ person: OWNER.id, reason: 'how is the movie', origin: 'self' });
+    expect(w.decisions()).toMatchObject([
+      { eventId: e.id, rule: 'activity_running', outcome: 'deferred' },
+    ]);
+    await w.advance(2 * 3600_000);
+    expect(w.decisions()).toHaveLength(1);
+    await w.advance(31 * 60_000);
+    expect(w.decisions().at(-1)).toMatchObject({ rule: 'approved' });
+  });
+});

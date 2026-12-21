@@ -38,6 +38,8 @@ export type DayMaterial = {
    * many people. Counts only, never content (the reflection denied a DM).
    */
   elsewhere?: { conversations: number; people: number };
+  /** The people she talked with in this compartment, with her current page about each (null: none yet). */
+  pages?: { person: { id: PersonId; name: string }; current: string | null }[];
 };
 
 /** True when a day holds nothing (open promises and private counts alone are not a day). */
@@ -63,12 +65,23 @@ function renderDay(m: DayMaterial): string[] {
     .map((p) => `## ${p.conversation}\n${p.lines.join('\n')}`)
     .join('\n\n');
   const promises = (m.promises ?? []).map((p) => `- [${p.id}] ${p.content}`).join('\n');
+  const pages = (m.pages ?? [])
+    .map((p) => `## ${p.person.name}\n${p.current ?? '(no page yet)'}`)
+    .join('\n\n');
   return [
     ...(people !== '' ? [dataBlock('memory', { kind: 'people_day' }, people)] : []),
     ...(m.own.length > 0 ? [dataBlock('memory', { kind: 'own_day' }, m.own.join('\n'))] : []),
     ...(promises !== '' ? [dataBlock('memory', { kind: 'open_promises' }, promises)] : []),
+    ...(pages !== '' ? [dataBlock('memory', { kind: 'person_pages' }, pages)] : []),
     ...elsewhereLine(m),
   ];
+}
+
+/** The page step: only for the people she talked with here. */
+function pageStep(m: DayMaterial): string {
+  return (m.pages ?? []).length > 0
+    ? '4. Update your page about each person under person_pages with person_page_update (send the whole page, in your own words, at most about 300 words). Keep their running jokes, ongoing stories and the things you want to ask: one leaves only when it is resolved or has faded, listed in removed with the reason. Add what yesterday brought; leave a page as it is when nothing new happened with them.'
+    : '';
 }
 
 /** The promise step: only with open promises, and only by their listed ids. */
@@ -187,6 +200,7 @@ export function createNightly(deps: NightlyDeps): { run: () => Promise<string> }
             `1. The people: for each conversation under people_day, what mattered with them yesterday: what they shared, plans they mentioned, how the conversation felt. Update their threads (close resolved ones with memory_update status done), add a curiosity grounded in what they said (remember, kind curiosity), and update facts without duplicating (memory_update instead of a new entry).${promiseStep(material)}`,
             '2. Write journal_write section recent_days, two to four sentences: start with the people (the moments with them and how they felt), then yourself (what you read, thought or noticed). Move a durable insight to section lessons.',
             '3. If you discovered something lasting about yourself (a new interest, a changed opinion, something you learned about yourself), remember it with kind self, in the first person; update an existing self entry instead of duplicating it.',
+            pageStep(material),
             'Use only what this compartment holds and what the material below records. Never add activities, places, habits or feelings it does not show. Reply with "done" when finished.',
             '',
             ...renderDay(material),
@@ -207,7 +221,7 @@ export function createNightly(deps: NightlyDeps): { run: () => Promise<string> }
             'Only what the material below records: never add activities, places, habits or feelings about things it does not show. If it is thin, say so in one or two plain sentences.',
             'Only what you may say in public.',
             '',
-            ...renderDay({ ...pubMaterial, promises: [] }),
+            ...renderDay({ ...pubMaterial, promises: [], pages: [] }),
           ].join('\n'),
           audience: pub.audience,
           role: 'chat',

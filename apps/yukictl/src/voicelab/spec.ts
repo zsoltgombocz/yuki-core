@@ -77,6 +77,15 @@ export const situationSchema = z.strictObject({
   today: z.array(z.string().min(1)).default([]),
   /** Facts about the speaker. */
   person_facts: z.array(z.string().min(1)).default([]),
+  /** Her page about the speaker (stored in the turn's compartment), as she would have written it. */
+  person_page: z.string().min(1).optional(),
+  /**
+   * What is going on in the speaker's life; `ends_at` (`HH:MM` on the turn's day) makes a
+   * thread a time-bound activity (running before that time, ended after it).
+   */
+  threads: z
+    .array(z.strictObject({ text: z.string().min(1), ends_at: hhmm.optional() }))
+    .default([]),
   history: z.array(historyItem).default([]),
   /**
    * The message to answer. `Name: text` makes Name the speaker (public

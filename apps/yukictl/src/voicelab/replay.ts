@@ -99,6 +99,7 @@ export function replaySituations(input: {
         .filter((f) => f.createdAt < first.ts && f.status === 'open')
         .slice(-FACTS_MAX)
         .map((f) => f.content),
+      threads: [],
       history: before.map((x) =>
         x.role === 'user'
           ? { user: x.text, at: hhmm(x.ts) }

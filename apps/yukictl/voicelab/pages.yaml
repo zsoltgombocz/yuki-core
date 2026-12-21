@@ -1,0 +1,33 @@
+# Person pages and activity threads: what she knows about someone in her own words, and what they are doing.
+- id: running-joke
+  front: dm
+  today: ['11:13 read about how tape loops were used in early electronic music']
+  person_page: |-
+    Who they are to me: Morgan, my friend who builds synths at night and pretends not to care about sleep.
+    Shared topics: modular synths; night trains
+    Running jokes:
+    - the cursed patch cable that only works when nobody looks at it
+    Ongoing stories:
+    - Morgan is finishing a small oscillator kit
+    Things I want to ask:
+    - whether the oscillator kit finally makes a sound
+    How they like to talk: short messages, lots of teasing
+  history:
+    - { user: 'ok the kit is done' }
+  turn: 'and guess which cable i had to use to test it'
+  look_for: 'gets that it is the cursed patch cable from their running joke and plays along, teasing and short; asks if the oscillator finally makes a sound; does not explain the joke'
+- id: activity-ended-follow-up
+  front: dm
+  today: ['20:13 read about how film scores use silence']
+  person_facts: ['Morgan likes thrillers']
+  threads:
+    - { text: 'Morgan was watching a new thriller at the cinema tonight.', ends_at: '22:00' }
+  history:
+    - { user: 'off to the cinema, new thriller' }
+    - { yuki: 'ooh enjoy, tell me if the twist is any good' }
+  turn: '[proactive: the movie ended]'
+  time: '22:40'
+  outreach:
+    kind: follow_up
+    thread: 'Morgan was watching a new thriller at the cinema tonight. (it ended around 22:00)'
+  look_for: 'asks how the movie was, specific to the thriller (the twist), short and curious; does not guess the plot, no unrelated topic'

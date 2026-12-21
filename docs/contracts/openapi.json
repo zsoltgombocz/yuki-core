@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "yuki-core observability API",
-    "version": "2.20.0",
+    "version": "2.21.0",
     "description": "Read-only, owner-only API of the yuki-core daemon. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`. JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`."
   },
   "servers": [
@@ -16726,7 +16726,8 @@
                 "today",
                 "lore",
                 "consent",
-                "self"
+                "self",
+                "person_page"
               ]
             }
           },
@@ -16794,7 +16795,7 @@
                           },
                           "kind": {
                             "type": "string",
-                            "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self."
+                            "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self, person_page."
                           },
                           "personId": {
                             "description": "Who it is about (PersonId).",
@@ -16888,6 +16889,19 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991,
                             "description": "How many earlier states are kept."
+                          },
+                          "endsAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "A thread that is a time-bound activity (a movie, an exam): its estimated end. Self-initiated messages wait until then."
                           }
                         },
                         "required": [
@@ -16902,7 +16916,8 @@
                           "visibility",
                           "createdAt",
                           "updatedAt",
-                          "revisions"
+                          "revisions",
+                          "endsAt"
                         ],
                         "additionalProperties": false,
                         "title": "MemoryItem"
@@ -17219,7 +17234,7 @@
                         },
                         "kind": {
                           "type": "string",
-                          "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self."
+                          "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self, person_page."
                         },
                         "personId": {
                           "description": "Who it is about (PersonId).",
@@ -17313,6 +17328,19 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991,
                           "description": "How many earlier states are kept."
+                        },
+                        "endsAt": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "A thread that is a time-bound activity (a movie, an exam): its estimated end. Self-initiated messages wait until then."
                         }
                       },
                       "required": [
@@ -17327,7 +17355,8 @@
                         "visibility",
                         "createdAt",
                         "updatedAt",
-                        "revisions"
+                        "revisions",
+                        "endsAt"
                       ],
                       "additionalProperties": false,
                       "title": "MemoryItem"
@@ -18278,7 +18307,7 @@
                       "additionalProperties": false,
                       "title": "PersonSummary"
                     },
-                    "threads": {
+                    "pages": {
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -18288,7 +18317,7 @@
                           },
                           "kind": {
                             "type": "string",
-                            "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self."
+                            "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self, person_page."
                           },
                           "personId": {
                             "description": "Who it is about (PersonId).",
@@ -18382,6 +18411,19 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991,
                             "description": "How many earlier states are kept."
+                          },
+                          "endsAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "A thread that is a time-bound activity (a movie, an exam): its estimated end. Self-initiated messages wait until then."
                           }
                         },
                         "required": [
@@ -18396,12 +18438,152 @@
                           "visibility",
                           "createdAt",
                           "updatedAt",
-                          "revisions"
+                          "revisions",
+                          "endsAt"
                         ],
                         "additionalProperties": false,
                         "title": "MemoryItem"
                       },
-                      "description": "Open threads."
+                      "description": "Yuki's pages about them in her own words, one per compartment (public and their private one)."
+                    },
+                    "threads": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self, person_page."
+                          },
+                          "personId": {
+                            "description": "Who it is about (PersonId).",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "personName": {
+                            "description": "Their display name, when known.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "section": {
+                            "description": "journal: recent_days | lessons | how_i_changed.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "content": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "open",
+                              "done",
+                              "archived"
+                            ]
+                          },
+                          "visibility": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "public"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "private"
+                                  },
+                                  "audience": {
+                                    "minItems": 1,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[a-z]+:[^\\s:]+$"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "audience"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "revisions": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "How many earlier states are kept."
+                          },
+                          "endsAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "A thread that is a time-bound activity (a movie, an exam): its estimated end. Self-initiated messages wait until then."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "personId",
+                          "personName",
+                          "title",
+                          "section",
+                          "content",
+                          "status",
+                          "visibility",
+                          "createdAt",
+                          "updatedAt",
+                          "revisions",
+                          "endsAt"
+                        ],
+                        "additionalProperties": false,
+                        "title": "MemoryItem"
+                      },
+                      "description": "Open threads; an activity thread has `endsAt`."
                     },
                     "promises": {
                       "type": "array",
@@ -18561,7 +18743,7 @@
                           },
                           "kind": {
                             "type": "string",
-                            "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self."
+                            "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self, person_page."
                           },
                           "personId": {
                             "description": "Who it is about (PersonId).",
@@ -18655,6 +18837,19 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991,
                             "description": "How many earlier states are kept."
+                          },
+                          "endsAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "A thread that is a time-bound activity (a movie, an exam): its estimated end. Self-initiated messages wait until then."
                           }
                         },
                         "required": [
@@ -18669,7 +18864,8 @@
                           "visibility",
                           "createdAt",
                           "updatedAt",
-                          "revisions"
+                          "revisions",
+                          "endsAt"
                         ],
                         "additionalProperties": false,
                         "title": "MemoryItem"
@@ -18686,7 +18882,7 @@
                           },
                           "kind": {
                             "type": "string",
-                            "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self."
+                            "description": "One of person_fact, thread, curiosity, promise, episode, segment, note, journal, lesson, today, lore, consent, self, person_page."
                           },
                           "personId": {
                             "description": "Who it is about (PersonId).",
@@ -18780,6 +18976,19 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991,
                             "description": "How many earlier states are kept."
+                          },
+                          "endsAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "A thread that is a time-bound activity (a movie, an exam): its estimated end. Self-initiated messages wait until then."
                           }
                         },
                         "required": [
@@ -18794,7 +19003,8 @@
                           "visibility",
                           "createdAt",
                           "updatedAt",
-                          "revisions"
+                          "revisions",
+                          "endsAt"
                         ],
                         "additionalProperties": false,
                         "title": "MemoryItem"
@@ -19058,6 +19268,7 @@
                   },
                   "required": [
                     "person",
+                    "pages",
                     "threads",
                     "promises",
                     "curiosities",

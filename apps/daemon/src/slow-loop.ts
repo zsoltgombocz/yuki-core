@@ -2,6 +2,7 @@ import type { Agent } from '@yuki/agent';
 import type { ContextBuilder } from '@yuki/context';
 import type { EventBus, EventFactory, Visibility } from '@yuki/events';
 import {
+  formatHhMm,
   redactSecrets,
   toError,
   localDayKey,
@@ -13,7 +14,9 @@ import {
 } from '@yuki/kernel';
 import { inQuietHours, parseQuietHours } from '@yuki/orchestrator';
 import {
+  activityUntil,
   createTaint,
+  pageIn,
   effectiveOutreach,
   privateTo,
   PUBLIC,
@@ -181,6 +184,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     name: string;
     hoursSinceLastMessage: number;
     lastHeardAt?: string;
+    busyUntilMs?: number;
   }[] =>
     deps.persons
       .list()
@@ -189,11 +193,13 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       .map((p) => {
         const lane = deps.dmLaneFor(p.id);
         const heard = lane ? deps.messages.activitySummary(lane).lastUserAt : undefined;
+        const busy = activityUntil(deps.memories, p.id, privateTo(p.id), clock.nowMs());
         return {
           id: p.id,
           name: p.displayName,
           hoursSinceLastMessage: hoursSince(lane ? deps.messages.lastActivity(lane) : undefined),
           ...(heard !== undefined ? { lastHeardAt: heard } : {}),
+          ...(busy !== undefined ? { busyUntilMs: busy } : {}),
         };
       });
 
@@ -366,8 +372,10 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     },
     initiative,
     // Threads as the person may see them, still valid, newest first.
-    openThreads: (person) =>
-      deps.memories
+    // An activity that just ended comes first ("how was the movie?"); one still running is left out.
+    openThreads: (person) => {
+      const nowMs = clock.nowMs();
+      const threads = deps.memories
         .list(privateTo(person), {
           kinds: ['thread'],
           personId: person,
@@ -376,7 +384,16 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
           order: 'desc',
           limit: 20,
         })
-        .map((m) => ({ id: m.id, text: m.content })),
+        .filter((m) => m.endsAt === null || Date.parse(m.endsAt) <= nowMs);
+      const ended = threads.filter((m) => m.endsAt !== null);
+      return [...ended, ...threads.filter((m) => m.endsAt === null)].map((m) => ({
+        id: m.id,
+        text:
+          m.endsAt !== null
+            ? `${m.content} (it ended around ${formatHhMm(new Date(m.endsAt), tz)})`
+            : m.content,
+      }));
+    },
     sharePool: {
       next: (person) => {
         const i = deps.sharePool.nextFor(person);
@@ -468,7 +485,18 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         .list(c.audience, { kinds: ['promise'], statuses: ['open'], order: 'asc', limit: 20 })
         .filter((m) => sameLabel(m.visibility, c.audience))
         .map((m) => ({ id: m.id, content: one(m.content, 200) }));
-      if (c.person !== undefined) return { people, own, promises };
+      // The people she talked with in this compartment, with her current page about each.
+      const pageOf = (person: { id: PersonId; name: string }) => ({
+        person,
+        current: pageIn(deps.memories, person.id, c.audience)?.content ?? null,
+      });
+      if (c.person !== undefined)
+        return { people, own, promises, pages: people.length > 0 ? [pageOf(c.person)] : [] };
+      const publicSpeakers = deps.persons
+        .list()
+        .filter((p) => deps.messages.channelsOf(p.id, since).some((ch) => !ch.includes(':dm:')))
+        .slice(0, 12)
+        .map((p) => pageOf({ id: p.id, name: p.displayName }));
       // The public run learns that private conversations happened: counts only, no names.
       let conversations = 0;
       let withPeople = 0;
@@ -496,6 +524,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         people,
         own,
         promises,
+        pages: people.length > 0 ? publicSpeakers : [],
         ...(conversations > 0 ? { elsewhere: { conversations, people: withPeople } } : {}),
       };
     },

@@ -37,3 +37,4 @@ export * from './share-pool.js';
 export * from './persona-epochs.js';
 export * from './promise-states.js';
 export * from './mind.js';
+export * from './person-pages.js';

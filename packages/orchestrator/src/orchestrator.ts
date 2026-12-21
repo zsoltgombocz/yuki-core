@@ -99,6 +99,11 @@ export type OrchestratorDeps = {
   dmLaneFor: (person: PersonId) => ChannelId;
   /** Stored activity (messages table); merged with what the orchestrator saw itself. */
   activity?: LaneActivitySource;
+  /**
+   * The end (epoch ms) of a time-bound activity the person is doing now (an
+   * activity thread: a movie, an exam), if any: self-initiated messages wait until then.
+   */
+  activityUntil?: (person: PersonId, nowMs: number) => number | undefined;
   /** Direct system replies (owner commands); never goes through the model. */
   reply: (channel: ChannelId, text: string) => void;
   notify: (n: OrchestratorNotice) => void;
@@ -534,6 +539,25 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         p.deferralLogged = true;
       }
       schedulePerson(person, end);
+      return;
+    }
+
+    // They are in the middle of something they told her about: wait until it ends, like quiet hours.
+    const busyUntil = deps.activityUntil?.(person, nowMs);
+    if (busyUntil !== undefined && busyUntil > nowMs) {
+      for (const p of list) {
+        if (!p.deferralLogged)
+          decision(
+            p.event,
+            'activity_running',
+            'deferred',
+            'they are doing something until then',
+            busyUntil,
+          );
+        p.deferred = true;
+        p.deferralLogged = true;
+      }
+      schedulePerson(person, busyUntil);
       return;
     }
 

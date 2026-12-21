@@ -178,6 +178,28 @@ export function buildSituationContext(
       );
       if (!w.ok) throw new Error(`voicelab: ${w.error.message}`);
     }
+    // Her page about the speaker and what is going on in their life, in the turn's compartment.
+    if (situation.person_page !== undefined) {
+      const w = memories.write(
+        { kind: 'person_page', personId: speaker.id, content: situation.person_page },
+        createTaint(audience),
+      );
+      if (!w.ok) throw new Error(`voicelab: ${w.error.message}`);
+    }
+    for (const t of situation.threads) {
+      const [h = 0, mi = 0] = (t.ends_at ?? '00:00').split(':').map(Number);
+      const endsAt = t.ends_at !== undefined ? at(h * 60 + mi).toISOString() : undefined;
+      const w = memories.write(
+        {
+          kind: 'thread',
+          personId: speaker.id,
+          content: t.text,
+          ...(endsAt !== undefined ? { endsAt } : {}),
+        },
+        createTaint(audience),
+      );
+      if (!w.ok) throw new Error(`voicelab: ${w.error.message}`);
+    }
     for (const step of steps.sort((a, b) => a.minute - b.minute)) {
       clock.set(at(Math.min(step.minute, turnMinute)));
       step.run();

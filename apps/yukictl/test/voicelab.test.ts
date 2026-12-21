@@ -77,12 +77,18 @@ describe('voicelab inputs', () => {
   it('the shipped situations and variants parse', () => {
     const s = unwrap(loadSituations(DOCS));
     const v = unwrap(loadVariants(join(DOCS, 'variants.yaml')));
-    // examples.yaml (17 voice situations), closings.yaml (4), outreach.yaml (2) and tools.yaml (5 scored tool situations).
-    expect(s).toHaveLength(30);
+    // examples.yaml (17 voice situations), closings.yaml (4), outreach.yaml (3), pages.yaml (2), time.yaml and tools.yaml (5 scored tool situations).
+    expect(s).toHaveLength(32);
     expect(s.filter((x) => x.outreach !== undefined).map((x) => x.outreach?.kind)).toEqual([
       'follow_up',
       'share',
       'check_in',
+      'follow_up',
+    ]);
+    // pages.yaml: a person page with a running joke, and an activity that ended.
+    expect(s.find((x) => x.id === 'running-joke')?.person_page).toContain('Running jokes');
+    expect(s.find((x) => x.id === 'activity-ended-follow-up')?.threads).toEqual([
+      { text: 'Morgan was watching a new thriller at the cinema tonight.', ends_at: '22:00' },
     ]);
     expect(s.filter((x) => x.expect_tool !== undefined).map((x) => x.expect_tool?.name)).toEqual([
       'schedule_once',

@@ -42,6 +42,7 @@ import {
   createMindRepository,
   createTaint,
   privateTo,
+  activityUntil,
   createSessionRepository,
   createDayEventRepository,
   createSqliteEventStore,
@@ -831,6 +832,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     memories,
     state: jobs,
     dmLaneFor: (p) => dmLaneFor(p) ?? `internal:dm:${p}`,
+    // A time-bound activity they told her about (an activity thread): outreach waits until it ends.
+    activityUntil: (p, nowMs) => activityUntil(memories, p, privateTo(p), nowMs),
     activity: {
       lastActivity: (lane) => {
         const a = messages.activitySummary(lane);

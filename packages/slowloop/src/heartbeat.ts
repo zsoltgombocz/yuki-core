@@ -28,7 +28,7 @@ import { z } from 'zod';
 
 /** Why a person is not offered for outreach this hour (activity log code). */
 export type OutreachBlock =
-  'quiet_hours' | 'conversation_active' | 'talked_recently' | 'min_gap' | 'unanswered';
+  'quiet_hours' | 'busy' | 'conversation_active' | 'talked_recently' | 'min_gap' | 'unanswered';
 
 /**
  * Natural restraint: after this many outreaches in a row that the person has
@@ -198,6 +198,8 @@ export type HeartbeatDeps = {
     name: string;
     hoursSinceLastMessage: number;
     lastHeardAt?: string;
+    /** They are doing a time-bound activity they told her about until then (epoch ms). */
+    busyUntilMs?: number;
   }[];
   /** Open promises, oldest first, with how far each can go on its own. */
   openPromises: () => OpenPromise[];
@@ -443,21 +445,26 @@ export function createHeartbeat(deps: HeartbeatDeps): { run: () => Promise<strin
       const minutes = p.hoursSinceLastMessage * 60;
       const blocked: Candidate['blocked'] = quiet
         ? { code: 'quiet_hours', text: 'quiet hours' }
-        : minutes < deps.proactive.conversationActiveMinutes
-          ? { code: 'conversation_active', text: 'you are talking with them right now' }
-          : p.hoursSinceLastMessage < deps.config.heartbeat.initiative_min_hours
-            ? { code: 'talked_recently', text: ago(p.hoursSinceLastMessage) }
-            : sinceSelfMin < deps.proactive.minGapMinutes
-              ? {
-                  code: 'min_gap',
-                  text: `you wrote to them first ${String(Math.round(sinceSelfMin))} min ago`,
-                }
-              : unanswered >= UNANSWERED_OUTREACH_LIMIT
+        : p.busyUntilMs !== undefined && p.busyUntilMs > nowMs
+          ? {
+              code: 'busy',
+              text: `they are doing something they told you about until about ${formatHhMm(new Date(p.busyUntilMs), deps.config.timezone)}: ask how it went after`,
+            }
+          : minutes < deps.proactive.conversationActiveMinutes
+            ? { code: 'conversation_active', text: 'you are talking with them right now' }
+            : p.hoursSinceLastMessage < deps.config.heartbeat.initiative_min_hours
+              ? { code: 'talked_recently', text: ago(p.hoursSinceLastMessage) }
+              : sinceSelfMin < deps.proactive.minGapMinutes
                 ? {
-                    code: 'unanswered',
-                    text: `your last ${String(unanswered)} messages to them are still unanswered: wait until they write`,
+                    code: 'min_gap',
+                    text: `you wrote to them first ${String(Math.round(sinceSelfMin))} min ago`,
                   }
-                : undefined;
+                : unanswered >= UNANSWERED_OUTREACH_LIMIT
+                  ? {
+                      code: 'unanswered',
+                      text: `your last ${String(unanswered)} messages to them are still unanswered: wait until they write`,
+                    }
+                  : undefined;
       return {
         id: p.id,
         name: p.name,

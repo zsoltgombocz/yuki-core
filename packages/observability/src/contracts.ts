@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.20.0';
+export const CONTRACT_VERSION = '2.21.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -1591,6 +1591,10 @@ export const memoryItemSchema = z
     createdAt: iso,
     updatedAt: iso,
     revisions: z.number().int().meta({ description: 'How many earlier states are kept.' }),
+    endsAt: iso.nullable().meta({
+      description:
+        'A thread that is a time-bound activity (a movie, an exam): its estimated end. Self-initiated messages wait until then.',
+    }),
   })
   .meta({ title: 'MemoryItem' });
 
@@ -1704,7 +1708,13 @@ export const personListSchema = z
 export const personDetailSchema = z
   .strictObject({
     person: personSummarySchema,
-    threads: z.array(memoryItemSchema).meta({ description: 'Open threads.' }),
+    pages: z.array(memoryItemSchema).meta({
+      description:
+        "Yuki's pages about them in her own words, one per compartment (public and their private one).",
+    }),
+    threads: z.array(memoryItemSchema).meta({
+      description: 'Open threads; an activity thread has `endsAt`.',
+    }),
     promises: z
       .array(openPromiseSchema.extend({ visibility: visibilitySchema }))
       .meta({ description: 'Open promises made to them, oldest first.' }),

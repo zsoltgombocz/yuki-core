@@ -127,15 +127,15 @@ event → validate → access check → persist → aggregate → enqueue (prior
 
 The context builder produces the full model input for one run, deterministically, from memory and the turn. It is pure given its inputs, so it is golden-tested.
 
-| #   | Layer   | Content                                                                                       | Default budget (chat) |
-| --- | ------- | --------------------------------------------------------------------------------------------- | --------------------- |
-| 1   | Core    | persona files, rules, tool instructions and tool schemas; byte-stable and cached              | unbudgeted            |
-| 2   | Now     | local time, mode, front, channel, speaker; 3–5 style examples picked for this turn            | 600                   |
-| 3   | Person  | the speaker's threads, facts, open promises, curiosities, settings                            | 1500                  |
-| 4   | Today   | one chronological view of the local day across every lane the audience may see                | 1500                  |
-| 5   | Recall  | full-text hits from memories, segment summaries and messages, with dates and sources          | 2500                  |
-| 6   | History | the lane's current session: closed segments as summaries when long, the open segment verbatim | the rest, ≥ 4000      |
-| 7   | Turn    | the inner state block, then the turn itself, with images or their captions                    | as is                 |
+| #   | Layer   | Content                                                                                                                                | Default budget (chat) |
+| --- | ------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| 1   | Core    | persona files, rules, tool instructions and tool schemas; byte-stable and cached                                                       | unbudgeted            |
+| 2   | Now     | local time, mode, front, channel, speaker; 3–5 style examples picked for this turn                                                     | 600                   |
+| 3   | Person  | her page about the speaker first, then their threads (activities marked running or ended), facts, open promises, curiosities, settings | 1500                  |
+| 4   | Today   | one chronological view of the local day across every lane the audience may see                                                         | 1500                  |
+| 5   | Recall  | full-text hits from memories, segment summaries and messages, with dates and sources                                                   | 2500                  |
+| 6   | History | the lane's current session: closed segments as summaries when long, the open segment verbatim                                          | the rest, ≥ 4000      |
+| 7   | Turn    | the inner state block, then the turn itself, with images or their captions                                                             | as is                 |
 
 - **Visibility first.** Every item passes the visibility check for the run's output audience before it is scored (section 7).
 - **Packing.** When over budget, the lowest-scoring Recall hits go first, then the lowest-priority Today items, then History is compacted. Core, Now and Turn are never trimmed.
@@ -298,7 +298,7 @@ An in-process cron scheduler, in local time. A job never overlaps itself. Missed
 - **Nightly** (03:30):
   1. Code closes yesterday's sessions into episodes.
   2. One run per compartment (public, and each person with recent DMs) gets only what the last 24 hours recorded. People come first: the day's conversations, what was shared, plans, how it felt. Then her own day.
-  3. That run updates threads, promises (it gets the compartment's open promises with their ids), curiosities and facts, writes the journal, and records discoveries about herself.
+  3. That run updates threads, promises (it gets the compartment's open promises with their ids), curiosities and facts, writes the journal, records discoveries about herself, and updates her page about each person she talked with there (`person_page_update`, a `person_page` memory per person and compartment). The page's running jokes, ongoing stories and things to ask only grow: an item leaves only as resolved or faded, with the reason in the revision; a rewrite that drops one is refused.
   4. A short public reflection goes to the activity log, written only from public material. The public side gets one content-free line: how many private conversations there were and with how many people. It may say "a chat in DMs" or leave people out, and never claims there were none.
 
   A compartment with nothing recorded is skipped, never invented.

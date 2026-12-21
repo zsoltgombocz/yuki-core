@@ -639,3 +639,48 @@ describe('initiative turns', () => {
     );
   });
 });
+
+describe('person pages and activity threads in the person layer', () => {
+  it('the page comes first; a public turn never sees the private page (leak test)', () => {
+    const s = setup();
+    s.remember(audiences.public, {
+      kind: 'person_page',
+      personId: TAYLOR.id,
+      content: 'Who they are to me: the regular who loves puns.',
+    });
+    s.remember(audiences.taylor, {
+      kind: 'person_page',
+      personId: TAYLOR.id,
+      content: 'Who they are to me: told me about greenbanana42 and the hospital visit.',
+    });
+    s.remember(audiences.public, {
+      kind: 'thread',
+      personId: TAYLOR.id,
+      content: 'Taylor is planning a pun contest',
+    });
+    const pub = render(build(s, publicRequest(s, '@Yuki hi')).messages);
+    expect(pub).toContain('the regular who loves puns');
+    expect(pub).not.toContain('greenbanana42');
+    expect(pub).not.toContain('hospital');
+    expect(pub.indexOf('Your page about them')).toBeLessThan(pub.indexOf('pun contest'));
+  });
+
+  it('marks an activity running now and one that ended (worth asking how it went)', () => {
+    const s = setup();
+    s.remember(audiences.morgan, {
+      kind: 'thread',
+      personId: MORGAN.id,
+      content: 'Morgan is watching a movie',
+      endsAt: new Date(s.clock.nowMs() + 2 * 3_600_000).toISOString(),
+    });
+    s.remember(audiences.morgan, {
+      kind: 'thread',
+      personId: MORGAN.id,
+      content: 'Morgan had a driving exam',
+      endsAt: new Date(s.clock.nowMs() - 3_600_000).toISOString(),
+    });
+    const text = render(build(s, dmRequest(s, 'hi')).messages);
+    expect(text).toMatch(/Morgan is watching a movie.*\[doing this now, until about \d{2}:\d{2}\]/);
+    expect(text).toMatch(/Morgan had a driving exam.*\[ended .*: you can ask how it went\]/);
+  });
+});

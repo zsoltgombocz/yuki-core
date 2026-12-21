@@ -136,6 +136,7 @@ export function readPersonDetail(
     }));
   return {
     person: summarize(ctx, row, promises),
+    pages: memories('person_page', 5),
     threads: memories('thread', 200),
     promises: (promises ?? [])
       .filter((p) => p.person?.id === id)

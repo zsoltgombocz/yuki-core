@@ -1,6 +1,7 @@
 /** The proactive rules as names for the activity log. */
 export type ProactiveRule =
   | 'quiet_hours'
+  | 'activity_running'
   | 'quiet_mode'
   | 'conversation_active'
   | 'min_gap'

@@ -13,7 +13,7 @@ import {
   ok,
 } from '@yuki/kernel';
 import type { FrontSource, OutreachMeta, Visibility } from '@yuki/events';
-import { effectiveOutreach, isStalePromise, type PromiseState } from '@yuki/memory';
+import { effectiveOutreach, isStalePromise, pageFor, type PromiseState } from '@yuki/memory';
 import type { ImagePart, LlmMessage, TextPart } from '@yuki/llm';
 import type {
   Audience,
@@ -244,6 +244,8 @@ const MONTHS = [
   'December',
 ];
 const DAY_MS = 86_400_000;
+/** Tokens a person page always gets in the Person layer, before the items (trimming never cuts it below this). */
+const PAGE_MIN_TOKENS = 200;
 const YOUNG_SESSION_MESSAGES = 6;
 /** Session messages loaded for History before compaction. */
 const HISTORY_LOAD_LIMIT = 2000;
@@ -494,10 +496,36 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           const line = memoryLine(m);
           return notes.length === 0 ? line : `${line} [${notes.join('; ')}]`;
         };
+        /** A thread with its activity's end: running now, or ended (worth asking how it went). */
+        const threadLine = (m: MemoryRecord): string => {
+          const line = memoryLine(m);
+          if (m.endsAt === null) return line;
+          const end = Date.parse(m.endsAt);
+          return end > now.getTime()
+            ? `${line} [doing this now, until about ${hhmm(m.endsAt)}]`
+            : `${line} [ended ${date(m.endsAt)} ${hhmm(m.endsAt)}: you can ask how it went]`;
+        };
+        // Their page first (it has its own share of the layer), then the items.
+        const page = pageFor(deps.memories, speaker.id, req.audience);
+        if (page) {
+          const title = 'Your page about them (your own words)';
+          const lines = fit(page.content.split('\n'), Math.max(PAGE_MIN_TOKENS, remaining / 2));
+          if (lines.length > 0) {
+            remaining -= est.estimate(title) + lines.reduce((s, l) => s + est.estimate(l) + 1, 0);
+            bodyParts.push(`${title}:`, ...lines);
+            included.push(page);
+          }
+        }
         for (const [title, list] of sections) {
           if (list.length === 0) continue;
           const lines = fit(
-            list.map((m) => (m.kind === 'promise' ? promiseLine(m) : memoryLine(m))),
+            list.map((m) =>
+              m.kind === 'promise'
+                ? promiseLine(m)
+                : m.kind === 'thread'
+                  ? threadLine(m)
+                  : memoryLine(m),
+            ),
             remaining - est.estimate(title),
           );
           if (lines.length === 0) continue;

@@ -56,6 +56,8 @@ export function world(
     db?: ReturnType<typeof openDatabase>;
     /** Share the event store with an earlier world (restart simulation). */
     store?: ReturnType<typeof createInMemoryEventStore>;
+    /** A time-bound activity per person: its end (epoch ms). */
+    activityUntil?: (person: string, nowMs: number) => number | undefined;
   } = {},
 ) {
   const clock = createFakeClock(opts.start ?? '2026-12-11T09:00:00.000Z');
@@ -115,6 +117,7 @@ export function world(
     memories,
     state: jobs,
     dmLaneFor: (id) => dmLane({ id }),
+    ...(opts.activityUntil ? { activityUntil: opts.activityUntil } : {}),
     reply: (channel, text) => replies.push({ channel, text }),
     notify: (n) => notices.push(n),
     repliesStopped: () => opts.repliesStopped === true,

@@ -1,7 +1,21 @@
 import { z } from 'zod';
 import { err, ok, formatHhMm } from '@yuki/kernel';
 import { dataBlock, visibilityAttr } from '@yuki/context';
-import { JOURNAL_SECTIONS, MEMORY_KINDS, privateTo, type MemoryKind } from '@yuki/memory';
+import {
+  JOURNAL_SECTIONS,
+  MEMORY_KINDS,
+  PAGE_LIST_MAX,
+  PAGE_MAX_CHARS,
+  activityEnd,
+  checkPageUpdate,
+  pageIn,
+  parsePage,
+  privateTo,
+  removalReason,
+  renderPage,
+  type MemoryKind,
+  type PersonPage,
+} from '@yuki/memory';
 import {
   defineTool,
   toolError,
@@ -109,10 +123,25 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
           .enum(['public', 'private'])
           .optional()
           .describe('Only "private" has an effect.'),
+        ends_at: z
+          .string()
+          .max(40)
+          .optional()
+          .describe(
+            'For a thread that is a time-bound activity (watching a movie, gaming tonight, an exam): its estimated end, local time "YYYY-MM-DD HH:MM". You will not write to them first until then, and can ask how it went after.',
+          ),
       }),
       timeoutMs: 5000,
       resultCap: 500,
       async execute(args, ctx) {
+        let endsAt: string | undefined;
+        if (args.ends_at !== undefined) {
+          if (args.kind !== 'thread')
+            return err(toolError('invalid_arguments', 'ends_at is only for kind thread'));
+          endsAt = activityEnd(args.ends_at, deps.config.timezone);
+          if (endsAt === undefined)
+            return err(toolError('invalid_arguments', 'ends_at must be "YYYY-MM-DD HH:MM"'));
+        }
         const needsPerson = (
           ['person_fact', 'thread', 'curiosity', 'consent'] as MemoryKind[]
         ).includes(args.kind);
@@ -130,12 +159,105 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
             ...(personId !== undefined ? { personId } : {}),
             ...(args.title !== undefined ? { title: args.title } : {}),
             ...(args.visibility === 'private' ? { stricter: privateTo(stricterTo) } : {}),
+            ...(endsAt !== undefined
+              ? {
+                  endsAt,
+                  // An activity is worth asking about until a day after it ends.
+                  validUntil: new Date(Date.parse(endsAt) + 86_400_000).toISOString(),
+                }
+              : {}),
             sourceRefs: [{ type: 'run', id: ctx.runId }],
           },
           ctx.taint,
         );
         if (!r.ok) return err(toolError(r.error.code, r.error.message));
         return Promise.resolve(ok(`Remembered (${r.value.id}, ${r.value.storedAs.kind}).`));
+      },
+    }),
+
+    defineTool({
+      name: 'person_page_update',
+      description:
+        'Write your page about a person (one per person in this compartment): who they are to you, shared topics, running jokes, ongoing stories in their life, things you want to ask, how they like to talk. Send the whole page. Running jokes, stories and things to ask never disappear by a rewrite: an item leaves only when it is resolved or has faded, listed in `removed` with the reason.',
+      runKinds: ['slow'],
+      schema: z.strictObject({
+        person: z.string().min(1).describe('Name of the person.'),
+        who: z.string().max(400).describe('Who they are to you, in your own words.'),
+        topics: z.array(z.string().min(1).max(80)).max(PAGE_LIST_MAX).default([]),
+        jokes: z.array(z.string().min(1).max(160)).max(PAGE_LIST_MAX).default([]),
+        stories: z.array(z.string().min(1).max(200)).max(PAGE_LIST_MAX).default([]),
+        curious: z.array(z.string().min(1).max(200)).max(PAGE_LIST_MAX).default([]),
+        style: z.string().max(240).default(''),
+        removed: z
+          .array(
+            z.strictObject({
+              item: z.string().min(1).max(200),
+              reason: z.enum(['resolved', 'faded']),
+              note: z.string().max(160).optional(),
+            }),
+          )
+          .max(PAGE_LIST_MAX * 3)
+          .default([]),
+      }),
+      timeoutMs: 5000,
+      resultCap: 800,
+      execute(args, ctx) {
+        const p = resolvePerson(deps, ctx, args.person);
+        if (!p.ok) return Promise.resolve(p);
+        // The page lives in this run's compartment: a public page in the public run, a private one in theirs.
+        const label = ctx.taint.current();
+        if (!label.ok)
+          return Promise.resolve(err(toolError(label.error.code, label.error.message)));
+        const next: PersonPage = {
+          who: args.who,
+          topics: args.topics,
+          jokes: args.jokes,
+          stories: args.stories,
+          curious: args.curious,
+          style: args.style,
+        };
+        const text = renderPage(next);
+        if (text.length > PAGE_MAX_CHARS)
+          return Promise.resolve(
+            err(toolError('too_long', `keep the page under ${String(PAGE_MAX_CHARS)} characters`)),
+          );
+        const existing = pageIn(deps.memories, p.value.id, label.value);
+        const check = checkPageUpdate(
+          existing ? parsePage(existing.content) : undefined,
+          next,
+          args.removed,
+        );
+        if (check.missing.length > 0)
+          return Promise.resolve(
+            err(
+              toolError(
+                'page_loses_items',
+                `these items are missing: keep them, or list them in removed as resolved or faded: ${check.missing
+                  .map((m) => `${m.list}: "${m.item}"`)
+                  .join('; ')}`,
+              ),
+            ),
+          );
+        const reason = removalReason(args.removed);
+        if (existing) {
+          const r = deps.memories.update(existing.id, { content: text }, ctx.audience, ctx.taint, {
+            runId: ctx.runId,
+            reason,
+          });
+          if (!r.ok) return Promise.resolve(err(toolError(r.error.code, r.error.message)));
+          return Promise.resolve(ok(`Page of ${p.value.name} updated (${existing.id}).`));
+        }
+        const w = deps.memories.write(
+          {
+            kind: 'person_page',
+            personId: p.value.id,
+            content: text,
+            sourceRefs: [{ type: 'run', id: ctx.runId }],
+          },
+          ctx.taint,
+        );
+        if (!w.ok) return Promise.resolve(err(toolError(w.error.code, w.error.message)));
+        return Promise.resolve(ok(`Page of ${p.value.name} written (${w.value.id}).`));
       },
     }),
 
