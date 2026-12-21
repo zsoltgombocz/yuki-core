@@ -40,6 +40,8 @@ function world(
     backup?: AdminSystem['backup'];
     promise?: AdminSystem['promise'];
     memoryRevert?: AdminSystem['memoryRevert'];
+    merge?: AdminSystem['merge'];
+    doctor?: AdminSystem['doctor'];
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'yukictl-admin-'));
@@ -64,6 +66,8 @@ function world(
     ...(opts.voicelab ? { voicelab: opts.voicelab } : {}),
     ...(opts.personaEpoch ? { personaEpoch: opts.personaEpoch } : {}),
     ...(opts.backup ? { backup: opts.backup } : {}),
+    ...(opts.merge ? { merge: opts.merge } : {}),
+    ...(opts.doctor ? { doctor: opts.doctor } : {}),
     ...(opts.promise ? { promise: opts.promise } : {}),
     ...(opts.memoryRevert ? { memoryRevert: opts.memoryRevert } : {}),
   };
@@ -785,6 +789,65 @@ describe('a backup from the web', () => {
     const b = broken.insert('backup_run', {});
     await broken.run();
     expect(broken.result(b)).toMatchObject({ status: 'failed', code: 'backup_failed' });
+  });
+});
+
+describe('the doctor from the web', () => {
+  it('runs the checks as root and returns each with its detail, without restarting the daemon', async () => {
+    const w = world({
+      doctor: () => [
+        { name: 'config loads', ok: true },
+        { name: 'API listens on loopback', ok: true, warn: true, detail: 'listens on 100.64.1.2' },
+        { name: 'restic reaches homelab', ok: false, detail: 'i/o timeout' },
+      ],
+    });
+    const id = w.insert('doctor_run', {});
+    const bad = w.insert('doctor_run', { full: true });
+    await w.run();
+    expect(w.result(id)).toMatchObject({
+      status: 'applied',
+      code: 'ok',
+      message: '2 passed, 1 failed, 1 warning(s)',
+      doctor: { passed: 2, failed: ['restic reaches homelab'] },
+    });
+    expect(w.result(id).checks).toHaveLength(3);
+    expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.restarts()).toBe(0);
+    const none = world();
+    const n = none.insert('doctor_run', {});
+    await none.run();
+    expect(none.result(n)).toMatchObject({ status: 'refused', code: 'not_supported' });
+  });
+});
+
+describe('merge proposals from the web', () => {
+  it('applies or rejects one as yuki without restarting the daemon; an unknown one is refused', async () => {
+    const calls: [string, string][] = [];
+    const w = world({
+      merge: (action, id) => {
+        calls.push([action, id]);
+        return id === 'MP1'
+          ? { ok: true, id, action, targetId: 'M1', sourceId: 'M2' }
+          : { ok: false, code: 'unknown_merge', message: `no proposal ${id}` };
+      },
+    });
+    const a = w.insert('merge_apply', { id: 'MP1' });
+    const r = w.insert('merge_reject', { id: 'MP1' });
+    const u = w.insert('merge_apply', { id: 'NOPE' });
+    const bad = w.insert('merge_apply', { id: 'MP1', extra: 1 });
+    await w.run();
+    expect(w.result(a)).toMatchObject({ status: 'applied', code: 'ok' });
+    expect(w.result(a).message).toContain('merged M2 into M1');
+    expect(w.result(r)).toMatchObject({ status: 'applied', code: 'ok' });
+    expect(w.result(u)).toMatchObject({ status: 'refused', code: 'unknown_merge' });
+    expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    // Requests of the same second are taken in id order: compare without order.
+    expect([...calls].sort()).toEqual([
+      ['apply', 'MP1'],
+      ['apply', 'NOPE'],
+      ['reject', 'MP1'],
+    ]);
+    expect(w.restarts()).toBe(0);
   });
 });
 

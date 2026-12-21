@@ -485,6 +485,15 @@ function seed(db: ReturnType<typeof openDatabase>): void {
     "INSERT INTO memory_revisions (id, memory_id, rev, content, title, status, visibility_json, changed_by_run_id, reason, ts) VALUES ('MR1', 'MEM1', 1, 'Morgan plays guitar.', NULL, 'open', ?, 'R2', 'corrected', '2026-12-11T09:40:00.000Z')",
     pub,
   );
+  // A weekly merge proposal: MEM6 into MEM1 (open), and one whose source is gone (stale).
+  x(
+    "INSERT INTO merge_proposals (id, created_at, kind, target_id, source_id, similarity, visibility_json, status) VALUES ('MP1', '2026-12-11T10:00:00.000Z', 'person_fact', 'MEM1', 'MEM6', 0.93, ?, 'open')",
+    priv,
+  );
+  x(
+    "INSERT INTO merge_proposals (id, created_at, kind, target_id, source_id, similarity, visibility_json, status, decided_at) VALUES ('MP2', '2026-12-10T10:00:00.000Z', 'lore', 'MEM2', 'GONE', 0.9, ?, 'stale', '2026-12-10T11:00:00.000Z')",
+    pub,
+  );
 }
 
 /** ajv over the published files in docs/contracts. */

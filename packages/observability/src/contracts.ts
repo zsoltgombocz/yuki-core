@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.17.0';
+export const CONTRACT_VERSION = '2.19.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -672,6 +672,9 @@ export const adminActionSchema = z.enum([
   'memory_revert',
   'config_apply',
   'config_rollback',
+  'merge_apply',
+  'merge_reject',
+  'doctor_run',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -715,6 +718,8 @@ export const adminResultCodeSchema = z.enum([
   'invalid_config',
   'read_only_key',
   'secret_value',
+  'unknown_merge',
+  'merge_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -748,6 +753,17 @@ export const adminResultSchema = z
       .optional()
       .meta({ description: 'update: the doctor run after installing (before any rollback).' }),
     rolledBack: z.boolean().optional(),
+    checks: z
+      .array(
+        z.strictObject({
+          name: z.string(),
+          ok: z.boolean(),
+          warn: z.boolean().optional(),
+          detail: z.string().optional(),
+        }),
+      )
+      .optional()
+      .meta({ description: 'doctor_run: every check root ran, with its detail (never a secret).' }),
     paths: z
       .array(z.string())
       .optional()
@@ -1409,6 +1425,42 @@ export const memoriesQuerySchema = z.strictObject({
 });
 
 /** `memory_revert` params: the memory and the revision to restore. */
+/** `merge_apply` / `merge_reject` params: the proposal's id. */
+export const mergeActionParamsSchema = z
+  .strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) })
+  .meta({ title: 'MergeActionParams' });
+
+/** One side of a merge proposal: the memory as it is now (null when it is gone). */
+const mergeEntrySchema = z
+  .strictObject({ id: z.string(), content: z.string(), status: z.string() })
+  .nullable();
+
+/** One weekly near-duplicate merge proposal with both entries. */
+export const mergeProposalSchema = z
+  .strictObject({
+    id: z.string(),
+    createdAt: iso,
+    kind: z.string(),
+    similarity: z.number(),
+    status: z.enum(['open', 'applied', 'rejected', 'stale']),
+    decidedAt: iso.nullable(),
+    visibility: visibilitySchema,
+    target: mergeEntrySchema.meta({ description: 'The entry that is kept (merged into).' }),
+    source: mergeEntrySchema.meta({ description: 'The entry merged into it and archived.' }),
+  })
+  .meta({ title: 'MergeProposal' });
+
+/** `GET /api/v1/merges`: proposals, newest first. */
+export const mergeListSchema = z
+  .strictObject({ items: z.array(mergeProposalSchema) })
+  .meta({ title: 'MergeList' });
+
+/** Query of `GET /api/v1/merges`. */
+export const mergesQuerySchema = z.strictObject({
+  status: z.enum(['open', 'applied', 'rejected', 'stale', 'all']).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+
 export const memoryRevertParamsSchema = z
   .strictObject({
     id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
@@ -1647,6 +1699,8 @@ export const CONTRACTS = {
   'config-apply-params': configApplyParamsSchema,
   'config-rollback-params': configRollbackParamsSchema,
   'config-history': configHistorySchema,
+  'merge-list': mergeListSchema,
+  'merge-action-params': mergeActionParamsSchema,
   'open-promises': openPromiseListSchema,
   'closed-promise': closedPromiseSchema,
   'mind-graph': mindGraphSchema,
@@ -1726,3 +1780,5 @@ export type ConfigView = z.infer<typeof configViewSchema>;
 export type ConfigApplyParams = z.infer<typeof configApplyParamsSchema>;
 /** The saved config files. */
 export type ConfigHistory = z.infer<typeof configHistorySchema>;
+/** `GET /api/v1/merges`. */
+export type MergeList = z.infer<typeof mergeListSchema>;

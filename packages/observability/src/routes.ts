@@ -5,6 +5,8 @@ import {
   exportDocumentSchema,
   backupStatusSchema,
   configViewSchema,
+  mergeListSchema,
+  mergesQuerySchema,
   openPromiseListSchema,
   mindGraphSchema,
   mindGraphQuerySchema,
@@ -189,6 +191,15 @@ export const ROUTES = [
       'Read by the daemon, so the web needs no access to the persona dir. Writes go through admin requests, never through this API. 503 when the persona dir cannot be read.',
     query: emptyQuerySchema,
     response: livePersonaSchema,
+  },
+  {
+    id: 'listMerges',
+    path: '/api/v1/merges',
+    summary: 'Weekly near-duplicate merge proposals with both entries (for the web platform)',
+    description:
+      '`status` filters (default `open`, `all` for every one), newest first. Each side is the memory as it is now, or null when it is gone. Applying or rejecting goes through admin requests (`merge_apply`, `merge_reject`), never through this API.',
+    query: mergesQuerySchema,
+    response: mergeListSchema,
   },
   {
     id: 'getConfig',

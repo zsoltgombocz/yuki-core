@@ -68,5 +68,52 @@ describe('yukictl merges', () => {
     mergesCommand(cfg, ['list'], out);
     expect(lines).toEqual(['no open merge proposals']);
     expect(mergesCommand(cfg, ['apply'], () => undefined)).toBe(2);
+    // --json: one outcome line for the web's admin request.
+    lines.length = 0;
+    expect(mergesCommand(cfg, ['apply', p2?.id ?? ''], out, { json: true })).toBe(1);
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ ok: false, code: 'failed' });
+    lines.length = 0;
+    expect(mergesCommand(cfg, ['reject', 'NOPE'], out, { json: true })).toBe(1);
+    expect(JSON.parse(lines[0] ?? '')).toEqual({
+      ok: false,
+      code: 'unknown_merge',
+      message: 'no proposal NOPE',
+    });
+  });
+
+  it('--json applies one proposal and says what it merged', () => {
+    const c = unwrap(loadConfig(join(root, 'config/dev.yaml'), { env: {} })).config;
+    const dir = mkdtempSync(join(tmpdir(), 'yukictl-merges-'));
+    const cfg: Config = { ...c, paths: { ...c.paths, data_dir: dir } };
+    const clock = createSystemClock();
+    const db = openDatabase(join(dir, 'yuki.db'));
+    unwrap(migrate(db, { clock }));
+    const ids = createIdGenerator({ clock });
+    const memories = createMemoryRepository(db, { clock, ids });
+    const proposals = createMergeProposalRepository(db, { clock, ids });
+    const t = createTaint(privateTo('discord:1'));
+    const w = (content: string) =>
+      unwrap(memories.write({ kind: 'person_fact', content, personId: 'discord:1' }, t)).id;
+    const a = w('Likes tea.');
+    const b = w('Likes tea!');
+    const p = proposals.propose({
+      kind: 'person_fact',
+      targetId: a,
+      sourceId: b,
+      similarity: 0.97,
+      visibility: privateTo('discord:1'),
+    });
+    db.close();
+    const lines: string[] = [];
+    expect(mergesCommand(cfg, ['apply', p?.id ?? ''], (l) => lines.push(l), { json: true })).toBe(
+      0,
+    );
+    expect(JSON.parse(lines[0] ?? '')).toEqual({
+      ok: true,
+      id: p?.id,
+      action: 'apply',
+      targetId: a,
+      sourceId: b,
+    });
   });
 });

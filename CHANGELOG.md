@@ -4,6 +4,11 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- Weekly merge proposals for the web: `GET /api/v1/merges` (open by default, `status=all` for every one) with both entries as they are now, and the admin requests `merge_apply` / `merge_reject` (`{ id }`); root runs `yukictl merges apply | reject <id> --json` as yuki. `yukictl merges` gained `--json` for one proposal.
+- The doctor from the web: the admin request `doctor_run` runs the same checks as `sudo yukictl doctor` as root and returns each with its detail (`checks`). Contract 2.19.0 (additive).
+
 ## [0.13.0] - 2026-12-21
 
 ### Added

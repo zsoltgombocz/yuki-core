@@ -34,6 +34,7 @@ import {
   personaEpochRevertParamsSchema,
   promiseActionParamsSchema,
   memoryRevertParamsSchema,
+  mergeActionParamsSchema,
   personaHistorySchema,
   personaRollbackParamsSchema,
   updateParamsSchema,
@@ -48,6 +49,7 @@ import { configRequest, type ConfigSystem } from './admin-config.js';
 import type { EpochOutcome } from './persona-epoch.js';
 import type { PromiseOutcome } from './promises.js';
 import type { MemoryOutcome } from './memory.js';
+import type { MergeOutcome } from './merges.js';
 import { checkPersonaFiles } from './persona-sync.js';
 import { isNewer, readReleases, RELEASES_MAX_AGE_MS, writeReleases } from './releases.js';
 
@@ -106,6 +108,13 @@ export type AdminSystem = {
    * --json` as yuki and returns its outcome; absent where it cannot run.
    */
   memoryRevert?: (id: string, rev: number) => MemoryOutcome | undefined;
+  /**
+   * Applying or rejecting a weekly merge proposal from the web: runs `yukictl
+   * merges apply | reject <id> --json` as yuki; absent where it cannot run.
+   */
+  merge?: (action: 'apply' | 'reject', id: string) => MergeOutcome | undefined;
+  /** `yukictl doctor` from the web: the checks, run by root here; absent where it cannot run. */
+  doctor?: () => { name: string; ok: boolean; warn?: boolean; detail?: string }[];
 };
 
 /** A voicelab job's request as root writes it for yuki (see `yukictl voicelab job`). */
@@ -640,6 +649,8 @@ export async function processAdminRequests(deps: {
         !action.startsWith('promise_') &&
         !action.startsWith('memory_') &&
         !action.startsWith('config_') &&
+        !action.startsWith('merge_') &&
+        action !== 'doctor_run' &&
         !(action in BACKUP_ACTIONS)
       )
         installed = true;
@@ -900,7 +911,10 @@ function handle(
     action !== 'promise_drop' &&
     action !== 'memory_revert' &&
     action !== 'config_apply' &&
-    action !== 'config_rollback'
+    action !== 'config_rollback' &&
+    action !== 'merge_apply' &&
+    action !== 'merge_reject' &&
+    action !== 'doctor_run'
   )
     return refused('unknown_action', 'unknown action');
   const created = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
@@ -980,6 +994,50 @@ function handle(
       status: 'applied',
       code: 'ok',
       message: `memory ${o.id} reverted to rev ${String(o.rev)}`,
+    };
+  }
+  if (action === 'doctor_run') {
+    if (params === null || typeof params !== 'object' || Object.keys(params).length > 0)
+      return refused('invalid_request', 'doctor_run takes no params');
+    const run = ctx.sys.doctor;
+    if (!run) return refused('not_supported', 'the doctor cannot run from the web here');
+    const checks = run().map((c) => ({
+      name: c.name.slice(0, 200),
+      ok: c.ok,
+      ...(c.warn === true ? { warn: true } : {}),
+      ...(c.detail !== undefined ? { detail: c.detail.slice(0, 500) } : {}),
+    }));
+    const failed = checks.filter((c) => !c.ok);
+    const warned = checks.filter((c) => c.ok && c.warn === true).length;
+    return {
+      status: 'applied',
+      code: 'ok',
+      message: `${String(checks.length - failed.length)} passed, ${String(failed.length)} failed, ${String(warned)} warning(s)`,
+      checks,
+      doctor: { passed: checks.length - failed.length, failed: failed.map((c) => c.name) },
+    };
+  }
+  if (action === 'merge_apply' || action === 'merge_reject') {
+    const p = mergeActionParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', `params do not match ${action}`);
+    const run = ctx.sys.merge;
+    if (!run)
+      return refused('not_supported', 'merge proposals cannot be decided from the web here');
+    const verb = action === 'merge_apply' ? 'apply' : 'reject';
+    const o = run(verb, p.data.id);
+    if (!o) return { status: 'failed', code: 'merge_failed', message: 'the merges command failed' };
+    if (!o.ok)
+      return refused(
+        o.code === 'unknown_merge' ? 'unknown_merge' : 'merge_failed',
+        o.message.slice(0, 300),
+      );
+    return {
+      status: 'applied',
+      code: 'ok',
+      message:
+        verb === 'apply'
+          ? `merged ${o.sourceId} into ${o.targetId} (revertible from the memory's history)`
+          : `proposal ${o.id} rejected; it will not be proposed again`,
     };
   }
   const backupAction = BACKUP_ACTIONS[action];

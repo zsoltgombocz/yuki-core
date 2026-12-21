@@ -51,7 +51,9 @@ import {
   searchQuerySchema,
   turnStatsQuerySchema,
   activityLogStatsQuerySchema,
+  mergesQuerySchema,
 } from './contracts.js';
+import { listMerges } from './merge-queries.js';
 import { queryMemories, readMemoryDetail } from './memory-queries.js';
 import { listPeople, readPersonDetail } from './people-queries.js';
 import { globalSearch } from './search-queries.js';
@@ -685,6 +687,10 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       const r = readLivePersona(deps.personaDir);
       if (!r.ok) throw new HttpError(503, 'unavailable', `persona: ${r.error.message}`);
       return r.value;
+    },
+    listMerges: (_req, _res, url) => {
+      const q = parseQuery(url, mergesQuerySchema);
+      return listMerges(deps.query.db, q);
     },
     getConfig: (_req, _res, url) => {
       parseQuery(url, emptyQuerySchema);

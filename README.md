@@ -169,7 +169,7 @@ On the server (`sudo yukictl …` switches to the right user by itself):
 | What                            | Command                                                                                                             |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Installed version               | `cat /opt/yuki-core/.yuki-core-version`                                                                             |
-| Check the installation          | `sudo yukictl doctor` (`--quiet`: only problems)                                                                    |
+| Check the installation          | `sudo yukictl doctor` (`--quiet`: only problems), or the web's Doctor button (Overview)                             |
 | One line per reply or job       | `sudo yukictl logs --since 2h` (`--lane general`, `--limit n`)                                                      |
 | Everything about one reply      | `sudo yukictl trace --last`, or `trace <run id or Discord message id>`                                              |
 | A day or a range as one file    | `sudo yukictl export --from 2026-12-14 [--to …] [--traces]` (gzip JSON, 0600)                                       |
@@ -177,7 +177,7 @@ On the server (`sudo yukictl …` switches to the right user by itself):
 | Service log                     | `journalctl -u yuki-core -o cat -f \| npx pino-pretty`                                                              |
 | What Yuki learned about herself | `sudo yukictl self`                                                                                                 |
 | Her persona proposals           | `sudo yukictl proposals list \| show <id> \| apply <id> \| reject <id>`                                             |
-| Weekly merge proposals          | `sudo yukictl merges list \| apply <id> \| reject <id>`                                                             |
+| Weekly merge proposals          | `sudo yukictl merges list \| apply <id> \| reject <id>`, or the web's Memory page                                   |
 | Backups                         | `sudo yukictl backup status \| run \| check \| restore-test`, or the web's Backup page                              |
 | Open promises                   | `sudo yukictl promise list \| done <id> \| drop <id>`, or the web's Promises page                                   |
 | Heartbeat balance (last 24 h)   | `sudo yukictl heartbeats`                                                                                           |

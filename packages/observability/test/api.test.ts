@@ -740,6 +740,7 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/persona': 'persona',
       '/api/v1/backup': 'backup-status',
       '/api/v1/config': 'config-view',
+      '/api/v1/merges': 'merge-list',
       '/api/v1/mind/graph': 'mind-graph',
       '/api/v1/mind/nodes/{id}': 'mind-node-detail',
       '/api/v1/memories/{id}': 'memory-detail',
@@ -856,5 +857,27 @@ describe('GET /api/v1/config', () => {
       });
       expect(JSON.stringify(body)).not.toContain('set-but-never-shown');
     }
+  });
+});
+
+describe('GET /api/v1/merges', () => {
+  it('lists open proposals with both entries by default; all of them with status=all', async () => {
+    const t = await start();
+    const open = (await (await t.get('/api/v1/merges')).json()) as {
+      items: {
+        id: string;
+        target: { content: string } | null;
+        source: { content: string } | null;
+      }[];
+    };
+    expect(open.items.map((i) => i.id)).toEqual(['MP1']);
+    expect(open.items[0]?.target?.content).toBe('Morgan plays bass in a band.');
+    expect(open.items[0]?.source?.content).toBe('What does Morgan rehearse?');
+    const all = (await (await t.get('/api/v1/merges?status=all')).json()) as {
+      items: { id: string; source: unknown }[];
+    };
+    expect(all.items.map((i) => i.id)).toEqual(['MP1', 'MP2']);
+    expect(all.items[1]?.source).toBeNull();
+    expect((await t.get('/api/v1/merges?status=nope')).status).toBe(400);
   });
 });

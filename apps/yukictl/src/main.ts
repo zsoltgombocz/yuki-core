@@ -39,7 +39,7 @@ import {
   readWebPin,
 } from './web-release.js';
 import { fileURLToPath } from 'node:url';
-import { mergesCommand } from './merges.js';
+import { mergeOutcomeSchema, mergesCommand } from './merges.js';
 import { proposalsCommand } from './proposals.js';
 import { selfCommand } from './self.js';
 import { formatDoctor, realSystem, runDoctor } from './doctor.js';
@@ -492,6 +492,34 @@ function main(): number | Promise<number> {
             return undefined;
           }
         },
+        // The doctor from the web: root runs the same checks as `sudo yukictl doctor`.
+        ...(isRoot ? { doctor: () => runDoctor(config, realSystem) } : {}),
+        // Merge proposals from the web: the merges command as yuki (on a server), else as this user.
+        merge: (action, id) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'merges',
+            action,
+            id,
+            '--json',
+            '--config',
+            file,
+          ];
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = mergeOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
         // Memory reverts from the web: the memory command as yuki (on a server), else as this user.
         memoryRevert: (id, rev) => {
           const args = [
@@ -767,9 +795,14 @@ function main(): number | Promise<number> {
       console.log(l);
     });
   if (cmd === 'merges')
-    return mergesCommand(config, positionals.slice(1), (l) => {
-      console.log(l);
-    });
+    return mergesCommand(
+      config,
+      positionals.slice(1),
+      (l) => {
+        console.log(l);
+      },
+      { json: values.json === true },
+    );
   if (cmd === 'backup') {
     const out = (l: string): void => {
       console.log(l);

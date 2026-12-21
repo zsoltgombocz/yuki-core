@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/admin-result.schema.json",
-  "x-contract-version": "2.17.0",
+  "x-contract-version": "2.19.0",
   "type": "object",
   "properties": {
     "id": {
@@ -51,7 +51,9 @@
         "memory_failed",
         "invalid_config",
         "read_only_key",
-        "secret_value"
+        "secret_value",
+        "unknown_merge",
+        "merge_failed"
       ]
     },
     "message": {
@@ -142,6 +144,32 @@
     },
     "rolledBack": {
       "type": "boolean"
+    },
+    "checks": {
+      "description": "doctor_run: every check root ran, with its detail (never a secret).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "warn": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "ok"
+        ],
+        "additionalProperties": false
+      }
     },
     "paths": {
       "description": "config_apply / config_rollback: the keys that changed (no values).",
