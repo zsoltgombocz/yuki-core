@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-21
+
+### Upgrade notes
+
+- `mind.research.extra_per_day` is no longer used: remove it from `/etc/yuki/config.yaml` (an old config still loads; `yukictl doctor` and the daemon log say so). The web reading is now set by `mind.research.web_slots_per_day` (10 by default).
+- This update is still installed by the previous daemon, which does not wait for running jobs when it stops; from this release on, stops and updates let a running job finish (up to `slowloop.shutdown_grace_seconds`).
+
 ### Added
 
 - One web slot per clock hour: at most one web-using run (research or a discovery roam) per hour, whoever starts it, at most `mind.research.web_slots_per_day` (10) a day, none in quiet hours. When the slot is free a thought tick is offered the three itchiest questions that fit the variety rules and picks one with a one-line reason (kept as a thought); without a pick the itchiest runs. Ticks read the slot in plain words ("no web this hour; next web hour at 13:00") and may plan a question for the next one. A heartbeat roam hour whose slot is taken reflects without web tools.
@@ -559,7 +566,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.5...v0.11.0
 [0.10.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.4...v0.10.5
