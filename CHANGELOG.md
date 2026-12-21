@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-21
+
 ### Fixed
 
 - A failed backup, repository check or restore test is now an activity log line of the backup category (so the Backup page's history shows it, with its code) and still goes to the alerts channel. Before, it was only an alert and the history never said why a backup failed. Earlier failure lines are moved to the backup category on update (nothing is sent again).
@@ -573,7 +575,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.2...HEAD
+[0.12.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.10.5...v0.11.0
