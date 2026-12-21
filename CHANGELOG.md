@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- Presence: what members were already playing, streaming or listening to is read at login (and when she joins a server). Discord only sends a presence update on a change, so after every restart she knew nothing about anyone until their activity changed.
+
 ## [0.19.0] - 2026-12-21
 
 ### Added

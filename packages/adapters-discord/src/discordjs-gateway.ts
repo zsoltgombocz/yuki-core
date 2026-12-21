@@ -5,7 +5,9 @@ import {
   ActivityType,
   GatewayIntentBits,
   Partials,
+  type Guild,
   type Message,
+  type Presence,
   type MessageReaction,
   type PartialMessage,
   type PartialMessageReaction,
@@ -21,6 +23,26 @@ const ATTACHMENT_HOSTS = new Set(['cdn.discordapp.com', 'media.discordapp.net'])
 /** Display name of a user: server nickname, global name, or user name. */
 function nameOf(user: User | PartialUser, nickname?: string | null): string {
   return nickname ?? user.globalName ?? user.username ?? user.id;
+}
+
+/** The presence activity kind of a discord.js activity type. */
+function activityKind(
+  type: ActivityType,
+): 'playing' | 'streaming' | 'listening' | 'watching' | 'competing' | 'custom' {
+  switch (type) {
+    case ActivityType.Playing:
+      return 'playing';
+    case ActivityType.Streaming:
+      return 'streaming';
+    case ActivityType.Listening:
+      return 'listening';
+    case ActivityType.Watching:
+      return 'watching';
+    case ActivityType.Competing:
+      return 'competing';
+    default:
+      return 'custom';
+  }
 }
 
 /**
@@ -143,37 +165,36 @@ export function createDiscordJsGateway(deps: {
     },
     onPresence(handler) {
       if (deps.presence !== true) return;
-      client.on(Events.PresenceUpdate, (_old, p) => {
+      const emit = (p: Presence): void => {
         const user = p.user;
         if (!user) return;
         handler({
           userId: user.id,
           bot: user.bot,
           // Only the kind, name and text: start times and durations are dropped here.
-          activities: p.activities.flatMap((a) => {
-            const type =
-              a.type === ActivityType.Playing
-                ? 'playing'
-                : a.type === ActivityType.Streaming
-                  ? 'streaming'
-                  : a.type === ActivityType.Listening
-                    ? 'listening'
-                    : a.type === ActivityType.Watching
-                      ? 'watching'
-                      : a.type === ActivityType.Competing
-                        ? 'competing'
-                        : 'custom';
-            return [
-              {
-                type,
-                name: a.name,
-                ...(a.details ? { details: a.details } : {}),
-                ...(a.state ? { state: a.state } : {}),
-              } as const,
-            ];
-          }),
+          activities: p.activities.map((a) => ({
+            type: activityKind(a.type),
+            name: a.name,
+            ...(a.details ? { details: a.details } : {}),
+            ...(a.state ? { state: a.state } : {}),
+          })),
         });
+      };
+      // Discord only sends a presence update on a change; what members were already doing
+      // arrives with the guild at login, so it is read once here (else she is blind after
+      // every restart until someone's activity changes).
+      const seed = (guild: Guild): void => {
+        for (const p of guild.presences.cache.values()) emit(p);
+      };
+      client.on(Events.PresenceUpdate, (_old, p) => {
+        emit(p);
       });
+      client.on(Events.GuildCreate, seed);
+      const seedAll = (): void => {
+        for (const g of client.guilds.cache.values()) seed(g);
+      };
+      if (client.isReady()) seedAll();
+      else client.once(Events.ClientReady, seedAll);
     },
     onTyping(handler) {
       client.on(Events.TypingStart, (t) => {
