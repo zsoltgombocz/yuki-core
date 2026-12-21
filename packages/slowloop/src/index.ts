@@ -26,3 +26,5 @@ export * from './promises.js';
 export * from './mind-rules.js';
 export * from './mind.js';
 export * from './web-slot.js';
+export * from './mind-opinions.js';
+export * from './mind-projects.js';

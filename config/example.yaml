@@ -518,6 +518,16 @@ mind:
     web_slots_per_day: 10
     # At least this share of the web-using runs reads something new.
     discovery_share: 0.2
+  # Her opinions: a change of confidence this large, or a new statement, is a major change (activity log, timeline, cascade).
+  opinion:
+    major_delta: 0.3
+  # Her projects: things she works on across days.
+  projects:
+    # Active projects at most.
+    max_active: 3
+  # After a major opinion change: how many linked nodes are looked at again (one level only).
+  cascade:
+    max_fanout: 5
   # So no question or topic takes over.
   boredom:
     # Dropped after this many research runs in a row without progress.

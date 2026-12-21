@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isAllowedApiHost, parseConfig } from '@yuki/kernel';
+import { createIdGenerator, isAllowedApiHost, parseConfig, unwrap } from '@yuki/kernel';
+import { createMindRepository, createTaint } from '@yuki/memory';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import {
@@ -881,5 +882,71 @@ describe('GET /api/v1/merges', () => {
     expect(all.items.map((i) => i.id)).toEqual(['MP1', 'MP2']);
     expect(all.items[1]?.source).toBeNull();
     expect((await t.get('/api/v1/merges?status=nope')).status).toBe(400);
+  });
+});
+
+describe('GET /api/v1/mind/timeline and /ideas', () => {
+  it('lists the major changes with their why, and her video ideas open first', async () => {
+    const t = await start();
+    const mind = createMindRepository(t.db, {
+      clock: t.clock,
+      ids: createIdGenerator({ clock: t.clock }),
+    });
+    const taint = createTaint({ kind: 'public' });
+    const p = unwrap(
+      mind.createNode(
+        {
+          type: 'project',
+          title: 'Tide pool guide',
+          body: 'a short guide',
+          status: 'active',
+          data: {
+            goal: 'a short guide',
+            notes: [{ at: '2026-12-12T10:00:00.000Z', text: 'ten creatures' }],
+          },
+          origin: 'own_thought',
+          timeline: 'started a project: Tide pool guide',
+        },
+        taint,
+      ),
+    ).id;
+    unwrap(
+      mind.updateNode(
+        p,
+        {
+          data: {
+            goal: 'a short guide',
+            notes: [],
+            video: {
+              status: 'proposed',
+              pitch: 'Ten weird tide pool creatures.',
+              proposedAt: '2026-12-12T11:00:00.000Z',
+            },
+          },
+        },
+        { kind: 'public' },
+        taint,
+        {
+          event: 'video_idea',
+          reason: 'Ten weird tide pool creatures.',
+          timeline: 'video idea: Ten weird tide pool creatures.',
+        },
+      ),
+    );
+    const timeline = (await (await t.get('/api/v1/mind/timeline')).json()) as {
+      items: { kind: string; what: string; nodeTitle: string | null }[];
+    };
+    expect(timeline.items.map((i) => [i.kind, i.what])).toEqual([
+      ['video_idea', 'video idea: Ten weird tide pool creatures.'],
+      ['created', 'started a project: Tide pool guide'],
+      // Research outcomes belong on the timeline too (one is seeded).
+      ['research', 'research: done · Why do cats purr?'],
+    ]);
+    const ideas = (await (await t.get('/api/v1/mind/ideas')).json()) as {
+      items: { nodeId: string; status: string; pitch: string }[];
+    };
+    expect(ideas.items).toMatchObject([
+      { nodeId: p, status: 'proposed', pitch: 'Ten weird tide pool creatures.' },
+    ]);
   });
 });

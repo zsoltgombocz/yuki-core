@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/idea-decide-params.schema.json",
+  "x-contract-version": "2.22.0",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "decision": {
+      "type": "string",
+      "enum": [
+        "accept",
+        "defer",
+        "decline"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "decision"
+  ],
+  "additionalProperties": false,
+  "title": "IdeaDecideParams"
+}

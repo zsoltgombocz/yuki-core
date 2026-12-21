@@ -1,8 +1,10 @@
 import { join } from 'node:path';
-import { formatHhMm, localDayKey, type Clock, type Config } from '@yuki/kernel';
-import { createJobRepository, openDatabase } from '@yuki/memory';
+import { createIdGenerator, formatHhMm, localDayKey, type Clock, type Config } from '@yuki/kernel';
+import { createJobRepository, createMindRepository, createTaint, openDatabase } from '@yuki/memory';
+import { visibilitySchema } from '@yuki/events';
+import { z } from 'zod';
 import { mindGraph, mindNodeDetail, mindThoughts } from '@yuki/observability';
-import { MIND_JOB, WEB_SLOT_JOB } from '@yuki/slowloop';
+import { MIND_JOB, WEB_SLOT_JOB, videoIdeaOf } from '@yuki/slowloop';
 
 /** Dependencies of {@link mindCommand}. */
 export type MindCommandDeps = {
@@ -16,11 +18,74 @@ export type MindCommandDeps = {
  * `yukictl mind [status] | curiosities | thoughts [n] | show <id>`: her mind
  * from the command line (the owner's view: every compartment, labelled).
  */
+/** What `mind idea <id> accept|defer|decline --json` did (the web's admin request reads it). */
+export const ideaOutcomeSchema = z.union([
+  z.strictObject({
+    ok: z.literal(true),
+    id: z.string(),
+    decision: z.enum(['accept', 'defer', 'decline']),
+  }),
+  z.strictObject({
+    ok: z.literal(false),
+    code: z.enum(['unknown_idea', 'failed']),
+    message: z.string(),
+  }),
+]);
+/** What `mind idea` did. */
+export type IdeaOutcome = z.infer<typeof ideaOutcomeSchema>;
+
+const DECIDED = { accept: 'accepted', defer: 'deferred', decline: 'declined' } as const;
+
+/**
+ * The owner decides a video idea (a project she proposed): accepted,
+ * deferred or declined, recorded on the project and on the timeline. Nothing
+ * is produced: an accepted idea waits for the production workflow.
+ */
+export function decideIdea(
+  db: ReturnType<typeof openDatabase>,
+  clock: Clock,
+  id: string,
+  decision: 'accept' | 'defer' | 'decline',
+): IdeaOutcome {
+  const row = db
+    .prepare<[string], { visibility_json: string }>(
+      "SELECT visibility_json FROM mind_nodes WHERE id = ? AND type = 'project'",
+    )
+    .get(id);
+  if (!row) return { ok: false, code: 'unknown_idea', message: `no project ${id}` };
+  const vis = visibilitySchema.safeParse(JSON.parse(row.visibility_json));
+  if (!vis.success) return { ok: false, code: 'failed', message: 'unreadable label' };
+  const mind = createMindRepository(db, { clock, ids: createIdGenerator({ clock }) });
+  const node = mind.get(id, vis.data);
+  const video = node ? videoIdeaOf(node) : undefined;
+  if (!node || !video)
+    return { ok: false, code: 'unknown_idea', message: `project ${id} has no video idea` };
+  const r = mind.updateNode(
+    id,
+    {
+      data: {
+        ...node.data,
+        video: { ...video, status: DECIDED[decision], decidedAt: clock.now().toISOString() },
+      },
+    },
+    vis.data,
+    createTaint(vis.data),
+    {
+      event: 'video_decision',
+      reason: `the owner ${DECIDED[decision]} it`,
+      timeline: `the owner ${DECIDED[decision]} the video idea: ${node.title}`.slice(0, 200),
+    },
+  );
+  return r.ok
+    ? { ok: true, id, decision }
+    : { ok: false, code: 'failed', message: r.error.message.slice(0, 300) };
+}
+
 export function mindCommand(
   config: Config,
   sub: string | undefined,
   arg: string | undefined,
-  opts: { json: boolean },
+  opts: { json: boolean; decision?: string },
   deps: MindCommandDeps,
 ): number {
   const db = openDatabase(deps.dbFile ?? join(config.paths.data_dir, 'yuki.db'));
@@ -95,8 +160,20 @@ export function mindCommand(
       for (const r of d.runs) deps.out(`  run ${r.runId} $${r.costUsd.toFixed(4)}`);
       return 0;
     }
+    if (sub === 'idea' && arg !== undefined) {
+      const d = opts.decision;
+      if (d !== 'accept' && d !== 'defer' && d !== 'decline') {
+        deps.out('usage: yukictl mind idea <project id> accept|defer|decline [--json]');
+        return 2;
+      }
+      const o = decideIdea(db, deps.clock, arg, d);
+      deps.out(
+        opts.json ? JSON.stringify(o) : o.ok ? `${arg}: ${DECIDED[d]}` : `${arg}: ${o.message}`,
+      );
+      return o.ok ? 0 : 1;
+    }
     deps.out(
-      'usage: yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] | export [--from] [--to] [--out]',
+      'usage: yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] | idea <id> accept|defer|decline | export [--from] [--to] [--out]',
     );
     return 2;
   } finally {

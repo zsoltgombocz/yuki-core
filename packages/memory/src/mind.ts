@@ -106,6 +106,8 @@ export type NewMindNode = {
   origin: MindOrigin;
   personId?: PersonId;
   runId?: string;
+  /** A major change for the timeline (a new opinion, a project started): what happened, briefly. */
+  timeline?: string;
 };
 
 /** A change to a node; the event keeps the previous values. */
@@ -123,6 +125,8 @@ export type MindChangeMeta = {
   reason?: string;
   /** The event type (default `updated`; `score` / `status` when only that changed). */
   event?: string;
+  /** A major change for the timeline (an opinion changed, a project finished): what happened, briefly. */
+  timeline?: string;
 };
 
 /** Errors of the mind store. */
@@ -342,6 +346,7 @@ export function createMindRepository(
             title: input.title.slice(0, 120),
             status: input.status,
             score,
+            ...(input.timeline !== undefined ? { timeline: input.timeline.slice(0, 200) } : {}),
           }),
           input.runId ?? null,
           vis,
@@ -409,6 +414,7 @@ export function createMindRepository(
               ...changed,
               prev,
               ...(meta.reason ? { reason: meta.reason.slice(0, 300) } : {}),
+              ...(meta.timeline !== undefined ? { timeline: meta.timeline.slice(0, 200) } : {}),
             }),
             meta.runId ?? null,
             vis,

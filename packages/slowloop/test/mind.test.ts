@@ -46,6 +46,9 @@ const MIND: Config['mind'] = {
   itch: { decay_per_day: 0.93 },
   curiosities: { max_open: 40, self_share: 0.2 },
   research: { itch_threshold: 0.6, web_slots_per_day: 10, discovery_share: 0.2 },
+  opinion: { major_delta: 0.3 },
+  projects: { max_active: 3 },
+  cascade: { max_fanout: 5 },
   boredom: { drop_after: 3, max_topic_share: 0.4 },
   thoughts: { keep_days: 90 },
 };
@@ -657,5 +660,84 @@ describe('the web slot keeps compartments apart', () => {
     const publicMaterial = s.prompts.at(-1)?.messages[1]?.content ?? '';
     expect(publicMaterial).toContain("No web this hour: this hour's reading is already taken.");
     expect(publicMaterial).not.toContain('Morgan exam');
+  });
+});
+
+describe('opinions and projects in the loop', () => {
+  it('a research run that forms an opinion makes an opinion node linked to the question', async () => {
+    const s = setup({
+      research:
+        '{"today": "read", "research": {"outcome": "progress", "answer": "Arms carry most neurons.", "opinion": {"statement": "Octopus arms are half a brain each.", "confidence": 0.6, "reason": "neuron counts"}}}',
+    });
+    const q = s.curiosity('How do octopus arms decide?', 0.8);
+    await s.loop.tick();
+    const ops = s.mind.list(PUBLIC, { types: ['opinion'] });
+    expect(ops.map((o) => [o.title, o.score])).toEqual([
+      ['Octopus arms are half a brain each.', 0.6],
+    ]);
+    expect(s.mind.edgesOf([q], PUBLIC).map((e) => e.kind)).toContain('revised_by');
+    // The chat context still learns of it through her self entries.
+    expect(s.memories.list(PUBLIC, { kinds: ['self'] })).toHaveLength(1);
+  });
+
+  it('a tick starts a project; a free hour with no question ready moves it on', async () => {
+    const s = setup({
+      research:
+        '{"today": "worked on the guide", "project": {"progress": "listed ten tide pool creatures", "finished": false, "video_idea": "Ten tide pool creatures ranked by weirdness, in 60 seconds."}}',
+      answers: [
+        JSON.stringify({
+          thought: 'I want to make a small field guide to tide pools.',
+          project: {
+            title: 'Tide pool field guide',
+            goal: 'a short guide to what lives in tide pools',
+          },
+        }),
+        JSON.stringify({ thought: 'The low tide this morning was huge.' }),
+      ],
+    });
+    expect(await s.loop.tick()).toBe('public tick');
+    const project = s.mind.list(PUBLIC, { types: ['project'] })[0];
+    expect(project?.title).toBe('Tide pool field guide');
+    s.clock.advance(60 * 60_000);
+    expect(await s.loop.tick()).toBe(`public tick, project ${project?.id ?? ''}`);
+    expect(s.runs.at(-1)).toMatchObject({ job: 'project', origin: 'mind' });
+    const after = s.mind.get(project?.id ?? '', PUBLIC);
+    expect((after?.data.notes as { text: string }[]).map((n) => n.text)).toEqual([
+      'listed ten tide pool creatures',
+    ]);
+    expect(after?.data.video).toMatchObject({ status: 'proposed' });
+    expect(s.notices.map((n) => n.type)).toEqual(
+      expect.arrayContaining(['mind_project', 'mind_video_idea']),
+    );
+  });
+
+  it('a major opinion change is cascaded at the next tick, once a day', async () => {
+    const s = setup({
+      research:
+        '{"today": "read", "research": {"outcome": "progress", "opinion": {"statement": "Tide pools are dull.", "confidence": 0.3}}}',
+    });
+    const q = s.curiosity('Why do tide pools change so fast?', 0.8);
+    await s.loop.tick();
+    const op = s.mind.list(PUBLIC, { types: ['opinion'] })[0];
+    // Revise it a lot (a new statement) by hand through a second research run's outcome.
+    const s2 = s.mind.updateNode(
+      op?.id ?? '',
+      { title: 'Tide pools are fascinating.', body: 'Tide pools are fascinating.', score: 0.9 },
+      PUBLIC,
+      createTaint(PUBLIC),
+    );
+    expect(s2.ok).toBe(true);
+    s.jobs.saveState(MIND_JOB, {
+      ...(s.jobs.get(MIND_JOB)?.state as object),
+      cascades: [{ id: op?.id ?? '', audience: PUBLIC }],
+    });
+    s.clock.advance(20 * 60_000);
+    s.answers.push(
+      JSON.stringify({ thought: 'The rock pools near the pier are alive at dusk.' }),
+      JSON.stringify({ changes: [{ id: q, delta: 0.1, why: 'more interesting now' }] }),
+    );
+    const label = await s.loop.tick();
+    expect(label).toContain(`cascade ${op?.id ?? ''} (1)`);
+    expect((s.jobs.get(MIND_JOB)?.state as { cascades: unknown[] }).cascades).toEqual([]);
   });
 });

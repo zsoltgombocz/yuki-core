@@ -2,8 +2,10 @@ import {
   mindEvents,
   mindEventsAfter,
   mindGraph,
+  mindIdeas,
   mindNodeDetail,
   mindThoughts,
+  mindTimeline,
 } from './mind-queries.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readLivePersona } from './persona-files.js';
@@ -53,6 +55,7 @@ import {
   turnStatsQuerySchema,
   activityLogStatsQuerySchema,
   mergesQuerySchema,
+  mindTimelineQuerySchema,
 } from './contracts.js';
 import { listMerges } from './merge-queries.js';
 import { queryMemories, readMemoryDetail } from './memory-queries.js';
@@ -703,6 +706,14 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       const r = readLivePersona(deps.personaDir);
       if (!r.ok) throw new HttpError(503, 'unavailable', `persona: ${r.error.message}`);
       return r.value;
+    },
+    getMindTimeline: (_req, _res, url) => {
+      const q = parseQuery(url, mindTimelineQuerySchema);
+      return mindTimeline(deps.query.db, q.before, q.limit ?? 50);
+    },
+    getMindIdeas: (_req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      return mindIdeas(deps.query.db);
     },
     listMerges: (_req, _res, url) => {
       const q = parseQuery(url, mergesQuerySchema);

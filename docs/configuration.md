@@ -130,6 +130,9 @@ The mind loop: her own open questions, short thoughts between conversations, res
 | `research.itch_threshold`                  | `0.6`        | a question this itchy is offered for research                                      |
 | `research.web_slots_per_day`               | `10`         | web-using runs (research or roam) a day; at most one per clock hour, none at night |
 | `research.discovery_share`                 | `0.2`        | at least this share of the web-using runs reads something new                      |
+| `opinion.major_delta`                      | `0.3`        | a confidence change this large (or a new statement) is a major opinion change      |
+| `projects.max_active`                      | `3`          | active projects at most                                                            |
+| `cascade.max_fanout`                       | `5`          | linked nodes looked at again after a major opinion change (one level)              |
 | `boredom.drop_after`                       | `3`          | dropped after this many runs in a row without progress                             |
 | `boredom.max_topic_share`                  | `0.4`        | no topic takes more of the research of 48 hours                                    |
 | `thoughts.keep_days`                       | `90`         | how long thoughts are kept                                                         |

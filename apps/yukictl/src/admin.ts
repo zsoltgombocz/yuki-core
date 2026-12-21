@@ -35,6 +35,7 @@ import {
   promiseActionParamsSchema,
   memoryRevertParamsSchema,
   mergeActionParamsSchema,
+  ideaDecideParamsSchema,
   personaHistorySchema,
   personaRollbackParamsSchema,
   updateParamsSchema,
@@ -50,6 +51,7 @@ import type { EpochOutcome } from './persona-epoch.js';
 import type { PromiseOutcome } from './promises.js';
 import type { MemoryOutcome } from './memory.js';
 import type { MergeOutcome } from './merges.js';
+import type { IdeaOutcome } from './mind.js';
 import { checkPersonaFiles } from './persona-sync.js';
 import { isNewer, readReleases, RELEASES_MAX_AGE_MS, writeReleases } from './releases.js';
 
@@ -113,6 +115,8 @@ export type AdminSystem = {
    * merges apply | reject <id> --json` as yuki; absent where it cannot run.
    */
   merge?: (action: 'apply' | 'reject', id: string) => MergeOutcome | undefined;
+  /** Deciding a video idea from the web: `yukictl mind idea <id> <decision> --json` as yuki. */
+  ideaDecide?: (id: string, decision: 'accept' | 'defer' | 'decline') => IdeaOutcome | undefined;
   /** `yukictl doctor` from the web: the checks, run by root here; absent where it cannot run. */
   doctor?: () => { name: string; ok: boolean; warn?: boolean; detail?: string }[];
 };
@@ -651,6 +655,7 @@ export async function processAdminRequests(deps: {
         !action.startsWith('config_') &&
         !action.startsWith('merge_') &&
         action !== 'doctor_run' &&
+        action !== 'idea_decide' &&
         !(action in BACKUP_ACTIONS)
       )
         installed = true;
@@ -914,7 +919,8 @@ function handle(
     action !== 'config_rollback' &&
     action !== 'merge_apply' &&
     action !== 'merge_reject' &&
-    action !== 'doctor_run'
+    action !== 'doctor_run' &&
+    action !== 'idea_decide'
   )
     return refused('unknown_action', 'unknown action');
   const created = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
@@ -994,6 +1000,24 @@ function handle(
       status: 'applied',
       code: 'ok',
       message: `memory ${o.id} reverted to rev ${String(o.rev)}`,
+    };
+  }
+  if (action === 'idea_decide') {
+    const p = ideaDecideParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match idea_decide');
+    const run = ctx.sys.ideaDecide;
+    if (!run) return refused('not_supported', 'video ideas cannot be decided from the web here');
+    const o = run(p.data.id, p.data.decision);
+    if (!o) return { status: 'failed', code: 'idea_failed', message: 'the mind command failed' };
+    if (!o.ok)
+      return refused(
+        o.code === 'unknown_idea' ? 'unknown_idea' : 'idea_failed',
+        o.message.slice(0, 300),
+      );
+    return {
+      status: 'applied',
+      code: 'ok',
+      message: `video idea ${o.id}: ${o.decision === 'accept' ? 'accepted' : o.decision === 'defer' ? 'deferred' : 'declined'}`,
     };
   }
   if (action === 'doctor_run') {

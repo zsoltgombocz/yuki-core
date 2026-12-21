@@ -45,7 +45,7 @@ import { selfCommand } from './self.js';
 import { formatDoctor, realSystem, runDoctor } from './doctor.js';
 import { epochOutcomeSchema, personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
-import { mindCommand } from './mind.js';
+import { ideaOutcomeSchema, mindCommand } from './mind.js';
 import { mindExportCommand } from './mind-export.js';
 import { analyzeCommand } from './analyze.js';
 import { heartbeatsCommand, promiseCommand, promiseOutcomeSchema } from './promises.js';
@@ -508,6 +508,33 @@ function main(): number | Promise<number> {
         },
         // The doctor from the web: root runs the same checks as `sudo yukictl doctor`.
         ...(isRoot ? { doctor: () => runDoctor(config, realSystem) } : {}),
+        // Video ideas from the web: the mind command as yuki (on a server), else as this user.
+        ideaDecide: (id, decision) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'mind',
+            'idea',
+            id,
+            decision,
+            '--json',
+            '--config',
+            file,
+          ];
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = ideaOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
         // Merge proposals from the web: the merges command as yuki (on a server), else as this user.
         merge: (action, id) => {
           const args = [
@@ -723,7 +750,10 @@ function main(): number | Promise<number> {
       config,
       positionals[1],
       positionals[2],
-      { json: values.json === true },
+      {
+        json: values.json === true,
+        ...(positionals[3] !== undefined ? { decision: positionals[3] } : {}),
+      },
       {
         clock: createSystemClock(),
         out: (l) => {

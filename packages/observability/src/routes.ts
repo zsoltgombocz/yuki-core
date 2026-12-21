@@ -5,6 +5,9 @@ import {
   exportDocumentSchema,
   backupStatusSchema,
   configViewSchema,
+  mindIdeasSchema,
+  mindTimelineQuerySchema,
+  mindTimelineSchema,
   mergeListSchema,
   mergesQuerySchema,
   openPromiseListSchema,
@@ -268,6 +271,24 @@ export const ROUTES = [
     summary: 'Her stream of thoughts, newest first',
     query: thoughtsQuerySchema,
     response: thoughtPageSchema,
+  },
+  {
+    id: 'getMindTimeline',
+    path: '/api/v1/mind/timeline',
+    summary: 'Major changes of her mind with their why, newest first',
+    description:
+      'A new opinion or project, an opinion that changed a lot, a project finished or dropped, a video idea, and research outcomes.',
+    query: mindTimelineQuerySchema,
+    response: mindTimelineSchema,
+  },
+  {
+    id: 'getMindIdeas',
+    path: '/api/v1/mind/ideas',
+    summary: 'Her video ideas (projects proposed to the owner), open ones first',
+    description:
+      'Deciding goes through the admin request `idea_decide` (accept, defer, decline); nothing is produced automatically.',
+    query: emptyQuerySchema,
+    response: mindIdeasSchema,
   },
   {
     id: 'getMindExport',

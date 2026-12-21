@@ -627,6 +627,16 @@ export const configSchema = z
             discovery_share: ratio.default(0.2),
           })
           .prefault({}),
+        /** Her opinions: a change this large (or a new statement) is a major change. */
+        opinion: z.strictObject({ major_delta: ratio.default(0.3) }).prefault({}),
+        /** Her projects: things she works on across days. */
+        projects: z
+          .strictObject({ max_active: z.number().int().positive().max(10).default(3) })
+          .prefault({}),
+        /** After a major opinion change: how many linked nodes are looked at again (depth 1). */
+        cascade: z
+          .strictObject({ max_fanout: z.number().int().nonnegative().max(10).default(5) })
+          .prefault({}),
         boredom: z
           .strictObject({
             drop_after: z.number().int().positive().default(3),

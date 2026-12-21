@@ -1,5 +1,13 @@
 import type { Db } from '@yuki/memory';
-import type { MindEvent, MindGraph, MindNodeDetail, ThoughtItem } from './contracts.js';
+import { z } from 'zod';
+import type {
+  MindEvent,
+  MindGraph,
+  MindIdeas,
+  MindNodeDetail,
+  MindTimeline,
+  ThoughtItem,
+} from './contracts.js';
 import {
   label,
   parse,
@@ -196,4 +204,83 @@ export function mindEventsAfter(db: Db, after: number, limit: number): MindEvent
     )
     .all(after, limit)
     .map((r) => toEvent(db, r));
+}
+
+/**
+ * Major changes of her mind, newest first: events marked for the timeline
+ * (a new opinion or project, an opinion that changed a lot, a project finished
+ * or dropped, a video idea) and research outcomes, with what and why.
+ */
+export function mindTimeline(db: Db, before: string | undefined, limit: number): MindTimeline {
+  const rows = db
+    .prepare<[number, number], EventRow & { n_type: string | null; n_title: string | null }>(
+      `SELECT e.*, n.type AS n_type, n.title AS n_title FROM mind_events e LEFT JOIN mind_nodes n ON n.id = e.node_id
+       WHERE e.ts_ms < ? AND (json_extract(e.data_json, '$.timeline') IS NOT NULL OR e.type = 'research')
+       ORDER BY e.ts_ms DESC, e.id DESC LIMIT ?`,
+    )
+    .all(before !== undefined ? Date.parse(before) : Number.MAX_SAFE_INTEGER, limit + 1);
+  const page = rows.slice(0, limit);
+  const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+  return {
+    items: page.map((r) => {
+      const data = parse(record, r.data_json, {});
+      const timeline = text(data.timeline);
+      const reason = text(data.reason);
+      return {
+        eventId: r.id,
+        ts: r.ts,
+        nodeId: r.node_id,
+        nodeType: r.n_type,
+        nodeTitle: r.n_title,
+        kind: r.type,
+        what:
+          timeline ??
+          (r.type === 'research'
+            ? `research: ${reason ?? 'done'}${r.n_title !== null ? ` · ${r.n_title}` : ''}`
+            : r.type),
+        why: timeline !== null ? reason : null,
+        runId: r.run_id,
+        visibility: label(r.visibility_json),
+      };
+    }),
+    nextBefore: rows.length > limit ? (page.at(-1)?.ts ?? null) : null,
+  };
+}
+
+const ideaStatus = z.enum(['proposed', 'accepted', 'deferred', 'declined']);
+
+/** Her video ideas (projects proposed to the owner), open ones first, then newest. */
+export function mindIdeas(db: Db): MindIdeas {
+  const rows = db
+    .prepare<[], NodeRow>(
+      "SELECT * FROM mind_nodes WHERE type = 'project' AND json_extract(data_json, '$.video') IS NOT NULL",
+    )
+    .all();
+  const order = { proposed: 0, deferred: 1, accepted: 2, declined: 3 } as const;
+  const items = rows.flatMap((r) => {
+    const data = parse(record, r.data_json, {});
+    const v = data.video;
+    if (typeof v !== 'object' || v === null) return [];
+    const video = v as Record<string, unknown>;
+    const status = ideaStatus.safeParse(video.status);
+    if (!status.success) return [];
+    return [
+      {
+        nodeId: r.id,
+        title: r.title,
+        goal: typeof data.goal === 'string' ? data.goal : r.body,
+        pitch: typeof video.pitch === 'string' ? video.pitch : '',
+        status: status.data,
+        proposedAt: typeof video.proposedAt === 'string' ? video.proposedAt : r.updated_at,
+        decidedAt: typeof video.decidedAt === 'string' ? video.decidedAt : null,
+        projectStatus: r.status,
+        notes: Array.isArray(data.notes) ? data.notes.length : 0,
+        visibility: label(r.visibility_json),
+      },
+    ];
+  });
+  items.sort(
+    (a, b) => order[a.status] - order[b.status] || b.proposedAt.localeCompare(a.proposedAt),
+  );
+  return { items };
 }

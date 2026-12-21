@@ -46,6 +46,9 @@ const CATEGORY: Record<string, ActivityLogCategory> = {
   promise_closed: 'memory',
   memory_reverted: 'memory',
   mind_research: 'memory',
+  mind_opinion: 'memory',
+  mind_project: 'memory',
+  mind_video_idea: 'memory',
   mind_tick_cap: 'heartbeat',
   // Everything else (fallback, budget_*, reply_held, output_held, delivery_failed,
   // send_failed, run_failed, turn_failed, reminder_failed, promise_unrecorded,
@@ -127,6 +130,7 @@ const SAFE_KEYS = [
   'percent',
   'total',
   'node',
+  'change',
   'memory',
   'rev',
 ];

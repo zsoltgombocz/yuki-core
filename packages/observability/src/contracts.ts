@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.21.0';
+export const CONTRACT_VERSION = '2.22.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -675,6 +675,7 @@ export const adminActionSchema = z.enum([
   'merge_apply',
   'merge_reject',
   'doctor_run',
+  'idea_decide',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -720,6 +721,8 @@ export const adminResultCodeSchema = z.enum([
   'secret_value',
   'unknown_merge',
   'merge_failed',
+  'unknown_idea',
+  'idea_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -1132,6 +1135,68 @@ export const mindStreamQuerySchema = z.strictObject({
     .optional()
     .meta({ description: 'Resume after this event id (or send Last-Event-ID).' }),
 });
+
+/** Query of `GET /mind/timeline`. */
+export const mindTimelineQuerySchema = z.strictObject({
+  before: iso.optional().meta({ description: 'Changes before this time (newest first).' }),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+
+/** One major change of her mind, with its short why. */
+export const mindTimelineItemSchema = z
+  .strictObject({
+    eventId: z.number().int(),
+    ts: iso,
+    nodeId: z.string().nullable(),
+    nodeType: z.string().nullable(),
+    nodeTitle: z.string().nullable(),
+    kind: z.string().meta({
+      description:
+        'The event type: created (a new opinion or project), revised (an opinion changed a lot), status (a project finished or dropped), video_idea, research (a research outcome).',
+    }),
+    what: z.string().meta({ description: 'What happened, briefly.' }),
+    why: z.string().nullable().meta({ description: 'Why, when recorded.' }),
+    runId: z.string().nullable(),
+    visibility: visibilitySchema,
+  })
+  .meta({ title: 'MindTimelineItem' });
+
+/** `GET /api/v1/mind/timeline`: major changes, newest first. */
+export const mindTimelineSchema = z
+  .strictObject({
+    items: z.array(mindTimelineItemSchema),
+    nextBefore: iso.nullable().meta({ description: 'Pass as `before` for more; null at the end.' }),
+  })
+  .meta({ title: 'MindTimeline' });
+
+/** One project she proposed to the owner as a short video. */
+export const mindIdeaSchema = z
+  .strictObject({
+    nodeId: z.string(),
+    title: z.string(),
+    goal: z.string(),
+    pitch: z.string(),
+    status: z.enum(['proposed', 'accepted', 'deferred', 'declined']),
+    proposedAt: iso,
+    decidedAt: iso.nullable(),
+    projectStatus: z.string(),
+    notes: z.number().int().meta({ description: 'Progress notes on the project.' }),
+    visibility: visibilitySchema,
+  })
+  .meta({ title: 'MindIdea' });
+
+/** `GET /api/v1/mind/ideas`: her video ideas, open ones first. */
+export const mindIdeasSchema = z
+  .strictObject({ items: z.array(mindIdeaSchema) })
+  .meta({ title: 'MindIdeas' });
+
+/** `idea_decide` params: accept, defer or decline one of her video ideas (nothing is produced yet). */
+export const ideaDecideParamsSchema = z
+  .strictObject({
+    id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    decision: z.enum(['accept', 'defer', 'decline']),
+  })
+  .meta({ title: 'IdeaDecideParams' });
 
 /** Query of `GET /mind/thoughts`. */
 export const thoughtsQuerySchema = z.strictObject({
@@ -1929,6 +1994,9 @@ export const CONTRACTS = {
   'config-rollback-params': configRollbackParamsSchema,
   'config-history': configHistorySchema,
   'merge-list': mergeListSchema,
+  'mind-timeline': mindTimelineSchema,
+  'mind-ideas': mindIdeasSchema,
+  'idea-decide-params': ideaDecideParamsSchema,
   'merge-action-params': mergeActionParamsSchema,
   'open-promises': openPromiseListSchema,
   'closed-promise': closedPromiseSchema,
@@ -2015,3 +2083,7 @@ export type ConfigApplyParams = z.infer<typeof configApplyParamsSchema>;
 export type ConfigHistory = z.infer<typeof configHistorySchema>;
 /** `GET /api/v1/merges`. */
 export type MergeList = z.infer<typeof mergeListSchema>;
+/** `GET /api/v1/mind/timeline`. */
+export type MindTimeline = z.infer<typeof mindTimelineSchema>;
+/** `GET /api/v1/mind/ideas`. */
+export type MindIdeas = z.infer<typeof mindIdeasSchema>;

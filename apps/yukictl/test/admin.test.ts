@@ -41,6 +41,7 @@ function world(
     promise?: AdminSystem['promise'];
     memoryRevert?: AdminSystem['memoryRevert'];
     merge?: AdminSystem['merge'];
+    ideaDecide?: AdminSystem['ideaDecide'];
     doctor?: AdminSystem['doctor'];
   } = {},
 ) {
@@ -67,6 +68,7 @@ function world(
     ...(opts.personaEpoch ? { personaEpoch: opts.personaEpoch } : {}),
     ...(opts.backup ? { backup: opts.backup } : {}),
     ...(opts.merge ? { merge: opts.merge } : {}),
+    ...(opts.ideaDecide ? { ideaDecide: opts.ideaDecide } : {}),
     ...(opts.doctor ? { doctor: opts.doctor } : {}),
     ...(opts.promise ? { promise: opts.promise } : {}),
     ...(opts.memoryRevert ? { memoryRevert: opts.memoryRevert } : {}),
@@ -848,6 +850,40 @@ describe('merge proposals from the web', () => {
       ['reject', 'MP1'],
     ]);
     expect(w.restarts()).toBe(0);
+  });
+});
+
+describe('video ideas from the web', () => {
+  it('records the decision as yuki without restarting; an unknown idea is refused', async () => {
+    const calls: [string, string][] = [];
+    const w = world({
+      ideaDecide: (id, decision) => {
+        calls.push([id, decision]);
+        return id === 'N1'
+          ? { ok: true, id, decision }
+          : { ok: false, code: 'unknown_idea', message: `no project ${id}` };
+      },
+    });
+    const a = w.insert('idea_decide', { id: 'N1', decision: 'accept' });
+    const u = w.insert('idea_decide', { id: 'N9', decision: 'defer' });
+    const bad = w.insert('idea_decide', { id: 'N1', decision: 'produce' });
+    await w.run();
+    expect(w.result(a)).toMatchObject({
+      status: 'applied',
+      code: 'ok',
+      message: 'video idea N1: accepted',
+    });
+    expect(w.result(u)).toMatchObject({ status: 'refused', code: 'unknown_idea' });
+    expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect([...calls].sort()).toEqual([
+      ['N1', 'accept'],
+      ['N9', 'defer'],
+    ]);
+    expect(w.restarts()).toBe(0);
+    const none = world();
+    const n = none.insert('idea_decide', { id: 'N1', decision: 'decline' });
+    await none.run();
+    expect(none.result(n)).toMatchObject({ status: 'refused', code: 'not_supported' });
   });
 });
 
