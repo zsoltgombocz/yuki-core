@@ -54,6 +54,7 @@ const CATEGORY: Record<string, ActivityLogCategory> = {
   mind_spark: 'memory',
   job_dropped: 'decision',
   content_filter: 'decision',
+  room_decision: 'decision',
   job_preempted: 'decision',
   mind_tick_cap: 'heartbeat',
   // Everything else (fallback, budget_*, reply_held, output_held, delivery_failed,
@@ -142,6 +143,8 @@ const SAFE_KEYS = [
   'production',
   'front',
   'layer',
+  'trigger',
+  'gate',
 ];
 // A key listed twice would print twice: keep SAFE_KEYS unique (checked by a test).
 

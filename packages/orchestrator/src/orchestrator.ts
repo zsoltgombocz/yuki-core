@@ -14,7 +14,20 @@ import {
   type TimerHandle,
   dmAllowed,
 } from '@yuki/kernel';
-import type { Disposition, EventBus, EventStatus, YukiEvent } from '@yuki/events';
+import type { Disposition, EventBus, EventStatus, PersonRef, YukiEvent } from '@yuki/events';
+import {
+  gate,
+  lullDue,
+  newRoom,
+  noteMessage,
+  noteTurn,
+  participants,
+  triggerOf,
+  type RoomConfig,
+  type RoomGate,
+  type RoomState,
+  type RoomTrigger,
+} from './room.js';
 import {
   createTaint,
   effectiveOutreach,
@@ -62,7 +75,14 @@ export type OrchestratorNotice =
   | { type: 'owner_command'; command: string; via: 'discord' | 'cli'; ok: boolean }
   | { type: 'forgotten'; via: 'discord' | 'cli'; ids: string[] }
   | { type: 'turn_failed'; lane: ChannelId; error: string }
-  | { type: 'lane_closed'; lane: ChannelId };
+  | { type: 'lane_closed'; lane: ChannelId }
+  | {
+      /** A group channel: what started (or did not start) a room turn. Never the message text. */
+      type: 'room_decision';
+      lane: ChannelId;
+      trigger: RoomTrigger | 'none';
+      gate: RoomGate | 'fairness' | 'held';
+    };
 
 /** Content-free lane activity from storage (survives restarts). */
 export interface LaneActivitySource {
@@ -82,8 +102,10 @@ export type OrchestratorStatus = {
 /** Dependencies of {@link createOrchestrator}. */
 export type OrchestratorDeps = {
   config: Pick<Config, 'timezone' | 'owner' | 'orchestrator'> & {
-    discord: Pick<Config['discord'], 'dm'>;
+    discord: Pick<Config['discord'], 'dm'> & Partial<Pick<Config['discord'], 'channels'>>;
   };
+  /** Her names in group channels (the persona name; channel aliases are added). */
+  names?: readonly string[];
   bus: Pick<EventBus, 'subscribe' | 'settle'>;
   runner: TurnRunner;
   clock: Clock;
@@ -193,6 +215,24 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
   const lanes = new Map<ChannelId, Lane>();
   const aggregations = new Map<string, Aggregation>();
+  // Group channels: the room is the unit of attention (one aggregation per channel).
+  const groupCfg = new Map<string, RoomConfig>(
+    (config.discord.channels ?? []).flatMap((c) =>
+      c.conversation.mode === 'group' ? [[`discord:ch:${c.id}`, c.conversation] as const] : [],
+    ),
+  );
+  const rooms = new Map<string, RoomState>();
+  const lullTimers = new Map<string, TimerHandle>();
+  const lastSpeaker = new Map<string, PersonRef>();
+  const roomOf = (lane: string): RoomState => {
+    let r = rooms.get(lane);
+    if (!r) {
+      r = newRoom();
+      rooms.set(lane, r);
+    }
+    return r;
+  };
+  const namesFor = (cfg: RoomConfig): string[] => [...(deps.names ?? []), ...cfg.aliases];
   const pending = new Map<PersonId, PendingProactive[]>();
   const pendingTimers = new Map<PersonId, TimerHandle>();
   const expiryTimers = new Set<TimerHandle>();
@@ -297,8 +337,25 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     l.lastTouchMs = clock.nowMs();
     supersede(l, event.person.id);
 
-    // Aggregation: same person, same channel, sliding window.
-    const key = `${event.channel}\u0000${event.person.id}`;
+    // Group channels: the room is one aggregation; code keeps who spoke, never the text.
+    const room = groupCfg.get(event.channel);
+    if (room) {
+      noteMessage(
+        roomOf(event.channel),
+        {
+          person: event.person.id,
+          name: event.person.name,
+          ms: tsMs,
+          text: event.text ?? '',
+          toSomeone: event.meta.replyToPlatformMessageId !== undefined && !event.addressed,
+        },
+        room,
+      );
+      lastSpeaker.set(event.channel, event.person);
+      armLull(event.channel, room);
+    }
+    // Aggregation: same person (or, in a group channel, the room), same channel, sliding window.
+    const key = room ? `${event.channel}\u0000room` : `${event.channel}\u0000${event.person.id}`;
     const agg = aggregations.get(key);
     if (agg) {
       agg.events.push(event);
@@ -370,11 +427,59 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     logger.debug({ lane, person, hold_ms: due - clock.nowMs() }, 'aggregation held while typing');
   };
 
+  /** A quiet spell in a busy room may get one turn from her. */
+  const armLull = (lane: string, cfg: RoomConfig): void => {
+    const old = lullTimers.get(lane);
+    if (old) clock.clearTimeout(old);
+    if (cfg.lull_after_seconds === 0) return;
+    lullTimers.set(
+      lane,
+      clock.setTimeout(() => {
+        lullTimers.delete(lane);
+        const room = roomOf(lane);
+        const person = lastSpeaker.get(lane);
+        const last = room.messages.at(-1);
+        if (!person || !last || !lullDue(room, clock.nowMs(), cfg)) return;
+        room.lullAfterMs = last.ms;
+        const g = gate(room, clock.nowMs(), cfg);
+        deps.notify({ type: 'room_decision', lane: lane as ChannelId, trigger: 'lull', gate: g });
+        if (g !== 'ok') return;
+        enqueue({
+          id: deps.ids(),
+          kind: 'message',
+          lane: lane as ChannelId,
+          source: 'discord_channel',
+          person,
+          addressed: false,
+          visibility: visibilityOf.get(lane) ?? { kind: 'public' },
+          text: '',
+          attachments: [],
+          eventIds: [],
+          events: [],
+          tsMs: clock.nowMs(),
+          expiresAtMs: clock.nowMs() + 120_000,
+          basePriority: basePriority('discord_channel', false),
+          respond: true,
+          room: { trigger: 'lull', participants: participantRefs(lane, cfg) },
+        });
+        pump();
+      }, cfg.lull_after_seconds * 1000),
+    );
+  };
+  const visibilityOf = new Map<string, Turn['visibility']>();
+  const participantRefs = (lane: string, cfg: RoomConfig): PersonRef[] =>
+    participants(roomOf(lane), clock.nowMs(), cfg).map((p) => ({ id: p.id, name: p.name }));
+
   const closeAggregation = (key: string): void => {
     const agg = aggregations.get(key);
     aggregations.delete(key);
     const first = agg?.events[0];
     if (!agg || !first) return;
+    const roomCfg = groupCfg.get(first.channel);
+    if (roomCfg) {
+      closeRoom(agg, roomCfg);
+      return;
+    }
     const tsMs = Date.parse(first.ts);
     const addressed = agg.events.some((e) => e.addressed);
     const expiresAtMs = ((): number | null => {
@@ -405,14 +510,97 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     enqueue(turn);
   };
 
+  /**
+   * A group channel's batch: one room turn with every speaker's lines. Code
+   * decides whether it may start: the trigger (mention or her name, a question
+   * to the room, a topic, nothing for a favoured person's chatter), then the
+   * gates (minimum gap, turns per 10 minutes). A gated mention waits for the
+   * gap; anything else gated is kept as context only.
+   */
+  const closeRoom = (agg: Aggregation, cfg: RoomConfig): void => {
+    const first = agg.events[0];
+    const last = agg.events.at(-1);
+    if (!first || !last) return;
+    const lane = first.channel;
+    visibilityOf.set(lane, first.visibility);
+    const room = roomOf(lane);
+    const nowMs = clock.nowMs();
+    const { trigger, fairness } = triggerOf(
+      room,
+      agg.events.map((e) => ({
+        person: e.person.id,
+        text: e.text ?? '',
+        addressed: e.addressed,
+        toSomeone: e.meta.replyToPlatformMessageId !== undefined && !e.addressed,
+      })),
+      namesFor(cfg),
+      nowMs,
+      cfg,
+    );
+    const g = trigger === undefined ? 'ok' : gate(room, nowMs, cfg);
+    const respond = trigger !== undefined && g === 'ok';
+    const tsMs = Date.parse(first.ts);
+    const turn: Turn = {
+      id: deps.ids(),
+      kind: 'message',
+      lane,
+      source: first.source,
+      person: last.person,
+      addressed: trigger === 'mention',
+      visibility: first.visibility,
+      text: agg.events
+        .filter((e) => (e.text ?? '') !== '')
+        .map((e) => `${e.person.name}: ${e.text ?? ''}`)
+        .join('\n'),
+      attachments: agg.events.flatMap((e) => e.attachments),
+      eventIds: agg.events.map((e) => e.id),
+      events: agg.events,
+      tsMs,
+      expiresAtMs: tsMs + (ttlMs(oc.ttl_seconds, first.source, trigger === 'mention') ?? 600_000),
+      basePriority: basePriority(first.source, trigger === 'mention'),
+      respond,
+      ...(trigger !== undefined
+        ? {
+            room: {
+              trigger,
+              participants: participantRefs(lane, cfg),
+              ...(fairness !== undefined ? { fairness } : {}),
+            },
+          }
+        : {}),
+    };
+    if (trigger === 'mention' && g !== 'ok') {
+      // A mention waits for the gap (within its time to live), the rest is not held.
+      const last = room.turns.at(-1)?.ms ?? nowMs;
+      const waitMs = Math.max(0, last + cfg.min_gap_seconds * 1000 - nowMs);
+      deps.notify({ type: 'room_decision', lane, trigger, gate: 'held' });
+      clock.setTimeout(() => {
+        turn.respond = gate(roomOf(lane), clock.nowMs(), cfg) === 'ok';
+        enqueue(turn);
+        pump();
+      }, waitMs);
+      return;
+    }
+    deps.notify({
+      type: 'room_decision',
+      lane,
+      trigger: trigger ?? 'none',
+      gate: trigger === undefined && fairness !== undefined ? 'fairness' : g,
+    });
+    enqueue(turn);
+  };
+
   /** Put a turn in its lane; a waiting message turn of the same person absorbs it. */
   const enqueue = (turn: Turn): void => {
     const l = lane(turn.lane);
     // The latest waiting message turn of the same person (a superseded turn may sit at the head).
+    // A room turn joins a waiting room turn; any other message turn one of the same person.
     const tail =
-      turn.kind === 'message'
-        ? l.queue.findLast((t) => t.kind === 'message' && t.person?.id === turn.person?.id)
-        : undefined;
+      turn.kind !== 'message'
+        ? undefined
+        : groupCfg.has(turn.lane)
+          ? l.queue.findLast((t) => t.kind === 'message' && t.room !== undefined)
+          : l.queue.findLast((t) => t.kind === 'message' && t.person?.id === turn.person?.id);
     if (tail) {
       tail.text = [tail.text, turn.text].filter((t) => t !== '').join('\n');
       tail.attachments.push(...turn.attachments);
@@ -852,7 +1040,16 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       pump();
       return;
     }
-    if (outcome.status === 'replied') l.lastYukiMs = clock.nowMs();
+    if (outcome.status === 'replied') {
+      l.lastYukiMs = clock.nowMs();
+      // In a group channel her turn is recorded with whom it answered (for gates and fairness).
+      if (turn.room)
+        noteTurn(
+          roomOf(l.id),
+          clock.nowMs(),
+          turn.events.map((e) => e.person?.id ?? '').filter((p) => p !== ''),
+        );
+    }
     if (outcome.status === 'aborted') {
       // Shutdown: the run was cut off; not a failure worth an alert.
       settle(turn.eventIds, 'failed', 'aborted');
@@ -954,6 +1151,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       stopped = true;
       unsubscribe?.();
       for (const a of aggregations.values()) clock.clearTimeout(a.timer);
+      for (const t of lullTimers.values()) clock.clearTimeout(t);
+      lullTimers.clear();
       for (const t of pendingTimers.values()) clock.clearTimeout(t);
       for (const t of expiryTimers) clock.clearTimeout(t);
       aggregations.clear();

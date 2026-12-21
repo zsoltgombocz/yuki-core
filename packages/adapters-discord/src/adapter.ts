@@ -203,7 +203,11 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
       source = 'discord_channel';
       channel = guildChannel(m.channelId);
       visibility = v;
-      addressed = m.mentionsBot || m.replyToBot || !cfg.require_mention;
+      // In a group channel the room decides whether she joins: only a real mention or reply addresses her.
+      addressed =
+        m.mentionsBot ||
+        m.replyToBot ||
+        (cfg.conversation.mode !== 'group' && !cfg.require_mention);
     }
     // Files from people who may not talk to Yuki are never downloaded.
     const { attachments, notes } = await capture(m);

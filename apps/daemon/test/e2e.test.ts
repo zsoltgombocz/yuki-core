@@ -115,7 +115,23 @@ function setup(
     discord: {
       ...base.discord,
       enabled: true,
-      channels: [{ id: PUBLIC_CH, name: 'general', visibility: 'public', require_mention: true }],
+      channels: [
+        {
+          id: PUBLIC_CH,
+          name: 'general',
+          visibility: 'public',
+          require_mention: true,
+          conversation: {
+            mode: 'addressed' as const,
+            aliases: [],
+            active_window_minutes: 15,
+            min_gap_seconds: 45,
+            max_turns_per_10min: 4,
+            lull_after_seconds: 120,
+            fairness_last_turns: 3,
+          },
+        },
+      ],
     },
     llm: {
       ...base.llm,

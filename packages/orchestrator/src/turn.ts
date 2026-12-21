@@ -63,6 +63,13 @@ export type Turn = {
   delivering?: boolean;
   /** Set by the orchestrator when it aborts the turn for a newer message of the same person. */
   superseded?: boolean;
+  /** A group channel's room turn: why it started, who is in the room. */
+  room?: {
+    trigger: 'mention' | 'question' | 'topic' | 'lull';
+    participants: PersonRef[];
+    /** She answered only this person lately while others wrote: turn to the room. */
+    fairness?: PersonId;
+  };
 };
 
 /** How the runner finished a turn. */

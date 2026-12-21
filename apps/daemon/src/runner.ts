@@ -26,6 +26,7 @@ import type { Turn, TurnOutcome, TurnRunner } from '@yuki/orchestrator';
 import type { Perception } from '@yuki/perception';
 import type { ExpressionStage } from './expressions.js';
 import type { ContentFilter } from '@yuki/outputs';
+import { withoutDmInvites } from '@yuki/orchestrator';
 
 /** Runner notices for the activity log. */
 export type RunnerNotice =
@@ -49,6 +50,11 @@ export const BUDGET_APOLOGY =
 /** Dependencies of {@link createTurnRunner}. */
 export type TurnRunnerDeps = {
   ownerId: PersonId;
+  /**
+   * A group channel's topic turn: may she add something real? (one utility
+   * call; false skips the turn, true or a failed check runs it).
+   */
+  roomCheck?: (roomText: string) => Promise<boolean>;
   /** The persona mode of a lane (a channel's `persona_mode`), if any. */
   personaModeFor?: (lane: ChannelId) => string | undefined;
   /** The turn text as a vector for semantic recall (undefined on any failure). */
@@ -338,7 +344,12 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       text,
       ...(mood !== undefined ? { mood } : {}),
       ...(expression !== undefined ? { expression } : {}),
-      ...(turn.kind === 'message' && lastEvent ? { replyToEventId: lastEvent.id } : {}),
+      // In a group channel a reply reference only answers a direct mention.
+      ...(turn.kind === 'message' &&
+      lastEvent &&
+      (turn.room === undefined || turn.room.trigger === 'mention')
+        ? { replyToEventId: (turn.events.findLast((e) => e.addressed) ?? lastEvent).id }
+        : {}),
       record: {
         sessionId,
         label,
@@ -413,7 +424,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         return {
           kind: 'message',
           speaker: person,
-          text: turn.text,
+          text: turn.room ? roomText(turn) : turn.text,
           at: last ? new Date(last.ts) : deps.clock.now(),
           ...(attachments.length > 0 ? { attachments } : {}),
         };
@@ -468,6 +479,14 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             : undefined;
         const input = await turnInput(turn, audience, taint, signal);
         if (!input) return { status: 'failed', error: 'turn without a person' };
+        // A room turn on a topic: a cheap check decides whether she has something to add.
+        if (turn.room?.trigger === 'topic' && deps.roomCheck) {
+          const join = await deps.roomCheck(turn.text);
+          if (!join) {
+            deps.logger.info({ lane: turn.lane }, 'room turn skipped: nothing to add');
+            return { status: 'no_reply' };
+          }
+        }
         // The turn as a vector for semantic recall; words only when it is not available.
         const queryVector =
           input.kind === 'message' && deps.embedQuery
@@ -486,7 +505,11 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           foreground: true,
           turn: input,
           excludeMessageIds: stored,
-          ...(audience.kind === 'public' && turn.person ? { participants: [turn.person] } : {}),
+          ...(turn.room
+            ? { participants: turn.room.participants }
+            : audience.kind === 'public' && turn.person
+              ? { participants: [turn.person] }
+              : {}),
           ...(closing ? { closing: closing.verdict } : {}),
           ...(queryVector ? { queryVector } : {}),
           ...((m) => (m !== undefined ? { personaMode: m } : {}))(deps.personaModeFor?.(turn.lane)),
@@ -697,6 +720,13 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             } else if (action === 'log') say('logged');
           }
         }
+        // A room reply never pulls the conversation into DMs.
+        if (turn.room && result.outcome === 'replied' && result.reply) {
+          const kept = withoutDmInvites(result.reply.text);
+          if (kept !== result.reply.text)
+            result = { ...result, reply: { ...result.reply, text: kept } };
+          if (kept === '') return { status: 'no_reply' };
+        }
         // Superseded by a newer message of the same person: nothing is sent.
         if (signal.aborted) {
           trace(result.runId, {
@@ -786,6 +816,32 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       }
     },
   };
+}
+
+/** A room turn as she reads it: every speaker's lines and how to take part. */
+function roomText(turn: Turn): string {
+  const room = turn.room;
+  if (!room) return turn.text;
+  const who = room.participants.map((p) => p.name).join(', ');
+  const lines = turn.text !== '' ? turn.text : '(The conversation went quiet.)';
+  return [
+    lines,
+    '',
+    `[Group conversation in this channel${who !== '' ? `; in the room: ${who}` : ''}. ` +
+      (room.trigger === 'mention'
+        ? 'Someone spoke to you. '
+        : room.trigger === 'question'
+          ? 'A question to the room is still open. '
+          : room.trigger === 'lull'
+            ? 'The room went quiet: add something only if you really have something; otherwise write nothing. '
+            : 'You may join in if you have something real to add; otherwise write nothing. ') +
+      'Reply to the room, not to one message; you may address several people, and you do not need to answer everything. ' +
+      'Stay in this channel: never suggest moving to DMs or a thread.' +
+      (room.fairness !== undefined
+        ? ' You have been answering one person a lot: turn to the room or someone else.'
+        : '') +
+      ']',
+  ].join('\n');
 }
 
 function frontOf(source: FrontSource): FrontSource {

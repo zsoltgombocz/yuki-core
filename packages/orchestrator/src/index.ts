@@ -19,3 +19,4 @@ export type {
   OrchestratorNotice,
   OrchestratorStatus,
 } from './orchestrator.js';
+export * from './room.js';

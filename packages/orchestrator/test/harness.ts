@@ -24,6 +24,7 @@ import {
 import {
   createOrchestrator,
   type OrchestratorNotice,
+  type RoomConfig,
   type Turn,
   type TurnOutcome,
 } from '../src/index.js';
@@ -58,6 +59,8 @@ export function world(
     store?: ReturnType<typeof createInMemoryEventStore>;
     /** A time-bound activity per person: its end (epoch ms). */
     activityUntil?: (person: string, nowMs: number) => number | undefined;
+    /** Make the public channel a group channel with these settings. */
+    group?: Partial<RoomConfig>;
   } = {},
 ) {
   const clock = createFakeClock(opts.start ?? '2026-12-11T09:00:00.000Z');
@@ -87,6 +90,27 @@ export function world(
       owner: { person_id: OWNER.id, display_name: OWNER.name },
       discord: {
         dm: { allowed: 'allowlist', allowlist: ['222222222222222222'], redirect_lines: ['x'] },
+        ...(opts.group
+          ? {
+              channels: [
+                {
+                  id: PUBLIC_CH.split(':')[2] ?? '',
+                  visibility: 'public' as const,
+                  require_mention: true,
+                  conversation: {
+                    mode: 'group' as const,
+                    aliases: [],
+                    active_window_minutes: 15,
+                    min_gap_seconds: 45,
+                    max_turns_per_10min: 4,
+                    lull_after_seconds: 120,
+                    fairness_last_turns: 3,
+                    ...opts.group,
+                  },
+                },
+              ],
+            }
+          : {}),
       },
       orchestrator: {
         aggregation_window_ms: 4000,
@@ -112,6 +136,7 @@ export function world(
       },
     },
     bus,
+    names: ['Yuki'],
     clock,
     ids,
     logger,
@@ -187,6 +212,7 @@ export function world(
     text: string,
     addressed: boolean,
     channel = PUBLIC_CH,
+    replyTo?: string,
   ) =>
     publish({
       kind: 'message',
@@ -196,6 +222,7 @@ export function world(
       text,
       addressed,
       visibility: PUBLIC,
+      ...(replyTo !== undefined ? { meta: { replyToPlatformMessageId: replyTo } } : {}),
     });
   const proactive = (meta: {
     person: string;

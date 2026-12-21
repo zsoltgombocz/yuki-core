@@ -163,6 +163,27 @@ const channelConfig = z
     visibility: z.enum(['public', 'private']).default('public'),
     audience: z.array(personId).optional(),
     require_mention: z.boolean().default(true),
+    /**
+     * How she takes part. `addressed` (default): she answers when mentioned or replied to.
+     * `group`: the room is the unit of attention; she joins when it fits, within the limits below.
+     */
+    conversation: z
+      .strictObject({
+        mode: z.enum(['addressed', 'group']).default('addressed'),
+        /** Other names she answers to as a word (her persona name always counts). */
+        aliases: z.array(z.string().trim().min(2).max(40)).max(10).default([]),
+        /** Who counts as in the room: wrote within this many minutes. */
+        active_window_minutes: z.number().int().positive().max(240).default(15),
+        /** At least this long between two of her turns in the channel. */
+        min_gap_seconds: z.number().int().nonnegative().max(3600).default(45),
+        /** At most this many of her turns in any 10 minutes. */
+        max_turns_per_10min: z.number().int().positive().max(30).default(4),
+        /** A busy room that goes quiet this long may get one turn from her (0: never). */
+        lull_after_seconds: z.number().int().nonnegative().max(3600).default(120),
+        /** After this many turns in a row to the same person, she turns to the room. */
+        fairness_last_turns: z.number().int().positive().max(10).default(3),
+      })
+      .prefault({}),
     /** A persona mode overlay for this channel (`persona_dir/mode-<name>.md`), e.g. `stream`. */
     persona_mode: z
       .string()

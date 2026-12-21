@@ -74,12 +74,36 @@ function setup(opts: { guard?: OutputGuard | undefined; publicChannel?: boolean 
         channels: [
           ...(opts.publicChannel === false
             ? []
-            : [{ id: PUBLIC_CH, visibility: 'public' as const, require_mention: true }]),
+            : [
+                {
+                  id: PUBLIC_CH,
+                  visibility: 'public' as const,
+                  require_mention: true,
+                  conversation: {
+                    mode: 'addressed' as const,
+                    aliases: [],
+                    active_window_minutes: 15,
+                    min_gap_seconds: 45,
+                    max_turns_per_10min: 4,
+                    lull_after_seconds: 120,
+                    fairness_last_turns: 3,
+                  },
+                },
+              ]),
           {
             id: PRIVATE_CH,
             visibility: 'private' as const,
             audience: [`discord:${OWNER_ID}`, `discord:${TAYLOR_ID}`],
             require_mention: false,
+            conversation: {
+              mode: 'addressed' as const,
+              aliases: [],
+              active_window_minutes: 15,
+              min_gap_seconds: 45,
+              max_turns_per_10min: 4,
+              lull_after_seconds: 120,
+              fairness_last_turns: 3,
+            },
           },
         ],
       },
