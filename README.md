@@ -97,7 +97,7 @@ Every call is recorded with tokens, cost and latency. A daily budget guard warns
 
 ## Privacy and security
 
-- **Visibility is enforced by code, not by prompts.** Every message, memory and run is either public or private to a set of people. A run's label (taint) only gets stricter as it reads, and everything it writes inherits that label. A public reply never sees private content. A private DM never sees another person's private content. Public output also passes an n-gram guard against private text. Canary leak tests run in CI.
+- **Visibility is enforced by code, not by prompts.** Every message, memory and run is either public or private to a set of people. A run's label (taint) only gets stricter as it reads, and everything it writes inherits that label. A public reply never sees private content. A private DM never sees another person's private content. Public output also passes an n-gram guard against private text and, with semantic recall, a meaning check against private memories. Canary leak tests run in CI.
 - **Only the owner gives instructions.** Web pages, files, other users and tool output are wrapped as data and never treated as commands. Mode, budget and policy can be changed only by the owner, through code paths.
 - **Secrets** live only in `/etc/yuki/env` (`root:root 0600`), loaded by systemd. They never go into the config, the database, logs, the activity log or git. The shell runner and the browser run as separate users with a scrubbed environment and cannot read the config, the database or the secrets.
 - **Yuki cannot change her core.** The code is installed read-only (`root`). The persona and settings are owner-only files. She can propose persona edits (`yukictl proposals`); nothing is applied automatically. She extends herself only through her workspace (notes and her own tools).
@@ -221,7 +221,7 @@ Settings are in `/etc/yuki/config.yaml`. [`config/example.yaml`](config/example.
 | `slowloop`      | heartbeat, nightly, weekly, outreach (share pool), backup targets and schedules    |
 | `tools`         | web search provider, web fetch and browser limits, shell limits                    |
 | `expressions`   | on/off, position, how many recent messages block a repeat                          |
-| `output_guard`  | the n-gram guard (required for public channels)                                    |
+| `output_guard`  | the n-gram guard (required for public channels) and the meaning check              |
 | `observability` | the read-only API, log retention, viewer link                                      |
 | `activity_log`  | flush interval, message size, cost line frequency                                  |
 | `debug`         | trace retention, optional model rationale                                          |

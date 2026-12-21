@@ -1,12 +1,36 @@
 import type { Clock } from '@yuki/kernel';
 import type { PrivateTextSource } from '@yuki/memory';
 
-/** Result of the output guard. */
-export type GuardVerdict = { ok: true } | { ok: false; matchedIds: string[] };
+/** Which check held an output. */
+export type GuardLayer = 'ngram' | 'semantic';
 
-/** The output guard. v1: the n-gram check. */
+/** Result of the output guard. */
+export type GuardVerdict = { ok: true } | { ok: false; matchedIds: string[]; layer?: GuardLayer };
+
+/** The output guard: every public output passes it before delivery. */
 export interface OutputGuard {
+  check(text: string): GuardVerdict | Promise<GuardVerdict>;
+}
+
+/** A guard that answers at once (the n-gram check). */
+export interface SyncOutputGuard extends OutputGuard {
   check(text: string): GuardVerdict;
+}
+
+/**
+ * Several guards as one: each runs in order and the first that holds the
+ * output decides (the cheap n-gram check first).
+ */
+export function combineGuards(...guards: readonly OutputGuard[]): OutputGuard {
+  return {
+    async check(text) {
+      for (const g of guards) {
+        const v = await g.check(text);
+        if (!v.ok) return v;
+      }
+      return { ok: true };
+    },
+  };
 }
 
 /** Length of the n-grams compared (6 tokens). */
@@ -35,7 +59,7 @@ export function createNgramGuard(deps: {
   source: PrivateTextSource;
   clock: Clock;
   windowDays?: number;
-}): OutputGuard {
+}): SyncOutputGuard {
   const windowMs = (deps.windowDays ?? 30) * 86_400_000;
   return {
     check(text) {
@@ -52,7 +76,9 @@ export function createNgramGuard(deps: {
           }
         }
       }
-      return matched.length === 0 ? { ok: true } : { ok: false, matchedIds: matched };
+      return matched.length === 0
+        ? { ok: true }
+        : { ok: false, matchedIds: matched, layer: 'ngram' };
     },
   };
 }

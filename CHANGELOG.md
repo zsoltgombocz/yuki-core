@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- The output guard's meaning check (`output_guard.semantic`, on by default where semantic recall has its key): after the word-sequence check, each sentence of a public output (and the whole) is compared in meaning with her private memories, and one at or above `threshold` (0.82) holds it, so a private fact retold in other words does not reach a public channel either. One embeddings call per public output. When the embeddings endpoint fails the output passes with a warning in the log, since the word check has already run. The held activity log line names which check held it (`layer: ngram | semantic`) and the memory ids, never the text.
+
 ## [0.19.1] - 2026-12-21
 
 ### Fixed

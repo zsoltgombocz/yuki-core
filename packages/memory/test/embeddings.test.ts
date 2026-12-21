@@ -87,4 +87,38 @@ describe('the embedding store', () => {
     ).toEqual([]);
     expect(cosine(v(1, 0), v(0, 1))).toBe(0);
   });
+
+  it('compares against private memories only for the output guard', () => {
+    const s = setup();
+    const pub = unwrap(
+      s.memories.write({ kind: 'note', content: 'Octopus arms think.' }, createTaint(PUBLIC)),
+    ).id;
+    const priv = unwrap(
+      s.memories.write(
+        { kind: 'person_fact', personId: 'discord:2', content: 'Taylor is moving to Lisbon.' },
+        createTaint(privateTo('discord:2')),
+      ),
+    ).id;
+    const gone = unwrap(
+      s.memories.write(
+        { kind: 'note', content: 'An archived private note.' },
+        createTaint(privateTo('discord:3')),
+      ),
+    ).id;
+    unwrap(
+      s.memories.update(
+        gone,
+        { status: 'archived' },
+        privateTo('discord:3'),
+        createTaint(privateTo('discord:3')),
+      ),
+    );
+    s.store.put(pub, 'm', v(1, 0), 'a');
+    s.store.put(priv, 'm', v(0.9, 0.1), 'b');
+    s.store.put(gone, 'm', v(1, 0), 'c');
+    expect(
+      s.store.searchPrivate('m', v(1, 0), { limit: 5, minSimilarity: 0.5 }).map((h) => h.id),
+    ).toEqual([priv]);
+    expect(s.store.searchPrivate('m', v(0, 1), { limit: 5, minSimilarity: 0.5 })).toEqual([]);
+  });
 });

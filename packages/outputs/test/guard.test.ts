@@ -35,7 +35,7 @@ describe('n-gram output guard', () => {
   it('blocks a reply that reproduces six tokens of private content', () => {
     expect(
       guard.check('Fun fact: The Canary GreenBanana42 lives behind the old water tower!'),
-    ).toEqual({ ok: false, matchedIds: ['mem1'] });
+    ).toEqual({ ok: false, matchedIds: ['mem1'], layer: 'ngram' });
   });
 
   it('lets through text that shares fewer than six consecutive tokens', () => {
@@ -69,7 +69,13 @@ describe('guarded sink', () => {
     });
     expect(pub).toEqual(err({ code: 'held_by_guard', message: 'held: matches 1 private item(s)' }));
     expect(notices).toEqual([
-      { type: 'output_held', runId: 'r1', channel: 'discord:ch:1', matchedIds: ['m1'] },
+      {
+        type: 'output_held',
+        runId: 'r1',
+        channel: 'discord:ch:1',
+        matchedIds: ['m1'],
+        layer: 'ngram',
+      },
     ]);
     expect(JSON.stringify(notices)).not.toContain('greenbanana42');
     await guarded.deliver({

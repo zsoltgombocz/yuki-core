@@ -437,6 +437,13 @@ output_guard:
   window_days: 30
   # A reply more similar than this (0-1, normalized) to Yuki's previous reply in the lane is regenerated once; 1 disables.
   repetition_threshold: 0.8
+  # The meaning check: a public output with a sentence this close in meaning to a private
+  # memory is held too, so a private fact retold in other words does not leave either. Needs
+  # semantic recall (embeddings and its key); without it only the word check runs.
+  semantic:
+    enabled: true
+    # Similarity (0-1) at which a sentence counts as retelling a private memory.
+    threshold: 0.82
 
 # Slow loop. Cron expressions have 5 fields and use the local time zone.
 slowloop:

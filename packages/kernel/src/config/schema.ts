@@ -591,6 +591,17 @@ export const configSchema = z
         window_days: z.number().int().positive().default(30),
         /** A reply more similar than this to Yuki's previous reply in the lane is regenerated once; 1 disables. */
         repetition_threshold: z.number().min(0).max(1).default(0.8),
+        /**
+         * The meaning check: a public output with a sentence this close in meaning to a private
+         * memory is held. Needs semantic recall (`embeddings`); without its key it is off.
+         */
+        semantic: z
+          .strictObject({
+            enabled: z.boolean().default(true),
+            /** Similarity (0-1) at which a sentence counts as retelling a private memory. */
+            threshold: z.number().min(0.5).max(1).default(0.82),
+          })
+          .prefault({}),
       })
       .prefault({}),
 

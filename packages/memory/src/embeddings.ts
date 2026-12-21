@@ -33,6 +33,16 @@ export interface EmbeddingStore {
       minSimilarity: number;
     },
   ): VectorHit[];
+  /**
+   * The most similar live private memories (any kind, any private audience),
+   * best first, at or above `minSimilarity`. Only for the output guard, which
+   * compares a public output against everything that must not leave.
+   */
+  searchPrivate(
+    model: string,
+    query: Float32Array,
+    opts: { limit: number; minSimilarity: number },
+  ): VectorHit[];
   /** How many memories have a vector for `model`. */
   count(model: string): number;
 }
@@ -137,6 +147,22 @@ export function createEmbeddingStore(db: Db, deps: { clock: Clock }): EmbeddingS
       const hits: VectorHit[] = [];
       for (const { id } of ids) {
         if (exclude.has(id)) continue;
+        const v = vectors.get(id);
+        if (!v) continue;
+        const similarity = cosine(query, v);
+        if (similarity >= opts.minSimilarity) hits.push({ id, similarity });
+      }
+      return hits.sort((a, b) => b.similarity - a.similarity).slice(0, opts.limit);
+    },
+    searchPrivate(model, query, opts) {
+      const vectors = refresh(model);
+      const ids = db
+        .prepare<[], { id: string }>(
+          `SELECT id FROM memories WHERE status IN ('open', 'done') AND json_extract(visibility_json, '$.kind') = 'private'`,
+        )
+        .all();
+      const hits: VectorHit[] = [];
+      for (const { id } of ids) {
         const v = vectors.get(id);
         if (!v) continue;
         const similarity = cosine(query, v);

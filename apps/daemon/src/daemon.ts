@@ -121,7 +121,14 @@ import {
 } from '@yuki/agent';
 import { createOrchestrator, type Orchestrator } from '@yuki/orchestrator';
 import { createPerception } from '@yuki/perception';
-import { createGuardedSink, createNgramGuard, createOutbox, type TextSink } from '@yuki/outputs';
+import {
+  combineGuards,
+  createGuardedSink,
+  createNgramGuard,
+  createOutbox,
+  createSemanticGuard,
+  type TextSink,
+} from '@yuki/outputs';
 import {
   createDiscordAdapter,
   createDiscordJsGateway,
@@ -619,14 +626,32 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     ...(traces ? { traces } : {}),
   });
 
-  // outputs: every public output passes the n-gram guard
-  const guard = config.output_guard.ngram
+  // outputs: every public output passes the n-gram guard, then (with semantic recall) the
+  // meaning check against private memories.
+  const ngramGuard = config.output_guard.ngram
     ? createNgramGuard({
         source: createPrivateTextSource(db),
         clock,
         windowDays: config.output_guard.window_days,
       })
     : undefined;
+  const semanticCfg = config.output_guard.semantic;
+  const semanticGuard =
+    embedder && semanticCfg.enabled
+      ? createSemanticGuard({
+          embed: (texts) => embedder.embed(texts, 'output_guard'),
+          searchPrivate: (vector, minSimilarity) =>
+            embeddingStore.searchPrivate(embedder.model, vector, { limit: 5, minSimilarity }),
+          threshold: semanticCfg.threshold,
+          onError: (message) => {
+            log('output-guard').warn(
+              { err: message },
+              'meaning check unavailable: word check only',
+            );
+          },
+        })
+      : undefined;
+  const guard = ngramGuard && semanticGuard ? combineGuards(ngramGuard, semanticGuard) : ngramGuard;
   let adapter: FrontAdapter | undefined;
   let gateway: DiscordGateway | undefined;
   if (config.discord.enabled) {

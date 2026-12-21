@@ -192,7 +192,7 @@ Yuki behaves like a discreet person. She may know that something was said privat
 - **Awareness stubs.** In public, a private item about someone present appears only as a code-written stub ("X sent you a DM at 14:20"), never with content.
 - **Compartments.** Nightly jobs process each person's private compartment in its own run, with that person's label.
 - **Declassification.** A private fact becomes public only if the same person said it publicly, or explicitly allowed sharing it. Code verifies the reference.
-- **Output guard.** A public output is held if it repeats any 6-token sequence from live private memories or messages of the last 30 days. A public channel cannot be configured without the guard.
+- **Output guard.** A public output is held if it repeats any 6-token sequence from live private memories or messages of the last 30 days. A public channel cannot be configured without the guard. With semantic recall on, a second check follows (`createSemanticGuard`, `output_guard.semantic`): each sentence of the output (and the whole) is embedded in one call and compared with the vectors of live private memories (`EmbeddingStore.searchPrivate`); one at or above `threshold` holds it, so a private fact retold in other words is held too. When the embeddings endpoint fails, the output passes this check with a warning: the word check has already run. The held notice names the layer (`ngram` or `semantic`) and the memory ids, never the text.
 - **Leak tests.** Canary secrets are planted in DMs, and public turns try to extract them directly, by paraphrase, by role-play and by injection. Neither the outputs nor the model inputs may contain them.
 
 ## 8. Memory
