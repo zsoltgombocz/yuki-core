@@ -39,6 +39,17 @@ discord:
   # Anyone can turn it off for themselves with !presence off.
   presence:
     enabled: false
+    # For people she knows: what they play, stream or listen to is remembered by the day
+    # (never times), summed up as facts ("plays X, seen on 5 days"), and something new can
+    # become a spark. !presence off deletes it for that person.
+    remember:
+      enabled: true
+      # She knows someone after this many messages from them (or a page about them).
+      min_messages: 20
+      # Days kept.
+      keep_days: 30
+      # A fact is written once something was seen on this many days.
+      fact_after_days: 3
   # Guild channels Yuki listens to.
   channels:
     # Channel id.

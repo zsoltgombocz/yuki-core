@@ -127,6 +127,7 @@ import {
   createDiscordJsGateway,
   createPresenceStore,
   type DiscordGateway,
+  type PresenceActivity,
   type FrontAdapter,
 } from '@yuki/adapters-discord';
 import {
@@ -150,6 +151,7 @@ import { createAdminResultsReader } from './admin-results.js';
 import { startFeedbackRecorder } from './feedback.js';
 import { startSparkDetector } from './sparks.js';
 import { createDaemonContentFilter } from './content-filter.js';
+import { createPresenceMemory } from './presence-memory.js';
 import { createDeliveryRecorder, createTurnRunner } from './runner.js';
 import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
@@ -512,6 +514,16 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     ),
   );
   const expressionModes = loadExpressionModes(config.paths.persona_dir);
+  // Presence of people she knows, remembered by the day (never times); sparks reach the mind loop later.
+  const presenceMemory = createPresenceMemory({
+    db,
+    memories,
+    config: config.discord.presence.remember,
+    clock,
+    timezone: tz,
+    spark: (input) => sparkRef.current?.(input),
+    logger: log('presence'),
+  });
   // Presence awareness (off by default): what members are doing, in memory only.
   const presenceStore =
     config.discord.enabled && config.discord.presence.enabled ? createPresenceStore() : undefined;
@@ -633,7 +645,17 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       'INSERT INTO dm_redirects (platform_user_id, last_day) VALUES (?, ?) ON CONFLICT(platform_user_id) DO UPDATE SET last_day = excluded.last_day',
     );
     adapter = createDiscordAdapter({
-      ...(presenceStore ? { presence: presenceStore } : {}),
+      ...(presenceStore
+        ? {
+            presence: presenceStore,
+            onPresence: (id: PersonId, name: string, activities: readonly PresenceActivity[]) => {
+              presenceMemory.observe(id, name, activities);
+            },
+            onPresenceOff: (id: PersonId) => {
+              presenceMemory.forget(id);
+            },
+          }
+        : {}),
       redirectDue: (userId) => {
         const day = localDayKey(clock.now(), tz);
         if (lastRedirect.get(userId)?.last_day === day) return false;
@@ -968,6 +990,17 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     },
     extraJobs: [
       { name: 'backup', cron: backupCfg.cron, missed: 'catch_up_12h', run: backupJobs.backup },
+      ...(presenceStore
+        ? [
+            {
+              // Old days go, facts are written or refreshed; the log gets counts only.
+              name: 'presence_digest',
+              cron: '5 * * * *',
+              missed: 'skip' as const,
+              run: () => Promise.resolve(presenceMemory.digest()),
+            },
+          ]
+        : []),
       ...(config.discord.channels.some((c) => c.proactive.enabled)
         ? [
             {

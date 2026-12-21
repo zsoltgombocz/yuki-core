@@ -18,7 +18,7 @@ import type { Attachment, EventFactory, EventPublisher, Visibility } from '@yuki
 import { PUBLIC, privateTo, type AttachmentRepository, type PersonRepository } from '@yuki/memory';
 import { splitMessage, type OutputGuard, type TextSink } from '@yuki/outputs';
 import { discordPerson, dmChannel, guildChannel, targetOf } from './channels.js';
-import type { PresenceStore } from './presence.js';
+import type { PresenceActivity, PresenceStore } from './presence.js';
 import {
   RateLimitedError,
   type DiscordGateway,
@@ -51,6 +51,10 @@ export type DiscordAdapterDeps = {
   persons: Pick<PersonRepository, 'ensure' | 'get' | 'resolve' | 'updateSettings'>;
   /** Presence awareness: members' presence in memory (absent: off). */
   presence?: PresenceStore;
+  /** Each presence update of someone who did not opt out (the daemon remembers it for people she knows). */
+  onPresence?: (personId: PersonId, name: string, activities: readonly PresenceActivity[]) => void;
+  /** Someone typed `!presence off`: what was remembered about them goes too. */
+  onPresenceOff?: (personId: PersonId) => void;
   attachments: Pick<AttachmentRepository, 'recordForEvent'>;
   events: EventFactory;
   clock: Clock;
@@ -180,7 +184,10 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
       const value = (presenceCmd[1] ?? 'on').toLowerCase() === 'off' ? 'off' : 'on';
       const who = deps.persons.ensure(discordPerson(m.author.id), m.author.displayName);
       deps.persons.updateSettings(who.id, { presence: value });
-      if (value === 'off') deps.presence?.clear(who.id);
+      if (value === 'off') {
+        deps.presence?.clear(who.id);
+        deps.onPresenceOff?.(who.id);
+      }
       deps.notify({ type: 'presence_setting', person: who.id, value });
       const target: SendTarget = m.isDm
         ? { kind: 'dm', userId: m.author.id }
@@ -417,6 +424,7 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
         const id = deps.persons.resolve(discordPerson(p.userId)) ?? discordPerson(p.userId);
         if (deps.persons.get(id)?.settings.presence === 'off') return;
         deps.presence.set(id, p.activities);
+        deps.onPresence?.(id, deps.persons.get(id)?.displayName ?? 'someone', p.activities);
       });
       gateway.onTyping((t) => {
         if (!bus || t.user.bot || t.user.id === botId || !deps.onTyping) return;

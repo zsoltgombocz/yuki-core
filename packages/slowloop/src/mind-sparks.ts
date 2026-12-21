@@ -3,7 +3,13 @@ import { createTaint, type Audience, type MindNode, type MindRepository } from '
 import { mostRelated } from './mind-rules.js';
 
 /** What made a spark. */
-export const SPARK_KINDS = ['new_person', 'surprise', 'contradiction', 'reaction'] as const;
+export const SPARK_KINDS = [
+  'new_person',
+  'surprise',
+  'contradiction',
+  'reaction',
+  'presence',
+] as const;
 /** A spark kind. */
 export type SparkKind = (typeof SPARK_KINDS)[number];
 

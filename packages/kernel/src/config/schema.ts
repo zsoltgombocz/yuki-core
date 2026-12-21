@@ -289,7 +289,27 @@ export const configSchema = z
        * Presence awareness (off by default): what members are playing, streaming or listening
        * to, kept in memory only, without times. Needs the presence and members intents.
        */
-      presence: z.strictObject({ enabled: z.boolean().default(false) }).prefault({}),
+      presence: z
+        .strictObject({
+          enabled: z.boolean().default(false),
+          /**
+           * For people she knows (enough messages with her, or a page about them), what they
+           * play, stream or listen to is remembered by the day (never times), summed up as
+           * facts, and something new can become a spark.
+           */
+          remember: z
+            .strictObject({
+              enabled: z.boolean().default(true),
+              /** She knows someone after this many messages from them (or a page about them). */
+              min_messages: z.number().int().nonnegative().default(20),
+              /** Days kept; older days are deleted. */
+              keep_days: z.number().int().positive().max(365).default(30),
+              /** A fact is written once something was seen on this many days. */
+              fact_after_days: z.number().int().positive().max(30).default(3),
+            })
+            .prefault({}),
+        })
+        .prefault({}),
       log_channel_id: snowflake,
       alerts_channel_id: snowflake.optional(),
     }),
