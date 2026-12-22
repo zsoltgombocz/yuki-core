@@ -1,6 +1,7 @@
 import type { Clock } from '@yuki/kernel';
 import { visibilitySchema, type Visibility } from '@yuki/events';
 import type { Db } from './db.js';
+import { z } from 'zod';
 import { parseJsonColumn } from './json.js';
 
 /**
@@ -17,12 +18,17 @@ export type MindExposure = {
   thoughtSimilarity: number | null;
   findingId: string | null;
   findingSimilarity: number | null;
+  /**
+   * The mind nodes whose content reached the context (the finding, the nodes the
+   * shown thought was about); null on rows recorded before this was kept.
+   */
+  nodeIds: string[] | null;
 };
 
 /** Records of what of the mind reached her replies, for measuring its effect. */
 export interface MindExposureStore {
   /** Record one reply (a second record of the same run replaces the first). */
-  record(e: Omit<MindExposure, 'ts'> & { ts?: string }): void;
+  record(e: Omit<MindExposure, 'ts' | 'nodeIds'> & { ts?: string; nodeIds?: string[] }): void;
   /** Rows with `fromIso <= ts < toIso`, oldest first. Operator reads only. */
   between(fromIso: string, toIso: string): MindExposure[];
   /** Delete rows older than `beforeIso`; returns how many. */
@@ -38,7 +44,10 @@ type Row = {
   thought_similarity: number | null;
   finding_id: string | null;
   finding_similarity: number | null;
+  node_ids_json: string | null;
 };
+
+const nodeIdsSchema = z.array(z.string());
 
 /** Create the {@link MindExposureStore}. */
 export function createMindExposureStore(db: Db, deps: { clock: Clock }): MindExposureStore {
@@ -55,13 +64,17 @@ export function createMindExposureStore(db: Db, deps: { clock: Clock }): MindExp
     thoughtSimilarity: r.thought_similarity,
     findingId: r.finding_id,
     findingSimilarity: r.finding_similarity,
+    nodeIds:
+      r.node_ids_json === null
+        ? null
+        : parseJsonColumn(nodeIdsSchema, r.node_ids_json, 'mind_exposure.node_ids_json'),
   });
   return {
     record(e) {
       db.prepare(
         `INSERT OR REPLACE INTO mind_exposure
-           (run_id, ts, lane, visibility_json, thought_id, thought_similarity, finding_id, finding_similarity)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+           (run_id, ts, lane, visibility_json, thought_id, thought_similarity, finding_id, finding_similarity, node_ids_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         e.runId,
         e.ts ?? deps.clock.now().toISOString(),
@@ -71,6 +84,7 @@ export function createMindExposureStore(db: Db, deps: { clock: Clock }): MindExp
         e.thoughtSimilarity,
         e.findingId,
         e.findingSimilarity,
+        JSON.stringify(e.nodeIds ?? []),
       );
     },
     between(fromIso, toIso) {

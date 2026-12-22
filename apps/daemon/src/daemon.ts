@@ -579,7 +579,15 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           mind: {
             latestThought: (audience) => {
               const t = mindStore.recentThoughts(audience, 1)[0];
-              return t ? { id: t.id, text: t.text, ts: t.ts, visibility: t.visibility } : undefined;
+              return t
+                ? {
+                    id: t.id,
+                    text: t.text,
+                    ts: t.ts,
+                    visibility: t.visibility,
+                    nodeIds: t.nodeIds,
+                  }
+                : undefined;
             },
             latestFinding: (audience, sinceMs) => {
               const n = mindStore
@@ -864,6 +872,13 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           thoughtSimilarity: thought,
           findingId: inner.finding?.id ?? null,
           findingSimilarity: finding,
+          // The mind nodes whose content reached the context: the finding and what the thought was about.
+          nodeIds: [
+            ...new Set([
+              ...(inner.finding ? [inner.finding.id] : []),
+              ...(inner.thought?.nodeIds ?? []),
+            ]),
+          ],
         });
         pruneExposure();
       };

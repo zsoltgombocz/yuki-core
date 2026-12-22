@@ -2,7 +2,7 @@
 
 This folder is everything a separate viewer app needs to talk to a yuki-core daemon. The `*.schema.json` files and `openapi.json` are **generated** from the zod schemas in `packages/observability/src/contracts.ts` (`pnpm contracts`); do not edit them by hand.
 
-Contract version: **2.28.0** (also in every schema as `x-contract-version`, in `GET /api/v1/status` as `contractVersion`, and in the `X-Yuki-Contract` response header). Breaking changes bump the major version and are listed in `CHANGELOG.md`; additions bump the minor version, so clients should ignore unknown fields.
+Contract version: **2.29.0** (also in every schema as `x-contract-version`, in `GET /api/v1/status` as `contractVersion`, and in the `X-Yuki-Contract` response header). Breaking changes bump the major version and are listed in `CHANGELOG.md`; additions bump the minor version, so clients should ignore unknown fields.
 
 **Stability within a major version.** The 2.x line is frozen at 2.27.0: `frozen.json` holds the shape of every schema and operation (field paths, JSON types, whether a field is always present, fixed values), and a test fails on any change that would break a client written against it. Within 2.x:
 

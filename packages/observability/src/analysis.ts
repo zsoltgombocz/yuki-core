@@ -20,6 +20,7 @@ import {
   type AnalysisWarning,
   type ThoughtItem,
 } from './contracts.js';
+import { analyseMind } from './analysis-mind.js';
 import { resolveDayRange } from './export.js';
 import { mindExposures, mindImpact } from './mind-impact.js';
 import { mindGraph } from './mind-queries.js';
@@ -505,14 +506,17 @@ export function buildAnalysis(
     h.total++;
   }
 
-  // Curiosities ready to research at the end of each day (or now, for today).
+  // Curiosities open and ready to research at the end of each day (or now, for today).
+  const openAtDayEnd = new Map<string, number>();
   range.value.days.forEach((r, i) => {
     const d = days[i];
     if (!d || Date.parse(r.since) > nowMs) return;
     const to = new Date(Math.min(Date.parse(r.until), nowMs) - 1).toISOString();
-    d.readyCuriosities = mindGraph(db, { to, types: ['curiosity'], nowIso }).nodes.filter(
-      (n) => n.status === 'open' && (n.score ?? 0) >= cfg.itchThreshold,
-    ).length;
+    const open = mindGraph(db, { to, types: ['curiosity'], nowIso }).nodes.filter(
+      (n) => n.status === 'open',
+    );
+    openAtDayEnd.set(d.day, open.length);
+    d.readyCuriosities = open.filter((n) => (n.score ?? 0) >= cfg.itchThreshold).length;
   });
 
   // Curiosities: the graph at the start and the end, and what happened between.
@@ -653,6 +657,18 @@ export function buildAnalysis(
       heartbeatShare: share(promiseBeats, heartbeatTotal),
     },
     impact: mindImpact(db, mindExposures(db, src.query.laneName, since, until)),
+    ...analyseMind({
+      db,
+      timezone: tz,
+      laneName: src.query.laneName,
+      days: range.value.days,
+      since,
+      until,
+      nowMs,
+      openAtDayEnd,
+      openAtEnd: openEnd,
+      node,
+    }),
   };
   return ok({
     ...base,

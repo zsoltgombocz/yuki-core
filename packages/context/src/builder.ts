@@ -177,7 +177,12 @@ export type BuiltContext = {
 };
 
 /** A thought or finding of her mind shown in the inner state. */
-export type MindShown = { id: string; text: string };
+export type MindShown = {
+  id: string;
+  text: string;
+  /** For a thought: the mind nodes it was about (they reach the context through it). */
+  nodeIds?: string[];
+};
 
 /** Why a context could not be built. */
 export type ContextError = TaintError;
@@ -254,9 +259,16 @@ export type ContextBuilderDeps = {
    */
   busy?: () => { text: string; visibility: Visibility; sinceMs: number } | undefined;
   mind?: {
-    latestThought: (
-      audience: Audience,
-    ) => { id: string; text: string; ts: string; visibility: Visibility } | undefined;
+    latestThought: (audience: Audience) =>
+      | {
+          id: string;
+          text: string;
+          ts: string;
+          visibility: Visibility;
+          /** The mind nodes the thought was about. */
+          nodeIds?: readonly string[];
+        }
+      | undefined;
     latestFinding: (
       audience: Audience,
       sinceMs: number,
@@ -837,7 +849,17 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         for (const x of shown) if (x) innerLabels.push(x.visibility);
         if (!leaving) for (const x of [thought, finding]) if (x) innerLabels.push(x.visibility);
         inner = {
-          ...(!leaving && thought ? { thought: { id: thought.id, text: thought.text } } : {}),
+          ...(!leaving && thought
+            ? {
+                thought: {
+                  id: thought.id,
+                  text: thought.text,
+                  ...(thought.nodeIds && thought.nodeIds.length > 0
+                    ? { nodeIds: [...thought.nodeIds] }
+                    : {}),
+                },
+              }
+            : {}),
           ...(!leaving && finding ? { finding: { id: finding.id, text: finding.text } } : {}),
         };
         innerText = [

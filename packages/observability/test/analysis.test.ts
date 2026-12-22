@@ -43,7 +43,14 @@ const RANGE = { from: '2026-12-10', to: '2026-12-12' };
  * is answered, one dropped from boredom, one gets a question merged in.
  * Promise heartbeats take more than a third of the heartbeats.
  */
-function scenario(): { db: Db; clock: FakeClock; ids: Record<'a' | 'b' | 'c' | 'd', string> } {
+function scenario(
+  extra?: (h: {
+    mind: ReturnType<typeof createMindRepository>;
+    clock: FakeClock;
+    a: string;
+    b: string;
+  }) => void,
+): { db: Db; clock: FakeClock; ids: Record<'a' | 'b' | 'c' | 'd', string> } {
   const clock = createFakeClock('2026-12-08T10:00:00.000Z');
   const db = openDatabase(':memory:');
   unwrap(migrate(db, { clock }));
@@ -163,6 +170,7 @@ function scenario(): { db: Db; clock: FakeClock; ids: Record<'a' | 'b' | 'c' | '
   ).run();
   clock.set('2026-12-12T12:00:00.000Z');
   unwrap(memories.update(p3, { status: 'archived' }, PUBLIC, pub()));
+  extra?.({ mind, clock, a, b });
 
   // After the range: a promise kept (still open at the end of the range).
   clock.set('2026-12-13T10:00:00.000Z');
@@ -222,6 +230,176 @@ const schema = (): object =>
   JSON.parse(
     readFileSync(join(REPO, 'docs', 'contracts', 'analysis.schema.json'), 'utf8'),
   ) as object;
+
+describe('analysis: where her mind went and what reached replies', () => {
+  it('context inclusion, notes opened, lifecycle, topics, opinions and health from stored data', () => {
+    let op = '';
+    const { db, clock, ids } = scenario(({ mind, clock: c, a: na, b: nb }) => {
+      const pub = () => createTaint(PUBLIC);
+      // A stored opinion formed on day 3.
+      c.set('2026-12-12T12:30:00.000Z');
+      op = unwrap(
+        mind.createNode(
+          {
+            type: 'opinion',
+            title: 'Volcanoes are patient',
+            body: 'Volcanoes are patient',
+            status: 'active',
+            score: 0.6,
+            data: {
+              statements: [
+                {
+                  at: '2026-12-12T12:30:00.000Z',
+                  statement: 'Volcanoes are patient',
+                  confidence: 0.6,
+                  reason: 'read about Iceland',
+                  runId: 'RR9',
+                },
+              ],
+            },
+            origin: 'reading',
+            runId: 'RR9',
+            timeline: 'new opinion: Volcanoes are patient',
+          },
+          pub(),
+        ),
+      ).id;
+      // A thought on day 3 naming two nodes of one topic.
+      c.set('2026-12-12T12:40:00.000Z');
+      unwrap(
+        mind.addThought({ text: 'Iceland again', nodeIds: [na, nb], facing: 'outward' }, pub()),
+      );
+    });
+    // Replies: one recorded before node ids were kept, two with them.
+    const exp = db.prepare(
+      'INSERT INTO mind_exposure (run_id, ts, lane, visibility_json, thought_id, node_ids_json) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    exp.run('X0', '2026-12-10T10:00:00.000Z', 'discord:ch:1', '{"kind":"public"}', null, null);
+    exp.run(
+      'X1',
+      '2026-12-12T10:00:00.000Z',
+      'discord:ch:1',
+      '{"kind":"public"}',
+      'T1',
+      JSON.stringify([ids.b, ids.a]),
+    );
+    exp.run(
+      'X2',
+      '2026-12-12T11:00:00.000Z',
+      'discord:ch:1',
+      '{"kind":"public"}',
+      null,
+      JSON.stringify([ids.b]),
+    );
+    // A chat run that opened a note, a background run that failed, a dropped job.
+    db.prepare(
+      "INSERT INTO runs (id, kind, lane, started_at, ended_at, taint_json, outcome) VALUES ('CR', 'chat', 'discord:ch:1', '2026-12-12T10:00:00.000Z', '2026-12-12T10:00:05.000Z', '{\"kind\":\"public\"}', 'replied'), ('BF', 'slow', 'internal:habit', '2026-12-11T09:00:00.000Z', '2026-12-11T09:01:00.000Z', '{\"kind\":\"public\"}', 'llm_error')",
+    ).run();
+    db.prepare(
+      "INSERT INTO tool_calls (id, run_id, tool, args_json_redacted, result_summary, ok, duration_ms, ts) VALUES ('TN', 'CR', 'notes_read', '{\"path\":\"volcanoes.md\"}', 'ok', 1, 5, '2026-12-12T10:00:02.000Z')",
+    ).run();
+    db.prepare(
+      "INSERT INTO activity_log_entries (ts, ts_ms, category, type, text) VALUES ('2026-12-11T15:00:00.000Z', ?, 'decision', 'job_dropped', 'dropped')",
+    ).run(Date.parse('2026-12-11T15:00:00.000Z'));
+
+    const a = unwrap(buildAnalysis({ query: queryOf(db), settings: SETTINGS }, RANGE, clock.now()));
+    const ajv = contractValidator();
+    expect(ajv.validate(schema(), a), ajv.errorsText()).toBe(true);
+
+    expect(a.influence.thoughtMeasuredSince).toBe('2026-12-12T10:00:00.000Z');
+    expect(a.influence.nodesMeasuredSince).toBe('2026-12-12T10:00:00.000Z');
+    expect(a.influence.notesOpened).toEqual({
+      chatRuns: 1,
+      runs: 1,
+      items: [
+        {
+          runId: 'CR',
+          ts: '2026-12-12T10:00:02.000Z',
+          lane: expect.any(String),
+          note: 'volcanoes.md',
+          visibility: PUBLIC,
+        },
+      ],
+    });
+    expect(a.influence.contextNodes).toMatchObject({
+      replies: 2,
+      withNodes: 2,
+      top: [
+        { nodeId: ids.b, replies: 2, type: 'curiosity' },
+        { nodeId: ids.a, replies: 1, title: 'How do volcanoes form?' },
+      ],
+    });
+
+    const [l1, l2, l3] = a.lifecycle.days;
+    expect(l1).toMatchObject({
+      created: 3,
+      answered: 1,
+      merged: 1,
+      dropped: { bored: 1, crowdedOut: 0, other: 0 },
+      openAtEnd: 2,
+    });
+    expect(l2).toMatchObject({ created: 0, answered: 0, openAtEnd: 2 });
+    expect(l3?.openAtEnd).toBe(2);
+    expect(a.lifecycle.openAge).toEqual({ under1d: 0, d1to3: 1, d3to7: 1, over7d: 0 });
+    expect(a.lifecycle.openNeverResearched).toBe(0);
+    expect(a.lifecycle.researchOutcomes).toEqual([{ outcome: 'progress', runs: 4 }]);
+
+    expect(a.thoughtDays.map((d) => [d.day, d.nodes, d.topics])).toEqual([
+      ['2026-12-10', 0, 0],
+      ['2026-12-11', 0, 0],
+      ['2026-12-12', 2, 1],
+    ]);
+    expect(a.topicDays[0]).toMatchObject({
+      researchRuns: 4,
+      selfRuns: 1,
+      top: { topic: ids.a, title: 'How do volcanoes form?', runs: 3, share: 0.75 },
+    });
+    expect(a.topicDays[1]?.top).toBeNull();
+
+    expect(a.opinions).toEqual([
+      {
+        nodeId: op,
+        statement: 'Volcanoes are patient',
+        status: 'active',
+        confidence: 0.6,
+        createdAt: '2026-12-12T12:30:00.000Z',
+        changedInRange: true,
+        visibility: PUBLIC,
+        history: [
+          {
+            at: '2026-12-12T12:30:00.000Z',
+            statement: 'Volcanoes are patient',
+            confidence: 0.6,
+            reason: 'read about Iceland',
+            runId: 'RR9',
+          },
+        ],
+        majorChanges: [
+          {
+            ts: '2026-12-12T12:30:00.000Z',
+            text: 'new opinion: Volcanoes are patient',
+            runId: 'RR9',
+          },
+        ],
+      },
+    ]);
+
+    expect(a.health.days).toEqual([
+      { day: '2026-12-10', failedRuns: 0, interruptedRuns: 0, droppedJobs: 0 },
+      { day: '2026-12-11', failedRuns: 1, interruptedRuns: 1, droppedJobs: 1 },
+      { day: '2026-12-12', failedRuns: 0, interruptedRuns: 0, droppedJobs: 0 },
+    ]);
+  });
+
+  it('says "not measured" rather than zero before the data exists', () => {
+    const { db, clock } = scenario();
+    const a = unwrap(buildAnalysis({ query: queryOf(db), settings: SETTINGS }, RANGE, clock.now()));
+    expect(a.influence.thoughtMeasuredSince).toBeNull();
+    expect(a.influence.nodesMeasuredSince).toBeNull();
+    expect(a.influence.contextNodes).toBeNull();
+    expect(a.opinions).toEqual([]);
+  });
+});
 
 describe('analysis', () => {
   it('counts the days, topics, repetition, curiosities and promises, valid against analysis.schema.json', () => {
@@ -409,7 +587,7 @@ describe('analysis', () => {
       spendUsd: 0.3,
     });
     const base = (days: AnalysisDay[]): Omit<Analysis, 'warnings'> => ({
-      contractVersion: '2.28.0',
+      contractVersion: '2.29.0',
       timezone: TZ,
       from: '2026-12-01',
       to: '2026-12-03',
@@ -456,6 +634,22 @@ describe('analysis', () => {
         finding: { measured: 0, median: null, under30: 0, under40: 0, under50: 0, atLeast50: 0 },
         closest: [],
       },
+      influence: {
+        thoughtMeasuredSince: null,
+        nodesMeasuredSince: null,
+        notesOpened: { chatRuns: 0, runs: 0, items: [] },
+        contextNodes: null,
+      },
+      lifecycle: {
+        days: [],
+        openAge: { under1d: 0, d1to3: 0, d3to7: 0, over7d: 0 },
+        openNeverResearched: 0,
+        researchOutcomes: [],
+      },
+      thoughtDays: [],
+      opinions: [],
+      topicDays: [],
+      health: { days: [] },
     });
     const none = { runs: 0, webSlots: 0 };
     expect(analysisWarnings(base([day(1, 2), day(2, 3), day(3, 1)]), none)).toEqual([]);

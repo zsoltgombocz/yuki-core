@@ -98,6 +98,45 @@ export function formatAnalysis(a: Analysis): string[] {
     out.push(
       `  ${c.similarity.toFixed(2)} ${c.kind} · ${c.lane} · run ${c.runId}${c.excerpt !== null ? ` · ${c.excerpt}` : ''}`,
     );
+  const inf = a.influence;
+  out.push(
+    `  context inclusion (not influence): ${inf.contextNodes === null ? 'mind nodes not measured yet' : `${String(inf.contextNodes.withNodes)} of ${String(inf.contextNodes.replies)} replies carried mind nodes`}; thoughts measured ${inf.thoughtMeasuredSince === null ? 'not yet' : `since ${inf.thoughtMeasuredSince.slice(0, 16)}`}.`,
+  );
+  for (const n of inf.contextNodes?.top.slice(0, 5) ?? [])
+    out.push(`    ${String(n.replies).padStart(3)}× ${n.type ?? '?'} ${n.title ?? n.nodeId}`);
+  out.push(
+    `  notes opened in chat: ${String(inf.notesOpened.runs)} of ${String(inf.notesOpened.chatRuns)} chat runs.`,
+  );
+  const life = a.lifecycle;
+  const sum = (f: (d: (typeof life.days)[number]) => number): number =>
+    life.days.reduce((n, d) => n + f(d), 0);
+  out.push('');
+  out.push(
+    `Curiosity lifecycle: created ${String(sum((d) => d.created))}, resolved ${String(sum((d) => d.answered + d.dropped.bored + d.dropped.crowdedOut + d.dropped.other + d.merged))}; open by age <1d ${String(life.openAge.under1d)}, 1–3d ${String(life.openAge.d1to3)}, 3–7d ${String(life.openAge.d3to7)}, 7d+ ${String(life.openAge.over7d)}; never researched ${String(life.openNeverResearched)}.`,
+  );
+  if (life.researchOutcomes.length > 0)
+    out.push(
+      `  research outcomes: ${life.researchOutcomes.map((o) => `${o.outcome} ${String(o.runs)}`).join(', ')}.`,
+    );
+  if (a.opinions.length > 0) {
+    out.push('');
+    out.push(`Stored opinions: ${String(a.opinions.length)}`);
+    for (const o of a.opinions.slice(0, 5))
+      out.push(
+        `  ${o.confidence === null ? '  –' : o.confidence.toFixed(2)} ${o.statement}${o.changedInRange ? ' (changed in range)' : ''}${o.visibility.kind === 'private' ? ' [private]' : ''}`,
+      );
+  }
+  const unhealthy = a.health.days.filter(
+    (d) => d.failedRuns + d.interruptedRuns + d.droppedJobs > 0,
+  );
+  if (unhealthy.length > 0) {
+    out.push('');
+    out.push('Health:');
+    for (const d of unhealthy)
+      out.push(
+        `  ${d.day}: ${String(d.failedRuns)} failed, ${String(d.interruptedRuns)} interrupted, ${String(d.droppedJobs)} dropped jobs`,
+      );
+  }
   if (a.coverage.heartbeatsFrom !== null || a.coverage.webSlotsFrom !== null) {
     out.push('');
     if (a.coverage.heartbeatsFrom !== null)

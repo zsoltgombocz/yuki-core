@@ -1,7 +1,10 @@
 import type { Db } from '@yuki/memory';
 import type { LaneNamer } from '@yuki/context';
 import type { MindExposureItem, MindImpact } from './contracts.js';
-import { label } from './mind-rows.js';
+import { z } from 'zod';
+import { label, parse } from './mind-rows.js';
+
+const idList = z.array(z.string());
 
 const EXCERPT_CHARS = 160;
 const CLOSEST = 5;
@@ -15,6 +18,7 @@ type ExposureRow = {
   thought_similarity: number | null;
   finding_id: string | null;
   finding_similarity: number | null;
+  node_ids_json: string | null;
 };
 
 /** The delivered replies of `[since, until)` built with the inner state, oldest first. */
@@ -37,6 +41,7 @@ export function mindExposures(
       thoughtSimilarity: r.thought_similarity,
       findingId: r.finding_id,
       findingSimilarity: r.finding_similarity,
+      nodeIds: r.node_ids_json === null ? null : parse(idList, r.node_ids_json, []),
       visibility: label(r.visibility_json),
     }));
 }

@@ -286,6 +286,25 @@ describe('layers and rules', () => {
     expect(offBuilt.inner).toEqual({});
   });
 
+  it('reports the mind nodes a shown thought was about', () => {
+    const s = setup({ mind: true });
+    s.clock.set('2026-12-11T08:30:00Z');
+    unwrap(
+      s.mind.addThought(
+        { text: 'Tide pools are tiny oceans.', nodeIds: ['N1', 'N2'] },
+        createTaint(audiences.public),
+      ),
+    );
+    s.clock.set('2026-12-11T08:40:00Z');
+    expect(build(s, publicRequest(s, '@Yuki hi')).inner).toEqual({
+      thought: {
+        id: expect.any(String),
+        text: 'Tide pools are tiny oceans.',
+        nodeIds: ['N1', 'N2'],
+      },
+    });
+  });
+
   it('a thought of the last three hours stays on her mind after a later today line', () => {
     const s = setup({ mind: true });
     s.clock.set('2026-12-11T08:30:00Z');

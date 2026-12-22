@@ -36,6 +36,7 @@ describe('the mind exposure store', () => {
       thoughtSimilarity: null,
       findingId: 'n1',
       findingSimilarity: 0.61,
+      nodeIds: ['n1', 'n2'],
     });
     expect(
       store
@@ -45,7 +46,18 @@ describe('the mind exposure store', () => {
       ['r1', 0.42, null, 'private'],
       ['r2', null, 0.61, 'public'],
     ]);
+    // The nodes that reached the context; a row without them records an empty list.
+    expect(
+      store.between('2026-12-01T00:00:00.000Z', '2026-12-31T00:00:00.000Z').map((e) => e.nodeIds),
+    ).toEqual([[], ['n1', 'n2']]);
+    // A row from before the column existed is "not measured".
+    db.prepare(
+      "INSERT INTO mind_exposure (run_id, ts, lane, visibility_json) VALUES ('old', '2026-12-22T11:00:00.000Z', 'x', '{\"kind\":\"public\"}')",
+    ).run();
+    expect(
+      store.between('2026-12-22T11:00:00.000Z', '2026-12-22T12:00:00.000Z')[0]?.nodeIds,
+    ).toBeNull();
     expect(store.prune('2026-12-22T00:00:00.000Z')).toBe(1);
-    expect(store.between('2026-12-01T00:00:00.000Z', '2026-12-31T00:00:00.000Z')).toHaveLength(1);
+    expect(store.between('2026-12-01T00:00:00.000Z', '2026-12-31T00:00:00.000Z')).toHaveLength(2);
   });
 });

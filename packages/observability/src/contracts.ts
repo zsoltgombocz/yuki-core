@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.28.0';
+export const CONTRACT_VERSION = '2.29.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -1624,6 +1624,10 @@ export const mindExposureSchema = z
     thoughtSimilarity: z.number().nullable(),
     findingId: z.string().nullable().meta({ description: 'The answered curiosity shown.' }),
     findingSimilarity: z.number().nullable(),
+    nodeIds: z.array(z.string()).nullable().meta({
+      description:
+        'The mind nodes whose content reached the context (the finding, the nodes the thought was about); null when not recorded.',
+    }),
     visibility: visibilitySchema,
   })
   .meta({ title: 'MindExposure' });
@@ -1717,6 +1721,121 @@ export const analysisWarningSchema = z
       .meta({ description: 'The numbers behind it (counts, shares 0-1, limits).' }),
   })
   .meta({ title: 'AnalysisWarning' });
+
+const count = z.number().int();
+
+/** What of her mind reached replies, beyond the inner state's similarities (`impact`). */
+export const analysisInfluenceSchema = z
+  .strictObject({
+    thoughtMeasuredSince: iso.nullable().meta({
+      description:
+        'Fact: the first recorded reply whose inner state carried a thought (ever, not only in the range). Before it, thought inclusion and similarity are not available. null: none yet.',
+    }),
+    nodesMeasuredSince: iso.nullable().meta({
+      description:
+        'Fact: the first reply recorded with the mind nodes of its context. Before it, `contextNodes` is not available. null: none yet.',
+    }),
+    notesOpened: z
+      .strictObject({
+        chatRuns: count.meta({ description: 'Fact: chat runs in the range.' }),
+        runs: count.meta({
+          description: 'Fact: chat runs that opened one of her notes (a successful notes_read).',
+        }),
+        items: z
+          .array(
+            z.strictObject({
+              runId: z.string(),
+              ts: iso,
+              lane: z.string().meta({ description: 'Readable lane name.' }),
+              note: z.string().nullable().meta({ description: 'The note path she opened.' }),
+              visibility: visibilitySchema,
+            }),
+          )
+          .meta({ description: 'Up to 20, newest first.' }),
+      })
+      .meta({ description: 'Fact: notes reach a chat only when she opens them with notes_read.' }),
+    contextNodes: z
+      .strictObject({
+        replies: count.meta({
+          description: 'Fact: replies in the range recorded with the mind nodes of their context.',
+        }),
+        withNodes: count.meta({ description: 'Fact: of those, replies with at least one node.' }),
+        top: z
+          .array(
+            z.strictObject({
+              nodeId: z.string(),
+              title: z.string().nullable().meta({ description: 'null when the node is gone.' }),
+              type: z.string().nullable(),
+              replies: count,
+              visibility: visibilitySchema.nullable(),
+            }),
+          )
+          .meta({ description: 'Up to 10 nodes that reached the most replies.' }),
+      })
+      .nullable()
+      .meta({
+        description:
+          'Fact (context inclusion, not influence): the mind nodes whose content reached a reply (the finding shown, the nodes the shown thought was about). null: not measured in the range.',
+      }),
+  })
+  .meta({ title: 'AnalysisInfluence' });
+
+/** The curiosity lifecycle of the range, from the mind events (facts only). */
+export const analysisLifecycleSchema = z
+  .strictObject({
+    days: z.array(
+      z.strictObject({
+        day: localDay,
+        created: count,
+        answered: count,
+        dropped: z.strictObject({ bored: count, crowdedOut: count, other: count }),
+        merged: count,
+        openAtEnd: count
+          .nullable()
+          .meta({ description: 'Open at the end of the day; null for a day not begun.' }),
+      }),
+    ),
+    openAge: z
+      .strictObject({ under1d: count, d1to3: count, d3to7: count, over7d: count })
+      .meta({ description: 'Open curiosities at the end of the range by age.' }),
+    openNeverResearched: count.meta({
+      description: 'Open at the end of the range with no research run ever.',
+    }),
+    researchOutcomes: z
+      .array(z.strictObject({ outcome: z.string(), runs: count }))
+      .meta({ description: 'Research runs in the range by outcome, most first.' }),
+  })
+  .meta({ title: 'AnalysisLifecycle' });
+
+/** One stored opinion of hers with its history. */
+export const analysisOpinionSchema = z
+  .strictObject({
+    nodeId: z.string(),
+    statement: z.string().meta({ description: 'The current statement.' }),
+    status: z.string(),
+    confidence: z.number().nullable(),
+    createdAt: iso,
+    changedInRange: z.boolean(),
+    visibility: visibilitySchema,
+    history: z
+      .array(
+        z.strictObject({
+          at: iso,
+          statement: z.string(),
+          confidence: z.number(),
+          reason: z.string().nullable(),
+          runId: z.string().nullable(),
+        }),
+      )
+      .meta({
+        description:
+          'Every statement it has had, oldest first, the last one current (stored by code with the reason and the run).',
+      }),
+    majorChanges: z
+      .array(z.strictObject({ ts: iso, text: z.string(), runId: z.string().nullable() }))
+      .meta({ description: 'Timeline entries of this opinion, oldest first.' }),
+  })
+  .meta({ title: 'AnalysisOpinion' });
 
 /** One local day of the analysis. */
 export const analysisDaySchema = z
@@ -1884,6 +2003,55 @@ export const analysisSchema = z
       heartbeatShare: z.number().nullable(),
     }),
     impact: mindImpactSchema.meta({ description: 'Whether her mind reaches her replies.' }),
+    influence: analysisInfluenceSchema.meta({
+      description: 'Context inclusion and notes opened in chat (facts; never called influence).',
+    }),
+    lifecycle: analysisLifecycleSchema,
+    thoughtDays: z
+      .array(
+        z.strictObject({
+          day: localDay,
+          nodes: count.meta({ description: 'Fact: distinct mind nodes her thoughts named.' }),
+          topics: count.meta({
+            description: 'Fact: distinct topics (topic roots) of those nodes.',
+          }),
+        }),
+      )
+      .meta({ description: 'Topic spread of her thoughts per day (facing is in `days`).' }),
+    opinions: z.array(analysisOpinionSchema).meta({
+      description:
+        'Stored opinions active at the end or changed in the range, newest change first.',
+    }),
+    topicDays: z
+      .array(
+        z.strictObject({
+          day: localDay,
+          researchRuns: count,
+          selfRuns: count,
+          top: z
+            .strictObject({ topic: z.string(), title: z.string(), runs: count, share: z.number() })
+            .nullable()
+            .meta({ description: 'The topic with the most research runs that day.' }),
+        }),
+      )
+      .meta({ description: 'Fact: research concentration per day.' }),
+    health: z
+      .strictObject({
+        days: z.array(
+          z.strictObject({
+            day: localDay,
+            failedRuns: count.meta({
+              description: 'Background runs (not chat) that ended with an error or a limit.',
+            }),
+            interruptedRuns: count.meta({ description: 'Runs left interrupted by a stop.' }),
+            droppedJobs: count.meta({ description: 'Jobs dropped after waiting too long.' }),
+          }),
+        ),
+      })
+      .meta({
+        description:
+          'Operational signals per day (web slots and spend are in `days`). Low activity is not a problem by itself.',
+      }),
   })
   .meta({ title: 'Analysis' });
 
@@ -2351,6 +2519,12 @@ export type ExportDocument = z.infer<typeof exportDocumentSchema>;
 export type Analysis = z.infer<typeof analysisSchema>;
 export type AnalysisWarning = z.infer<typeof analysisWarningSchema>;
 export type AnalysisDay = z.infer<typeof analysisDaySchema>;
+/** The influence part of an analysis. */
+export type AnalysisInfluence = z.infer<typeof analysisInfluenceSchema>;
+/** The curiosity lifecycle of an analysis. */
+export type AnalysisLifecycle = z.infer<typeof analysisLifecycleSchema>;
+/** One opinion of an analysis. */
+export type AnalysisOpinion = z.infer<typeof analysisOpinionSchema>;
 export type PersonaApplyParams = z.infer<typeof personaApplyParamsSchema>;
 export type PersonaRollbackParams = z.infer<typeof personaRollbackParamsSchema>;
 export type AdminRequest = z.infer<typeof adminRequestSchema>;

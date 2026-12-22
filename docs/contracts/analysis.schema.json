@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/analysis.schema.json",
-  "x-contract-version": "2.28.0",
+  "x-contract-version": "2.29.0",
   "type": "object",
   "properties": {
     "contractVersion": {
@@ -935,6 +935,705 @@
       "additionalProperties": false,
       "title": "MindImpact",
       "description": "Whether her mind reaches her replies."
+    },
+    "influence": {
+      "type": "object",
+      "properties": {
+        "thoughtMeasuredSince": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fact: the first recorded reply whose inner state carried a thought (ever, not only in the range). Before it, thought inclusion and similarity are not available. null: none yet."
+        },
+        "nodesMeasuredSince": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fact: the first reply recorded with the mind nodes of its context. Before it, `contextNodes` is not available. null: none yet."
+        },
+        "notesOpened": {
+          "type": "object",
+          "properties": {
+            "chatRuns": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "Fact: chat runs in the range."
+            },
+            "runs": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "Fact: chat runs that opened one of her notes (a successful notes_read)."
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "runId": {
+                    "type": "string"
+                  },
+                  "ts": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "lane": {
+                    "type": "string",
+                    "description": "Readable lane name."
+                  },
+                  "note": {
+                    "description": "The note path she opened.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "visibility": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "public"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "private"
+                          },
+                          "audience": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[a-z]+:[^\\s:]+$"
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "audience"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "runId",
+                  "ts",
+                  "lane",
+                  "note",
+                  "visibility"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Up to 20, newest first."
+            }
+          },
+          "required": [
+            "chatRuns",
+            "runs",
+            "items"
+          ],
+          "additionalProperties": false,
+          "description": "Fact: notes reach a chat only when she opens them with notes_read."
+        },
+        "contextNodes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "replies": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "Fact: replies in the range recorded with the mind nodes of their context."
+                },
+                "withNodes": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "Fact: of those, replies with at least one node."
+                },
+                "top": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "nodeId": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "description": "null when the node is gone.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "type": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "replies": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "visibility": {
+                        "anyOf": [
+                          {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "public"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "private"
+                                  },
+                                  "audience": {
+                                    "minItems": 1,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[a-z]+:[^\\s:]+$"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "audience"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "nodeId",
+                      "title",
+                      "type",
+                      "replies",
+                      "visibility"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Up to 10 nodes that reached the most replies."
+                }
+              },
+              "required": [
+                "replies",
+                "withNodes",
+                "top"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fact (context inclusion, not influence): the mind nodes whose content reached a reply (the finding shown, the nodes the shown thought was about). null: not measured in the range."
+        }
+      },
+      "required": [
+        "thoughtMeasuredSince",
+        "nodesMeasuredSince",
+        "notesOpened",
+        "contextNodes"
+      ],
+      "additionalProperties": false,
+      "title": "AnalysisInfluence",
+      "description": "Context inclusion and notes opened in chat (facts; never called influence)."
+    },
+    "lifecycle": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "day": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "created": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "answered": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "dropped": {
+                "type": "object",
+                "properties": {
+                  "bored": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "crowdedOut": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "other": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "bored",
+                  "crowdedOut",
+                  "other"
+                ],
+                "additionalProperties": false
+              },
+              "merged": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "openAtEnd": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Open at the end of the day; null for a day not begun."
+              }
+            },
+            "required": [
+              "day",
+              "created",
+              "answered",
+              "dropped",
+              "merged",
+              "openAtEnd"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "openAge": {
+          "type": "object",
+          "properties": {
+            "under1d": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "d1to3": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "d3to7": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "over7d": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "under1d",
+            "d1to3",
+            "d3to7",
+            "over7d"
+          ],
+          "additionalProperties": false,
+          "description": "Open curiosities at the end of the range by age."
+        },
+        "openNeverResearched": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Open at the end of the range with no research run ever."
+        },
+        "researchOutcomes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string"
+              },
+              "runs": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "outcome",
+              "runs"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Research runs in the range by outcome, most first."
+        }
+      },
+      "required": [
+        "days",
+        "openAge",
+        "openNeverResearched",
+        "researchOutcomes"
+      ],
+      "additionalProperties": false,
+      "title": "AnalysisLifecycle"
+    },
+    "thoughtDays": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "nodes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Fact: distinct mind nodes her thoughts named."
+          },
+          "topics": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Fact: distinct topics (topic roots) of those nodes."
+          }
+        },
+        "required": [
+          "day",
+          "nodes",
+          "topics"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Topic spread of her thoughts per day (facing is in `days`)."
+    },
+    "opinions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string",
+            "description": "The current statement."
+          },
+          "status": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "changedInRange": {
+            "type": "boolean"
+          },
+          "visibility": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "public"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "private"
+                  },
+                  "audience": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z]+:[^\\s:]+$"
+                    }
+                  }
+                },
+                "required": [
+                  "kind",
+                  "audience"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "statement": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": "number"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "runId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "at",
+                "statement",
+                "confidence",
+                "reason",
+                "runId"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Every statement it has had, oldest first, the last one current (stored by code with the reason and the run)."
+          },
+          "majorChanges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ts": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "runId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "ts",
+                "text",
+                "runId"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Timeline entries of this opinion, oldest first."
+          }
+        },
+        "required": [
+          "nodeId",
+          "statement",
+          "status",
+          "confidence",
+          "createdAt",
+          "changedInRange",
+          "visibility",
+          "history",
+          "majorChanges"
+        ],
+        "additionalProperties": false,
+        "title": "AnalysisOpinion"
+      },
+      "description": "Stored opinions active at the end or changed in the range, newest change first."
+    },
+    "topicDays": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "researchRuns": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "selfRuns": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "top": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "topic": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "runs": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "share": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "topic",
+                  "title",
+                  "runs",
+                  "share"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The topic with the most research runs that day."
+          }
+        },
+        "required": [
+          "day",
+          "researchRuns",
+          "selfRuns",
+          "top"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Fact: research concentration per day."
+    },
+    "health": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "day": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "failedRuns": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Background runs (not chat) that ended with an error or a limit."
+              },
+              "interruptedRuns": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Runs left interrupted by a stop."
+              },
+              "droppedJobs": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Jobs dropped after waiting too long."
+              }
+            },
+            "required": [
+              "day",
+              "failedRuns",
+              "interruptedRuns",
+              "droppedJobs"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "days"
+      ],
+      "additionalProperties": false,
+      "description": "Operational signals per day (web slots and spend are in `days`). Low activity is not a problem by itself."
     }
   },
   "required": [
@@ -950,7 +1649,13 @@
     "repetition",
     "curiosities",
     "promises",
-    "impact"
+    "impact",
+    "influence",
+    "lifecycle",
+    "thoughtDays",
+    "opinions",
+    "topicDays",
+    "health"
   ],
   "additionalProperties": false,
   "title": "Analysis"
