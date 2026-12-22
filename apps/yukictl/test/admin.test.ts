@@ -1005,6 +1005,12 @@ describe('influence labels from the web', () => {
       itemId: 'N2',
       label: 'maybe',
     });
+    const dash = w.insert('influence_label', {
+      kind: 'finding',
+      runId: 'R1',
+      itemId: '--config',
+      label: 'uses',
+    });
     await w.run();
     expect(w.result(a)).toMatchObject({
       status: 'applied',
@@ -1013,6 +1019,7 @@ describe('influence labels from the web', () => {
     });
     expect(w.result(u)).toMatchObject({ status: 'refused', code: 'unknown_candidate' });
     expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.result(dash)).toMatchObject({ status: 'refused', code: 'invalid_request' });
     expect(calls).toHaveLength(2);
     expect(w.restarts()).toBe(0);
     const none = world();

@@ -1099,6 +1099,10 @@ function handle(
   if (action === 'influence_label') {
     const p = influenceLabelParamsSchema.safeParse(params);
     if (!p.success) return refused('invalid_request', 'params do not match influence_label');
+    // The ids become command-line arguments of the mind command: one starting with a dash
+    // would be read as an option there.
+    if (p.data.runId.startsWith('-') || p.data.itemId.startsWith('-'))
+      return refused('invalid_request', 'ids must not start with a dash');
     const run = ctx.sys.influenceLabel;
     if (!run) return refused('not_supported', 'candidates cannot be labelled from the web here');
     const o = run(p.data.kind, p.data.runId, p.data.itemId, p.data.label);
