@@ -286,6 +286,26 @@ describe('layers and rules', () => {
     expect(offBuilt.inner).toEqual({});
   });
 
+  it('a thought of the last three hours stays on her mind after a later today line', () => {
+    const s = setup({ mind: true });
+    s.clock.set('2026-12-11T08:30:00Z');
+    unwrap(
+      s.mind.addThought({ text: 'Tide pools are tiny oceans.' }, createTaint(audiences.public)),
+    );
+    // A background job writes a today line after the thought.
+    s.clock.set('2026-12-11T08:50:00Z');
+    s.remember(audiences.public, { kind: 'today', content: 'Checked whether to write to anyone.' });
+    s.clock.set('2026-12-11T09:00:00Z');
+    expect(render(build(s, publicRequest(s, '@Yuki hi')).messages)).toContain(
+      'On your mind now: Tide pools are tiny oceans.',
+    );
+    // Hours later the today line is what is on her mind.
+    s.clock.set('2026-12-11T12:00:00Z');
+    expect(render(build(s, publicRequest(s, '@Yuki hi')).messages)).toContain(
+      'On your mind today: Checked whether to write to anyone.',
+    );
+  });
+
   it('a chat turn knows what she is busy with; a private job is named only in its own compartment', () => {
     let busy: { text: string; visibility: Visibility; sinceMs: number } | undefined = {
       text: 'a step on your promise "send Morgan the tide table"',

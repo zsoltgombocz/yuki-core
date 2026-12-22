@@ -328,6 +328,8 @@ or a "NOT LIKE THIS / LIKE THIS" pair. `persona check` and web edits refuse an e
   curl -OJ -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:8787/api/v1/export?from=2026-12-14&to=2026-12-15'
   # What her mind did in a range, for analysis (same limits).
   curl -OJ -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:8787/api/v1/mind/export?from=2026-12-14&to=2026-12-20'
+  # One run, with its trace and the conversation around it when asked.
+  curl -OJ -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:8787/api/v1/runs/<run id>/export?trace=true&conversation=true'
   ```
 
   The API is `GET` only, rate-limited and size-capped, and every access is logged. Its contract is in [`docs/contracts/`](docs/contracts): JSON Schemas and OpenAPI 3.1, generated from code. A breaking change bumps the contract's major version and is listed in the changelog.

@@ -125,3 +125,76 @@ describe('export', () => {
     );
   });
 });
+
+describe('run export', () => {
+  type RunDoc = {
+    runId: string;
+    run: { run: { runId: string } };
+    activityLog: { type: string }[];
+    trace: { runId: string } | null;
+    conversation: { lane: string; messages: { id: string; text: string }[] } | null;
+  };
+  const get = async (s: Api, path: string) => {
+    const res = await s.get(path);
+    return {
+      res,
+      doc:
+        res.status === 200
+          ? (JSON.parse(
+              gunzipSync(Buffer.from(await res.arrayBuffer())).toString('utf8'),
+            ) as RunDoc)
+          : undefined,
+    };
+  };
+
+  it('one run as a gzip JSON download; the trace and the conversation only when asked', async () => {
+    const s = await start({ rate_limit_per_minute: 1000 });
+    s.activityLog.append({
+      category: 'result',
+      type: 'reply_sent',
+      lane: 'discord:ch:300',
+      runId: 'R1',
+      text: '📝 reply sent',
+      link: null,
+    });
+    const plain = await get(s, '/api/v1/runs/R1/export');
+    expect(plain.res.status).toBe(200);
+    expect(plain.res.headers.get('content-disposition')).toBe(
+      'attachment; filename="yuki-run-R1.json.gz"',
+    );
+    const doc = plain.doc;
+    if (!doc) throw new Error('no document');
+    const ajv = contractValidator();
+    const schema = JSON.parse(
+      readFileSync(join(REPO, 'docs', 'contracts', 'run-export.schema.json'), 'utf8'),
+    ) as object;
+    expect(ajv.validate(schema, doc), ajv.errorsText()).toBe(true);
+    expect(doc.run.run.runId).toBe('R1');
+    expect(doc.activityLog.map((a) => a.type)).toEqual(['reply_sent']);
+    expect(doc.trace).toBeNull();
+    expect(doc.conversation).toBeNull();
+
+    const talk = await get(s, '/api/v1/runs/R1/export?conversation=true');
+    expect(talk.doc?.conversation?.lane).toBe('discord:ch:300');
+    expect(talk.doc?.conversation?.messages.slice(0, 2).map((m) => m.text)).toEqual([
+      'when does the album drop?',
+      'friday!',
+    ]);
+    expect(ajv.validate(schema, talk.doc), ajv.errorsText()).toBe(true);
+
+    const traced = await get(s, '/api/v1/runs/R2/export?trace=true&conversation=true');
+    expect(traced.doc?.trace?.runId).toBe('R2');
+    expect(traced.doc?.conversation?.messages.map((m) => m.text)).toContain(
+      'remember the spare key',
+    );
+    expect(ajv.validate(schema, traced.doc), ajv.errorsText()).toBe(true);
+  });
+
+  it('404 for an unknown run, 413 over export_max_bytes, 400 for an unknown option', async () => {
+    const s = await start({ rate_limit_per_minute: 1000 });
+    expect((await s.get('/api/v1/runs/NOPE/export')).status).toBe(404);
+    expect((await s.get('/api/v1/runs/R1/export?trace=yes')).status).toBe(400);
+    const small = await start({ rate_limit_per_minute: 1000, export_max_bytes: 200 });
+    expect((await small.get('/api/v1/runs/R1/export')).status).toBe(413);
+  });
+});

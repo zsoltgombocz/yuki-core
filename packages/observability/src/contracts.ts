@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.27.0';
+export const CONTRACT_VERSION = '2.28.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -602,6 +602,44 @@ export const outreachDecisionSchema = z
     reason: z.string().optional(),
   })
   .meta({ title: 'OutreachDecision' });
+
+/** Query of `GET /runs/{id}/export`. */
+export const runExportQuerySchema = z.strictObject({
+  trace: z.enum(['true', 'false']).optional().meta({
+    description: 'Include the run trace (prompts and raw responses, large). Default false.',
+  }),
+  conversation: z.enum(['true', 'false']).optional().meta({
+    description:
+      "Include the conversation of the run's lane around it (the 40 messages up to the end of the run and the 10 after). Default false.",
+  }),
+});
+
+/** The export document of one run (`yuki-run-<id>.json.gz`). */
+export const runExportDocumentSchema = z
+  .strictObject({
+    exportVersion: z.literal(1),
+    contractVersion: z.string(),
+    timezone: z.string(),
+    generatedAt: iso,
+    runId: z.string(),
+    run: runDetailSchema,
+    activityLog: z
+      .array(activityLogEntrySchema)
+      .meta({ description: 'Activity log lines of this run, oldest first.' }),
+    trace: traceSchema.nullable().meta({
+      description:
+        'The run trace with `trace=true` (null without it, or when traces are off or expired).',
+    }),
+    conversation: z
+      .strictObject({
+        lane: z.string(),
+        laneName: z.string(),
+        messages: z.array(exportMessageSchema).meta({ description: 'Oldest first.' }),
+      })
+      .nullable()
+      .meta({ description: 'With `conversation=true` and a run in a lane; null otherwise.' }),
+  })
+  .meta({ title: 'RunExportDocument' });
 
 /** The export document (`yuki-export-<from>_<to>.json.gz`). */
 export const exportDocumentSchema = z
@@ -2279,6 +2317,7 @@ export const CONTRACTS = {
   'mind-event': mindEventSchema,
   'mind-node-detail': mindNodeDetailSchema,
   'mind-export': mindExportDocumentSchema,
+  'run-export': runExportDocumentSchema,
   analysis: analysisSchema,
   thought: thoughtSchema,
   'update-params': updateParamsSchema,
@@ -2329,6 +2368,8 @@ export type MindNodeDetail = z.infer<typeof mindNodeDetailSchema>;
 export type ThoughtItem = z.infer<typeof thoughtSchema>;
 /** The mind export document. */
 export type MindExportDocument = z.infer<typeof mindExportDocumentSchema>;
+/** The export document of one run. */
+export type RunExportDocument = z.infer<typeof runExportDocumentSchema>;
 /** One open promise as `GET /api/v1/promises` lists it. */
 export type OpenPromiseItem = z.infer<typeof openPromiseSchema>;
 export type UpdateParams = z.infer<typeof updateParamsSchema>;

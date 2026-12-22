@@ -40,6 +40,7 @@ import {
   costsQuerySchema,
   emptyQuerySchema,
   exportQuerySchema,
+  runExportQuerySchema,
   jobsQuerySchema,
   logStreamQuerySchema,
   logsQuerySchema,
@@ -86,6 +87,7 @@ import {
 import { ROUTES, type RouteDef, type RouteId } from './routes.js';
 import { buildExport, exportFileName } from './export.js';
 import { buildMindExport, mindExportFileName } from './mind-export.js';
+import { buildRunExport, runExportFileName } from './run-export.js';
 import { buildAnalysis, type AnalysisSettings } from './analysis.js';
 
 /** Dependencies of {@link createObservabilityApi}. */
@@ -440,6 +442,33 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
           'no trace for this run (traces off, expired, or not an agent run)',
         );
       return t;
+    },
+    getRunExport: (req, res, url, params) => {
+      const q = parseQuery(url, runExportQuerySchema);
+      const runId = params.id ?? '';
+      const request = {
+        runId,
+        trace: q.trace === 'true',
+        conversation: q.conversation === 'true',
+      };
+      const built = buildRunExport(
+        {
+          query: deps.query,
+          activityLog: deps.activityLog,
+          ...(deps.traces ? { traces: deps.traces } : {}),
+        },
+        request,
+        cfg.export_max_bytes,
+        deps.clock.now(),
+      );
+      if (!built.ok)
+        throw new HttpError(
+          built.error.code === 'too_large' ? 413 : 404,
+          built.error.code,
+          built.error.message,
+        );
+      sendDownload(req, res, built.value, runExportFileName(runId), 'api run export', request);
+      return STREAMING;
     },
     getMessageRun: (_req, _res, url, params) => {
       parseQuery(url, emptyQuerySchema);

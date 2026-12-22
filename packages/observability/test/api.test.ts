@@ -465,6 +465,8 @@ describe('filters', () => {
     from: 'yesterday',
     to: '2026-13-01',
     traces: 'yes',
+    trace: 'yes',
+    conversation: 'yes',
     types: 'Bad Types!',
     after: 'x',
     before: 'yesterday',
@@ -772,6 +774,7 @@ describe('contracts (docs/contracts)', () => {
         r.id === 'streamMind' ||
         r.id === 'getExport' ||
         r.id === 'getMindExport' ||
+        r.id === 'getRunExport' ||
         r.id === 'getAnalysis'
       )
         continue;

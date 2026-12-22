@@ -28,6 +28,8 @@ import {
   thoughtsQuerySchema,
   livePersonaSchema,
   exportQuerySchema,
+  runExportDocumentSchema,
+  runExportQuerySchema,
   emptyQuerySchema,
   jobPageSchema,
   jobsQuerySchema,
@@ -113,6 +115,17 @@ export const ROUTES = [
     params: { id: runIdParam },
     query: emptyQuerySchema,
     response: traceSchema,
+    notFound: true,
+  },
+  {
+    id: 'getRunExport',
+    path: '/api/v1/runs/{id}/export',
+    summary: 'Export one run as a gzip JSON download',
+    description:
+      'The run as `GET /runs/{id}` gives it, its activity log lines, and on request its trace (`trace=true`) and the conversation of its lane around it (`conversation=true`). Private content included (owner token). 413 when the document would exceed `export_max_bytes`.',
+    params: { id: runIdParam },
+    query: runExportQuerySchema,
+    response: { download: runExportDocumentSchema },
     notFound: true,
   },
   {

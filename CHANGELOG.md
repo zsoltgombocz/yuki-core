@@ -6,7 +6,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ### Added
 
+- One run as a download: `GET /api/v1/runs/{id}/export` gives the run as its page shows it and its activity log lines as one gzip JSON, with `trace=true` its full trace and with `conversation=true` the conversation of its lane around it (the 40 messages up to the end of the run and the 10 after). For looking at one reply without a day's export. Contract 2.28.0.
 - The contracts are frozen for the 2.x line: `docs/contracts/frozen.json` keeps the shape of every schema and API operation as of contract 2.27.0, and a test fails when a change would break a client written against it (a field or operation removed, a response field that may now be missing or of another type, a request field that becomes required or accepts less). Responses may still gain fields and enum values, and requests optional fields. `pnpm contracts:freeze` starts the baseline of a new major version.
+
+### Fixed
+
+- Her latest thought reaches her replies again: it was shown only when newer than the day's last `today` line, and background jobs write one every time they run (the outreach check every half hour), so the inner state almost never carried it. A thought of the last three hours is now shown even after a later today line.
 
 ### Removed
 

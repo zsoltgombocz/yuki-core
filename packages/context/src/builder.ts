@@ -243,8 +243,8 @@ export type ContextBuilderDeps = {
   };
   /**
    * Her inner life in the inner state (only when given; the daemon gives it
-   * when `mind.inner_state` is on): her latest thought, when newer than the
-   * day's `today` line, replaces "On your mind today"; a finding of the last
+   * when `mind.inner_state` is on): her latest thought of today, when newer than
+   * the day's `today` line or from the last three hours, replaces "On your mind today"; a finding of the last
    * 24 hours adds "Lately". Both read through the audience.
    */
   /**
@@ -280,6 +280,11 @@ const MONTHS = [
   'December',
 ];
 const DAY_MS = 86_400_000;
+/**
+ * A thought this recent is shown even when a `today` line came after it: background jobs
+ * write a today line every time they run, which would otherwise always hide the thought.
+ */
+const THOUGHT_FRESH_MS = 3 * 3_600_000;
 /** Tokens a person page always gets in the Person layer, before the items (trimming never cuts it below this). */
 const PAGE_MIN_TOKENS = 200;
 const YOUNG_SESSION_MESSAGES = 6;
@@ -760,7 +765,11 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           mindItems.find((m) => m.kind === 'journal');
         const latest = deps.mind?.latestThought(req.audience);
         const thought =
-          latest && latest.ts >= dayStart && (mind === undefined || latest.ts > mind.createdAt)
+          latest &&
+          latest.ts >= dayStart &&
+          (mind === undefined ||
+            latest.ts > mind.createdAt ||
+            now.getTime() - Date.parse(latest.ts) <= THOUGHT_FRESH_MS)
             ? latest
             : undefined;
         const finding = deps.mind?.latestFinding(req.audience, now.getTime() - DAY_MS);
