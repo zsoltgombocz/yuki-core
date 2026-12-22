@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-22
+
 ### Added
 
 - Whether her mind reaches her replies: every delivered reply built with the inner state is recorded (`mind_exposure`: the run, the thought and the finding it showed, ids only) and, with semantic recall, how close the reply came to each (cosine similarity, one embeddings call per reply, recorded in `llm_calls` as `mind_impact`). `yukictl analyze`, `GET /api/v1/analysis` and the mind export gain `impact`: replies with the inner state, how many carried a thought (how many different ones) or a finding, the similarity median and spread, and the closest five with their run ids to read in the trace. The export lists every such reply (`exposures`). A rough measure: a reply can use a thought in other words, or not at all. Rows are kept as long as thoughts (`mind.thoughts.keep_days`). Contract 2.27.0.
@@ -719,7 +721,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.20.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.18.0...v0.19.0
