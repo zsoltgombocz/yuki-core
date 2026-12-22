@@ -144,7 +144,7 @@ describe('promise heartbeats and the balance', () => {
 });
 
 describe('the outreach check', () => {
-  it('always leaves a today line and an outreach decision with a reason', async () => {
+  it('leaves a today line for what it did and an outreach decision with a reason', async () => {
     const h = harness({
       reply:
         'did stuff\n{"today": "read about comets, they are weirder than I thought", "shared": false, "reason": "nothing to share yet", "hint": null}',
@@ -181,20 +181,18 @@ describe('the outreach check', () => {
     expect(h.submitted).toEqual([]);
   });
 
-  it('never records an activity without a tool record: a run without tools gets a factual line only', async () => {
+  it('never records an activity without a tool record: a run without tools leaves no today line', async () => {
     const invented = harness({
       reply:
         '{"today": "went for a long walk and read three articles about Saturn", "shared": false, "reason": "quiet"}',
       toolCalls: [{ name: 'web_fetch', ok: false }],
     });
     await invented.hb.job({ kind: 'outreach' });
-    expect(invented.today).toHaveLength(1);
-    expect(invented.today[0]?.text).toMatch(/hour: no tool used, nothing read or written$/);
-    expect(invented.today[0]?.text).not.toContain('Saturn');
+    expect(invented.today).toEqual([]);
 
     const silent = harness({ reply: 'hmm' });
     await silent.hb.job({ kind: 'outreach' });
-    expect(silent.today).toHaveLength(1);
+    expect(silent.today).toEqual([]);
     const s2 = silent.jobs.get('heartbeat')?.state as { outreach: { reason: string }[] };
     expect(s2.outreach.at(-1)?.reason).toBe('no reason given');
 

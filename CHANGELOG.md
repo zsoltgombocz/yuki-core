@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- A background job that used no tool (most outreach checks find nothing to do) no longer writes a `today` line. Those "outreach hour: no tool used, nothing read or written" lines filled the day's lines in her context and became "On your mind today", pushing out what she really did.
+
 ## [0.22.0] - 2026-12-22
 
 ### Upgrade notes

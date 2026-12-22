@@ -363,18 +363,19 @@ const outreachChoiceSchema = z.object({
 });
 
 /**
- * The `today` line of a heartbeat, grounded in the run's tool records: the model's sentence is kept only when the run did something with a
- * tool, and the tools used are appended; a run without a successful tool call
- * gets a factual line only, so a day is never invented.
+ * The `today` line of a background job, grounded in the run's tool records: the model's sentence
+ * is kept only when the run did something with a tool, and the tools used are appended. A run
+ * without a successful tool call gets no line at all (undefined), so a day is never invented and
+ * the day's lines are not filled with empty checks that push out what she really did.
  */
 export function groundedTodayLine(
   kind: string,
   toolCalls: readonly { name: string; ok: boolean }[],
   modelText: string | undefined,
-): string {
+): string | undefined {
   const used = new Map<string, number>();
   for (const c of toolCalls) if (c.ok) used.set(c.name, (used.get(c.name) ?? 0) + 1);
-  if (used.size === 0) return `${kind} hour: no tool used, nothing read or written`;
+  if (used.size === 0) return undefined;
   const tools = [...used].map(([n, k]) => (k > 1 ? `${n}×${String(k)}` : n)).join(', ');
   const text = modelText?.trim() ? modelText.trim().slice(0, 400) : `${kind} hour`;
   return `${text} [${tools}]`;
@@ -413,7 +414,7 @@ type ExecPlan = {
  * The background jobs of the slow loop: each runs one background agent run with
  * its task, the share step and (for the outreach job) the outreach step. Code
  * enforces the mandatory steps: the `today` line is written by code, grounded in
- * the run's tool records ({@link groundedTodayLine}; the model has no `today_log`
+ * the run's tool records (none for a run that used no tool) ({@link groundedTodayLine}; the model has no `today_log`
  * here); the outreach choice is checked against who is offered and the kind
  * rules ({@link planOutreach}) before the request goes out, and every decision
  * is recorded with its reason.
@@ -558,14 +559,12 @@ export function createHeartbeat(deps: HeartbeatDeps): {
       });
       runId = result.runId;
       const final = lastJsonObject(result.reply);
-      deps.writeToday(
-        groundedTodayLine(
-          kind,
-          result.toolCalls,
-          typeof final?.today === 'string' ? final.today : undefined,
-        ),
-        audience,
+      const line = groundedTodayLine(
+        kind,
+        result.toolCalls,
+        typeof final?.today === 'string' ? final.today : undefined,
       );
+      if (line !== undefined) deps.writeToday(line, audience);
       if (habit && deps.habits) {
         deps.habits.ran(habit.id, PUBLIC, result.runId);
         // Rated by her alone from what she did: no one's replies or reactions go into it.

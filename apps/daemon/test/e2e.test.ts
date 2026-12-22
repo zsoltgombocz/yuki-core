@@ -324,7 +324,7 @@ describe('end to end with FakeLlm', () => {
     await s.daemon.stop();
   });
 
-  it('the slow loop: a missed nightly runs once at start, the heartbeat leaves a today line and an outreach decision', async () => {
+  it('the slow loop: a missed nightly runs once at start, the heartbeat leaves an outreach decision (and no empty today line)', async () => {
     const s = setup({ slowLoop: true });
     await s.daemon.start();
     await s.settle(1000);
@@ -344,7 +344,8 @@ describe('end to end with FakeLlm', () => {
     const today = s.daemon.db
       .prepare<[], { content: string }>("SELECT content FROM memories WHERE kind = 'today'")
       .all();
-    expect(today.length).toBeGreaterThan(0);
+    // The fake model uses no tool, so the outreach check did nothing worth a today line.
+    expect(today.filter((t) => t.content.includes('no tool used'))).toEqual([]);
     const activityLog = s.daemon.db
       .prepare<[], { type: string }>('SELECT type FROM activity_log_entries ORDER BY id')
       .all()
