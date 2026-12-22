@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-22
+
+### Upgrade notes
+
+- Remove `slowloop.scheduler` and the `slowloop.heartbeat` keys `cron`, `roam_probability`, `roam_min_gap_hours`, `enforce_roam_gap` and `inner_probability` from your config (the web Settings page or `sudoedit /etc/yuki/config.yaml`); `yukictl doctor` lists any that are left. A config still using the old key names listed under Removed no longer loads: rename them first.
+- Install yuki-web 0.18.0 (`sudo yukictl update` does it) for the run export and the new Analysis page.
+
 ### Added
 
 - The analysis shows where her mind goes and what reaches her replies, from stored data only, keeping what was in the context apart from influence: `influence` (when measuring the thought and the context's mind nodes started, notes she opened in a chat, the mind nodes that reached the most replies), `lifecycle` (curiosities created, answered, dropped and merged per day, open ones at each day's end and by age, never researched, research outcomes), `thoughtDays` and `topicDays` (topic spread of thoughts and research per day), `opinions` (stored opinions with every statement, its reason and run, and their Timeline entries) and `health` (failed background runs, interrupted runs and dropped jobs per day). What was not recorded yet is null, never 0. `yukictl analyze` prints them. Each delivered reply built with the inner state now also records the mind nodes whose content reached its context (`mind_exposure.node_ids_json`; the mind export's `exposures` gain `nodeIds`).
@@ -738,7 +745,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.21.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.19.0...v0.19.1
