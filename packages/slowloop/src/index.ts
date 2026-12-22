@@ -12,7 +12,7 @@ export * from './segment-facts.js';
 export * from './initiative.js';
 export * from './cron.js';
 export * from './scheduler.js';
-export * from './gate.js';
+export * from './activities.js';
 export * from './background.js';
 export * from './heartbeat.js';
 export * from './nightly.js';

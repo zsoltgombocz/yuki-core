@@ -1339,7 +1339,6 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         nowMs: clock.nowMs(),
         jobRunning: slowLoop.running()[0] ?? null,
         researchingNodeId: researchingNode(jobs.get(MIND_JOB)?.state),
-        scheduler: slowLoop.scheduler,
         queue: slowLoop.queue(),
       }),
       mind: mindStatus(),

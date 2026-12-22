@@ -137,38 +137,10 @@ export type MindLoopDeps = {
   epoch?: () => { startedAt: string } | undefined;
 };
 
-/** What the heartbeat's mind work is this hour. */
-export type MindWork =
-  | {
-      kind: 'research';
-      node: MindNode;
-      audience: Audience;
-      person?: { id: PersonId; name: string };
-      task: string;
-      /** The extra part of the heartbeat's final JSON. */
-      json: string;
-      /** The web slot this work holds. */
-      slot: string;
-    }
-  | { kind: 'discovery'; audience: Audience; task: string; json: string; slot: string };
-
-/** The mind loop: thought ticks, research runs and the heartbeat's mind work. */
+/** The mind loop: thought ticks and the research runs they start. */
 export interface MindLoop {
   /** One thought tick (the scheduler calls it every `tick_minutes`). Returns what happened. */
   tick(): Promise<string>;
-  /**
-   * The heartbeat's mind work for a roam hour, holding this hour's web slot;
-   * undefined when the slot is not free (the mind used it, quiet hours, the day's cap).
-   */
-  chooseWork(): MindWork | undefined;
-  /** Apply the heartbeat run's result to the mind (the slot stays used). */
-  afterWork(
-    work: MindWork,
-    final: Record<string, unknown> | undefined,
-    result: BackgroundResult,
-  ): void;
-  /** The heartbeat run broke off before a result: the slot is given back. */
-  abandonWork(work: MindWork): void;
   /** After a restart: research left running by the previous process is re-queued. */
   recover(): void;
   /** Delete old thoughts (the weekly job). */
@@ -1199,77 +1171,6 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         }
       }
       return label;
-    },
-
-    chooseWork() {
-      if (!deps.webSlot.status().free) return undefined;
-      const s = readState();
-      const pool = deps.mind.list(PUBLIC, {
-        types: ['curiosity'],
-        statuses: ['open'],
-        order: 'score',
-        limit: 50,
-      });
-      const ready = offerResearch(
-        pool,
-        s.research,
-        deps.clock.nowMs(),
-        cfg,
-        deps.webSlot.status().queued,
-      )[0];
-      if (!ready || wantsDiscovery(s.work, true, cfg.research.discovery_share)) {
-        const slot = deps.webSlot.take({ by: 'heartbeat', kind: 'discovery' });
-        if (slot === undefined) return undefined;
-        return {
-          kind: 'discovery',
-          audience: PUBLIC,
-          task: DISCOVERY_TASK,
-          json: DISCOVERY_JSON,
-          slot,
-        };
-      }
-      const slot = deps.webSlot.take({
-        by: 'heartbeat',
-        kind: 'research',
-        node: ready.id,
-        title: ready.title,
-      });
-      if (slot === undefined) return undefined;
-      // The heartbeat's run works on it now; afterWork clears it.
-      saveState({ ...s, researching: ready.id });
-      return {
-        kind: 'research',
-        node: ready,
-        audience: ready.visibility,
-        task: researchTask(ready),
-        json: RESEARCH_JSON,
-        slot,
-      };
-    },
-
-    afterWork(work, final, result) {
-      deps.webSlot.finish(work.slot);
-      const s = readState();
-      saveState({ ...s, work: [...s.work, work.kind].slice(-KEEP_WORK), researching: null });
-      if (work.kind === 'research') {
-        const outcome = applyResearch(work.node, work.audience, final?.research, result);
-        deps.notify({
-          type: 'mind_research',
-          node: work.node.id,
-          outcome,
-          count: result.toolCalls.filter((c) => c.ok).length,
-          runId: result.runId,
-        });
-        return;
-      }
-      const qs = z.array(z.string().trim().min(3).max(300)).max(3).safeParse(final?.curiosities);
-      if (qs.success)
-        for (const q of qs.data) addCuriosity(q, 'reading', result.taint, { runId: result.runId });
-    },
-
-    abandonWork(work) {
-      deps.webSlot.giveBack(work.slot);
-      saveState({ ...readState(), researching: null });
     },
 
     recover() {

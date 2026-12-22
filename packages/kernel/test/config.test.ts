@@ -283,45 +283,27 @@ function collectValueKeys(value: unknown, prefix: string, out = new Set<string>(
   return out;
 }
 
-describe('old config keys (activity log rename, 2026-12-13)', () => {
-  it('accepts naplo: and discord.naplo_channel_id under their new names and reports them', () => {
+describe('retired config keys', () => {
+  it('drops slowloop.scheduler and the hourly loop settings, and says so', () => {
     const text = readFileSync(examplePath, 'utf8')
-      .replace(/^activity_log:/m, 'naplo:')
-      .replace('log_channel_id:', 'naplo_channel_id:');
+      .replace('  duties:', '  scheduler: unified\n  duties:')
+      .replace(
+        '    initiative_min_hours: 2',
+        "    cron: '13 8-21 * * *'\n    roam_probability: 0.45\n    inner_probability: 0.55\n    initiative_min_hours: 2",
+      );
     const r = parseConfigYaml(text, { env: {} });
     if (!r.ok) throw new Error(r.error.message);
-    expect(r.value.config.discord.log_channel_id).toBe('1000000000000000020');
-    expect(r.value.config.activity_log.flush_interval_seconds).toBe(300);
+    expect(r.value.config.slowloop.heartbeat.initiative_min_hours).toBe(2);
     expect(r.value.deprecations).toEqual([
-      'naplo: is now activity_log:',
-      'discord.naplo_channel_id is now discord.log_channel_id',
+      'slowloop.scheduler is no longer used (the hourly heartbeat loop was removed); remove it',
+      'slowloop.heartbeat cron, roam_probability, inner_probability are no longer used (the hourly heartbeat loop was removed); remove them',
     ]);
     const current = parseConfigYaml(readFileSync(examplePath, 'utf8'), { env: {} });
     expect(current.ok && current.value.deprecations).toEqual([]);
   });
-  it('drops mind.research.extra_per_day (web runs share an hourly slot now) and says so', () => {
-    const text = readFileSync(examplePath, 'utf8').replace(
-      '    web_slots_per_day: 10',
-      '    web_slots_per_day: 10\n    extra_per_day: 3',
-    );
+  it('no longer accepts the old names of renamed keys', () => {
+    const text = readFileSync(examplePath, 'utf8').replace(/^activity_log:/m, 'naplo:');
     const r = parseConfigYaml(text, { env: {} });
-    if (!r.ok) throw new Error(r.error.message);
-    expect(r.value.config.mind.research.web_slots_per_day).toBe(10);
-    expect(r.value.deprecations).toEqual([
-      'mind.research.extra_per_day is no longer used (web-using runs share one slot per hour, at most mind.research.web_slots_per_day a day); remove it',
-    ]);
-  });
-  it('drops slowloop.heartbeat.initiative_probability (0.1.7: she decides outreach) and says so', () => {
-    const text = readFileSync(examplePath, 'utf8').replace(
-      '    initiative_min_hours: 2',
-      '    initiative_probability: 0.35\n    initiative_min_hours: 2',
-    );
-    const r = parseConfigYaml(text, { env: {} });
-    if (!r.ok) throw new Error(r.error.message);
-    expect(r.value.config.slowloop.heartbeat.initiative_min_hours).toBe(2);
-    expect(r.value.config.slowloop.outreach.checkin_after_hours).toBe(6);
-    expect(r.value.deprecations).toEqual([
-      'slowloop.heartbeat.initiative_probability is no longer used (Yuki decides outreach in every heartbeat); remove it',
-    ]);
+    expect(r.ok).toBe(false);
   });
 });

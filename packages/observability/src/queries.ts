@@ -655,7 +655,6 @@ export function readNow(
     nowMs: number;
     jobRunning: string | null;
     researchingNodeId: string | null;
-    scheduler?: StatusNow['scheduler'];
     queue?: StatusNow['queue'];
   },
 ): StatusNow {
@@ -694,7 +693,8 @@ export function readNow(
     lanes,
     jobRunning: live.jobRunning,
     research: node ? { nodeId: node.id, title: node.title } : null,
-    scheduler: live.scheduler ?? 'heartbeat',
+    // The hourly heartbeat loop is gone: one scheduler runs her work.
+    scheduler: 'unified',
     queue: live.queue ?? [],
   };
 }

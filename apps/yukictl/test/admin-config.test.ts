@@ -49,7 +49,7 @@ describe('config from the web', () => {
       base: sha(EXAMPLE),
       changes: [
         { path: ['mind', 'research', 'web_slots_per_day'], value: 6 },
-        { path: ['slowloop', 'heartbeat', 'cron'], value: '13 9-21 * * *' },
+        { path: ['slowloop', 'weekly', 'cron'], value: '50 22 * * 0' },
       ],
       note: 'fewer web hours',
     });
@@ -57,11 +57,11 @@ describe('config from the web', () => {
       status: 'applied',
       code: 'ok',
       restarted: true,
-      paths: ['mind.research.web_slots_per_day', 'slowloop.heartbeat.cron'],
+      paths: ['mind.research.web_slots_per_day', 'slowloop.weekly.cron'],
     });
     const after = s.text();
     const changed = after.split('\n').filter((l, i) => l !== EXAMPLE.split('\n')[i]);
-    expect(changed).toEqual(["    cron: '13 9-21 * * *'", '    web_slots_per_day: 6']);
+    expect(changed).toEqual(["    cron: '50 22 * * 0'", '    web_slots_per_day: 6']);
     expect(after).toContain('# Web-using runs (research or roam) per day');
     expect(s.restarts).toHaveLength(1);
     const history = readConfigHistory(s.adminDir);

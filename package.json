@@ -25,7 +25,8 @@
     "dev": "tsx --conditions=@yuki/source apps/daemon/src/main.ts --config config/dev.yaml",
     "yukictl": "tsx --conditions=@yuki/source --env-file-if-exists=.env apps/yukictl/src/main.ts",
     "dev:live": "tsx --conditions=@yuki/source --env-file=.env apps/daemon/src/main.ts --config config/local.yaml",
-    "contracts": "tsx --conditions=@yuki/source packages/observability/scripts/generate-contracts.ts"
+    "contracts": "tsx --conditions=@yuki/source packages/observability/scripts/generate-contracts.ts",
+    "contracts:freeze": "tsx --conditions=@yuki/source packages/observability/scripts/freeze-contracts.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

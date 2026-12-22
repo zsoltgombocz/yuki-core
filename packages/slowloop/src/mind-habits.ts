@@ -9,7 +9,7 @@ import {
   type Taint,
 } from '@yuki/memory';
 import { z } from 'zod';
-import { ACTIVITIES, type Activity } from './gate.js';
+import { ACTIVITIES, type Activity } from './activities.js';
 
 /** How a habit run felt to her: the only signal that strengthens or weakens a habit. */
 export type HabitRating = 'enjoyed' | 'learned' | 'dull';

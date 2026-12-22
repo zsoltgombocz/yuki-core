@@ -611,13 +611,7 @@ export const configSchema = z
        * before the daemon exits anyway; no new job starts meanwhile.
        */
       shutdown_grace_seconds: z.number().int().nonnegative().default(60),
-      /**
-       * `unified`: the thought tick is the one clock that starts her own work, one runner runs
-       * it, and the heartbeat's duties are scheduled jobs. `heartbeat`: the old hourly loop
-       * (kept for one release).
-       */
-      scheduler: z.enum(['unified', 'heartbeat']).default('unified'),
-      /** Duties of the unified scheduler (they run even when she chooses nothing). */
+      /** Duties of the scheduler (they run even when she chooses nothing). */
       duties: z
         .strictObject({
           outreach_check: z
@@ -627,15 +621,11 @@ export const configSchema = z
             .prefault({}),
         })
         .prefault({}),
+      /** Her background jobs (outreach check, promise steps, habits): who is offered and the balance. */
       heartbeat: z.strictObject({
-        cron,
-        roam_probability: ratio,
-        roam_min_gap_hours: z.number().nonnegative(),
-        enforce_roam_gap: z.boolean().default(false),
-        inner_probability: ratio,
         /** Hours since the last DM message before Yuki is offered to write to a person first. */
         initiative_min_hours: z.number().nonnegative(),
-        /** Weights of the inner-time activity pool; 0 disables an activity. */
+        /** Starting strengths of the built-in habits when they are first created; 0 starts one paused. */
         activity_weights: z
           .strictObject({
             reflect: z.number().nonnegative().default(3),

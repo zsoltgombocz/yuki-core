@@ -33,7 +33,7 @@ export type Secrets = {
 export type LoadedConfig = {
   config: Config;
   secrets: Secrets;
-  /** Old keys that were accepted under their new names; rename them in the file. */
+  /** Keys no longer used that were dropped while loading; remove them from the file. */
   deprecations: string[];
 };
 
@@ -61,87 +61,56 @@ export function formatZodIssues(error: z.ZodError): ConfigIssue[] {
   });
 }
 
+/** Keys of `slowloop.heartbeat` that only the retired hourly loop read. */
+const RETIRED_HEARTBEAT_KEYS = [
+  'cron',
+  'roam_probability',
+  'roam_min_gap_hours',
+  'enforce_roam_gap',
+  'inner_probability',
+] as const;
+
 /**
- * Old config keys still accepted, renamed before validation (the activity
- * log was once called by another name) or dropped when no longer used. Each rename used is reported in
+ * Keys that are no longer used, dropped before validation so a config written
+ * for an earlier release still loads. Each one dropped is reported in
  * `LoadedConfig.deprecations` so the daemon and `yukictl doctor` can say so.
+ * The hourly heartbeat loop is gone: the thought tick starts her own work and
+ * the outreach and promise checks are scheduled jobs, so the switch between the
+ * two and the hourly loop's own settings do nothing.
  */
-function renameOldKeys(raw: unknown): { raw: unknown; deprecations: string[] } {
+function dropRetiredKeys(raw: unknown): { raw: unknown; deprecations: string[] } {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
     return { raw, deprecations: [] };
   const top: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
   const deprecations: string[] = [];
-  if ('naplo' in top && !('activity_log' in top)) {
-    top.activity_log = top.naplo;
-    delete top.naplo;
-    deprecations.push('naplo: is now activity_log:');
-  }
-  const discord = top.discord;
-  if (typeof discord === 'object' && discord !== null && !Array.isArray(discord)) {
-    const d: Record<string, unknown> = { ...(discord as Record<string, unknown>) };
-    if ('naplo_channel_id' in d && !('log_channel_id' in d)) {
-      d.log_channel_id = d.naplo_channel_id;
-      delete d.naplo_channel_id;
-      deprecations.push('discord.naplo_channel_id is now discord.log_channel_id');
-    }
-    // Since 0.17.0 the DM policy is discord.dm: the old list is its allowlist.
-    if ('allowed_users' in d) {
-      const list = Array.isArray(d.allowed_users) ? (d.allowed_users as unknown[]) : [];
-      if (!('dm' in d))
-        d.dm = { allowed: list.length > 0 ? 'allowlist' : 'owner_only', allowlist: list };
-      delete d.allowed_users;
-      deprecations.push(
-        'discord.allowed_users is now discord.dm.allowlist (with discord.dm.allowed: allowlist)',
-      );
-    }
-    top.discord = d;
-  }
-  // Since 0.1.7 Yuki decides outreach in every heartbeat; the random initiative mark is gone.
   const slowloop = top.slowloop;
   if (typeof slowloop === 'object' && slowloop !== null && !Array.isArray(slowloop)) {
     const sl: Record<string, unknown> = { ...(slowloop as Record<string, unknown>) };
-    const hb = sl.heartbeat;
-    if (
-      typeof hb === 'object' &&
-      hb !== null &&
-      !Array.isArray(hb) &&
-      'initiative_probability' in hb
-    ) {
-      const h: Record<string, unknown> = { ...(hb as Record<string, unknown>) };
-      delete h.initiative_probability;
-      sl.heartbeat = h;
+    if ('scheduler' in sl) {
+      delete sl.scheduler;
       deprecations.push(
-        'slowloop.heartbeat.initiative_probability is no longer used (Yuki decides outreach in every heartbeat); remove it',
+        'slowloop.scheduler is no longer used (the hourly heartbeat loop was removed); remove it',
       );
+    }
+    const hb = sl.heartbeat;
+    if (typeof hb === 'object' && hb !== null && !Array.isArray(hb)) {
+      const h: Record<string, unknown> = { ...(hb as Record<string, unknown>) };
+      const gone = RETIRED_HEARTBEAT_KEYS.filter((k) => k in h);
+      for (const k of gone) Reflect.deleteProperty(h, k);
+      if (gone.length > 0)
+        deprecations.push(
+          `slowloop.heartbeat ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} no longer used (the hourly heartbeat loop was removed); remove ${gone.length === 1 ? 'it' : 'them'}`,
+        );
+      sl.heartbeat = h;
     }
     top.slowloop = sl;
-  }
-  // Since 0.12.1 web-using runs share one slot per hour (mind.research.web_slots_per_day).
-  const mind = top.mind;
-  if (typeof mind === 'object' && mind !== null && !Array.isArray(mind)) {
-    const m: Record<string, unknown> = { ...(mind as Record<string, unknown>) };
-    const research = m.research;
-    if (
-      typeof research === 'object' &&
-      research !== null &&
-      !Array.isArray(research) &&
-      'extra_per_day' in research
-    ) {
-      const r: Record<string, unknown> = { ...(research as Record<string, unknown>) };
-      delete r.extra_per_day;
-      m.research = r;
-      deprecations.push(
-        'mind.research.extra_per_day is no longer used (web-using runs share one slot per hour, at most mind.research.web_slots_per_day a day); remove it',
-      );
-    }
-    top.mind = m;
   }
   return { raw: top, deprecations };
 }
 
 /** Validate an already-parsed config object. */
 export function parseConfig(input: unknown, opts: LoadOptions): Result<LoadedConfig, ConfigError> {
-  const { raw, deprecations } = renameOldKeys(input);
+  const { raw, deprecations } = dropRetiredKeys(input);
   const parsed = configSchema.safeParse(raw);
   if (!parsed.success) {
     const issues = formatZodIssues(parsed.error);

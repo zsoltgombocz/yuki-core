@@ -1,0 +1,13426 @@
+{
+ "frozenAt": "2.27.0",
+ "major": 2,
+ "schemas": {
+  "log-event.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "eventId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "fields": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "fields{}": {
+    "t": [],
+    "r": true
+   },
+   "id": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "lane": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "level": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "debug",
+     "error",
+     "fatal",
+     "info",
+     "trace",
+     "warn"
+    ]
+   },
+   "module": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "msg": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "time": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "turn-summary.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "cachedTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "endedAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "error": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "fallback": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "hasTrace": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "inputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "lane": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "laneName": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "latencyMs": {
+    "t": [
+     "integer",
+     "null"
+    ],
+    "r": true
+   },
+   "models": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "models[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "outcome": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "outputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "person": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": false
+   },
+   "question": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "reply": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "replyMessageId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "replyPlatformMessageId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "startedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "tools": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "tools[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "tools[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "tools[].ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   }
+  },
+  "run-detail.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "links": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "links.activity_log": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "links.logs": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "links.trace": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "llmCalls": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "llmCalls[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "llmCalls[].attempt": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "llmCalls[].cachedTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "llmCalls[].costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "llmCalls[].error": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "llmCalls[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llmCalls[].inputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "llmCalls[].latencyMs": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "llmCalls[].model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llmCalls[].outcome": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llmCalls[].outputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "llmCalls[].purpose": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llmCalls[].role": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llmCalls[].time": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "messages": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "messages[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "messages[].channel": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].platformMessageId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].role": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "user",
+     "yuki"
+    ]
+   },
+   "messages[].text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].time": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "run": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "run.cachedTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "run.costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "run.endedAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "run.error": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "run.fallback": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "run.hasTrace": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "run.inputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "run.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "run.lane": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "run.laneName": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "run.latencyMs": {
+    "t": [
+     "integer",
+     "null"
+    ],
+    "r": true
+   },
+   "run.models": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "run.models[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "run.outcome": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "run.outputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "run.person": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "run.personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": false
+   },
+   "run.question": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "run.reply": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "run.replyMessageId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "run.replyPlatformMessageId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "run.runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "run.startedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "run.tools": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "run.tools[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "run.tools[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "run.tools[].ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "toolCalls": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "toolCalls[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "toolCalls[].arguments": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "toolCalls[].durationMs": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "toolCalls[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "toolCalls[].ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "toolCalls[].resultSummary": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "toolCalls[].time": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "toolCalls[].tool": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   }
+  },
+  "trace.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "closing": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "closing.activity": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": false
+   },
+   "closing.confidence": {
+    "t": [
+     "number"
+    ],
+    "r": false
+   },
+   "closing.error": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "closing.inMinutes": {
+    "t": [
+     "number"
+    ],
+    "r": false
+   },
+   "closing.latencyMs": {
+    "t": [
+     "number"
+    ],
+    "r": false
+   },
+   "closing.leaving": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "closing.status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "error",
+     "off",
+     "ok",
+     "timeout"
+    ]
+   },
+   "contentFilter": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "contentFilter[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "contentFilter[].action": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "deflected",
+     "held",
+     "logged",
+     "rewritten"
+    ]
+   },
+   "contentFilter[].category": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "contentFilter[].layer": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "blocklist",
+     "topic"
+    ]
+   },
+   "context": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "context.layers": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "context.layers[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "context.layers[].dropped": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "context.layers[].items": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "context.layers[].items[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "context.layers[].items[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "context.layers[].items[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "context.layers[].layer": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "core",
+     "history",
+     "now",
+     "person",
+     "recall",
+     "today",
+     "turn"
+    ]
+   },
+   "context.layers[].tokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "context.limitTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "context.overBudget": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "context.totalTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "delivery": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "delivery.at": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "delivery.platformMessageIds": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "delivery.platformMessageIds[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "delivery.reason": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "delivery.status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "delivered",
+     "failed",
+     "held",
+     "not_sent",
+     "queued"
+    ]
+   },
+   "delivery.text": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "error": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "expression": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "expression.mood": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "expression.position": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "end",
+     "start"
+    ]
+   },
+   "expression.skippedRecent": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "expression.stripped": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "expression.value": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "guard": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "guard.decision": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "held",
+     "not_public",
+     "passed"
+    ]
+   },
+   "guard.reason": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "lane": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llm": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "llm[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "llm[].adjustments": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "llm[].adjustments[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "llm[].adjustments[].limitTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "llm[].adjustments[].model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llm[].adjustments[].reason": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "model_limit",
+     "too_long"
+    ]
+   },
+   "llm[].contextLimit": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "llm[].error": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "llm[].purpose": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llm[].request": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "llm[].request[]": {
+    "t": [],
+    "r": true
+   },
+   "llm[].response": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "llm[].response.cachedTokens": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "llm[].response.content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llm[].response.costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "llm[].response.fallback": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "llm[].response.inputTokens": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "llm[].response.latencyMs": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "llm[].response.model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llm[].response.outputTokens": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "llm[].response.provider": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "llm[].response.reasoning": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "llm[].response.reasoningEffort": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "llm[].response.toolCalls": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "llm[].response.toolCalls[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "llm[].response.toolCalls[].arguments": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llm[].response.toolCalls[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llm[].role": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "llm[].toolNames": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "llm[].toolNames[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "mood": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "mood.error": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "mood.source": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "classifier",
+     "tag"
+    ]
+   },
+   "mood.value": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "outcome": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "promise": {
+    "t": [],
+    "r": false
+   },
+   "promiseWithoutAction": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "promiseWithoutAction[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "promiseWithoutAction[].action": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "fallback",
+     "retry",
+     "sent"
+    ]
+   },
+   "promiseWithoutAction[].expected": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "promiseWithoutAction[].expected[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "promiseWithoutAction[].model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "promiseWithoutAction[].phrase": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "purpose": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "rationale": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "rationale.label": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "rationale.text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "repetition": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "repetition.regenerated": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "repetition.rephraseOf": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "repetition.rephraseRunId": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "repetition.similarity": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "repetition.threshold": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "schemaVersion": {
+    "t": [
+     "number"
+    ],
+    "r": true,
+    "e": [
+     1
+    ]
+   },
+   "toolLeaks": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "toolLeaks[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "toolLeaks[].action": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "dropped",
+     "fallback",
+     "retry"
+    ]
+   },
+   "toolLeaks[].model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "toolLeaks[].snippet": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "tools": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "tools[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "tools[].arguments": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "tools[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "tools[].ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "tools[].result": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "tools[].truncated": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "turn": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "turn.addressed": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "turn.events": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "turn.id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turn.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turn.person": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "turn.priority": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "turn.proactive": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "turn.proactive.late": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "turn.proactive.origin": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turn.proactive.reasons": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "turn.proactive.reasons[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turn.reason": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turn.source": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turn.waitedMs": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   }
+  },
+  "message-run.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "messageId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "activity-log-entry.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "category": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "alert",
+     "backup",
+     "cost",
+     "decision",
+     "heartbeat",
+     "memory",
+     "nightly",
+     "result",
+     "tools",
+     "user_tools"
+    ]
+   },
+   "id": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "lane": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "link": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "time": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "type": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "cost-summary.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "budget": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "budget.dailyUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "budget.day": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "budget.innerLife": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "budget.innerLife.capUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "budget.innerLife.spentUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "budget.level": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "budget.spentUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "byOrigin": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "byOrigin[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "byOrigin[].calls": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "byOrigin[].costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "byOrigin[].day": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "byOrigin[].origin": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "chat",
+     "inner_life",
+     "upkeep"
+    ]
+   },
+   "items": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "items[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items[].cachedTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "items[].calls": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "items[].costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "items[].day": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].failedCalls": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "items[].inputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "items[].model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].outputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "items[].role": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nextCursor": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "totals": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "totals.calls": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "totals.costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   }
+  },
+  "reminder.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "channel": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "createdRunId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "deliveredAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "dueAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "error": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "note": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "origin": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "requested",
+     "self"
+    ]
+   },
+   "personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "requestedBy": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "cancelled",
+     "delivered",
+     "failed",
+     "pending"
+    ]
+   },
+   "visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   }
+  },
+  "job.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "lastOutcome": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "lastRunAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "state": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "state{}": {
+    "t": [],
+    "r": true
+   }
+  },
+  "status.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "budget": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "budget.dailyUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "budget.day": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "budget.innerLife": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "budget.innerLife.capUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "budget.innerLife.spentUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "budget.level": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "budget.spentUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "contractVersion": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "heartbeat": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "heartbeat.counts": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "heartbeat.counts.inner": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "heartbeat.counts.promise": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "heartbeat.counts.rest": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "heartbeat.counts.roam": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "heartbeat.dominant": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "heartbeat.dominant.kind": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "inner",
+     "promise",
+     "rest",
+     "roam"
+    ]
+   },
+   "heartbeat.dominant.percent": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "heartbeat.total": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "lanes": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "lanes[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "lanes[].lane": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "lanes[].laneName": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "lanes[].queued": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "lanes[].state": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "logStore": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "mind": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "mind.facing": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "mind.facing.inward": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "mind.facing.outward": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "mind.facing.unknown": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "mind.webSlot": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "mind.webSlot.free": {
+    "t": [
+     "boolean"
+    ],
+    "r": false
+   },
+   "mind.webSlot.nextAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": false
+   },
+   "mind.webSlot.perDay": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "mind.webSlot.queued": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": false
+   },
+   "mind.webSlot.queued.id": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "mind.webSlot.queued.title": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "mind.webSlot.reason": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "daily_cap",
+     "free",
+     "off",
+     "quiet_hours",
+     "used"
+    ]
+   },
+   "mind.webSlot.used": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "mind.webSlot.used.at": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "mind.webSlot.used.by": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "heartbeat",
+     "mind"
+    ]
+   },
+   "mind.webSlot.used.kind": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "discovery",
+     "research"
+    ]
+   },
+   "mind.webSlot.used.node": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "mind.webSlot.used.status": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "done",
+     "running"
+    ]
+   },
+   "mind.webSlot.used.title": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "mind.webSlot.usedToday": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "mode": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "now": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "now.jobRunning": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "now.lanes": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "now.lanes[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "now.lanes[].lane": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "now.lanes[].laneName": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "now.lanes[].lastMessageAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "now.queue": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "now.queue[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "now.queue[].attempts": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "now.queue[].class": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "deadline",
+     "inner",
+     "project"
+    ]
+   },
+   "now.queue[].key": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "now.queue[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "now.queue[].state": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "running",
+     "waiting"
+    ]
+   },
+   "now.queue[].submittedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "now.research": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "now.research.nodeId": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "now.research.title": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "now.running": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "now.running[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "now.running[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "now.running[].lane": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "now.running[].laneName": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "now.running[].runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "now.running[].since": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "now.scheduler": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "heartbeat",
+     "unified"
+    ]
+   },
+   "outboxPending": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "pendingProactive": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "persona": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "persona.epoch": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "persona.epoch.id": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "persona.epoch.startedAt": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "persona.name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "queued": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "running": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "startedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "uptimeSeconds": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "version": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   }
+  },
+  "error.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "error": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "error.code": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "bad_request",
+     "internal",
+     "method_not_allowed",
+     "not_found",
+     "rate_limited",
+     "too_large",
+     "unauthorized",
+     "unavailable"
+    ]
+   },
+   "error.issues": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "error.issues[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "error.issues[].message": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "error.issues[].path": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "error.message": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "export.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "activityLog": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "activityLog[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "activityLog[].category": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "alert",
+     "backup",
+     "cost",
+     "decision",
+     "heartbeat",
+     "memory",
+     "nightly",
+     "result",
+     "tools",
+     "user_tools"
+    ]
+   },
+   "activityLog[].id": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "activityLog[].lane": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "activityLog[].link": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "activityLog[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "activityLog[].text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "activityLog[].time": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "activityLog[].type": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "contractVersion": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "costs": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "costs[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "costs[].cachedTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "costs[].calls": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "costs[].costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "costs[].day": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "costs[].failedCalls": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "costs[].inputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "costs[].model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "costs[].outputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "costs[].role": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "exportVersion": {
+    "t": [
+     "number"
+    ],
+    "r": true,
+    "e": [
+     1
+    ]
+   },
+   "from": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "generatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "logs": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "logs[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "logs[].eventId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "logs[].fields": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "logs[].fields{}": {
+    "t": [],
+    "r": true
+   },
+   "logs[].id": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "logs[].lane": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "logs[].level": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "debug",
+     "error",
+     "fatal",
+     "info",
+     "trace",
+     "warn"
+    ]
+   },
+   "logs[].module": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "logs[].msg": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "logs[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "logs[].time": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memories": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "memories[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "memories[].content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].section": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].title": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].validUntil": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "memories[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "memories[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "memories[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "messages": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "messages[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "messages[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].lane": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].laneName": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].role": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "user",
+     "yuki"
+    ]
+   },
+   "messages[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "messages[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "messages[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "messages[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "outreachDecisions": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "outreachDecisions[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "outreachDecisions[].decision": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "outreachDecisions[].hour": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "outreachDecisions[].reason": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "outreachDecisions[].runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "outreachDecisions[]{}": {
+    "t": [],
+    "r": true
+   },
+   "runs": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].links": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].links.activity_log": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].links.logs": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].links.trace": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].attempt": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].cachedTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].error": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].inputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].latencyMs": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].outcome": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].outputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].purpose": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].role": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].llmCalls[].time": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].messages": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[].messages[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].messages[].channel": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].messages[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].messages[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].messages[].platformMessageId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].messages[].role": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "user",
+     "yuki"
+    ]
+   },
+   "runs[].messages[].text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].messages[].time": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].run.cachedTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].run.costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "runs[].run.endedAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.error": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.fallback": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "runs[].run.hasTrace": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "runs[].run.inputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].run.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.lane": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.laneName": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.latencyMs": {
+    "t": [
+     "integer",
+     "null"
+    ],
+    "r": true
+   },
+   "runs[].run.models": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[].run.models[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.outcome": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.outputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].run.person": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": false
+   },
+   "runs[].run.question": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.reply": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.replyMessageId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.replyPlatformMessageId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.startedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.tools": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[].run.tools[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].run.tools[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].run.tools[].ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "runs[].toolCalls": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[].toolCalls[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].toolCalls[].arguments": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].toolCalls[].durationMs": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].toolCalls[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].toolCalls[].ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "runs[].toolCalls[].resultSummary": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].toolCalls[].time": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].toolCalls[].tool": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "runs[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "runs[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "timezone": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "to": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "traces[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "traces[].closing": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "traces[].closing.activity": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].closing.confidence": {
+    "t": [
+     "number"
+    ],
+    "r": false
+   },
+   "traces[].closing.error": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].closing.inMinutes": {
+    "t": [
+     "number"
+    ],
+    "r": false
+   },
+   "traces[].closing.latencyMs": {
+    "t": [
+     "number"
+    ],
+    "r": false
+   },
+   "traces[].closing.leaving": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "traces[].closing.status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "error",
+     "off",
+     "ok",
+     "timeout"
+    ]
+   },
+   "traces[].contentFilter": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "traces[].contentFilter[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "traces[].contentFilter[].action": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "deflected",
+     "held",
+     "logged",
+     "rewritten"
+    ]
+   },
+   "traces[].contentFilter[].category": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].contentFilter[].layer": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "blocklist",
+     "topic"
+    ]
+   },
+   "traces[].context": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "traces[].context.layers": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "traces[].context.layers[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "traces[].context.layers[].dropped": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "traces[].context.layers[].items": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "traces[].context.layers[].items[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "traces[].context.layers[].items[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].context.layers[].items[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].context.layers[].layer": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "core",
+     "history",
+     "now",
+     "person",
+     "recall",
+     "today",
+     "turn"
+    ]
+   },
+   "traces[].context.layers[].tokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "traces[].context.limitTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "traces[].context.overBudget": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "traces[].context.totalTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "traces[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].delivery": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "traces[].delivery.at": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].delivery.platformMessageIds": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "traces[].delivery.platformMessageIds[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].delivery.reason": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].delivery.status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "delivered",
+     "failed",
+     "held",
+     "not_sent",
+     "queued"
+    ]
+   },
+   "traces[].delivery.text": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].error": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].expression": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "traces[].expression.mood": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].expression.position": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "end",
+     "start"
+    ]
+   },
+   "traces[].expression.skippedRecent": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "traces[].expression.stripped": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "traces[].expression.value": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].guard": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "traces[].guard.decision": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "held",
+     "not_public",
+     "passed"
+    ]
+   },
+   "traces[].guard.reason": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].lane": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].llm": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "traces[].llm[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "traces[].llm[].adjustments": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "traces[].llm[].adjustments[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "traces[].llm[].adjustments[].limitTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "traces[].llm[].adjustments[].model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].llm[].adjustments[].reason": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "model_limit",
+     "too_long"
+    ]
+   },
+   "traces[].llm[].contextLimit": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "traces[].llm[].error": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].llm[].purpose": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].llm[].request": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "traces[].llm[].request[]": {
+    "t": [],
+    "r": true
+   },
+   "traces[].llm[].response": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "traces[].llm[].response.cachedTokens": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "traces[].llm[].response.content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].llm[].response.costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "traces[].llm[].response.fallback": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "traces[].llm[].response.inputTokens": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "traces[].llm[].response.latencyMs": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "traces[].llm[].response.model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].llm[].response.outputTokens": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "traces[].llm[].response.provider": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].llm[].response.reasoning": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].llm[].response.reasoningEffort": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].llm[].response.toolCalls": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "traces[].llm[].response.toolCalls[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "traces[].llm[].response.toolCalls[].arguments": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].llm[].response.toolCalls[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].llm[].role": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].llm[].toolNames": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "traces[].llm[].toolNames[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].mood": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "traces[].mood.error": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].mood.source": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "classifier",
+     "tag"
+    ]
+   },
+   "traces[].mood.value": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].outcome": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].promise": {
+    "t": [],
+    "r": false
+   },
+   "traces[].promiseWithoutAction": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "traces[].promiseWithoutAction[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "traces[].promiseWithoutAction[].action": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "fallback",
+     "retry",
+     "sent"
+    ]
+   },
+   "traces[].promiseWithoutAction[].expected": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "traces[].promiseWithoutAction[].expected[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].promiseWithoutAction[].model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].promiseWithoutAction[].phrase": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].purpose": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].rationale": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "traces[].rationale.label": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].rationale.text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].repetition": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "traces[].repetition.regenerated": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "traces[].repetition.rephraseOf": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].repetition.rephraseRunId": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].repetition.similarity": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "traces[].repetition.threshold": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "traces[].runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].schemaVersion": {
+    "t": [
+     "number"
+    ],
+    "r": true,
+    "e": [
+     1
+    ]
+   },
+   "traces[].toolLeaks": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "traces[].toolLeaks[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "traces[].toolLeaks[].action": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "dropped",
+     "fallback",
+     "retry"
+    ]
+   },
+   "traces[].toolLeaks[].model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].toolLeaks[].snippet": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].tools": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "traces[].tools[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "traces[].tools[].arguments": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].tools[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].tools[].ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "traces[].tools[].result": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].tools[].truncated": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "traces[].turn": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "traces[].turn.addressed": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "traces[].turn.events": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "traces[].turn.id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].turn.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].turn.person": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].turn.priority": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "traces[].turn.proactive": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "traces[].turn.proactive.late": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "traces[].turn.proactive.origin": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].turn.proactive.reasons": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "traces[].turn.proactive.reasons[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].turn.reason": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].turn.source": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "traces[].turn.waitedMs": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "traces[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "traces[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "traces[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "traces[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "turns": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "turns[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "turns[].cachedTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "turns[].costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "turns[].endedAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].error": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].fallback": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "turns[].hasTrace": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "turns[].inputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "turns[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].lane": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].laneName": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].latencyMs": {
+    "t": [
+     "integer",
+     "null"
+    ],
+    "r": true
+   },
+   "turns[].models": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "turns[].models[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].outcome": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].outputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "turns[].person": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": false
+   },
+   "turns[].question": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].reply": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].replyMessageId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].replyPlatformMessageId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].startedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].tools": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "turns[].tools[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "turns[].tools[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "turns[].tools[].ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   }
+  },
+  "admin-request.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "action": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "backup_check",
+     "backup_restore_test",
+     "backup_run",
+     "config_apply",
+     "config_rollback",
+     "doctor_run",
+     "idea_decide",
+     "memory_revert",
+     "merge_apply",
+     "merge_reject",
+     "mind_revert",
+     "persona_apply",
+     "persona_epoch_new",
+     "persona_epoch_revert",
+     "persona_rollback",
+     "production_new",
+     "production_review",
+     "promise_close",
+     "promise_drop",
+     "refresh_releases",
+     "update",
+     "voicelab_estimate",
+     "voicelab_run"
+    ]
+   },
+   "created_at": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "params": {
+    "t": [],
+    "r": true
+   },
+   "requested_by": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "owner"
+    ]
+   },
+   "status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "pending"
+    ]
+   }
+  },
+  "persona-apply-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "base": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "base{}": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "files": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "files[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "files[].content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "files[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "note": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   }
+  },
+  "persona-rollback-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "base": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "base{}": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "historyId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "admin-result.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "action": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "changed": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "changed[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "checks": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "checks[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "checks[].detail": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "checks[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "checks[].ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "checks[].warn": {
+    "t": [
+     "boolean"
+    ],
+    "r": false
+   },
+   "code": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "backup_failed",
+     "busy",
+     "epoch_failed",
+     "expired",
+     "idea_failed",
+     "install_failed",
+     "invalid_config",
+     "invalid_persona",
+     "invalid_request",
+     "memory_failed",
+     "merge_failed",
+     "no_epoch",
+     "not_installable",
+     "not_newer",
+     "not_owner",
+     "not_revertible",
+     "not_supported",
+     "ok",
+     "production_failed",
+     "promise_failed",
+     "read_only_key",
+     "revert_failed",
+     "rolled_back",
+     "secret_value",
+     "stale",
+     "unknown_action",
+     "unknown_event",
+     "unknown_history",
+     "unknown_idea",
+     "unknown_memory",
+     "unknown_merge",
+     "unknown_production",
+     "unknown_promise",
+     "unknown_tag",
+     "update_failed",
+     "voicelab_failed"
+    ]
+   },
+   "deprecations": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "deprecations[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "doctor": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "doctor.failed": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "doctor.failed[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "doctor.passed": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "epoch": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "epoch.id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "epoch.kept": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "epoch.kept[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "epoch.memories": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "epoch.name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "epoch.notes": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "epoch.shares": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "epoch.startedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "from": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "historyId": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "message": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "paths": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "paths[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "problems": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "problems[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "processedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "removed": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "removed[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "restarted": {
+    "t": [
+     "boolean"
+    ],
+    "r": false
+   },
+   "rolledBack": {
+    "t": [
+     "boolean"
+    ],
+    "r": false
+   },
+   "status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "applied",
+     "expired",
+     "failed",
+     "refused",
+     "running"
+    ]
+   },
+   "steps": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "steps[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "steps[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "steps[].ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "to": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "voicelab": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "voicelab.costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": false
+   },
+   "voicelab.estimate": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "voicelab.estimate.calls": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "voicelab.estimate.unpriced": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "voicelab.estimate.unpriced[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "voicelab.estimate.usd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "voicelab.run": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "voicelab.turns": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   }
+  },
+  "persona-history.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "versions": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "versions[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "versions[].action": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "versions[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "versions[].files": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "versions[].files[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "versions[].files[].bytes": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "versions[].files[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "versions[].files[].sha256": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "versions[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "versions[].requestId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "persona.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "base": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "base{}": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "files": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "files[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "files[].bytes": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "files[].content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "files[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "files[].sha256": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "skipped": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "skipped[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "skipped[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "skipped[].reason": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "not_regular",
+     "not_utf8",
+     "symlink",
+     "too_large"
+    ]
+   }
+  },
+  "backup-status.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "jobs": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "jobs[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "jobs[].lastRunAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "jobs[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "backup",
+     "backup_check",
+     "restore_test"
+    ]
+   },
+   "jobs[].outcome": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "lastRunAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "local": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "local.exportFiles": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "targets": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "targets[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "targets[].backup": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "targets[].backup.at": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "targets[].backup.error": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "targets[].backup.files": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "targets[].backup.ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": false
+   },
+   "targets[].backup.snapshot": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "targets[].check": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "targets[].check.at": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "targets[].check.error": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "targets[].check.ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": false
+   },
+   "targets[].lastProblem": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": false
+   },
+   "targets[].lastProblem.at": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "targets[].lastProblem.code": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "targets[].lastProblem.message": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "targets[].lastProblem.step": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "backup",
+     "check",
+     "restore_test"
+    ]
+   },
+   "targets[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "targets[].restoreTest": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "targets[].restoreTest.at": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "targets[].restoreTest.error": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "targets[].restoreTest.ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": false
+   },
+   "targets[].restoreTest.snapshot": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   }
+  },
+  "config-view.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "base": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "config": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "config.{}": {
+    "t": [],
+    "r": false
+   },
+   "deprecations": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "deprecations[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "descriptions": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "descriptions{}": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "env": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "env[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "env[].key": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "env[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "env[].set": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "file": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "problems": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "problems[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "readOnly": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "readOnly[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "schema": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "schema{}": {
+    "t": [],
+    "r": true
+   },
+   "text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "config-apply-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "base": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "changes": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "changes[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "changes[].path": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "changes[].path[]": {
+    "t": [
+     "integer",
+     "string"
+    ],
+    "r": true
+   },
+   "changes[].remove": {
+    "t": [
+     "boolean"
+    ],
+    "r": false,
+    "e": [
+     true
+    ]
+   },
+   "changes[].value": {
+    "t": [],
+    "r": false
+   },
+   "note": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "yaml": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   }
+  },
+  "config-rollback-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "base": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "historyId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "config-history.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "versions": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "versions[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "versions[].action": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "versions[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "versions[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "versions[].note": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "versions[].paths": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "versions[].paths[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "versions[].requestId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "versions[].sha256": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "merge-list.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "items[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].decidedAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "items[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].similarity": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "items[].source": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "items[].source.content": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "items[].source.id": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "items[].source.status": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "items[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "applied",
+     "open",
+     "rejected",
+     "stale"
+    ]
+   },
+   "items[].target": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "items[].target.content": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "items[].target.id": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "items[].target.status": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "items[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "items[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "items[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   }
+  },
+  "mind-timeline.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "items[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items[].eventId": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "items[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].nodeId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "items[].nodeTitle": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "items[].nodeType": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "items[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "items[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "items[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "items[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "items[].what": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].why": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "nextBefore": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "mind-ideas.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "items[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items[].decidedAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "items[].goal": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].nodeId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].notes": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "items[].pitch": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].projectStatus": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].proposedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "accepted",
+     "declined",
+     "deferred",
+     "proposed"
+    ]
+   },
+   "items[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "items[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "items[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   }
+  },
+  "idea-decide-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "decision": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "accept",
+     "decline",
+     "defer"
+    ]
+   },
+   "id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "production-list.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "formatMix": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "formatMix{}": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "items": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "items[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items[].approvedRevision": {
+    "t": [
+     "integer",
+     "null"
+    ],
+    "r": true
+   },
+   "items[].costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "items[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].failure": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "items[].format": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "items[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].pitch": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].projectId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].revision": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "items[].state": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "approved",
+     "deferred",
+     "fact_check",
+     "failed",
+     "idea_accepted",
+     "producing",
+     "published",
+     "rejected",
+     "researching",
+     "revising",
+     "script_review",
+     "scripting",
+     "video_review"
+    ]
+   },
+   "items[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "targetMix": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "targetMix.{}": {
+    "t": [
+     "number"
+    ],
+    "r": false
+   }
+  },
+  "production-detail.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "events": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "events[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "events[].actor": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "owner",
+     "system",
+     "yuki"
+    ]
+   },
+   "events[].from": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "approved",
+     "deferred",
+     "fact_check",
+     "failed",
+     "idea_accepted",
+     "producing",
+     "published",
+     "rejected",
+     "researching",
+     "revising",
+     "script_review",
+     "scripting",
+     "video_review"
+    ]
+   },
+   "events[].id": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "events[].reason": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "events[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "events[].to": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "approved",
+     "deferred",
+     "fact_check",
+     "failed",
+     "idea_accepted",
+     "producing",
+     "published",
+     "rejected",
+     "researching",
+     "revising",
+     "script_review",
+     "scripting",
+     "video_review"
+    ]
+   },
+   "events[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "production": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "production.approvedRevision": {
+    "t": [
+     "integer",
+     "null"
+    ],
+    "r": true
+   },
+   "production.costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "production.createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "production.failure": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "production.format": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "production.id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "production.note": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "production.origin": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "production.origin{}": {
+    "t": [],
+    "r": true
+   },
+   "production.pitch": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "production.projectId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "production.research": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "production.revision": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "production.sources": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "production.sources[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "production.sources[].accessedAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "production.sources[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "production.sources[].note": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "production.sources[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "production.sources[].url": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "production.state": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "approved",
+     "deferred",
+     "fact_check",
+     "failed",
+     "idea_accepted",
+     "producing",
+     "published",
+     "rejected",
+     "researching",
+     "revising",
+     "script_review",
+     "scripting",
+     "video_review"
+    ]
+   },
+   "production.title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "production.updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "revisions[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "revisions[].check": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "revisions[].check.lines": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "revisions[].check.lines[]": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "revisions[].check.lines[].line": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "revisions[].check.lines[].reason": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "revisions[].check.lines[].verdict": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "supported",
+     "unsupported",
+     "weak"
+    ]
+   },
+   "revisions[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].filter": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "revisions[].filter.hits": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "revisions[].filter.hits[]": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "revisions[].filter.hits[].category": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "revisions[].filter.hits[].layer": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "blocklist",
+     "private",
+     "topic"
+    ]
+   },
+   "revisions[].filter.ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": false
+   },
+   "revisions[].filter.unchecked": {
+    "t": [
+     "boolean"
+    ],
+    "r": false
+   },
+   "revisions[].package": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "revisions[].package.captions": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.coreIdea": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.format": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.lines": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "revisions[].package.lines[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "revisions[].package.lines[].mark": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "fact",
+     "interpretation",
+     "joke",
+     "speculation"
+    ]
+   },
+   "revisions[].package.lines[].sources": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "revisions[].package.lines[].sources[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.lines[].text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.onScreenText": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "revisions[].package.onScreenText[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.reviewNotes": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.scenes": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "revisions[].package.scenes[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "revisions[].package.scenes[].assets": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "revisions[].package.scenes[].assets[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.scenes[].lines": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "revisions[].package.scenes[].lines[]": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "revisions[].package.scenes[].performance": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.scenes[].seconds": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "revisions[].package.scenes[].visual": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.sources": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "revisions[].package.sources[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "revisions[].package.sources[].accessedAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.sources[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.sources[].note": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.sources[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.sources[].url": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.takeaway": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].package.targetSeconds": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "revisions[].package.workingTitle": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].revision": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "revisions[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "production-review-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "decision": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "approve",
+     "changes",
+     "reject",
+     "start"
+    ]
+   },
+   "id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "note": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   }
+  },
+  "production-new-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "pitch": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "mind-revert-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "eventId": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   }
+  },
+  "merge-action-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "open-promises.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "items[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "items[].content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].dueAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "items[].heartbeatAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "items[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].person": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "items[].person.id": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "items[].person.name": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "items[].progressAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "items[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "items[].stale": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "items[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "open",
+     "waiting_on_other"
+    ]
+   },
+   "recentlyClosed": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "recentlyClosed[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "recentlyClosed[].closedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "recentlyClosed[].content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "recentlyClosed[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "recentlyClosed[].person": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "recentlyClosed[].person.id": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "recentlyClosed[].person.name": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "recentlyClosed[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "recentlyClosed[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "done",
+     "dropped"
+    ]
+   }
+  },
+  "closed-promise.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "closedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "person": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "person.id": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "person.name": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "done",
+     "dropped"
+    ]
+   }
+  },
+  "mind-graph.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "at": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "edges[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "edges[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].from": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "about_person",
+     "answered_by",
+     "related_to",
+     "revised_by",
+     "spawned_from",
+     "triggered_by"
+    ]
+   },
+   "edges[].lastUsedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].to": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].uses": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "edges[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "edges[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "edges[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "edges[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "lastEventId": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "nodes": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "nodes[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "nodes[].body": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].data": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "nodes[].data{}": {
+    "t": [],
+    "r": true
+   },
+   "nodes[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].lastTouchedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].origin": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].score": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "nodes[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].type": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "curiosity",
+     "habit",
+     "note",
+     "opinion",
+     "project",
+     "spark"
+    ]
+   },
+   "nodes[].updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "nodes[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "nodes[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "nodes[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "people": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "people[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "people[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "people[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "mind-event.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "data": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "data{}": {
+    "t": [],
+    "r": true
+   },
+   "id": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "nodeId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "thought": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "thought.facing": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "inward",
+     "outward"
+    ]
+   },
+   "thought.id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thought.mood": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "thought.nodeIds": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "thought.nodeIds[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thought.runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "thought.text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thought.ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thought.visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "thought.visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "thought.visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "thought.visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "type": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   }
+  },
+  "mind-node-detail.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "edges": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "edges[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "edges[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].from": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "about_person",
+     "answered_by",
+     "related_to",
+     "revised_by",
+     "spawned_from",
+     "triggered_by"
+    ]
+   },
+   "edges[].lastUsedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].to": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].uses": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "edges[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "edges[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "edges[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "edges[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "events": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "events[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "events[].data": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "events[].data{}": {
+    "t": [],
+    "r": true
+   },
+   "events[].id": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "events[].nodeId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "events[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "events[].thought.facing": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "inward",
+     "outward"
+    ]
+   },
+   "events[].thought.id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought.mood": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought.nodeIds": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "events[].thought.nodeIds[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought.runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought.text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought.ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought.visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "events[].thought.visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "events[].thought.visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "events[].thought.visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "events[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "events[].type": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "events[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "events[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "events[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "events[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "node": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "node.body": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "node.createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "node.data": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "node.data{}": {
+    "t": [],
+    "r": true
+   },
+   "node.id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "node.lastTouchedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "node.origin": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "node.personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "node.score": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "node.status": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "node.title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "node.type": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "curiosity",
+     "habit",
+     "note",
+     "opinion",
+     "project",
+     "spark"
+    ]
+   },
+   "node.updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "node.visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "node.visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "node.visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "node.visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "runs": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].at": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "runs[].runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "thoughts[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "thoughts[].facing": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "inward",
+     "outward"
+    ]
+   },
+   "thoughts[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts[].mood": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts[].nodeIds": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "thoughts[].nodeIds[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts[].text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "thoughts[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "thoughts[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "thoughts[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   }
+  },
+  "mind-export.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "contractVersion": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "edges[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "edges[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].from": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "about_person",
+     "answered_by",
+     "related_to",
+     "revised_by",
+     "spawned_from",
+     "triggered_by"
+    ]
+   },
+   "edges[].lastUsedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].to": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "edges[].uses": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "edges[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "edges[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "edges[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "edges[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "events": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "events[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "events[].data": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "events[].data{}": {
+    "t": [],
+    "r": true
+   },
+   "events[].id": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "events[].nodeId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "events[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought": {
+    "t": [
+     "object"
+    ],
+    "r": false
+   },
+   "events[].thought.facing": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "inward",
+     "outward"
+    ]
+   },
+   "events[].thought.id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought.mood": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought.nodeIds": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "events[].thought.nodeIds[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought.runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought.text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought.ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "events[].thought.visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "events[].thought.visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "events[].thought.visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "events[].thought.visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "events[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "events[].type": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "events[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "events[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "events[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "events[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "exportVersion": {
+    "t": [
+     "number"
+    ],
+    "r": true,
+    "e": [
+     1
+    ]
+   },
+   "exposures": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "exposures[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "exposures[].findingId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "exposures[].findingSimilarity": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "exposures[].lane": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "exposures[].runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "exposures[].thoughtId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "exposures[].thoughtSimilarity": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "exposures[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "exposures[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "exposures[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "exposures[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "exposures[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "from": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "generatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtEnd.at": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.edges": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "graphAtEnd.edges[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtEnd.edges[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.edges[].from": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.edges[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.edges[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "about_person",
+     "answered_by",
+     "related_to",
+     "revised_by",
+     "spawned_from",
+     "triggered_by"
+    ]
+   },
+   "graphAtEnd.edges[].lastUsedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.edges[].to": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.edges[].uses": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "graphAtEnd.edges[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtEnd.edges[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "graphAtEnd.edges[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "graphAtEnd.edges[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "graphAtEnd.lastEventId": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].body": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].data": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].data{}": {
+    "t": [],
+    "r": true
+   },
+   "graphAtEnd.nodes[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].lastTouchedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].origin": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].score": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].type": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "curiosity",
+     "habit",
+     "note",
+     "opinion",
+     "project",
+     "spark"
+    ]
+   },
+   "graphAtEnd.nodes[].updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtEnd.nodes[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "graphAtEnd.nodes[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "graphAtEnd.nodes[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "graphAtEnd.people": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "graphAtEnd.people[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtEnd.people[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtEnd.people[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtStart.at": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.edges": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "graphAtStart.edges[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtStart.edges[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.edges[].from": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.edges[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.edges[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "about_person",
+     "answered_by",
+     "related_to",
+     "revised_by",
+     "spawned_from",
+     "triggered_by"
+    ]
+   },
+   "graphAtStart.edges[].lastUsedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.edges[].to": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.edges[].uses": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "graphAtStart.edges[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtStart.edges[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "graphAtStart.edges[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "graphAtStart.edges[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "graphAtStart.lastEventId": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].body": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].data": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].data{}": {
+    "t": [],
+    "r": true
+   },
+   "graphAtStart.nodes[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].lastTouchedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].origin": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].score": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].type": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "curiosity",
+     "habit",
+     "note",
+     "opinion",
+     "project",
+     "spark"
+    ]
+   },
+   "graphAtStart.nodes[].updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtStart.nodes[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "graphAtStart.nodes[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "graphAtStart.nodes[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "graphAtStart.people": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "graphAtStart.people[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "graphAtStart.people[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "graphAtStart.people[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "impact": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "impact.closest": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "impact.closest[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "impact.closest[].excerpt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "impact.closest[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "finding",
+     "thought"
+    ]
+   },
+   "impact.closest[].lane": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "impact.closest[].runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "impact.closest[].similarity": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "impact.closest[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "impact.closest[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "impact.closest[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "impact.closest[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "impact.closest[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "impact.distinctThoughts": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.finding": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "impact.finding.atLeast50": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.finding.measured": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.finding.median": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "impact.finding.under30": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.finding.under40": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.finding.under50": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.replies": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.thought": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "impact.thought.atLeast50": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.thought.measured": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.thought.median": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "impact.thought.under30": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.thought.under40": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.thought.under50": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.withFinding": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.withThought": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "nodes": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "nodes[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "nodes[].body": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].createdInRange": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "nodes[].data": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "nodes[].data{}": {
+    "t": [],
+    "r": true
+   },
+   "nodes[].history": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "nodes[].history[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "nodes[].history[].data": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "nodes[].history[].data{}": {
+    "t": [],
+    "r": true
+   },
+   "nodes[].history[].id": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "nodes[].history[].reason": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].history[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].history[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].history[].type": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].history[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "nodes[].history[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "nodes[].history[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "nodes[].history[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "nodes[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].itch": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "nodes[].itchAtStart": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "nodes[].lastTouchedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].origin": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].score": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "nodes[].scoreSeries": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "nodes[].scoreSeries[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "nodes[].scoreSeries[].score": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "nodes[].scoreSeries[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].type": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "curiosity",
+     "habit",
+     "note",
+     "opinion",
+     "project",
+     "spark"
+    ]
+   },
+   "nodes[].updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "nodes[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "nodes[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "nodes[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "nodes[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "runs": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].cachedTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "runs[].curiosity": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].curiosity.id": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "runs[].curiosity.title": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "runs[].endedAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].error": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].inputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].models": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[].models[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].nodeIds": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[].nodeIds[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].outcome": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].outputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].purpose": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].research": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].research.nodeId": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "runs[].research.outcome": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "answered",
+     "failed",
+     "no_progress",
+     "progress"
+    ]
+   },
+   "runs[].research.reason": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": false
+   },
+   "runs[].runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].startedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].tools": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[].tools[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].tools[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].tools[].ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "runs[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "runs[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "runs[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "stats": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "stats.answered": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "stats.atEnd": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "stats.atEnd{}": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "stats.atEnd{}{}": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "stats.costUsd": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "stats.costUsd.runs": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "stats.costUsd.ticks": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "stats.costUsd.total": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "stats.dropped": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "stats.dropped.bored": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "stats.dropped.crowdedOut": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "stats.dropped.other": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "stats.followUpsCreated": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "stats.nodesCreated": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "stats.research": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "stats.research.answered": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "stats.research.failed": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "stats.research.noProgress": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "stats.research.progress": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "stats.thoughts": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "stats.ticks": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "thoughts": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "thoughts[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "thoughts[].facing": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "inward",
+     "outward"
+    ]
+   },
+   "thoughts[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts[].mood": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts[].nodeIds": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "thoughts[].nodeIds[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts[].text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "thoughts[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "thoughts[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "thoughts[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "thoughts[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "ticks": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "ticks[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "ticks[].day": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "ticks[].innerLifeCalls": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "ticks[].innerLifeCapUsd": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "ticks[].innerLifeCostUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "ticks[].thoughts": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "ticks[].tickCostUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "ticks[].ticks": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "timezone": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "to": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "analysis.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "contractVersion": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "coverage": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "coverage.heartbeatsFrom": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "coverage.thoughtsKeptDays": {
+    "t": [
+     "integer",
+     "null"
+    ],
+    "r": true
+   },
+   "coverage.webSlotsFrom": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "curiosities": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "curiosities.answered": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "curiosities.created": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "curiosities.dropped": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "curiosities.dropped.bored": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "curiosities.dropped.crowdedOut": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "curiosities.dropped.other": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "curiosities.merged": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "curiosities.nodesCreated": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "curiosities.openAtEnd": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "curiosities.openAtStart": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "curiosities.relatedLinksCreated": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "curiosities.selfShareAtEnd": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "curiosities.selfShareCap": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "days": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "days[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "days[].complete": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "days[].day": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "days[].discoveryRuns": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "days[].heartbeats": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "days[].heartbeats.inner": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "days[].heartbeats.promise": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "days[].heartbeats.rest": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "days[].heartbeats.roam": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "days[].heartbeats.total": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "days[].innerLifeCapUsd": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "days[].innerLifeUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "days[].readyCuriosities": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "days[].researchRuns": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "days[].spendUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "days[].thoughts": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "days[].thoughts.inferred": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "days[].thoughts.inward": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "days[].thoughts.outward": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "days[].thoughts.total": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "days[].ticks": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "days[].webSlots": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "days[].webSlots.cap": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "days[].webSlots.interrupted": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "days[].webSlots.used": {
+    "t": [
+     "integer"
+    ],
+    "r": false
+   },
+   "from": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "generatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "impact": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "impact.closest": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "impact.closest[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "impact.closest[].excerpt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "impact.closest[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "finding",
+     "thought"
+    ]
+   },
+   "impact.closest[].lane": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "impact.closest[].runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "impact.closest[].similarity": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "impact.closest[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "impact.closest[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "impact.closest[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "impact.closest[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "impact.closest[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "impact.distinctThoughts": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.finding": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "impact.finding.atLeast50": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.finding.measured": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.finding.median": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "impact.finding.under30": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.finding.under40": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.finding.under50": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.replies": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.thought": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "impact.thought.atLeast50": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.thought.measured": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.thought.median": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "impact.thought.under30": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.thought.under40": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.thought.under50": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.withFinding": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "impact.withThought": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "promises": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "promises.closed": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "promises.created": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "promises.dropped": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "promises.heartbeatShare": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "promises.heartbeats": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "promises.openAtEnd": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "promises.waitingOnOther": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "repetition": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "repetition.clusters": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "repetition.clusters[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "repetition.clusters[].size": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "repetition.clusters[].thoughts": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "repetition.clusters[].thoughts[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "repetition.clusters[].thoughts[].excerpt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "repetition.clusters[].thoughts[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "repetition.clusters[].thoughts[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "repetition.clusters[].thoughts[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "repetition.clusters[].thoughts[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "repetition.clusters[].thoughts[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "repetition.clusters[].thoughts[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "repetition.longestRun": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "repetition.longestRunAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "repetition.repeating": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "repetition.share": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "repetition.thoughts": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "repetition.window": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "timezone": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "to": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "topics": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "topics.maxTopicShare": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "topics.researchRuns": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "topics.selfRuns": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "topics.selfShare": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "topics.top": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "topics.top[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "topics.top[].about": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "self",
+     "world"
+    ]
+   },
+   "topics.top[].runs": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "topics.top[].share": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "topics.top[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "topics.top[].topic": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "topics.top[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "topics.top[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "topics.top[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "topics.top[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "warnings": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "warnings[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "warnings[].code": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "inner_life_cap",
+     "interrupted_runs",
+     "inward_days",
+     "promise_heavy",
+     "repetition_run",
+     "silent_days",
+     "topic_dominates",
+     "web_overuse",
+     "web_underuse"
+    ]
+   },
+   "warnings[].days": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "warnings[].days[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "warnings[].numbers": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "warnings[].numbers{}": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "warnings[].text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "thought.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "facing": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "inward",
+     "outward"
+    ]
+   },
+   "id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "mood": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "nodeIds": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "nodeIds[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "text": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   }
+  },
+  "update-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "tag": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "releases.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "error": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "fetchedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "installed": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "installed.core": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "installed.web": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "releases": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "releases[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "releases[].installable": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "releases[].notes": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "releases[].publishedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "releases[].tag": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "releases[].version": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "releases[].web": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "voicelab-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "from": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "maxUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "persona": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "persona[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "persona[].content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "persona[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "samples": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "to": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "variants": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "variants[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "voicelab-variants.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "variants": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "variants[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "variants[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "variants[].model": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "persona-epoch-new-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "persona-epoch-revert-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "epochId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "promise-action-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "memory-item.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "endsAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "revisions": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "section": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "archived",
+     "done",
+     "open"
+    ]
+   },
+   "title": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   }
+  },
+  "memory-detail.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "memory": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "memory.content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memory.createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memory.endsAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memory.id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memory.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memory.personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memory.personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memory.revisions": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "memory.section": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memory.status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "archived",
+     "done",
+     "open"
+    ]
+   },
+   "memory.title": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memory.updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memory.visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "memory.visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "memory.visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "memory.visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "revisions": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "revisions[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "revisions[].changedByRunId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].reason": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].rev": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "revisions[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].title": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].ts": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "revisions[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "revisions[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "revisions[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "revisions[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   }
+  },
+  "memory-revert-params.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "rev": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   }
+  },
+  "person-summary.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "counts": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "counts.curiosities": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "counts.facts": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "counts.openPromises": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "counts.openThreads": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "isOwner": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "lastDmAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "lastHeardAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "outreach": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "disabled",
+     "enabled",
+     "reduced"
+    ]
+   }
+  },
+  "person-detail.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "curiosities": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "curiosities[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "curiosities[].content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "curiosities[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "curiosities[].endsAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "curiosities[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "curiosities[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "curiosities[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "curiosities[].personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "curiosities[].revisions": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "curiosities[].section": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "curiosities[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "archived",
+     "done",
+     "open"
+    ]
+   },
+   "curiosities[].title": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "curiosities[].updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "curiosities[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "curiosities[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "curiosities[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "curiosities[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "facts": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "facts[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "facts[].content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "facts[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "facts[].endsAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "facts[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "facts[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "facts[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "facts[].personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "facts[].revisions": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "facts[].section": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "facts[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "archived",
+     "done",
+     "open"
+    ]
+   },
+   "facts[].title": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "facts[].updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "facts[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "facts[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "facts[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "facts[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "mindNodes": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "mindNodes[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "mindNodes[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes[].score": {
+    "t": [
+     "null",
+     "number"
+    ],
+    "r": true
+   },
+   "mindNodes[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes[].type": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "mindNodes[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "mindNodes[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "mindNodes[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "pages": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "pages[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "pages[].content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "pages[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "pages[].endsAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "pages[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "pages[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "pages[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "pages[].personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "pages[].revisions": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "pages[].section": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "pages[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "archived",
+     "done",
+     "open"
+    ]
+   },
+   "pages[].title": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "pages[].updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "pages[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "pages[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "pages[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "pages[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "person": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "person.counts": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "person.counts.curiosities": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "person.counts.facts": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "person.counts.openPromises": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "person.counts.openThreads": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "person.id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "person.isOwner": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "person.lastDmAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "person.lastHeardAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "person.mindNodes": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "person.name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "person.outreach": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "disabled",
+     "enabled",
+     "reduced"
+    ]
+   },
+   "promises": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "promises[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "promises[].content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].dueAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].heartbeatAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].person": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "promises[].person.id": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "promises[].person.name": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "promises[].progressAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].stale": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "promises[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "open",
+     "waiting_on_other"
+    ]
+   },
+   "promises[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "promises[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "promises[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "promises[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "runs": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].cachedTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "runs[].endedAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].error": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].fallback": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "runs[].hasTrace": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "runs[].inputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].lane": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].laneName": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].latencyMs": {
+    "t": [
+     "integer",
+     "null"
+    ],
+    "r": true
+   },
+   "runs[].models": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[].models[]": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].outcome": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].outputTokens": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "runs[].person": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": false
+   },
+   "runs[].question": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].reply": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].replyMessageId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].replyPlatformMessageId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].runId": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].startedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].tools": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[].tools[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].tools[].name": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].tools[].ok": {
+    "t": [
+     "boolean"
+    ],
+    "r": true
+   },
+   "threads": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "threads[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "threads[].content": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "threads[].createdAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "threads[].endsAt": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "threads[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "threads[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "threads[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "threads[].personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "threads[].revisions": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "threads[].section": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "threads[].status": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "archived",
+     "done",
+     "open"
+    ]
+   },
+   "threads[].title": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "threads[].updatedAt": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "threads[].visibility": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "threads[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "threads[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "threads[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": true,
+    "e": [
+     "private",
+     "public"
+    ]
+   }
+  },
+  "search-result.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "memories": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "memories[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "memories[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].snippet": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "memories[].visibility": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "memories[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "memories[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "memories[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "memories[].when": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "messages": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "messages[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "messages[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].snippet": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "messages[].visibility": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "messages[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "messages[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "messages[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "messages[].when": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "mindNodes[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "mindNodes[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes[].personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes[].snippet": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "mindNodes[].visibility": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "mindNodes[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "mindNodes[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "mindNodes[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "mindNodes[].when": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "people": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "people[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "people[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "people[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "people[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "people[].personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "people[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "people[].snippet": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "people[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "people[].visibility": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "people[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "people[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "people[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "people[].when": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "promises": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "promises[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "promises[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].snippet": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "promises[].visibility": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "promises[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "promises[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "promises[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "promises[].when": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs": {
+    "t": [
+     "array"
+    ],
+    "r": true
+   },
+   "runs[]": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].id": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].kind": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].personId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].personName": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].runId": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].snippet": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].title": {
+    "t": [
+     "string"
+    ],
+    "r": true
+   },
+   "runs[].visibility": {
+    "t": [
+     "null",
+     "object"
+    ],
+    "r": true
+   },
+   "runs[].visibility.audience": {
+    "t": [
+     "array"
+    ],
+    "r": false
+   },
+   "runs[].visibility.audience[]": {
+    "t": [
+     "string"
+    ],
+    "r": false
+   },
+   "runs[].visibility.kind": {
+    "t": [
+     "string"
+    ],
+    "r": false,
+    "e": [
+     "private",
+     "public"
+    ]
+   },
+   "runs[].when": {
+    "t": [
+     "null",
+     "string"
+    ],
+    "r": true
+   }
+  },
+  "turn-stats.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "byKind": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "byKind{}": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "byOutcome": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "byOutcome{}": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "costUsd": {
+    "t": [
+     "number"
+    ],
+    "r": true
+   },
+   "total": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   }
+  },
+  "activity-log-stats.schema.json": {
+   "": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "byCategory": {
+    "t": [
+     "object"
+    ],
+    "r": true
+   },
+   "byCategory{}": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   },
+   "total": {
+    "t": [
+     "integer"
+    ],
+    "r": true
+   }
+  }
+ },
+ "operations": {
+  "GET /api/v1/turns": {
+   "query:since": false,
+   "query:until": false,
+   "query:q": false,
+   "query:cursor": false,
+   "query:limit": false,
+   "query:lane": false,
+   "query:channel": false,
+   "query:person": false,
+   "query:outcome": false,
+   "query:kind": false
+  },
+  "GET /api/v1/turns/stats": {
+   "query:since": false,
+   "query:until": false,
+   "query:q": false,
+   "query:lane": false,
+   "query:channel": false,
+   "query:person": false,
+   "query:outcome": false,
+   "query:kind": false
+  },
+  "GET /api/v1/runs/{id}": {
+   "path:id": true
+  },
+  "GET /api/v1/runs/{id}/trace": {
+   "path:id": true
+  },
+  "GET /api/v1/messages/{id}/run": {
+   "path:id": true
+  },
+  "GET /api/v1/logs": {
+   "query:since": false,
+   "query:until": false,
+   "query:q": false,
+   "query:cursor": false,
+   "query:limit": false,
+   "query:lane": false,
+   "query:channel": false,
+   "query:level": false,
+   "query:module": false,
+   "query:run_id": false,
+   "query:event_id": false
+  },
+  "GET /api/v1/logs/stream": {
+   "query:since": false,
+   "query:q": false,
+   "query:lane": false,
+   "query:channel": false,
+   "query:level": false,
+   "query:module": false,
+   "query:run_id": false,
+   "query:event_id": false,
+   "query:after_id": false
+  },
+  "GET /api/v1/activity-log": {
+   "query:since": false,
+   "query:until": false,
+   "query:q": false,
+   "query:cursor": false,
+   "query:limit": false,
+   "query:lane": false,
+   "query:channel": false,
+   "query:person": false,
+   "query:category": false,
+   "query:run_id": false
+  },
+  "GET /api/v1/activity-log/stats": {
+   "query:since": false,
+   "query:until": false,
+   "query:q": false,
+   "query:lane": false,
+   "query:channel": false,
+   "query:person": false,
+   "query:category": false,
+   "query:run_id": false
+  },
+  "GET /api/v1/costs": {
+   "query:since": false,
+   "query:until": false,
+   "query:q": false,
+   "query:cursor": false,
+   "query:limit": false,
+   "query:role": false,
+   "query:model": false
+  },
+  "GET /api/v1/reminders": {
+   "query:since": false,
+   "query:until": false,
+   "query:q": false,
+   "query:cursor": false,
+   "query:limit": false,
+   "query:lane": false,
+   "query:channel": false,
+   "query:person": false,
+   "query:status": false
+  },
+  "GET /api/v1/jobs": {
+   "query:since": false,
+   "query:until": false,
+   "query:q": false,
+   "query:cursor": false,
+   "query:limit": false,
+   "query:outcome": false
+  },
+  "GET /api/v1/export": {
+   "query:from": true,
+   "query:to": false,
+   "query:traces": false
+  },
+  "GET /api/v1/persona": {},
+  "GET /api/v1/merges": {
+   "query:status": false,
+   "query:limit": false
+  },
+  "GET /api/v1/config": {},
+  "GET /api/v1/backup": {},
+  "GET /api/v1/promises": {},
+  "GET /api/v1/mind/graph": {
+   "query:to": false,
+   "query:types": false
+  },
+  "GET /api/v1/mind/events": {
+   "query:after": false,
+   "query:limit": false
+  },
+  "GET /api/v1/mind/stream": {
+   "query:after_id": false
+  },
+  "GET /api/v1/mind/nodes/{id}": {
+   "path:id": true
+  },
+  "GET /api/v1/mind/thoughts": {
+   "query:before": false,
+   "query:limit": false
+  },
+  "GET /api/v1/productions": {},
+  "GET /api/v1/productions/{id}": {
+   "path:id": true
+  },
+  "GET /api/v1/mind/timeline": {
+   "query:before": false,
+   "query:limit": false
+  },
+  "GET /api/v1/mind/ideas": {},
+  "GET /api/v1/mind/export": {
+   "query:from": true,
+   "query:to": false
+  },
+  "GET /api/v1/analysis": {
+   "query:from": true,
+   "query:to": false
+  },
+  "GET /api/v1/memories": {
+   "query:q": false,
+   "query:kind": false,
+   "query:person": false,
+   "query:status": false,
+   "query:cursor": false,
+   "query:limit": false
+  },
+  "GET /api/v1/memories/{id}": {
+   "path:id": true
+  },
+  "GET /api/v1/people": {},
+  "GET /api/v1/people/{id}": {
+   "path:id": true
+  },
+  "GET /api/v1/search": {
+   "query:q": false,
+   "query:limit": false
+  },
+  "GET /api/v1/status": {}
+ }
+}

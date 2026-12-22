@@ -399,52 +399,15 @@ describe('research', () => {
     );
     expect(wantsDiscovery([], false, 0.2)).toBe(true);
   });
-
-  it('the heartbeat researches a ready question, or discovers and keeps the questions it raised', () => {
-    const s = setup();
-    const id = s.curiosity('Ready one', 0.9);
-    const work = s.loop.chooseWork();
-    if (!work) throw new Error('no work');
-    expect(work).toMatchObject({ kind: 'research', node: { id } });
-    expect(researchingNode(s.jobs.get(MIND_JOB)?.state)).toBe(id);
-    s.loop.afterWork(
-      work,
-      { research: { outcome: 'progress', answer: 'some' } },
-      {
-        runId: 'H1',
-        outcome: 'replied',
-        toolCalls: [],
-        taint: PUBLIC,
-      },
-    );
-    expect(s.mind.get(id, PUBLIC)?.score).toBeCloseTo(0.8, 5);
-    expect(researchingNode(s.jobs.get(MIND_JOB)?.state)).toBeNull();
-    const d = setup();
-    const disc = d.loop.chooseWork();
-    if (!disc) throw new Error('no work');
-    expect(disc.kind).toBe('discovery');
-    d.loop.afterWork(
-      disc,
-      { curiosities: ['What is a sea butterfly?'] },
-      {
-        runId: 'H2',
-        outcome: 'replied',
-        toolCalls: [],
-        taint: PUBLIC,
-      },
-    );
-    expect(d.mind.list(PUBLIC).map((n) => n.title)).toEqual(['What is a sea butterfly?']);
-    expect(d.jobs.get(MIND_JOB)?.state).toMatchObject({ work: ['discovery'] });
-  });
 });
 
 describe('the hourly web slot', () => {
-  it('one web-using run per clock hour, whoever starts it; the heartbeat gets none after the mind', async () => {
+  it('one web-using run per clock hour; the next tick in the same hour gets none', async () => {
     const s = setup();
     const id = s.curiosity('What causes tides?', 0.8);
     expect(await s.loop.tick()).toBe(`public tick, researched ${id}`);
-    // Same hour: no web for the heartbeat, and the next tick says so plainly.
-    expect(s.loop.chooseWork()).toBeUndefined();
+    // Same hour: the slot is used, and the next tick says so plainly.
+    expect(s.webSlot.status().free).toBe(false);
     s.curiosity('Why is the sea salty?', 0.9);
     s.clock.advance(20 * 60_000);
     s.answers.push(JSON.stringify({ thought: 'The harbour smelled of rain this morning.' }));
@@ -457,7 +420,7 @@ describe('the hourly web slot', () => {
     expect(s.prompts.at(-1)?.messages[0]?.content).toContain('never blame yourself');
     // The next clock hour is free again.
     s.clock.advance(40 * 60_000);
-    expect(s.loop.chooseWork()).toMatchObject({ kind: 'research' });
+    expect(s.webSlot.status().free).toBe(true);
   });
 
   it('the tick picks one of the offered questions with a reason (kept as a thought); without a pick the itchiest runs', async () => {
@@ -506,10 +469,12 @@ describe('the hourly web slot', () => {
     const id = s.curiosity('What causes tides?', 0.8);
     await s.loop.tick();
     expect(s.webSlot.status()).toMatchObject({ free: true, usedToday: 0 });
-    // A heartbeat holding the slot when the process stopped.
+    // A research run holding the slot when the process stopped.
     const r = setup();
     const n = r.curiosity('Why is the sea salty?', 0.9);
-    expect(r.loop.chooseWork()).toMatchObject({ kind: 'research', node: { id: n } });
+    expect(
+      r.webSlot.take({ by: 'mind', kind: 'research', node: n, title: 'Why is the sea salty?' }),
+    ).toBeDefined();
     expect(r.webSlot.status().free).toBe(false);
     r.loop.recover();
     expect(r.webSlot.status()).toMatchObject({ free: true, usedToday: 0, queued: n });

@@ -35,10 +35,6 @@ context:
   run_ceiling_tokens: { chat: 48000, background: 96000 }
 slowloop:
   heartbeat:
-    cron: '13 8-21 * * *'
-    roam_probability: 0.45
-    roam_min_gap_hours: 2.5
-    inner_probability: 0.55
     initiative_min_hours: 2
   nightly: { cron: '30 3 * * *' }
   weekly: { cron: '50 23 * * 0' }

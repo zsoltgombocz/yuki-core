@@ -149,8 +149,6 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
   busy(): BusyWith | undefined;
   /** The runner's waiting and running jobs. */
   queue(): QueuedJob[];
-  /** Which scheduler runs her own work. */
-  scheduler: 'unified' | 'heartbeat';
 } {
   const { config, clock } = deps;
   const tz = config.timezone;
@@ -341,11 +339,9 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     quietAt: (at) => inQuietHours(quietHours, at, tz),
     perDay: config.mind.research.web_slots_per_day,
   });
-  // The unified scheduler: the thought tick is the one clock that starts her own work, one
-  // runner runs it (one job at a time, beside conversations), and the heartbeat's duties
-  // (outreach decision, promise steps) are scheduled jobs.
-  const unified =
-    config.slowloop.scheduler === 'unified' && deps.mind !== undefined && config.mind.enabled;
+  // The scheduler: the thought tick is the one clock that starts her own work, one runner
+  // runs it (one job at a time, beside conversations), and the duties (outreach decision,
+  // promise steps) are scheduled jobs. Without the mind only the duties run.
   const runner = createRunner({
     clock,
     logger: log,
@@ -439,93 +435,91 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     deps.mind && config.mind.enabled
       ? createMindLoop({
           ...(habits ? { habits } : {}),
-          ...(unified
-            ? {
-                scheduler: {
-                  menu: (audience: Audience): MenuItem[] => {
-                    const items: MenuItem[] = [];
-                    const due =
-                      audience.kind === 'public'
-                        ? habits?.pick(
-                            PUBLIC,
-                            recentJobs(),
-                            deps.random ?? Math.random,
-                            zonedParts(clock.now(), tz).hour,
-                          )
-                        : undefined;
-                    if (due && !runner.has(`habit:${due.id}`))
-                      items.push({
-                        action: 'habit',
-                        id: due.id,
-                        text: `your habit "${due.title}"`,
-                      });
-                    const p = duePromise();
-                    if (p && !runner.has(`promise:${p.id}`))
-                      items.push({
-                        action: 'promise_step',
-                        id: p.id,
-                        // A private promise is named only in its own compartment.
-                        text:
-                          p.person === null || audience.kind === 'private'
-                            ? `act on your promise: "${p.content.slice(0, 120)}"`
-                            : 'act on one of your open promises',
-                      });
-                    if (outreachDue() && !runner.has('outreach_check'))
-                      items.push({
-                        action: 'outreach_check',
-                        text: 'decide now whether to write to someone',
-                      });
-                    return items;
+          ...{
+            scheduler: {
+              menu: (audience: Audience): MenuItem[] => {
+                const items: MenuItem[] = [];
+                const due =
+                  audience.kind === 'public'
+                    ? habits?.pick(
+                        PUBLIC,
+                        recentJobs(),
+                        deps.random ?? Math.random,
+                        zonedParts(clock.now(), tz).hour,
+                      )
+                    : undefined;
+                if (due && !runner.has(`habit:${due.id}`))
+                  items.push({
+                    action: 'habit',
+                    id: due.id,
+                    text: `your habit "${due.title}"`,
+                  });
+                const p = duePromise();
+                if (p && !runner.has(`promise:${p.id}`))
+                  items.push({
+                    action: 'promise_step',
+                    id: p.id,
+                    // A private promise is named only in its own compartment.
+                    text:
+                      p.person === null || audience.kind === 'private'
+                        ? `act on your promise: "${p.content.slice(0, 120)}"`
+                        : 'act on one of your open promises',
+                  });
+                if (outreachDue() && !runner.has('outreach_check'))
+                  items.push({
+                    action: 'outreach_check',
+                    text: 'decide now whether to write to someone',
+                  });
+                return items;
+              },
+              choose: (item: MenuItem): string | undefined => {
+                if (item.action === 'outreach_check') return submitOutreach();
+                if (item.action === 'promise_step') {
+                  const p = openPromises().find((x) => x.id === item.id);
+                  return p ? submitPromise(p) : undefined;
+                }
+                const node =
+                  item.id !== undefined ? deps.mind?.store.get(item.id, PUBLIC) : undefined;
+                const hb = jobsRef.heartbeat;
+                if (node?.type !== 'habit' || !hb) return undefined;
+                const ok = runner.submit({
+                  key: `habit:${node.id}`,
+                  kind: 'habit',
+                  class: 'inner',
+                  ttlMs: 2 * 3_600_000,
+                  describe: { text: `your habit "${node.title}"`, visibility: node.visibility },
+                  run: () => hb.job({ kind: 'habit', habit: node }),
+                });
+                if (ok) pump();
+                return ok ? `habit ${node.id} queued` : undefined;
+              },
+              submitWeb: (input: {
+                key: string;
+                kind: 'research' | 'discovery' | 'project';
+                describe?: { text: string; visibility: Visibility };
+                run: () => Promise<void>;
+                dropped: () => void;
+              }): boolean => {
+                const ok = runner.submit({
+                  key: input.key,
+                  kind: input.kind,
+                  class: input.kind === 'project' ? 'project' : 'inner',
+                  ttlMs: 2 * 3_600_000,
+                  ...(input.describe ? { describe: input.describe } : {}),
+                  run: async () => {
+                    await input.run();
+                    return 'done';
                   },
-                  choose: (item: MenuItem): string | undefined => {
-                    if (item.action === 'outreach_check') return submitOutreach();
-                    if (item.action === 'promise_step') {
-                      const p = openPromises().find((x) => x.id === item.id);
-                      return p ? submitPromise(p) : undefined;
-                    }
-                    const node =
-                      item.id !== undefined ? deps.mind?.store.get(item.id, PUBLIC) : undefined;
-                    const hb = jobsRef.heartbeat;
-                    if (node?.type !== 'habit' || !hb) return undefined;
-                    const ok = runner.submit({
-                      key: `habit:${node.id}`,
-                      kind: 'habit',
-                      class: 'inner',
-                      ttlMs: 2 * 3_600_000,
-                      describe: { text: `your habit "${node.title}"`, visibility: node.visibility },
-                      run: () => hb.job({ kind: 'habit', habit: node }),
-                    });
-                    if (ok) pump();
-                    return ok ? `habit ${node.id} queued` : undefined;
+                  onDrop: () => {
+                    input.dropped();
                   },
-                  submitWeb: (input: {
-                    key: string;
-                    kind: 'research' | 'discovery' | 'project';
-                    describe?: { text: string; visibility: Visibility };
-                    run: () => Promise<void>;
-                    dropped: () => void;
-                  }): boolean => {
-                    const ok = runner.submit({
-                      key: input.key,
-                      kind: input.kind,
-                      class: input.kind === 'project' ? 'project' : 'inner',
-                      ttlMs: 2 * 3_600_000,
-                      ...(input.describe ? { describe: input.describe } : {}),
-                      run: async () => {
-                        await input.run();
-                        return 'done';
-                      },
-                      onDrop: () => {
-                        input.dropped();
-                      },
-                    });
-                    if (ok) pump();
-                    else input.dropped();
-                    return ok;
-                  },
-                },
-              }
-            : {}),
+                });
+                if (ok) pump();
+                else input.dropped();
+                return ok;
+              },
+            },
+          },
           config: { timezone: tz, mind: config.mind },
           mind: deps.mind.store,
           memories: deps.memories,
@@ -576,7 +570,6 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       : undefined;
 
   const heartbeat = createHeartbeat({
-    ...(mindLoop ? { mind: mindLoop } : {}),
     ...(habits ? { habits } : {}),
     config: {
       timezone: tz,
@@ -796,44 +789,33 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
 
   const scheduler = createScheduler({
     jobs: [
-      ...(unified
-        ? [
-            {
-              // Whether to write to someone first: at most every min_interval_minutes.
-              name: 'outreach_check',
-              cron: '*/5 * * * *',
-              missed: 'skip' as const,
-              run: () =>
-                Promise.resolve(outreachDue() ? (submitOutreach() ?? 'not now') : 'not due'),
-            },
-            {
-              // An open promise she can act on now, within its share of the day.
-              name: 'promise_check',
-              cron: '35 * * * *',
-              missed: 'skip' as const,
-              run: () => {
-                if (inQuietHours(quietHours, clock.now(), tz))
-                  return Promise.resolve('quiet hours');
-                const p = duePromise();
-                return Promise.resolve(p ? (submitPromise(p) ?? 'already queued') : 'none due');
-              },
-            },
-            {
-              // Starts waiting jobs once a conversation is over.
-              name: 'runner',
-              cron: '* * * * *',
-              missed: 'skip' as const,
-              run: async () => (await runner.pump()) ?? 'idle',
-            },
-          ]
-        : [
-            {
-              name: 'heartbeat',
-              cron: config.slowloop.heartbeat.cron,
-              missed: 'skip' as const,
-              run: heartbeat.run,
-            },
-          ]),
+      ...[
+        {
+          // Whether to write to someone first: at most every min_interval_minutes.
+          name: 'outreach_check',
+          cron: '*/5 * * * *',
+          missed: 'skip' as const,
+          run: () => Promise.resolve(outreachDue() ? (submitOutreach() ?? 'not now') : 'not due'),
+        },
+        {
+          // An open promise she can act on now, within its share of the day.
+          name: 'promise_check',
+          cron: '35 * * * *',
+          missed: 'skip' as const,
+          run: () => {
+            if (inQuietHours(quietHours, clock.now(), tz)) return Promise.resolve('quiet hours');
+            const p = duePromise();
+            return Promise.resolve(p ? (submitPromise(p) ?? 'already queued') : 'none due');
+          },
+        },
+        {
+          // Starts waiting jobs once a conversation is over.
+          name: 'runner',
+          cron: '* * * * *',
+          missed: 'skip' as const,
+          run: async () => (await runner.pump()) ?? 'idle',
+        },
+      ],
       {
         name: 'nightly',
         cron: config.slowloop.nightly.cron,
@@ -867,9 +849,9 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
               name: 'productions',
               cron: `*/${String(config.productions.check_minutes)} * * * *`,
               missed: 'skip' as const,
-              run: async () => {
-                if (inQuietHours(quietHours, clock.now(), tz)) return 'quiet hours';
-                if (!unified) return productionWorker.step();
+              run: () => {
+                if (inQuietHours(quietHours, clock.now(), tz))
+                  return Promise.resolve('quiet hours');
                 // A project step of the runner: it yields to conversations like any job.
                 const ok = runner.submit({
                   key: 'production',
@@ -880,7 +862,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
                   run: () => productionWorker.step(),
                 });
                 if (ok) pump();
-                return ok ? 'production step queued' : 'already queued';
+                return Promise.resolve(ok ? 'production step queued' : 'already queued');
               },
             },
           ]
@@ -906,7 +888,6 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     spark: (input) => mindLoop?.spark(input),
     busy: () => runner.busy(),
     queue: () => runner.status(),
-    scheduler: unified ? 'unified' : 'heartbeat',
     habits,
     pause() {
       isPaused = true;

@@ -449,32 +449,19 @@ output_guard:
 slowloop:
   # On a stop or restart (an update), how long running jobs may take to finish before the daemon exits.
   shutdown_grace_seconds: 60
-  # unified: her thought tick (mind.tick_minutes) is the one clock that starts her own work
-  # and one runner runs it; the outreach decision and promise steps are scheduled duties.
-  # heartbeat: the old hourly loop below (kept for one release).
-  scheduler: unified
-  # Duties of the unified scheduler.
+  # Duties of the scheduler: her thought tick (mind.tick_minutes) starts her own work and one
+  # runner runs it; the outreach decision and promise steps are scheduled duties.
   duties:
     # Whether to write to someone first is decided at most this often.
     outreach_check:
       # Minutes between outreach decisions at least.
       min_interval_minutes: 30
-  # Hourly heartbeat gate (scheduler: heartbeat; the activity weights also start the built-in habits).
+  # Her background jobs: who is offered for outreach, the built-in habits, the balance.
   heartbeat:
-    # When the heartbeat runs.
-    cron: '13 8-21 * * *'
-    # Chance to roam the web.
-    roam_probability: 0.45
-    # Minimum hours between roams when enforced.
-    roam_min_gap_hours: 2.5
-    # Enforce roam_min_gap_hours.
-    enforce_roam_gap: false
-    # Chance of inner time when not roaming.
-    inner_probability: 0.55
     # Hours since the last DM message before Yuki is offered to write to a person first.
-    # Every heartbeat decides whether to reach out; this only keeps her from writing right after a talk.
+    # Every outreach check decides whether to reach out; this only keeps her from writing right after a talk.
     initiative_min_hours: 2
-    # Weights of the inner-time activities (0 disables one); these are the defaults.
+    # Starting strengths of the built-in habits when first created (0 starts one paused); these are the defaults.
     activity_weights:
       # Think over the day and herself.
       reflect: 3
@@ -490,8 +477,8 @@ slowloop:
       own_question: 1
       # Write or make something.
       creative: 1
-    # Warn (activity log, web status, doctor) when one kind of heartbeat (promise,
-    # roam, inner, rest) takes more than this share of the last 24 hours.
+    # Warn (activity log, web status, doctor) when one kind of background job (promise,
+    # inner, rest) takes more than this share of the last 24 hours.
     imbalance_warn_share: 0.7
   # Open promises. A heartbeat works on a promise only when she can act on it now
   # (not waiting on someone else, due time reached), so roaming is never starved.

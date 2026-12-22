@@ -22,7 +22,7 @@ describe('config edits from the web', () => {
     expect(isReadOnlyPath(['tools', 'web_search', 'api_key_env'])).toBe(true);
     expect(isReadOnlyPath(['slowloop', 'backup', 'targets', 0, 'password_env'])).toBe(true);
     expect(isReadOnlyPath(['observability', 'api', 'enabled'])).toBe(false);
-    expect(isReadOnlyPath(['slowloop', 'heartbeat', 'cron'])).toBe(false);
+    expect(isReadOnlyPath(['slowloop', 'weekly', 'cron'])).toBe(false);
     expect(isReadOnlyPath(['paths'])).toBe(false);
     // Hosts a secret is sent to.
     expect(isReadOnlyPath(['llm', 'base_url'])).toBe(true);

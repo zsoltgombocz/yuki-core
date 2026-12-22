@@ -3,15 +3,8 @@ import type { JobRepository } from '@yuki/memory';
 import { PUBLIC, privateTo, type Audience, type MindNode } from '@yuki/memory';
 import { habitData, type Habits } from './mind-habits.js';
 import { lastJsonObject, type BackgroundRun } from './background.js';
-import {
-  decideGate,
-  gateStateSchema,
-  type Activity,
-  type GateConfig,
-  type GateDecision,
-} from './gate.js';
+import type { Activity } from './activities.js';
 import type { Initiative } from './initiative.js';
-import { RESEARCH_NO_SHELL, type MindLoop, type MindWork } from './mind.js';
 import {
   KEEP_OUTREACH_HISTORY,
   OUTREACH_KINDS,
@@ -186,7 +179,7 @@ export function pickPromise(
 export type HeartbeatDeps = {
   config: {
     timezone: string;
-    heartbeat: GateConfig & { imbalance_warn_share: number };
+    heartbeat: { initiative_min_hours: number; imbalance_warn_share: number };
     promises: PromiseHeartbeatConfig;
   };
   jobs: Pick<JobRepository, 'get' | 'saveState'>;
@@ -207,10 +200,8 @@ export type HeartbeatDeps = {
   /** Record that a heartbeat worked on a promise now. */
   markPromiseHeartbeat: (id: string) => void;
   initiative: Initiative;
-  /** The mind loop: a roam hour becomes its mind work (research a ready question, or discover). */
-  mind?: Pick<MindLoop, 'chooseWork' | 'afterWork' | 'abandonWork'>;
-  /** Her habits: inner time runs a due habit chosen by strength (absent: the weighted activities). */
-  habits?: Pick<Habits, 'pick' | 'ran' | 'rate'>;
+  /** Her habits: a habit job's run is recorded and rated. */
+  habits?: Pick<Habits, 'ran' | 'rate'>;
   /** Open, unexpired threads of a person, newest first, as the person may see them. */
   openThreads: (person: PersonId) => { id: string; text: string }[];
   /** The person's share pool. */
@@ -390,28 +381,15 @@ export function groundedTodayLine(
 }
 
 /**
- * The hourly heartbeat: the gate decides the hour's work (once
- * per hour), an open promise she can act on now takes priority over roaming
- * and inner time within its share of the day ({@link pickPromise}), then
- * a background run does the work and, every time, decides whether to write to
- * someone. Code enforces the mandatory steps: the `today` line
- * is written by code, grounded in the run's tool records
- * ({@link groundedTodayLine}; the model has no `today_log` here); the
- * outreach choice is checked against who is offered and the kind rules
- * ({@link planOutreach}) before the request goes out, and every decision is
- * recorded with its reason.
- */
-/**
- * A job of the unified scheduler that used to be part of an hour: the outreach
- * decision, a step on an open promise, or a habit run. Only the outreach job
- * carries the outreach step.
+ * A background job of the scheduler: the outreach decision, a step on an open
+ * promise, or a habit run. Only the outreach job carries the outreach step.
  */
 export type HeartbeatJob =
   | { kind: 'outreach' }
   | { kind: 'promise'; promise: OpenPromise }
   | { kind: 'habit'; habit: MindNode };
 
-/** One planned heartbeat-style run (an hour of the old loop, or a job of the unified scheduler). */
+/** One planned background run of a job. */
 type ExecPlan = {
   now: Date;
   nowMs: number;
@@ -420,9 +398,7 @@ type ExecPlan = {
   audience: Audience;
   person?: { id: PersonId; name: string };
   task: string;
-  work?: MindWork;
   habit?: MindNode;
-  noWeb: boolean;
   people: Candidate[];
   /** What the heartbeat notice reports as the mode. */
   mode: string;
@@ -433,8 +409,16 @@ type ExecPlan = {
   signal?: AbortSignal;
 };
 
+/**
+ * The background jobs of the slow loop: each runs one background agent run with
+ * its task, the share step and (for the outreach job) the outreach step. Code
+ * enforces the mandatory steps: the `today` line is written by code, grounded in
+ * the run's tool records ({@link groundedTodayLine}; the model has no `today_log`
+ * here); the outreach choice is checked against who is offered and the kind
+ * rules ({@link planOutreach}) before the request goes out, and every decision
+ * is recorded with its reason.
+ */
 export function createHeartbeat(deps: HeartbeatDeps): {
-  run: () => Promise<string>;
   job: (spec: HeartbeatJob, signal?: AbortSignal) => Promise<string>;
 } {
   const historyState = (): Record<string, OutreachHistoryEntry[]> => {
@@ -543,22 +527,8 @@ export function createHeartbeat(deps: HeartbeatDeps): {
   };
   /** One background run of a planned job: its task, the share step, the outreach step when asked, and the records. */
   const execute = async (plan: ExecPlan): Promise<string> => {
-    const {
-      now,
-      nowMs,
-      hour,
-      kind,
-      audience,
-      person,
-      task,
-      work,
-      habit,
-      noWeb,
-      people,
-      mode,
-      group,
-      outreach,
-    } = plan;
+    const { now, nowMs, hour, kind, audience, person, task, habit, people, mode, group, outreach } =
+      plan;
     const instruction = [
       `Heartbeat ${formatHhMm(now, deps.config.timezone)}.`,
       task,
@@ -566,11 +536,10 @@ export function createHeartbeat(deps: HeartbeatDeps): {
       'Mandatory, every time:',
       SHARE_STEP,
       ...(outreach ? [outreachStep(people, deps.outreach.checkin_after_hours, now.getTime())] : []),
-      finalJson(work?.json, outreach),
+      finalJson(undefined, outreach),
     ].join('\n');
 
     let runId: string | undefined;
-    let workApplied = false;
     try {
       const result = await deps.run({
         job: 'heartbeat',
@@ -581,13 +550,10 @@ export function createHeartbeat(deps: HeartbeatDeps): {
         // The today line is written by code from the run's tool records, never by the model.
         // Notes are public: a private run (a promise or people_threads) cannot write them.
         // Heartbeats never message anyone directly: outreach goes out as a request.
-        // A research hour reads arbitrary pages for her own question: no shell (RESEARCH_NO_SHELL).
         excludeTools: [
           'today_log',
           'send_message',
           ...(audience.kind === 'public' ? [] : ['notes_write']),
-          ...(work?.kind === 'research' ? RESEARCH_NO_SHELL : []),
-          ...(noWeb ? ['web_search', 'web_fetch'] : []),
         ],
       });
       runId = result.runId;
@@ -600,10 +566,6 @@ export function createHeartbeat(deps: HeartbeatDeps): {
         ),
         audience,
       );
-      if (work && deps.mind) {
-        deps.mind.afterWork(work, final, result);
-        workApplied = true;
-      }
       if (habit && deps.habits) {
         deps.habits.ran(habit.id, PUBLIC, result.runId);
         // Rated by her alone from what she did: no one's replies or reactions go into it.
@@ -677,8 +639,6 @@ export function createHeartbeat(deps: HeartbeatDeps): {
         });
       }
     } finally {
-      // A run that broke off before its result gives this hour's web slot back.
-      if (work && !workApplied) deps.mind?.abandonWork(work);
       deps.notify({
         type: 'heartbeat',
         hour,
@@ -702,7 +662,6 @@ export function createHeartbeat(deps: HeartbeatDeps): {
         now,
         nowMs: now.getTime(),
         hour: hourKey(now),
-        noWeb: false,
         ...(signal ? { signal } : {}),
       };
       if (spec.kind === 'outreach')
@@ -761,124 +720,6 @@ export function createHeartbeat(deps: HeartbeatDeps): {
         group: 'inner',
         outreach: false,
         label: `habit ${builtin ?? habit.id}`,
-      });
-    },
-    async run() {
-      const now = deps.clock.now();
-      const p = zonedParts(now, deps.config.timezone);
-      const hour = `${String(p.year)}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}T${String(p.hour).padStart(2, '0')}`;
-      const raw = deps.jobs.get(HEARTBEAT_JOB)?.state;
-      const parsedState = gateStateSchema.safeParse(raw ?? {});
-      const state = parsedState.success ? parsedState.data : gateStateSchema.parse({});
-      const gate = decideGate({
-        state,
-        hour,
-        now,
-        config: deps.config.heartbeat,
-        random: deps.random,
-      });
-      const decision: GateDecision = gate.decision;
-      const nowMs = now.getTime();
-      // What to do: a promise she can act on now, within its share of the day, else the gate's mode.
-      const promise =
-        decision.mode === 'rest'
-          ? undefined
-          : pickPromise(deps.openPromises(), heartbeatLog(raw), nowMs, deps.config.promises);
-      // A promise taking a roam hour is no roam: the roam gap does not start from it.
-      const gateState =
-        promise && decision.mode === 'roam' && !gate.reused
-          ? { ...gate.state, lastRoamAt: state.lastRoamAt }
-          : gate.state;
-      deps.jobs.saveState(HEARTBEAT_JOB, { ...stateObject(raw), ...gateState });
-      if (promise) deps.markPromiseHeartbeat(promise.id);
-      const people = candidates();
-
-      let kind: string =
-        decision.mode === 'inner' ? (decision.activity ?? 'reflect') : decision.mode;
-      let audience: Audience = PUBLIC;
-      let person: { id: PersonId; name: string } | undefined;
-      let task: string;
-      let work: MindWork | undefined;
-      let habit: MindNode | undefined;
-      let noWeb = false;
-      // A roam hour of the mind's holds this hour's web slot, when it is free.
-      if (!promise && decision.mode === 'roam' && deps.mind) work = deps.mind.chooseWork();
-      if (promise) {
-        kind = 'promise';
-        person = promise.person ?? undefined;
-        audience = person ? privateTo(person.id) : PUBLIC;
-        // The id is given so promise_done can close it (run 01M9QZDR4EAKTF1649JBG46K7J had none to use).
-        task = `Open promise first (id ${promise.id}): "${promise.content}". If you can do it now on your own (for example read something), do it, then mark it with promise_done and id ${promise.id}. If it waits on ${person ? person.name : 'someone'} or anyone else (an answer, a decision, something they must do first), mark it with promise_update, id ${promise.id}, status waiting_on_other: it comes back when you talk with them, and your hours stay your own.${person ? ' This run is private to them: keep what you found with remember (kind note or person_fact), not in notes.' : ''}`;
-      } else if (decision.mode === 'roam' && deps.mind && work === undefined) {
-        // This hour's web slot is taken (the mind used it, quiet hours, the day's cap): no web work now.
-        kind = 'reflect';
-        noWeb = true;
-        task = `Inner time: ${ACTIVITY_TEXT.reflect} This hour's web reading is already taken: no web this hour.`;
-      } else if (work) {
-        task = work.task;
-        audience = work.audience;
-        if (work.kind === 'research') {
-          kind = 'research';
-          const about = work.node.personId;
-          if (about !== null && audience.kind === 'private') {
-            const p = deps.people().find((x) => x.id === about);
-            if (p) person = { id: p.id, name: p.name };
-          }
-        }
-      } else if (decision.mode === 'roam') {
-        task =
-          'Roam: pick a topic from your interests, open curiosities or recent notes. Read at least one full article with web_fetch (not only headlines), then write a note in your own words: what it was about, what caught your attention, your opinion. If it would interest someone in particular, keep it for them with share_later.';
-      } else if (decision.mode === 'inner' && deps.habits) {
-        const since = nowMs - 48 * 3_600_000;
-        const beats = heartbeatLog(raw).filter((e) => Date.parse(e.at) >= since).length;
-        habit = deps.habits.pick(PUBLIC, beats, deps.random, p.hour);
-        const builtin = habit ? habitData(habit).builtin : undefined;
-        const activity = habit ? builtin : 'reflect';
-        if (activity === 'people_threads') {
-          const all = deps.people();
-          const pick = all[Math.floor(deps.random() * all.length)];
-          if (pick) {
-            person = { id: pick.id, name: pick.name };
-            audience = privateTo(pick.id);
-          }
-        }
-        if (activity !== undefined) {
-          kind = activity;
-          task = `Inner time: ${ACTIVITY_TEXT[activity]}`;
-        } else {
-          kind = 'habit';
-          task = `Inner time, a habit of yours ("${habit?.title ?? ''}"): ${habit ? habitData(habit).task || habit.body : ''}`;
-        }
-      } else if (decision.mode === 'inner') {
-        const activity = decision.activity ?? 'reflect';
-        if (activity === 'people_threads') {
-          const all = deps.people();
-          const pick = all[Math.floor(deps.random() * all.length)];
-          if (pick) {
-            person = { id: pick.id, name: pick.name };
-            audience = privateTo(pick.id);
-          }
-        }
-        task = `Inner time: ${ACTIVITY_TEXT[activity]}`;
-      } else {
-        task = 'Rest: no work of your own this hour; just the steps below.';
-      }
-      return execute({
-        now,
-        nowMs,
-        hour,
-        kind,
-        audience,
-        ...(person ? { person } : {}),
-        task,
-        ...(work ? { work } : {}),
-        ...(habit ? { habit } : {}),
-        noWeb,
-        people,
-        mode: decision.mode,
-        group: promise ? 'promise' : noWeb ? 'inner' : decision.mode,
-        outreach: true,
-        label: `${kind}${gate.reused ? ' (reused)' : ''}`,
       });
     },
   };

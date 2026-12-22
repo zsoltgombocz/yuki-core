@@ -4,6 +4,15 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- The contracts are frozen for the 2.x line: `docs/contracts/frozen.json` keeps the shape of every schema and API operation as of contract 2.27.0, and a test fails when a change would break a client written against it (a field or operation removed, a response field that may now be missing or of another type, a request field that becomes required or accepts less). Responses may still gain fields and enum values, and requests optional fields. `pnpm contracts:freeze` starts the baseline of a new major version.
+
+### Removed
+
+- **Breaking (config):** the hourly heartbeat loop and its switch. One scheduler runs her work: the thought tick starts it and the outreach and promise checks are scheduled duties; without the mind only the duties run. `slowloop.scheduler` and the hourly loop's `slowloop.heartbeat` keys (`cron`, `roam_probability`, `roam_min_gap_hours`, `enforce_roam_gap`, `inner_probability`) are dropped while loading with a deprecation notice (`yukictl doctor`, the web Settings page): remove them.
+- **Breaking (config):** old key names are no longer read: `naplo` (now `activity_log`), `discord.naplo_channel_id` (now `discord.log_channel_id`), `discord.allowed_users` (now `discord.dm.allowlist`), `slowloop.heartbeat.initiative_probability` and `mind.research.extra_per_day`. A config still using them no longer loads; `yukictl doctor` names the key.
+
 ## [0.21.0] - 2026-12-22
 
 ### Added

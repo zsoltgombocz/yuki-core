@@ -10,14 +10,8 @@ import {
 } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
 import {
-  ACTIVITIES,
   createHeartbeat,
-  decideGate,
-  gateStateSchema,
-  seededRandom,
-  type Activity,
   type BackgroundRun,
-  type GateConfig,
   type HeartbeatLogEntry,
   type HeartbeatNotice,
   type HeartbeatDeps,
@@ -28,150 +22,6 @@ import {
   type OutreachPlan,
 } from '../src/index.js';
 
-const WEIGHTS: Record<Activity, number> = {
-  reflect: 3,
-  people_threads: 2,
-  voice_check: 0.5,
-  connect_two_notes: 1,
-  my_day: 1,
-  own_question: 1,
-  creative: 1,
-};
-const CONFIG: GateConfig = {
-  roam_probability: 0.45,
-  roam_min_gap_hours: 2.5,
-  enforce_roam_gap: false,
-  inner_probability: 0.55,
-  initiative_min_hours: 2,
-  activity_weights: WEIGHTS,
-};
-const empty = () => gateStateSchema.parse({});
-
-describe('heartbeat gate', () => {
-  it('is deterministic for a seeded RNG and reused within the same hour', () => {
-    const input = (seed: number) => ({
-      state: empty(),
-      hour: '2026-12-12T10',
-      now: new Date('2026-12-12T09:13:00Z'),
-      config: CONFIG,
-      random: seededRandom(seed),
-    });
-    const a = decideGate(input(42));
-    const b = decideGate(input(42));
-    expect(a.decision).toEqual(b.decision);
-    const again = decideGate({ ...input(7), state: a.state });
-    expect(again.reused).toBe(true);
-    expect(again.decision).toEqual(a.decision);
-  });
-
-  it('follows the weights and the least-recently-used rule over a simulated month', () => {
-    const counts = Object.fromEntries(ACTIVITIES.map((a) => [a, 0])) as Record<Activity, number>;
-    const pure = { ...counts };
-    let state = empty();
-    const random = seededRandom(1);
-    let repeats = 0;
-    let pureRepeats = 0;
-    let last: Activity | undefined;
-    let lastPure: Activity | undefined;
-    const config = {
-      ...CONFIG,
-      roam_probability: 0,
-      inner_probability: 1,
-      activity_weights: { ...WEIGHTS, creative: 0 },
-    };
-    for (let day = 1; day <= 30; day++) {
-      for (let h = 8; h <= 21; h++) {
-        const now = new Date(Date.UTC(2026, 11, day, h - 1, 13));
-        const r = decideGate({
-          state,
-          hour: `d${String(day)}h${String(h)}`,
-          now,
-          config,
-          random,
-        });
-        state = r.state;
-        const act = r.decision.activity;
-        if (act === undefined) throw new Error('inner time must pick an activity');
-        counts[act]++;
-        if (act === last) repeats++;
-        last = act;
-        // The same weights without the LRU rule, for comparison.
-        const p = decideGate({ state: empty(), hour: 'x', now, config, random });
-        const pa = p.decision.activity;
-        if (pa === undefined) throw new Error('inner time must pick an activity');
-        pure[pa]++;
-        if (pa === lastPure) pureRepeats++;
-        lastPure = pa;
-      }
-    }
-    expect(counts.creative).toBe(0);
-    for (const a of ACTIVITIES.filter((x) => x !== 'creative'))
-      expect(counts[a], a).toBeGreaterThan(0);
-    expect(counts.reflect).toBeGreaterThan(counts.people_threads);
-    expect(counts.people_threads).toBeGreaterThan(counts.voice_check);
-    // LRU spreads the activities: fewer back-to-back repeats than weights alone.
-    expect(repeats).toBeLessThan(pureRepeats);
-  });
-
-  it('an enforced roam gap forbids roaming', () => {
-    const now = new Date('2026-12-12T09:13:00Z');
-    const state = { ...empty(), lastRoamAt: '2026-12-12T08:13:00Z' };
-    const r = decideGate({
-      state,
-      hour: 'h',
-      now,
-      config: {
-        ...CONFIG,
-        enforce_roam_gap: true,
-        roam_probability: 1,
-        inner_probability: 0,
-      },
-      random: seededRandom(3),
-    });
-    expect(r.decision.mode).toBe('rest');
-  });
-
-  it('rest is about (1 - roam) x (1 - inner) of the hours with the example config', () => {
-    // Live day 2 saw 5 rests in 8 daytime hours; with 0.45 / 0.55 rest should be about a quarter.
-    let state = empty();
-    const random = seededRandom(11);
-    const modes = { roam: 0, inner: 0, rest: 0 };
-    for (let day = 1; day <= 60; day++) {
-      for (let h = 8; h <= 21; h++) {
-        const r = decideGate({
-          state,
-          hour: `d${String(day)}h${String(h)}`,
-          now: new Date(Date.UTC(2026, 10, day, h - 1, 13)),
-          config: CONFIG,
-          random,
-        });
-        state = r.state;
-        modes[r.decision.mode]++;
-      }
-    }
-    const total = modes.roam + modes.inner + modes.rest;
-    expect(modes.rest / total).toBeGreaterThan(0.2);
-    expect(modes.rest / total).toBeLessThan(0.3);
-    // With the roam gap enforced, rest grows only a little (hours after a roam can only be inner or rest).
-    let gapState = empty();
-    const gapModes = { roam: 0, inner: 0, rest: 0 };
-    for (let day = 1; day <= 60; day++) {
-      for (let h = 8; h <= 21; h++) {
-        const r = decideGate({
-          state: gapState,
-          hour: `d${String(day)}h${String(h)}`,
-          now: new Date(Date.UTC(2026, 10, day, h - 1, 13)),
-          config: { ...CONFIG, enforce_roam_gap: true },
-          random,
-        });
-        gapState = r.state;
-        gapModes[r.decision.mode]++;
-      }
-    }
-    expect(gapModes.rest / total).toBeLessThan(0.4);
-  });
-});
-
 type RunCall = Parameters<BackgroundRun>[0];
 const NOW = '2026-12-12T09:13:00Z';
 
@@ -180,7 +30,7 @@ function harness(opts: {
   toolCalls?: { name: string; ok: boolean }[];
   throws?: boolean;
   promises?: OpenPromise[];
-  config?: Partial<GateConfig & { imbalance_warn_share: number }>;
+  config?: Partial<{ initiative_min_hours: number; imbalance_warn_share: number }>;
   threads?: { id: string; text: string }[];
   share?: { id: string; item: string; why: string };
   people?: {
@@ -192,7 +42,6 @@ function harness(opts: {
   }[];
   quiet?: boolean;
   taint?: Audience;
-  mind?: HeartbeatDeps['mind'];
   habits?: HeartbeatDeps['habits'];
 }) {
   const clock = createFakeClock('2026-12-12T09:13:00Z');
@@ -220,14 +69,13 @@ function harness(opts: {
   const hb = createHeartbeat({
     config: {
       timezone: 'Europe/Budapest',
-      heartbeat: { ...CONFIG, imbalance_warn_share: 0.7, ...opts.config },
+      heartbeat: { initiative_min_hours: 2, imbalance_warn_share: 0.7, ...opts.config },
       promises: { heartbeat_gap_hours: 6, heartbeat_max_share: 0.34 },
     },
     jobs,
     people: () => opts.people ?? [{ id: 'discord:1', name: 'Morgan', hoursSinceLastMessage: 5 }],
     openPromises: () => opts.promises ?? [],
     markPromiseHeartbeat: (id) => marked.push(id),
-    ...(opts.mind ? { mind: opts.mind } : {}),
     ...(opts.habits ? { habits: opts.habits } : {}),
     initiative,
     openThreads: () => opts.threads ?? [],
@@ -255,7 +103,7 @@ function harness(opts: {
     writeToday: (text, audience) => today.push({ text, audience }),
     notify: (n) => notices.push(n),
     clock,
-    random: seededRandom(5),
+    random: () => 0.3,
     logger: createNullLogger(),
   });
   return { hb, runs, today, notices, submitted, plans, usedShares, jobs, clock, marked };
@@ -295,7 +143,7 @@ describe('promise heartbeats and the balance', () => {
   });
 });
 
-describe('heartbeat run', () => {
+describe('the outreach check', () => {
   it('always leaves a today line and an outreach decision with a reason', async () => {
     const h = harness({
       reply:
@@ -306,7 +154,7 @@ describe('heartbeat run', () => {
         { name: 'notes_write', ok: true },
       ],
     });
-    await h.hb.run();
+    await h.hb.job({ kind: 'outreach' });
     expect(h.today).toEqual([
       {
         text: 'read about comets, they are weirder than I thought [web_fetch×2, notes_write]',
@@ -339,13 +187,13 @@ describe('heartbeat run', () => {
         '{"today": "went for a long walk and read three articles about Saturn", "shared": false, "reason": "quiet"}',
       toolCalls: [{ name: 'web_fetch', ok: false }],
     });
-    await invented.hb.run();
+    await invented.hb.job({ kind: 'outreach' });
     expect(invented.today).toHaveLength(1);
     expect(invented.today[0]?.text).toMatch(/hour: no tool used, nothing read or written$/);
     expect(invented.today[0]?.text).not.toContain('Saturn');
 
     const silent = harness({ reply: 'hmm' });
-    await silent.hb.run();
+    await silent.hb.job({ kind: 'outreach' });
     expect(silent.today).toHaveLength(1);
     const s2 = silent.jobs.get('heartbeat')?.state as { outreach: { reason: string }[] };
     expect(s2.outreach.at(-1)?.reason).toBe('no reason given');
@@ -355,7 +203,7 @@ describe('heartbeat run', () => {
         '{"today": "kept the comet piece for Morgan", "pooled": true, "reason": "he likes space"}',
       toolCalls: [{ name: 'share_later', ok: true }],
     });
-    await pooled.hb.run();
+    await pooled.hb.job({ kind: 'outreach' });
     expect(pooled.today[0]?.text).toBe('kept the comet piece for Morgan [share_later]');
     const state = pooled.jobs.get('heartbeat')?.state as {
       outreach: { decision: string; pooled: boolean }[];
@@ -363,9 +211,9 @@ describe('heartbeat run', () => {
     expect(state.outreach.at(-1)).toMatchObject({ decision: 'none', pooled: true });
   });
 
-  it('heartbeat runs never message anyone: send_message is not offered', async () => {
-    const h = harness({ reply: '{"today": "t"}', config: { roam_probability: 1 } });
-    await h.hb.run();
+  it('background runs never message anyone: send_message is not offered', async () => {
+    const h = harness({ reply: '{"today": "t"}' });
+    await h.hb.job({ kind: 'outreach' });
     expect(h.runs[0]?.excludeTools).toContain('send_message');
     expect(h.runs[0]?.instruction).toContain('share_later');
   });
@@ -377,7 +225,7 @@ describe('heartbeat run', () => {
       reply: choose('follow_up'),
       threads: [{ id: 'T1', text: 'Morgan is going to play the new game tonight (2026-12-11).' }],
     });
-    await one.hb.run();
+    await one.hb.job({ kind: 'outreach' });
     expect(one.plans[0]).toEqual({
       kind: 'follow_up',
       thread: { id: 'T1', text: 'Morgan is going to play the new game tonight (2026-12-11).' },
@@ -387,7 +235,7 @@ describe('heartbeat run', () => {
     expect(one.runs[0]?.instruction).not.toContain('new game');
     // Two hours later the same choice: the thread was followed up, so code makes it a check-in.
     await one.clock.advanceAsync(2 * 3600_000);
-    await one.hb.run();
+    await one.hb.job({ kind: 'outreach' });
     expect(one.plans[1]).toEqual({ kind: 'check_in' });
     expect(one.notices).toContainEqual(
       expect.objectContaining({
@@ -412,7 +260,7 @@ describe('heartbeat run', () => {
         '{"today": "t", "outreach": {"person": "morgan", "kind": "share", "reason": "comets"}}',
       share: { id: 'S1', item: 'a comet article', why: 'they like space' },
     });
-    await h.hb.run();
+    await h.hb.job({ kind: 'outreach' });
     expect(h.plans[0]).toEqual({
       kind: 'share',
       share: { id: 'S1', item: 'a comet article', why: 'they like space' },
@@ -420,20 +268,19 @@ describe('heartbeat run', () => {
     expect(h.usedShares).toEqual(['S1']);
     // The pool item is gone and the last outreach was a share: share is not offered, a choice of it becomes a check-in.
     await h.clock.advanceAsync(2 * 3600_000);
-    await h.hb.run();
+    await h.hb.job({ kind: 'outreach' });
     expect(h.runs[1]?.instruction).toContain('You may choose: check_in, ask_opinion.');
     expect(h.plans[1]).toEqual({ kind: 'check_in' });
     expect(h.notices).toContainEqual(expect.objectContaining({ rule: 'share_rule' }));
   });
 
-  it('a quiet heartbeat with no open threads after 8 hours of silence offers a check-in and sends one', async () => {
+  it('with no open threads after 8 hours of silence it offers a check-in and sends one', async () => {
     const h = harness({
-      config: { roam_probability: 0, inner_probability: 0 },
       people: [{ id: 'discord:1', name: 'Morgan', hoursSinceLastMessage: 8 }],
       reply:
         'nothing to do\n{"today": "rested", "reason": "nothing found", "outreach": {"person": "Morgan", "kind": "check_in", "reason": "we have not talked since the morning"}}',
     });
-    expect(await h.hb.run()).toBe('rest');
+    expect(await h.hb.job({ kind: 'outreach' })).toBe('outreach_check');
     const prompt = h.runs[0]?.instruction ?? '';
     expect(prompt).toContain('Outreach: decide whether to write to someone now');
     expect(prompt).toContain(
@@ -472,12 +319,12 @@ describe('heartbeat run', () => {
     const long = harness({
       people: [{ id: 'discord:1', name: 'Morgan', hoursSinceLastMessage: 13 }],
     });
-    await long.hb.run();
+    await long.hb.job({ kind: 'outreach' });
     expect(long.runs[0]?.instruction).toContain('A friend would have said something by now');
     const short = harness({
       people: [{ id: 'discord:1', name: 'Morgan', hoursSinceLastMessage: 3 }],
     });
-    await short.hb.run();
+    await short.hb.job({ kind: 'outreach' });
     expect(short.runs[0]?.instruction).toContain('Morgan: last talked about 3 h ago');
     expect(short.runs[0]?.instruction).not.toContain('It has been about');
   });
@@ -489,7 +336,7 @@ describe('heartbeat run', () => {
       reply: choice,
       people: [{ id: 'discord:1', name: 'Morgan', hoursSinceLastMessage: 0.1 }],
     });
-    await live.hb.run();
+    await live.hb.job({ kind: 'outreach' });
     expect(live.runs[0]?.instruction).toContain(
       'No one this hour: Morgan (you are talking with them right now).',
     );
@@ -499,7 +346,7 @@ describe('heartbeat run', () => {
     );
 
     const quiet = harness({ reply: choice, quiet: true });
-    await quiet.hb.run();
+    await quiet.hb.job({ kind: 'outreach' });
     expect(quiet.submitted).toEqual([]);
     expect(quiet.notices).toContainEqual(expect.objectContaining({ rule: 'quiet_hours' }));
 
@@ -507,7 +354,7 @@ describe('heartbeat run', () => {
       reply: choice,
       people: [{ id: 'discord:1', name: 'Morgan', hoursSinceLastMessage: 1 }],
     });
-    await recent.hb.run();
+    await recent.hb.job({ kind: 'outreach' });
     expect(recent.submitted).toEqual([]);
     expect(recent.notices).toContainEqual(expect.objectContaining({ rule: 'talked_recently' }));
 
@@ -523,7 +370,7 @@ describe('heartbeat run', () => {
         },
       ],
     });
-    await busy.hb.run();
+    await busy.hb.job({ kind: 'outreach' });
     expect(busy.submitted).toEqual([]);
     expect(busy.notices).toContainEqual(expect.objectContaining({ rule: 'busy' }));
     expect(busy.runs[0]?.instruction).toContain('until about');
@@ -531,12 +378,12 @@ describe('heartbeat run', () => {
     const unknown = harness({
       reply: '{"today": "t", "outreach": {"person": "Taylor", "kind": "check_in"}}',
     });
-    await unknown.hb.run();
+    await unknown.hb.job({ kind: 'outreach' });
     expect(unknown.submitted).toEqual([]);
     expect(unknown.notices).toContainEqual(expect.objectContaining({ rule: 'unknown_person' }));
 
     const nobody = harness({ people: [] });
-    await nobody.hb.run();
+    await nobody.hb.job({ kind: 'outreach' });
     expect(nobody.runs[0]?.instruction).toContain('There is no one you can write to first.');
   });
 
@@ -544,11 +391,11 @@ describe('heartbeat run', () => {
     const h = harness({
       reply: '{"today": "t", "outreach": {"person": "Morgan", "kind": "ask_opinion"}}',
     });
-    await h.hb.run();
+    await h.hb.job({ kind: 'outreach' });
     expect(h.plans).toEqual([{ kind: 'ask_opinion' }]);
     await h.clock.advanceAsync(30 * 60_000);
-    // Same gate hour: the decision is reused, but the gap now blocks Morgan.
-    await h.hb.run();
+    // Half an hour later the gap blocks Morgan.
+    await h.hb.job({ kind: 'outreach' });
     expect(h.runs[1]?.instruction).toContain('you wrote to them first 30 min ago');
     expect(h.plans).toHaveLength(1);
   });
@@ -569,18 +416,18 @@ describe('heartbeat run', () => {
       reply: '{"today": "t", "outreach": {"person": "Morgan", "kind": "check_in"}}',
       people: [morgan],
     });
-    await h.hb.run();
+    await h.hb.job({ kind: 'outreach' });
     expect(h.runs[0]?.instruction).not.toContain('your last message to them');
     expect(h.runs[0]?.instruction).toContain('If your last message to someone is still unanswered');
     await h.clock.advanceAsync(2 * 3_600_000);
-    await h.hb.run();
+    await h.hb.job({ kind: 'outreach' });
     expect(h.runs[1]?.instruction).toContain(
       'your last message to them (check_in, about 2 h ago) is still unanswered',
     );
     expect(h.plans).toHaveLength(2);
     // Two unanswered in a row: no more outreach until they write.
     await h.clock.advanceAsync(2 * 3_600_000);
-    await h.hb.run();
+    await h.hb.job({ kind: 'outreach' });
     expect(h.runs[2]?.instruction).toContain(
       'your last 2 messages to them are still unanswered: wait until they write',
     );
@@ -593,76 +440,17 @@ describe('heartbeat run', () => {
     // They write: offered again, and the last one counts as answered.
     morgan.lastHeardAt = h.clock.now().toISOString();
     await h.clock.advanceAsync(2 * 3_600_000);
-    await h.hb.run();
+    await h.hb.job({ kind: 'outreach' });
     expect(h.runs[3]?.instruction).toContain(
       'your last message to them (check_in, about 4 h ago) was answered',
     );
     expect(h.plans).toHaveLength(3);
   });
 
-  it('an open promise takes priority over roaming, in its compartment', async () => {
-    const h = harness({
-      reply: '{"today": "read the lyrics", "shared": false, "reason": "done quietly"}',
-      config: { roam_probability: 1 },
-      promises: [
-        {
-          id: 'P1',
-          content: 'read the Hollywood Undead lyrics',
-          person: { id: 'discord:1', name: 'Morgan' },
-        },
-      ],
-    });
-    expect(await h.hb.run()).toBe('promise');
-    // The id is named so promise_done can close it; notes are public, so a private run cannot write them.
-    expect(h.runs[0]?.instruction).toContain(
-      'Open promise first (id P1): "read the Hollywood Undead lyrics"',
-    );
-    expect(h.runs[0]?.instruction).toContain('promise_done and id P1');
-    expect(h.runs[0]?.excludeTools).toEqual(['today_log', 'send_message', 'notes_write']);
-    expect(h.runs[0]?.audience).toEqual(privateTo('discord:1'));
-  });
-
-  it('a promise waiting on someone, not due yet, or worked on within the gap leaves the hour to roaming', async () => {
+  it('a dominant kind of background job is reported once a day', async () => {
+    const h = harness({ reply: '{"today": "t"}' });
     const at = (hoursAgo: number) => new Date(Date.parse(NOW) - hoursAgo * 3_600_000).toISOString();
-    const morgan = { id: 'discord:1' as const, name: 'Morgan' };
-    const cases: OpenPromise[] = [
-      { id: 'W', content: 'wait for the decree', person: morgan, waitingOnOther: true },
-      { id: 'D', content: 'later', person: morgan, dueAt: at(-3) },
-      { id: 'G', content: 'recent', person: morgan, heartbeatAt: at(2) },
-    ];
-    for (const p of cases) {
-      const h = harness({
-        reply: '{"today": "t"}',
-        config: { roam_probability: 1 },
-        promises: [p],
-      });
-      expect(await h.hb.run()).toBe('roam');
-      expect(h.marked).toEqual([]);
-    }
-    const ready = harness({
-      reply: '{"today": "t"}',
-      config: { roam_probability: 1 },
-      promises: [
-        cases[0]!,
-        { id: 'R', content: 'due now', person: morgan, dueAt: at(1), heartbeatAt: at(7) },
-      ],
-    });
-    expect(await ready.hb.run()).toBe('promise');
-    expect(ready.marked).toEqual(['R']);
-    expect(ready.runs[0]?.instruction).toContain('promise_update, id R, status waiting_on_other');
-    // The roam the promise displaced does not start the roam gap.
-    const state = gateStateSchema.parse(ready.jobs.get('heartbeat')?.state);
-    expect(state.lastRoamAt).toBeNull();
-  });
-
-  it('promise heartbeats keep to about a third of the day, and a dominant kind is reported once a day', async () => {
-    const h = harness({
-      reply: '{"today": "t"}',
-      config: { roam_probability: 1 },
-      promises: [{ id: 'P', content: 'something', person: null }],
-    });
-    const at = (hoursAgo: number) => new Date(Date.parse(NOW) - hoursAgo * 3_600_000).toISOString();
-    // Seven promise heartbeats in the last day (the loop before the cap).
+    // Seven promise steps in the last day.
     h.jobs.saveState('heartbeat', {
       kinds_log: [1, 2, 3, 4, 5, 6, 7].map((n) => ({
         at: at(n),
@@ -670,7 +458,7 @@ describe('heartbeat run', () => {
         group: 'promise',
       })),
     });
-    expect(await h.hb.run()).toBe('roam');
+    await h.hb.job({ kind: 'outreach' });
     expect(h.notices).toContainEqual({
       type: 'heartbeat_imbalance',
       kind: 'promise',
@@ -678,88 +466,8 @@ describe('heartbeat run', () => {
       total: 8,
     });
     h.clock.advance(3_600_000);
-    await h.hb.run();
+    await h.hb.job({ kind: 'outreach' });
     expect(h.notices.filter((n) => n.type === 'heartbeat_imbalance')).toHaveLength(1);
-  });
-
-  it('a research hour of the mind loop never gets the shell', async () => {
-    const node = {
-      id: 'C1',
-      type: 'curiosity' as const,
-      title: 'Tides',
-      body: 'Tides',
-      status: 'open',
-      score: 0.9,
-      data: {},
-      visibility: PUBLIC,
-      origin: 'reading' as const,
-      personId: null,
-      runId: null,
-      createdAt: NOW,
-      updatedAt: NOW,
-      lastTouchedAt: NOW,
-    };
-    const after: string[] = [];
-    const h = harness({
-      reply: '{"today": "t"}',
-      config: { roam_probability: 1 },
-      mind: {
-        chooseWork: () => ({
-          kind: 'research',
-          node,
-          audience: PUBLIC,
-          task: 'Research Tides.',
-          json: '"research": {}',
-          slot: 'S1',
-        }),
-        afterWork: (w) => after.push(w.kind),
-        abandonWork: (w) => after.push(`abandoned ${w.slot}`),
-      },
-    });
-    expect(await h.hb.run()).toBe('research');
-    expect(h.runs[0]?.excludeTools).toEqual([
-      'today_log',
-      'send_message',
-      'shell',
-      'run_user_tool',
-      'tools_reload',
-    ]);
-    expect(after).toEqual(['research']);
-  });
-
-  it('a roam hour whose web slot is taken reflects without web tools; a broken run gives the slot back', async () => {
-    const taken = harness({
-      reply: '{"today": "t"}',
-      config: { roam_probability: 1 },
-      mind: {
-        chooseWork: () => undefined,
-        afterWork: () => undefined,
-        abandonWork: () => undefined,
-      },
-    });
-    expect(await taken.hb.run()).toBe('reflect');
-    expect(taken.runs[0]?.instruction).toContain('no web this hour');
-    expect(taken.runs[0]?.excludeTools).toEqual(
-      expect.arrayContaining(['web_search', 'web_fetch']),
-    );
-    const given: string[] = [];
-    const broken = harness({
-      throws: true,
-      config: { roam_probability: 1 },
-      mind: {
-        chooseWork: () => ({
-          kind: 'discovery',
-          audience: PUBLIC,
-          task: 'Roam.',
-          json: '"curiosities": []',
-          slot: 'S2',
-        }),
-        afterWork: () => undefined,
-        abandonWork: (w) => given.push(w.slot),
-      },
-    });
-    await expect(broken.hb.run()).rejects.toThrow('model down');
-    expect(given).toEqual(['S2']);
   });
 
   it('her reason goes with the request labelled by the run taint; a failed run sends nothing', async () => {
@@ -768,7 +476,7 @@ describe('heartbeat run', () => {
         '{"today": "t", "outreach": {"person": "Morgan", "kind": "check_in", "reason": "about Taylor"}}',
       taint: privateTo('discord:2'),
     });
-    await priv.hb.run();
+    await priv.hb.job({ kind: 'outreach' });
     // The initiative drops a hint the recipient may not see (initiative.test.ts); the label travels with it.
     expect(priv.submitted[0]).toMatchObject({
       person: 'discord:1',
@@ -776,13 +484,13 @@ describe('heartbeat run', () => {
       hintVisibility: privateTo('discord:2'),
     });
     const failing = harness({ throws: true });
-    await expect(failing.hb.run()).rejects.toThrow('model down');
+    await expect(failing.hb.job({ kind: 'outreach' })).rejects.toThrow('model down');
     expect(failing.submitted).toEqual([]);
     expect(failing.notices).toContainEqual(expect.objectContaining({ type: 'heartbeat' }));
   });
 });
 
-describe('inner time runs her habits', () => {
+describe('a habit job', () => {
   const habit = (data: Record<string, unknown>, title = 'Sky watching'): MindNode => ({
     id: 'H1',
     type: 'habit',
@@ -800,16 +508,14 @@ describe('inner time runs her habits', () => {
     lastTouchedAt: NOW,
   });
 
-  it('a due habit of her own is the task, its run is recorded and rated from what she did only', async () => {
+  it('a habit of her own is the task, its run is recorded and rated from what she did only', async () => {
     const ran: string[] = [];
     const rated: { id: string; did: string }[] = [];
     const h = harness({
-      config: { roam_probability: 0, inner_probability: 1 },
       reply: '{"today": "looked at Jupiter", "reason": "x", "outreach": {"kind": "none"}}',
       toolCalls: [{ name: 'web_search', ok: true }],
       people: [{ id: 'discord:1', name: 'Morgan', hoursSinceLastMessage: 5 }],
       habits: {
-        pick: () => habit({ task: 'Look up tonight’s sky and note one thing.' }),
         ran: (id) => ran.push(id),
         rate: (id, _a, did) => {
           rated.push({ id, did });
@@ -817,7 +523,14 @@ describe('inner time runs her habits', () => {
         },
       },
     });
-    expect(await h.hb.run()).toBe('habit');
+    expect(
+      await h.hb.job({
+        kind: 'habit',
+        habit: habit({ task: 'Look up tonight’s sky and note one thing.' }),
+      }),
+    ).toBe('habit H1');
+    expect(h.runs[0]?.instruction).not.toContain('Outreach');
+    expect(h.submitted).toEqual([]);
     expect(h.runs[0]?.instruction).toContain(
       'a habit of yours ("Sky watching"): Look up tonight’s sky',
     );
@@ -826,31 +539,27 @@ describe('inner time runs her habits', () => {
     expect(rated[0]?.did).not.toContain('Morgan');
   });
 
-  it('a built-in habit keeps its old activity; with nothing due she reflects', async () => {
-    const builtin = harness({
-      config: { roam_probability: 0, inner_probability: 1 },
-      reply: '{"today": "x"}',
-      habits: {
-        pick: () => habit({ builtin: 'connect_two_notes', task: '' }, 'connect two notes'),
-        ran: () => undefined,
-        rate: () => Promise.resolve(undefined),
-      },
+  it('a built-in habit runs its activity, private to the person for people threads', async () => {
+    const builtin = harness({ reply: '{"today": "x"}' });
+    expect(
+      await builtin.hb.job({
+        kind: 'habit',
+        habit: habit({ builtin: 'connect_two_notes', task: '' }, 'connect two notes'),
+      }),
+    ).toBe('habit connect_two_notes');
+    expect(builtin.runs[0]?.instruction).toContain('Inner time: Pick two of your notes');
+    expect(builtin.runs[0]?.audience).toEqual(PUBLIC);
+    const people = harness({ reply: '{"today": "x"}' });
+    await people.hb.job({
+      kind: 'habit',
+      habit: habit({ builtin: 'people_threads', task: '' }, 'people threads'),
     });
-    expect(await builtin.hb.run()).toBe('connect_two_notes');
-    const none = harness({
-      config: { roam_probability: 0, inner_probability: 1 },
-      reply: '{"today": "x"}',
-      habits: {
-        pick: () => undefined,
-        ran: () => undefined,
-        rate: () => Promise.resolve(undefined),
-      },
-    });
-    expect(await none.hb.run()).toBe('reflect');
+    expect(people.runs[0]?.audience).toEqual(privateTo('discord:1'));
+    expect(people.runs[0]?.excludeTools).toEqual(['today_log', 'send_message', 'notes_write']);
   });
 });
 
-describe('jobs of the unified scheduler', () => {
+describe('promise steps and the abort signal', () => {
   it('the outreach check carries the outreach step and acts on her choice; a promise or habit step does not', async () => {
     const out = harness({
       reply:
@@ -875,6 +584,30 @@ describe('jobs of the unified scheduler', () => {
     // Her outreach line in a promise step is ignored: only the outreach check sends requests.
     expect(promise.submitted).toEqual([]);
     expect(promise.marked).toEqual(['P1']);
+  });
+
+  it('a promise step runs in the compartment of its person, names its id, and cannot write public notes', async () => {
+    const h = harness({
+      reply: '{"today": "read the lyrics", "shared": false, "reason": "done quietly"}',
+    });
+    expect(
+      await h.hb.job({
+        kind: 'promise',
+        promise: {
+          id: 'P1',
+          content: 'read the lyrics of the new album',
+          person: { id: 'discord:1', name: 'Morgan' },
+        },
+      }),
+    ).toBe('promise_step');
+    expect(h.runs[0]?.instruction).toContain(
+      'Open promise (id P1): "read the lyrics of the new album"',
+    );
+    expect(h.runs[0]?.instruction).toContain('promise_done and id P1');
+    expect(h.runs[0]?.instruction).toContain('promise_update, id P1, status waiting_on_other');
+    expect(h.runs[0]?.excludeTools).toEqual(['today_log', 'send_message', 'notes_write']);
+    expect(h.runs[0]?.audience).toEqual(privateTo('discord:1'));
+    expect(h.marked).toEqual(['P1']);
   });
 
   it('passes the abort signal to the run', async () => {
