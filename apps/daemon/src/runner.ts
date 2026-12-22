@@ -7,7 +7,13 @@ import {
   type PersonId,
 } from '@yuki/kernel';
 import type { FrontSource, YukiEvent } from '@yuki/events';
-import { dataBlock, type ClosingVerdict, type ContextBuilder, type TurnInput } from '@yuki/context';
+import {
+  dataBlock,
+  type BuiltContext,
+  type ClosingVerdict,
+  type ContextBuilder,
+  type TurnInput,
+} from '@yuki/context';
 import { RATIONALE_INSTRUCTION, type Agent, type ClosingClassifier } from '@yuki/agent';
 import type { CallOrigin, LlmMessage } from '@yuki/llm';
 import {
@@ -59,6 +65,18 @@ export type TurnRunnerDeps = {
   personaModeFor?: (lane: ChannelId) => string | undefined;
   /** People a text names whose Discord presence she sees now (presence on only). */
   presenceNamed?: (text: string) => readonly { id: PersonId; name: string }[];
+  /**
+   * A delivered reply that carried the inner state, with the thought and
+   * finding it showed: recorded to measure whether her mind reaches her
+   * replies. Must not throw; it runs after delivery and never delays a reply.
+   */
+  noteInner?: (x: {
+    runId: string;
+    lane: ChannelId;
+    visibility: Turn['visibility'];
+    reply: string;
+    inner: NonNullable<BuiltContext['inner']>;
+  }) => void;
   /** The turn text as a vector for semantic recall (undefined on any failure). */
   embedQuery?: (text: string) => Promise<Float32Array | undefined>;
   /** The output content filter: every reply passes it with its front's profile. */
@@ -806,6 +824,14 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           result.reply.mood,
           expressed?.expression,
         );
+        if (sent && built.value.inner !== undefined && result.runId !== '')
+          deps.noteInner?.({
+            runId: result.runId,
+            lane: turn.lane,
+            visibility: stricter.ok ? stricter.value : audience,
+            reply: result.reply.text,
+            inner: built.value.inner,
+          });
         if (sent && expressed)
           deps.expressions?.announce({
             runId: result.runId,

@@ -42,6 +42,8 @@ import {
   createPersonaEpochRepository,
   createPromiseStateRepository,
   createMindRepository,
+  createMindExposureStore,
+  cosine,
   createEmbeddingStore,
   createProductionRepository,
   createTaint,
@@ -403,6 +405,15 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const sharePool = createSharePoolRepository(db, { clock, ids });
   const promiseStates = createPromiseStateRepository(db, { clock });
   const mindStore = createMindRepository(db, { clock, ids });
+  const mindExposure = createMindExposureStore(db, { clock });
+  // Kept as long as the thoughts they point to (mind.thoughts.keep_days), pruned at most hourly.
+  let exposurePrunedMs = 0;
+  const pruneExposure = (): void => {
+    const nowMs = clock.nowMs();
+    if (nowMs - exposurePrunedMs < 3_600_000) return;
+    exposurePrunedMs = nowMs;
+    mindExposure.prune(new Date(nowMs - config.mind.thoughts.keep_days * 86_400_000).toISOString());
+  };
   // The habits live in the slow loop, built after the tools: the tool reaches them through this.
   const habitsRef: { current?: HabitPort } = {};
   const tools = createBuiltinTools({
@@ -568,7 +579,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           mind: {
             latestThought: (audience) => {
               const t = mindStore.recentThoughts(audience, 1)[0];
-              return t ? { text: t.text, ts: t.ts, visibility: t.visibility } : undefined;
+              return t ? { id: t.id, text: t.text, ts: t.ts, visibility: t.visibility } : undefined;
             },
             latestFinding: (audience, sinceMs) => {
               const n = mindStore
@@ -581,7 +592,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
                 .find((x) => Date.parse(x.lastTouchedAt) >= sinceMs);
               const answer = typeof n?.data.answer === 'string' ? n.data.answer : undefined;
               return n && answer
-                ? { text: `you found out about "${n.title}": ${answer}`, visibility: n.visibility }
+                ? {
+                    id: n.id,
+                    text: `you found out about "${n.title}": ${answer}`,
+                    visibility: n.visibility,
+                  }
                 : undefined;
             },
           },
@@ -837,6 +852,44 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         }
       : {}),
     contentFilter,
+    // Whether her mind reaches her replies: what the inner state showed, and (with
+    // semantic recall) how close the reply came to it. Ids and numbers only.
+    noteInner: ({ runId, lane, visibility, reply, inner }) => {
+      const save = (thought: number | null, finding: number | null): void => {
+        mindExposure.record({
+          runId,
+          lane,
+          visibility,
+          thoughtId: inner.thought?.id ?? null,
+          thoughtSimilarity: thought,
+          findingId: inner.finding?.id ?? null,
+          findingSimilarity: finding,
+        });
+        pruneExposure();
+      };
+      const shown = [inner.thought, inner.finding].filter((x) => x !== undefined);
+      if (!embedder || shown.length === 0 || reply.trim() === '') {
+        try {
+          save(null, null);
+        } catch (e) {
+          logger.warn({ err: toError(e) }, 'mind impact not recorded');
+        }
+        return;
+      }
+      void embedder
+        .embed([reply.slice(0, 2000), ...shown.map((x) => x.text.slice(0, 2000))], 'mind_impact')
+        .then((r) => {
+          const [rv, ...vs] = r.ok ? r.value : [];
+          const sim = (i: number): number | null => {
+            const v = vs[i];
+            return rv && v ? Math.round(cosine(rv, v) * 1000) / 1000 : null;
+          };
+          save(inner.thought ? sim(0) : null, inner.finding ? sim(inner.thought ? 1 : 0) : null);
+        })
+        .catch((e: unknown) => {
+          logger.warn({ err: toError(e) }, 'mind impact not recorded');
+        });
+    },
     ownerId: config.owner.person_id,
     clock,
     markPromisesAsked: (ids) => {

@@ -6,6 +6,7 @@ import {
   type MindGraph,
 } from './contracts.js';
 import { resolveDayRange, type ExportError, type ExportLimits } from './export.js';
+import { mindExposures, mindImpact } from './mind-impact.js';
 import { mindGraph } from './mind-queries.js';
 import {
   label,
@@ -366,6 +367,9 @@ export function buildMindExport(
     costUsd: { runs: runsCost, ticks: ticksCost, total: round6(runsCost + ticksCost) },
   };
 
+  // Replies built with the inner state, and how close they came to it.
+  const exposures = mindExposures(db, src.query.laneName, since, until);
+
   // Sections in order, checked against the size limit as they are added.
   let bytes = 0;
   const parts: string[] = [];
@@ -384,6 +388,8 @@ export function buildMindExport(
     ['thoughts', thoughts],
     ['runs', runs],
     ['ticks', ticks],
+    ['exposures', exposures],
+    ['impact', mindImpact(db, exposures)],
     ['stats', stats],
   ];
   for (const [key, value] of doc) {

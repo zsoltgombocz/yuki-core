@@ -83,6 +83,21 @@ export function formatAnalysis(a: Analysis): string[] {
   out.push(
     `Promises: created ${String(p.created)}, closed ${String(p.closed)}, dropped ${String(p.dropped)}, open at the end ${String(p.openAtEnd)} (${String(p.waitingOnOther)} waiting on someone); ${String(p.heartbeats)} heartbeats (${pct(p.heartbeatShare)}).`,
   );
+  const m = a.impact;
+  const sims = (x: typeof m.thought): string =>
+    x.measured === 0
+      ? 'no similarity measured'
+      : `similarity median ${x.median === null ? '–' : x.median.toFixed(2)}: under .30 ${String(x.under30)}, .30–.40 ${String(x.under40)}, .40–.50 ${String(x.under50)}, .50+ ${String(x.atLeast50)}`;
+  out.push('');
+  out.push(
+    `Mind in replies: ${String(m.replies)} replies with the inner state; ${String(m.withThought)} carried a thought (${String(m.distinctThoughts)} different), ${String(m.withFinding)} a finding.`,
+  );
+  if (m.withThought > 0) out.push(`  thoughts: ${sims(m.thought)}`);
+  if (m.withFinding > 0) out.push(`  findings: ${sims(m.finding)}`);
+  for (const c of m.closest)
+    out.push(
+      `  ${c.similarity.toFixed(2)} ${c.kind} · ${c.lane} · run ${c.runId}${c.excerpt !== null ? ` · ${c.excerpt}` : ''}`,
+    );
   if (a.coverage.heartbeatsFrom !== null || a.coverage.webSlotsFrom !== null) {
     out.push('');
     if (a.coverage.heartbeatsFrom !== null)

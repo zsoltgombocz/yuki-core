@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/analysis.schema.json",
-  "x-contract-version": "2.26.0",
+  "x-contract-version": "2.27.0",
   "type": "object",
   "properties": {
     "contractVersion": {
@@ -714,6 +714,227 @@
         "heartbeatShare"
       ],
       "additionalProperties": false
+    },
+    "impact": {
+      "type": "object",
+      "properties": {
+        "replies": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Delivered replies built with the inner state."
+        },
+        "withThought": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "withFinding": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "distinctThoughts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "thought": {
+          "type": "object",
+          "properties": {
+            "measured": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "Replies with a similarity (semantic recall was on and answered)."
+            },
+            "median": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "under30": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "under40": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "under50": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "atLeast50": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "measured",
+            "median",
+            "under30",
+            "under40",
+            "under50",
+            "atLeast50"
+          ],
+          "additionalProperties": false,
+          "title": "MindImpactSimilarity"
+        },
+        "finding": {
+          "type": "object",
+          "properties": {
+            "measured": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "Replies with a similarity (semantic recall was on and answered)."
+            },
+            "median": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "under30": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "under40": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "under50": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "atLeast50": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "measured",
+            "median",
+            "under30",
+            "under40",
+            "under50",
+            "atLeast50"
+          ],
+          "additionalProperties": false,
+          "title": "MindImpactSimilarity"
+        },
+        "closest": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              },
+              "ts": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "lane": {
+                "type": "string",
+                "description": "The lane name."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thought",
+                  "finding"
+                ]
+              },
+              "similarity": {
+                "type": "number"
+              },
+              "excerpt": {
+                "description": "The first 160 characters of the thought (or the finding question); null when it is gone.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "visibility": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "public"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "private"
+                      },
+                      "audience": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z]+:[^\\s:]+$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "audience"
+                    ],
+                    "additionalProperties": false
+                  }
+                ],
+                "description": "The reply's audience."
+              }
+            },
+            "required": [
+              "runId",
+              "ts",
+              "lane",
+              "kind",
+              "similarity",
+              "excerpt",
+              "visibility"
+            ],
+            "additionalProperties": false,
+            "title": "MindImpactExample"
+          },
+          "description": "Up to 5 replies that came closest, most similar first."
+        }
+      },
+      "required": [
+        "replies",
+        "withThought",
+        "withFinding",
+        "distinctThoughts",
+        "thought",
+        "finding",
+        "closest"
+      ],
+      "additionalProperties": false,
+      "title": "MindImpact",
+      "description": "Whether her mind reaches her replies."
     }
   },
   "required": [
@@ -728,7 +949,8 @@
     "topics",
     "repetition",
     "curiosities",
-    "promises"
+    "promises",
+    "impact"
   ],
   "additionalProperties": false,
   "title": "Analysis"

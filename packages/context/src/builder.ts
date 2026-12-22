@@ -169,7 +169,15 @@ export type BuiltContext = {
   layers: LayerTrace[];
   /** Core, Now and Turn alone exceed the total budget. */
   overBudget: boolean;
+  /**
+   * Present when the turn carried the inner state: the thought and the
+   * finding of her mind it showed, if any, to measure whether replies use them.
+   */
+  inner?: { thought?: MindShown; finding?: MindShown };
 };
+
+/** A thought or finding of her mind shown in the inner state. */
+export type MindShown = { id: string; text: string };
 
 /** Why a context could not be built. */
 export type ContextError = TaintError;
@@ -248,11 +256,11 @@ export type ContextBuilderDeps = {
   mind?: {
     latestThought: (
       audience: Audience,
-    ) => { text: string; ts: string; visibility: Visibility } | undefined;
+    ) => { id: string; text: string; ts: string; visibility: Visibility } | undefined;
     latestFinding: (
       audience: Audience,
       sinceMs: number,
-    ) => { text: string; visibility: Visibility } | undefined;
+    ) => { id: string; text: string; visibility: Visibility } | undefined;
   };
 };
 
@@ -722,6 +730,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
 
       // ---- Inner state, just before the turn; never trimmed ---------
       let innerText = '';
+      let inner: BuiltContext['inner'];
       const innerLabels: Visibility[] = [];
       // The person is leaving (the classifier said so): no "on your mind" item to bring up.
       const leaving = req.turn.kind === 'message' && req.closing?.leaving === true;
@@ -818,6 +827,10 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           : [mood, relation, ...selfItems];
         for (const x of shown) if (x) innerLabels.push(x.visibility);
         if (!leaving) for (const x of [thought, finding]) if (x) innerLabels.push(x.visibility);
+        inner = {
+          ...(!leaving && thought ? { thought: { id: thought.id, text: thought.text } } : {}),
+          ...(!leaving && finding ? { finding: { id: finding.id, text: finding.text } } : {}),
+        };
         innerText = [
           dataBlock('inner_state', {}, lines.join('\n')),
           ...(deps.persona.voice !== '' ? [`Voice: ${deps.persona.voice}`] : []),
@@ -1189,6 +1202,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         layers,
         limitTokens: budgets.total,
         overBudget: coreTokens + nowTokens + turnTokens > budgets.total,
+        ...(inner !== undefined ? { inner } : {}),
       });
     },
   };

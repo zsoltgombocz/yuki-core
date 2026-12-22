@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.26.0';
+export const CONTRACT_VERSION = '2.27.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -1522,6 +1522,74 @@ export const mindExportDaySchema = z
   })
   .meta({ title: 'MindExportDay' });
 
+/** How close replies came to what of her mind they carried (cosine similarity). */
+export const mindImpactSimilaritySchema = z
+  .strictObject({
+    measured: z
+      .number()
+      .int()
+      .meta({ description: 'Replies with a similarity (semantic recall was on and answered).' }),
+    median: z.number().nullable(),
+    under30: z.number().int(),
+    under40: z.number().int(),
+    under50: z.number().int(),
+    atLeast50: z.number().int(),
+  })
+  .meta({ title: 'MindImpactSimilarity' });
+
+/** One reply that came closest to what of her mind it carried. */
+export const mindImpactExampleSchema = z
+  .strictObject({
+    runId: z.string(),
+    ts: iso,
+    lane: z.string().meta({ description: 'The lane name.' }),
+    kind: z.enum(['thought', 'finding']),
+    similarity: z.number(),
+    excerpt: z.string().nullable().meta({
+      description:
+        'The first 160 characters of the thought (or the finding question); null when it is gone.',
+    }),
+    visibility: visibilitySchema.meta({ description: "The reply's audience." }),
+  })
+  .meta({ title: 'MindImpactExample' });
+
+/**
+ * Whether her mind reaches her replies: of the delivered replies built with
+ * the inner state, how many carried a thought or a finding, and how close the
+ * reply came to it. A rough measure: a reply can use a thought in other words,
+ * or answer something else entirely; read the closest ones in their traces.
+ */
+export const mindImpactSchema = z
+  .strictObject({
+    replies: z
+      .number()
+      .int()
+      .meta({ description: 'Delivered replies built with the inner state.' }),
+    withThought: z.number().int(),
+    withFinding: z.number().int(),
+    distinctThoughts: z.number().int(),
+    thought: mindImpactSimilaritySchema,
+    finding: mindImpactSimilaritySchema,
+    closest: z
+      .array(mindImpactExampleSchema)
+      .meta({ description: 'Up to 5 replies that came closest, most similar first.' }),
+  })
+  .meta({ title: 'MindImpact' });
+
+/** One delivered reply built with the inner state (ids and similarities only). */
+export const mindExposureSchema = z
+  .strictObject({
+    runId: z.string(),
+    ts: iso,
+    lane: z.string(),
+    thoughtId: z.string().nullable(),
+    thoughtSimilarity: z.number().nullable(),
+    findingId: z.string().nullable().meta({ description: 'The answered curiosity shown.' }),
+    findingSimilarity: z.number().nullable(),
+    visibility: visibilitySchema,
+  })
+  .meta({ title: 'MindExposure' });
+
 /** The mind export document (`yuki-mind-<from>_<to>.json.gz`). */
 export const mindExportDocumentSchema = z
   .strictObject({
@@ -1546,6 +1614,10 @@ export const mindExportDocumentSchema = z
     }),
     runs: z.array(mindExportRunSchema),
     ticks: z.array(mindExportDaySchema).meta({ description: 'Every local day of the range.' }),
+    exposures: z.array(mindExposureSchema).meta({
+      description: 'Every delivered reply of the range built with the inner state, in order.',
+    }),
+    impact: mindImpactSchema,
     stats: z
       .strictObject({
         atEnd: z
@@ -1773,6 +1845,7 @@ export const analysisSchema = z
       heartbeats: z.number().int().meta({ description: 'Heartbeats spent on promises.' }),
       heartbeatShare: z.number().nullable(),
     }),
+    impact: mindImpactSchema.meta({ description: 'Whether her mind reaches her replies.' }),
   })
   .meta({ title: 'Analysis' });
 
@@ -2293,3 +2366,5 @@ export type MindIdeas = z.infer<typeof mindIdeasSchema>;
 export type ProductionList = z.infer<typeof productionListSchema>;
 /** `GET /api/v1/productions/{id}`. */
 export type ProductionDetail = z.infer<typeof productionDetailSchema>;
+export type MindImpact = z.infer<typeof mindImpactSchema>;
+export type MindExposureItem = z.infer<typeof mindExposureSchema>;

@@ -409,7 +409,7 @@ describe('analysis', () => {
       spendUsd: 0.3,
     });
     const base = (days: AnalysisDay[]): Omit<Analysis, 'warnings'> => ({
-      contractVersion: '2.26.0',
+      contractVersion: '2.27.0',
       timezone: TZ,
       from: '2026-12-01',
       to: '2026-12-03',
@@ -446,6 +446,15 @@ describe('analysis', () => {
         waitingOnOther: 0,
         heartbeats: 3,
         heartbeatShare: 0.1,
+      },
+      impact: {
+        replies: 0,
+        withThought: 0,
+        withFinding: 0,
+        distinctThoughts: 0,
+        thought: { measured: 0, median: null, under30: 0, under40: 0, under50: 0, atLeast50: 0 },
+        finding: { measured: 0, median: null, under30: 0, under40: 0, under50: 0, atLeast50: 0 },
+        closest: [],
       },
     });
     const none = { runs: 0, webSlots: 0 };

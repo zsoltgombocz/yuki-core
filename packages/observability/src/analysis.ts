@@ -21,6 +21,7 @@ import {
   type ThoughtItem,
 } from './contracts.js';
 import { resolveDayRange } from './export.js';
+import { mindExposures, mindImpact } from './mind-impact.js';
 import { mindGraph } from './mind-queries.js';
 import { label, parse, record, toThought, type NodeRow, type ThoughtRow } from './mind-rows.js';
 import type { QueryContext } from './queries.js';
@@ -651,6 +652,7 @@ export function buildAnalysis(
       heartbeats: promiseBeats,
       heartbeatShare: share(promiseBeats, heartbeatTotal),
     },
+    impact: mindImpact(db, mindExposures(db, src.query.laneName, since, until)),
   };
   return ok({
     ...base,

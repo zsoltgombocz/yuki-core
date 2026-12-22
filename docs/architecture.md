@@ -150,6 +150,8 @@ The context builder produces the full model input for one run, deterministically
   - what she discovered about herself lately;
   - the owner's voice reminder.
 
+  Each delivered reply built with this block is recorded in `mind_exposure` with the thought and the finding it showed (ids), and, with semantic recall, the cosine similarity of the reply to each (purpose `mind_impact`). `mindImpact` sums it up for the analysis and the mind export (`impact`), so the owner can see whether her mind reaches her replies.
+
 - **Closing classifier.** On every DM message a small utility-model call reads the last few lines and answers `{leaving, confidence, activity}`. It starts with the turn and runs alongside perception; the reply waits at most `context.closing.timeout_ms` for it.
   - Leaving (confidence at least `min_confidence`): the "on your mind" item is left out, and a line asks for a short, warm reply with no new topic. An activity ("shower and GTA") is kept as a short-lived thread, so a later outreach can follow up on it.
   - Not leaving, a timeout or an error: the turn carries a rule that she never winds the conversation down or says goodbye herself.

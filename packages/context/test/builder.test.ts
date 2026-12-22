@@ -270,15 +270,20 @@ describe('layers and rules', () => {
       s.mind.addThought({ text: 'Morgan sounded tired today.' }, createTaint(audiences.morgan)),
     );
     s.clock.set('2026-12-11T09:00:00Z');
-    expect(render(build(s, dmRequest(s, 'hi')).messages)).toContain(
-      'On your mind now: Morgan sounded tired today.',
-    );
+    const dm = build(s, dmRequest(s, 'hi'));
+    expect(render(dm.messages)).toContain('On your mind now: Morgan sounded tired today.');
+    // The thought shown is reported, to measure whether replies use it.
+    expect(dm.inner).toEqual({
+      thought: { id: expect.any(String), text: 'Morgan sounded tired today.' },
+    });
     const pub = render(build(s, publicRequest(s, '@Yuki hi')).messages);
     expect(pub).toContain('On your mind now: Tide pools are tiny oceans.');
     expect(pub).not.toContain('tired');
     // Off (no mind dependency): the old line stays.
     const off = setup();
-    expect(render(build(off, dmRequest(off, 'hi')).messages)).toContain('On your mind today:');
+    const offBuilt = build(off, dmRequest(off, 'hi'));
+    expect(render(offBuilt.messages)).toContain('On your mind today:');
+    expect(offBuilt.inner).toEqual({});
   });
 
   it('a chat turn knows what she is busy with; a private job is named only in its own compartment', () => {
