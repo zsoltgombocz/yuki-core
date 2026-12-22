@@ -8,6 +8,11 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 - Whether her mind reaches her replies: every delivered reply built with the inner state is recorded (`mind_exposure`: the run, the thought and the finding it showed, ids only) and, with semantic recall, how close the reply came to each (cosine similarity, one embeddings call per reply, recorded in `llm_calls` as `mind_impact`). `yukictl analyze`, `GET /api/v1/analysis` and the mind export gain `impact`: replies with the inner state, how many carried a thought (how many different ones) or a finding, the similarity median and spread, and the closest five with their run ids to read in the trace. The export lists every such reply (`exposures`). A rough measure: a reply can use a thought in other words, or not at all. Rows are kept as long as thoughts (`mind.thoughts.keep_days`). Contract 2.27.0.
 
+### Fixed
+
+- One note, one node: a research run that reports its note as `notes/…` (as the notes tool answers) and another that reports the same file without the prefix no longer make two notes in the mind; the path is kept relative to the notes folder. A research run on a topic she already wrote about is told which notes she has (up to three) and asked to add to one instead of starting a new file on the same subject.
+- Presence sparks no longer pile up: a new one (someone started listening to another artist, say) replaces the same person's open presence spark, which fades unanswered.
+
 ## [0.20.0] - 2026-12-22
 
 ### Security

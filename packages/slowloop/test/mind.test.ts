@@ -296,6 +296,38 @@ describe('research', () => {
     expect(researchingNode(s.jobs.get(MIND_JOB)?.state)).toBeNull();
   });
 
+  it('a note reported with or without notes/ is one note, and the next run on the topic is told to add to it', async () => {
+    const s = setup({
+      research:
+        '{"today": "read", "research": {"outcome": "answered", "answer": "The moon pulls the water.", "note": "notes/tides.md"}}',
+    });
+    const id = s.curiosity('What causes tides?', 0.8);
+    await s.loop.tick();
+    expect(s.mind.list(PUBLIC, { types: ['note'] }).map((n) => n.data.path)).toEqual(['tides.md']);
+    const sibling = unwrap(
+      s.mind.createNode(
+        {
+          type: 'curiosity',
+          title: 'Why two tides a day?',
+          body: 'Why two tides a day?',
+          status: 'open',
+          score: 0.9,
+          data: { question: 'Why two tides a day?', topic: id },
+          origin: 'reading',
+        },
+        createTaint(PUBLIC),
+      ),
+    ).id;
+    s.clock.advance(3_600_000);
+    await s.loop.tick();
+    expect(s.runs).toHaveLength(2);
+    expect(s.runs[1]?.instruction).toContain('You already have notes on this topic (tides.md)');
+    expect(s.runs[1]?.instruction).toContain('mode append');
+    // The second report names the same file in the other form: still one note, linked to both.
+    expect(s.mind.list(PUBLIC, { types: ['note'] })).toHaveLength(1);
+    expect(s.mind.edgesOf([sibling], PUBLIC).map((e) => e.kind)).toContain('answered_by');
+  });
+
   it('an answer that is only a file path is kept as the note, not as the answer', async () => {
     const s = setup({
       research:

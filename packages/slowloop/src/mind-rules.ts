@@ -270,3 +270,15 @@ export function wantsDiscovery(
   // Only once the window is full: the first mind work of a fresh install may be research.
   return last.length >= window - 1 && !last.includes('discovery');
 }
+
+/**
+ * A note's path as kept in the mind: relative to her notes folder. The notes
+ * tool answers "Saved notes/…", so a run may report either form; both name
+ * the same file.
+ */
+export function notePath(path: string): string {
+  return path
+    .trim()
+    .replace(/^\/+/, '')
+    .replace(/^(notes\/)+/, '');
+}

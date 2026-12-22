@@ -24,6 +24,7 @@ import {
   isAboutSelf,
   isMetaThought,
   mostRelated,
+  notePath,
   offerResearch,
   repeatedThought,
   researchLogEntrySchema,
@@ -469,13 +470,47 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
     return r.value.id;
   };
 
+  /**
+   * Notes she already wrote on a curiosity's topic (the question, its root and
+   * the questions grown from it), newest first: notes are public, so only
+   * public links count.
+   */
+  const topicNotes = (node: MindNode): string[] => {
+    const topic = topicOf(node);
+    const ids = deps.mind
+      .list(PUBLIC, { types: ['curiosity'], limit: 500 })
+      .filter((n) => n.id === topic || topicOf(n) === topic)
+      .map((n) => n.id);
+    if (!ids.includes(node.id)) ids.push(node.id);
+    const noteIds = new Set(
+      deps.mind
+        .edgesOf(ids, PUBLIC)
+        .filter((e) => e.kind === 'answered_by')
+        .map((e) => e.toId),
+    );
+    return [
+      ...new Set(
+        deps.mind
+          .list(PUBLIC, { types: ['note'], order: 'touched', limit: 500 })
+          .filter((n) => noteIds.has(n.id) && typeof n.data.path === 'string')
+          .map((n) => notePath(String(n.data.path))),
+      ),
+    ].slice(0, 3);
+  };
+
   /** The research task for a curiosity, with what is known about it. */
   const researchTask = (node: MindNode): string => {
     const d = curiosityData(node);
+    const notes = topicNotes(node);
     return [
       `Research one of your own open questions (id ${node.id}): "${d.question ?? node.body}".`,
       `It itches (${(node.score ?? 0).toFixed(2)}); you have researched it ${String(d.researchRuns)} time(s) before${d.answer ? `, and found: ${d.answer.slice(0, 300)}` : ''}.`,
       'Search and read at least one full source with web_fetch, think about it, and write a note in your own words if it is worth keeping. If answering it would need a script or a command, say so in a note or a follow-up question instead: this run has no shell.',
+      ...(notes.length > 0
+        ? [
+            `You already have notes on this topic (${notes.join(', ')}): add to one of them (notes_write with mode append) instead of starting a new file, unless this is really a different subject.`,
+          ]
+        : []),
     ].join(' ');
   };
 
@@ -555,10 +590,10 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         runId: result.runId,
       });
     if (o.note) {
-      const path = o.note.trim();
+      const path = notePath(o.note);
       const existing = deps.mind
         .list(result.taint, { types: ['note'], limit: 500 })
-        .find((n) => n.data.path === path);
+        .find((n) => typeof n.data.path === 'string' && notePath(n.data.path) === path);
       const created = existing
         ? undefined
         : deps.mind.createNode(

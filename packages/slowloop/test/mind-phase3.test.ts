@@ -306,4 +306,29 @@ describe('sparks', () => {
     expect(s.sparks.open(PUBLIC, 5)).toEqual([]);
     expect(s.sparks.open(privateTo('discord:2'), 5)).toHaveLength(1);
   });
+
+  it('a new presence spark replaces the same person’s open one; other people and kinds stay', () => {
+    const s = setup();
+    const presence = (text: string, personId: string) =>
+      s.sparks.add({ kind: 'presence', text, strength: 0.4, audience: PUBLIC, personId });
+    const first = presence('Taylor listens to Artist A now', 'discord:2');
+    presence('Morgan plays Hades now', 'discord:3');
+    s.sparks.add({
+      kind: 'new_person',
+      text: 'Taylor is new here',
+      strength: 0.5,
+      audience: PUBLIC,
+      personId: 'discord:2',
+    });
+    s.clock.advance(60_000);
+    const second = presence('Taylor listens to Artist B now', 'discord:2');
+    expect(s.mind.get(first ?? '', PUBLIC)?.status).toBe('faded');
+    expect(
+      s.sparks
+        .open(PUBLIC, 10)
+        .map((n) => n.title)
+        .sort(),
+    ).toEqual(['Morgan plays Hades now', 'Taylor is new here', 'Taylor listens to Artist B now']);
+    expect(second).toBeDefined();
+  });
 });

@@ -40,6 +40,7 @@ export interface Sparks {
   /**
    * Log a spark in a compartment (the label of what caused it). A strong one
    * (≥ {@link STRONG_SPARK}) is logged and queues a cascade over what it links to.
+   * A presence spark replaces the person's older open presence spark.
    */
   add(input: {
     kind: SparkKind;
@@ -88,6 +89,23 @@ export function createSparks(deps: SparkDeps): Sparks {
       );
       if (!r.ok) return undefined;
       const id = r.value.id;
+      // Presence changes often (every new artist): one open presence spark per
+      // person, the newest; the older ones fade unanswered.
+      if (input.kind === 'presence' && input.personId !== undefined)
+        for (const old of deps.mind.list(input.audience, {
+          types: ['spark'],
+          statuses: ['open'],
+          personId: input.personId,
+          limit: 50,
+        }))
+          if (old.id !== id && old.data.kind === 'presence')
+            deps.mind.updateNode(
+              old.id,
+              { status: 'faded' },
+              input.audience,
+              createTaint(old.visibility),
+              { reason: 'a newer presence replaced it' },
+            );
       // Link it to what it is most about, so a cascade has somewhere to go.
       const near = mostRelated(
         text,
