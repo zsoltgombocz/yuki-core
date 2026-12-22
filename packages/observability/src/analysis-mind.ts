@@ -1,15 +1,26 @@
 import { localDayKey } from '@yuki/kernel';
-import type { Db } from '@yuki/memory';
+import {
+  cosine,
+  readInfluenceLabels,
+  readMindVectors,
+  type Db,
+  type InfluenceKind,
+} from '@yuki/memory';
 import type { LaneNamer } from '@yuki/context';
 import { aboutOf, opinionHistory, topicOf } from '@yuki/slowloop';
 import { z } from 'zod';
-import type { Analysis, AnalysisLifecycle, AnalysisOpinion } from './contracts.js';
+import type {
+  Analysis,
+  AnalysisLifecycle,
+  AnalysisOpinion,
+  InfluenceCandidate,
+} from './contracts.js';
 import { label, parse, record, type NodeRow } from './mind-rows.js';
 
 /** The parts of an analysis about where her mind goes and what reaches her replies. */
 export type MindSections = Pick<
   Analysis,
-  'influence' | 'lifecycle' | 'thoughtDays' | 'opinions' | 'topicDays' | 'health'
+  'influence' | 'lifecycle' | 'thoughtDays' | 'development' | 'opinions' | 'topicDays' | 'health'
 >;
 
 /** What {@link analyseMind} reads. */
@@ -317,13 +328,16 @@ export function analyseMind(input: MindSectionsInput): MindSections {
     if (h) h.droppedJobs++;
   }
 
+  const measuring = analyseCandidates(input, dayOf);
   return {
     influence: {
       thoughtMeasuredSince: firstThought,
       nodesMeasuredSince: firstNodes,
       notesOpened: { chatRuns, runs: openedRuns.size, items },
       contextNodes,
+      ...measuring.influence,
     },
+    development: measuring.development,
     lifecycle: {
       days: [...lifeDays.values()],
       openAge,
@@ -362,5 +376,292 @@ export function analyseMind(input: MindSectionsInput): MindSections {
       };
     }),
     health: { days: [...health.values()] },
+  };
+}
+
+/** Candidates kept per kind (by similarity; labelled ones in the range are added). */
+const CANDIDATES = 20;
+/** Earlier thoughts a thought is compared with. */
+const EARLIER = 50;
+/** Related, not a repeat: the similarity band of a developing thought. */
+const DEVELOP_MIN = 0.6;
+const DEVELOP_MAX = 0.85;
+const EXCERPT = 160;
+const BANDS = ['under30', 'under40', 'under50', 'atLeast50'] as const;
+
+const excerptOf = (t: string): string => {
+  const one = t.replace(/\s+/g, ' ').trim();
+  return one.length > EXCERPT ? `${one.slice(0, EXCERPT - 1)}…` : one;
+};
+const bandOf = (x: number): (typeof BANDS)[number] =>
+  x < 0.3 ? 'under30' : x < 0.4 ? 'under40' : x < 0.5 ? 'under50' : 'atLeast50';
+const round = (n: number, d: number): number => Math.round(n * 10 ** d) / 10 ** d;
+
+/**
+ * The measuring built on vectors and the owner's labels: candidates of replies
+ * that may have used a finding, a thought or an opinion (heuristic, kinds kept
+ * apart), thoughts that may build on earlier ones, the labels per kind, how
+ * reliable each similarity band has been against `uses`, and what the
+ * measuring cost per day. Nothing here is called influence except `uses`.
+ */
+function analyseCandidates(
+  input: MindSectionsInput,
+  dayOf: (ts: string) => string,
+): {
+  influence: Pick<
+    Analysis['influence'],
+    'vectorsSince' | 'candidates' | 'labels' | 'reliability' | 'vectorCost'
+  >;
+  development: Analysis['development'];
+} {
+  const { db, since, until } = input;
+  const labels = readInfluenceLabels(db);
+  const labelOf = new Map(labels.map((l) => [`${l.kind}|${l.runId}|${l.itemId}`, l.label]));
+  const firstVector = db
+    .prepare<[], { ms: number | null }>(
+      "SELECT min(updated_ms) AS ms FROM mind_vectors WHERE item_kind IN ('thought', 'opinion')",
+    )
+    .get()?.ms;
+
+  // Replies of the range with what of her mind they carried.
+  const exposures = db
+    .prepare<
+      [string, string],
+      {
+        run_id: string;
+        ts: string;
+        lane: string;
+        visibility_json: string;
+        thought_id: string | null;
+        thought_similarity: number | null;
+        finding_id: string | null;
+        finding_similarity: number | null;
+      }
+    >('SELECT * FROM mind_exposure WHERE ts >= ? AND ts < ? ORDER BY ts, run_id')
+    .all(since, until);
+  const thoughtText = db.prepare<[string], { text: string; visibility_json: string }>(
+    'SELECT text, visibility_json FROM thoughts WHERE id = ?',
+  );
+  const pick = (all: InfluenceCandidate[]): InfluenceCandidate[] => {
+    const top = [...all].sort((a, b) => b.similarity - a.similarity).slice(0, CANDIDATES);
+    const shown = new Set(top.map((c) => `${c.runId}|${c.itemId}`));
+    const labelled = all.filter((c) => c.label !== null && !shown.has(`${c.runId}|${c.itemId}`));
+    return [...top, ...labelled];
+  };
+  const candidate = (
+    kind: InfluenceKind,
+    e: (typeof exposures)[number],
+    itemId: string,
+    nodeId: string | null,
+    excerpt: string | null,
+    sim: number,
+  ): InfluenceCandidate => ({
+    runId: e.run_id,
+    ts: e.ts,
+    lane: input.laneName(e.lane).name,
+    itemId,
+    nodeId,
+    excerpt,
+    similarity: round(sim, 3),
+    visibility: label(e.visibility_json),
+    label: labelOf.get(`${kind}|${e.run_id}|${itemId}`) ?? null,
+  });
+  const findings: InfluenceCandidate[] = [];
+  const thoughts: InfluenceCandidate[] = [];
+  for (const e of exposures) {
+    if (e.finding_id !== null && e.finding_similarity !== null) {
+      const n = input.node(e.finding_id);
+      const data = n ? parse(record, n.data_json, {}) : {};
+      const text = typeof data.answer === 'string' ? data.answer : (n?.title ?? null);
+      findings.push(
+        candidate(
+          'finding',
+          e,
+          e.finding_id,
+          e.finding_id,
+          text === null ? null : excerptOf(text),
+          e.finding_similarity,
+        ),
+      );
+    }
+    if (e.thought_id !== null && e.thought_similarity !== null) {
+      const t = thoughtText.get(e.thought_id);
+      thoughts.push(
+        candidate(
+          'thought',
+          e,
+          e.thought_id,
+          null,
+          t ? excerptOf(t.text) : null,
+          e.thought_similarity,
+        ),
+      );
+    }
+  }
+
+  // Opinion echo: each reply against the closest opinion statement made before it.
+  const opinions: InfluenceCandidate[] = [];
+  const statements = [...readMindVectors(db, 'opinion').entries()].map(([id, v]) => {
+    const at = id.slice(id.lastIndexOf('@') + 1);
+    return { id, nodeId: id.slice(0, id.lastIndexOf('@')), at, v };
+  });
+  if (statements.length > 0) {
+    const replies = readMindVectors(
+      db,
+      'reply',
+      exposures.map((e) => e.run_id),
+    );
+    const statementText = (nodeId: string, at: string): string | null => {
+      const n = input.node(nodeId);
+      if (!n) return null;
+      const hist = opinionHistory({ data: parse(record, n.data_json, {}) });
+      return hist.find((h) => h.at === at)?.statement ?? n.title;
+    };
+    for (const e of exposures) {
+      const rv = replies.get(e.run_id);
+      if (!rv) continue;
+      let best: { s: (typeof statements)[number]; sim: number } | undefined;
+      for (const st of statements) {
+        if (st.at >= e.ts) continue;
+        const sim = cosine(rv, st.v);
+        if (!best || sim > best.sim) best = { s: st, sim };
+      }
+      if (best) {
+        const text = statementText(best.s.nodeId, best.s.at);
+        opinions.push(
+          candidate(
+            'opinion',
+            e,
+            best.s.id,
+            best.s.nodeId,
+            text === null ? null : excerptOf(text),
+            best.sim,
+          ),
+        );
+      }
+    }
+  }
+
+  // Thought development: a thought of the range against the earlier thoughts with vectors.
+  const rangeThoughts = db
+    .prepare<
+      [string, string],
+      {
+        id: string;
+        ts: string;
+        ts_ms: number;
+        text: string;
+        node_ids_json: string;
+        visibility_json: string;
+      }
+    >(
+      'SELECT id, ts, ts_ms, text, node_ids_json, visibility_json FROM thoughts WHERE ts >= ? AND ts < ? ORDER BY ts_ms, id',
+    )
+    .all(since, until);
+  const earlierOf = db.prepare<
+    [number, number],
+    { id: string; ts: string; text: string; node_ids_json: string }
+  >(
+    'SELECT id, ts, text, node_ids_json FROM thoughts WHERE ts_ms < ? ORDER BY ts_ms DESC, id DESC LIMIT ?',
+  );
+  const thoughtVectors = readMindVectors(db, 'thought');
+  let measured = 0;
+  const develop: Analysis['development']['items'] = [];
+  const nodeIds = z.array(z.string());
+  for (const t of rangeThoughts) {
+    const v = thoughtVectors.get(t.id);
+    if (!v) continue;
+    measured++;
+    let best:
+      | { e: { id: string; ts: string; text: string; node_ids_json: string }; sim: number }
+      | undefined;
+    for (const e of earlierOf.all(t.ts_ms, EARLIER)) {
+      const ev = thoughtVectors.get(e.id);
+      if (!ev) continue;
+      const sim = cosine(v, ev);
+      if (sim >= DEVELOP_MIN && sim < DEVELOP_MAX && (!best || sim > best.sim)) best = { e, sim };
+    }
+    if (!best) continue;
+    const mine = new Set(parse(nodeIds, t.node_ids_json, []));
+    const shared = parse(nodeIds, best.e.node_ids_json, []).filter((id) => mine.has(id)).length;
+    develop.push({
+      thoughtId: t.id,
+      ts: t.ts,
+      excerpt: excerptOf(t.text),
+      earlierId: best.e.id,
+      earlierTs: best.e.ts,
+      earlierExcerpt: excerptOf(best.e.text),
+      similarity: round(best.sim, 3),
+      sharedNodes: shared,
+      visibility: label(t.visibility_json),
+    });
+  }
+
+  // Labels per kind, and each similarity band's record against `uses`.
+  const counts: Analysis['influence']['labels'] = {
+    finding: { uses: 0, no: 0, unsure: 0 },
+    thought: { uses: 0, no: 0, unsure: 0 },
+    opinion: { uses: 0, no: 0, unsure: 0 },
+  };
+  const bands = new Map<string, { uses: number; no: number; unsure: number }>();
+  for (const l of labels) {
+    counts[l.kind][l.label]++;
+    if (l.similarity === null) continue;
+    const key = `${l.kind}|${bandOf(l.similarity)}`;
+    const b = bands.get(key) ?? { uses: 0, no: 0, unsure: 0 };
+    b[l.label]++;
+    bands.set(key, b);
+  }
+  const reliability: Analysis['influence']['reliability'] = [];
+  for (const kind of ['finding', 'thought', 'opinion'] as const)
+    for (const band of BANDS) {
+      const b = bands.get(`${kind}|${band}`) ?? { uses: 0, no: 0, unsure: 0 };
+      reliability.push({
+        kind,
+        band,
+        ...b,
+        precision: b.uses + b.no > 0 ? round(b.uses / (b.uses + b.no), 3) : null,
+      });
+    }
+
+  // What the measuring cost per day.
+  const cost = new Map(
+    input.days.map((d) => [d.day, { day: d.day, mindVectorsUsd: 0, mindImpactUsd: 0, calls: 0 }]),
+  );
+  for (const c of db
+    .prepare<[number, number], { ts: string; purpose: string; cost_usd: number }>(
+      "SELECT ts, purpose, cost_usd FROM llm_calls WHERE purpose IN ('mind_vectors', 'mind_impact') AND ts_ms >= ? AND ts_ms < ?",
+    )
+    .all(Date.parse(since), Date.parse(until))) {
+    const d = cost.get(dayOf(c.ts));
+    if (!d) continue;
+    if (c.purpose === 'mind_vectors') d.mindVectorsUsd += c.cost_usd;
+    else d.mindImpactUsd += c.cost_usd;
+    d.calls++;
+  }
+
+  return {
+    influence: {
+      vectorsSince:
+        firstVector === null || firstVector === undefined
+          ? null
+          : new Date(firstVector).toISOString(),
+      candidates: {
+        finding: pick(findings),
+        thought: pick(thoughts),
+        opinion: pick(opinions),
+      },
+      labels: counts,
+      reliability,
+      vectorCost: [...cost.values()].map((d) => ({
+        ...d,
+        mindVectorsUsd: round(d.mindVectorsUsd, 6),
+        mindImpactUsd: round(d.mindImpactUsd, 6),
+      })),
+    },
+    development: {
+      measured,
+      items: develop.sort((a, b) => b.similarity - a.similarity).slice(0, CANDIDATES),
+    },
   };
 }

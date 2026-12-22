@@ -13,7 +13,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.29.0';
+export const CONTRACT_VERSION = '2.30.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -733,6 +733,7 @@ export const adminActionSchema = z.enum([
   'merge_reject',
   'doctor_run',
   'idea_decide',
+  'influence_label',
   'production_review',
   'production_new',
   'mind_revert',
@@ -788,6 +789,8 @@ export const adminResultCodeSchema = z.enum([
   'unknown_event',
   'not_revertible',
   'revert_failed',
+  'unknown_candidate',
+  'label_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -1263,6 +1266,21 @@ export const ideaDecideParamsSchema = z
   })
   .meta({ title: 'IdeaDecideParams' });
 
+/** What kind of mind item an influence candidate is about. */
+const influenceKindSchema = z.enum(['finding', 'thought', 'opinion']);
+/** The owner's label on an influence candidate. */
+const influenceLabelSchema = z.enum(['uses', 'no', 'unsure']);
+
+/** `influence_label` params: the owner labels one influence candidate (it changes nothing about her). */
+export const influenceLabelParamsSchema = z
+  .strictObject({
+    kind: influenceKindSchema,
+    runId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    itemId: z.string().regex(/^[A-Za-z0-9_:.@-]{1,120}$/),
+    label: influenceLabelSchema,
+  })
+  .meta({ title: 'InfluenceLabelParams' });
+
 /** States of a production. */
 export const productionStateSchema = z.enum([
   'idea_accepted',
@@ -1724,6 +1742,32 @@ export const analysisWarningSchema = z
 
 const count = z.number().int();
 
+/** One reply that may have used a finding, a thought or an opinion (heuristic, for review). */
+export const influenceCandidateSchema = z
+  .strictObject({
+    runId: z.string().meta({ description: 'The reply run (open its trace).' }),
+    ts: iso,
+    lane: z.string(),
+    itemId: z.string().meta({
+      description:
+        'The finding (curiosity node id), the thought id, or the opinion statement (`<node id>@<time>`).',
+    }),
+    nodeId: z
+      .string()
+      .nullable()
+      .meta({ description: 'The mind node to open (null for a thought).' }),
+    excerpt: z
+      .string()
+      .nullable()
+      .meta({ description: 'The item, shortened; null when no longer kept.' }),
+    similarity: z
+      .number()
+      .meta({ description: 'Heuristic: cosine similarity of the reply and the item.' }),
+    visibility: visibilitySchema.meta({ description: "The reply's label." }),
+    label: influenceLabelSchema.nullable().meta({ description: "The owner's label, if any." }),
+  })
+  .meta({ title: 'InfluenceCandidate' });
+
 /** What of her mind reached replies, beyond the inner state's similarities (`impact`). */
 export const analysisInfluenceSchema = z
   .strictObject({
@@ -1776,6 +1820,56 @@ export const analysisInfluenceSchema = z
       .meta({
         description:
           'Fact (context inclusion, not influence): the mind nodes whose content reached a reply (the finding shown, the nodes the shown thought was about). null: not measured in the range.',
+      }),
+    vectorsSince: iso.nullable().meta({
+      description:
+        'Fact: when the first thought or opinion vector was stored. Before it, development and opinion candidates are not available. null: none yet.',
+    }),
+    candidates: z
+      .strictObject({
+        finding: z.array(influenceCandidateSchema),
+        thought: z.array(influenceCandidateSchema),
+        opinion: z.array(influenceCandidateSchema),
+      })
+      .meta({
+        description:
+          'Heuristic candidates for review, never counted as influence: up to 20 per kind by similarity (and any labelled one in the range). Findings and thoughts come from the inner state; an opinion candidate pairs a reply with the closest earlier opinion statement.',
+      }),
+    labels: z
+      .record(influenceKindSchema, z.strictObject({ uses: count, no: count, unsure: count }))
+      .meta({
+        description:
+          "The owner's labels so far, per kind. Only `uses` is confirmed influence; `no` and `unsure` stay apart.",
+      }),
+    reliability: z
+      .array(
+        z.strictObject({
+          kind: influenceKindSchema,
+          band: z.enum(['under30', 'under40', 'under50', 'atLeast50']),
+          uses: count,
+          no: count,
+          unsure: count,
+          precision: z.number().nullable().meta({
+            description:
+              'uses / (uses + no) for labelled candidates in the band; null without any.',
+          }),
+        }),
+      )
+      .meta({
+        description:
+          'How far the similarity can be trusted: labels by similarity band (all labels so far).',
+      }),
+    vectorCost: z
+      .array(
+        z.strictObject({
+          day: localDay,
+          mindVectorsUsd: z.number().meta({ description: 'Thought, opinion and reply vectors.' }),
+          mindImpactUsd: z.number().meta({ description: 'Reply-to-inner-state similarity.' }),
+          calls: count,
+        }),
+      )
+      .meta({
+        description: 'Fact: the cost of the measuring itself per day (llm_calls by purpose).',
       }),
   })
   .meta({ title: 'AnalysisInfluence' });
@@ -2018,6 +2112,29 @@ export const analysisSchema = z
         }),
       )
       .meta({ description: 'Topic spread of her thoughts per day (facing is in `days`).' }),
+    development: z
+      .strictObject({
+        measured: count.meta({ description: 'Thoughts in the range with a vector.' }),
+        items: z
+          .array(
+            z.strictObject({
+              thoughtId: z.string(),
+              ts: iso,
+              excerpt: z.string(),
+              earlierId: z.string(),
+              earlierTs: iso,
+              earlierExcerpt: z.string(),
+              similarity: z.number(),
+              sharedNodes: count.meta({ description: 'Fact: mind nodes both thoughts named.' }),
+              visibility: visibilitySchema,
+            }),
+          )
+          .meta({
+            description:
+              'Heuristic candidates: a thought related to an earlier one (similarity .60–.85: related, not a repeat), up to 20, most similar first.',
+          }),
+      })
+      .meta({ description: 'Whether thoughts build on earlier ones (heuristic, for review).' }),
     opinions: z.array(analysisOpinionSchema).meta({
       description:
         'Stored opinions active at the end or changed in the range, newest change first.',
@@ -2473,6 +2590,7 @@ export const CONTRACTS = {
   'mind-timeline': mindTimelineSchema,
   'mind-ideas': mindIdeasSchema,
   'idea-decide-params': ideaDecideParamsSchema,
+  'influence-label-params': influenceLabelParamsSchema,
   'production-list': productionListSchema,
   'production-detail': productionDetailSchema,
   'production-review-params': productionReviewParamsSchema,
@@ -2523,6 +2641,8 @@ export type AnalysisDay = z.infer<typeof analysisDaySchema>;
 export type AnalysisInfluence = z.infer<typeof analysisInfluenceSchema>;
 /** The curiosity lifecycle of an analysis. */
 export type AnalysisLifecycle = z.infer<typeof analysisLifecycleSchema>;
+/** One influence candidate. */
+export type InfluenceCandidate = z.infer<typeof influenceCandidateSchema>;
 /** One opinion of an analysis. */
 export type AnalysisOpinion = z.infer<typeof analysisOpinionSchema>;
 export type PersonaApplyParams = z.infer<typeof personaApplyParamsSchema>;

@@ -46,7 +46,7 @@ import { selfCommand } from './self.js';
 import { formatDoctor, realSystem, runDoctor } from './doctor.js';
 import { epochOutcomeSchema, personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
-import { ideaOutcomeSchema, mindCommand, revertOutcomeSchema } from './mind.js';
+import { ideaOutcomeSchema, labelOutcomeSchema, mindCommand, revertOutcomeSchema } from './mind.js';
 import { productionsCommand, reviewOutcomeSchema } from './productions.js';
 import { mindExportCommand } from './mind-export.js';
 import { analyzeCommand } from './analyze.js';
@@ -653,6 +653,35 @@ function main(): number | Promise<number> {
             return undefined;
           }
         },
+        // Influence labels from the web: the mind command as yuki (on a server), else as this user.
+        influenceLabel: (kind, runId, itemId, label) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'mind',
+            'label',
+            kind,
+            runId,
+            itemId,
+            label,
+            '--json',
+            '--config',
+            file,
+          ];
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = labelOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
         // Merge proposals from the web: the merges command as yuki (on a server), else as this user.
         merge: (action, id) => {
           const args = [
@@ -888,6 +917,7 @@ function main(): number | Promise<number> {
       {
         json: values.json === true,
         ...(positionals[3] !== undefined ? { decision: positionals[3] } : {}),
+        rest: positionals.slice(3),
       },
       {
         clock: createSystemClock(),

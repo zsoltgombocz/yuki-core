@@ -4,8 +4,10 @@ import { createLaneNamer } from '@yuki/context';
 import { createFakeClock, createIdGenerator, unwrap, type FakeClock } from '@yuki/kernel';
 import {
   PUBLIC,
+  createInfluenceLabelStore,
   createMemoryRepository,
   createMindRepository,
+  createMindVectorStore,
   createTaint,
   migrate,
   openDatabase,
@@ -218,6 +220,14 @@ function scenario(
   return { db, clock, ids: { a, b, c, d } };
 }
 
+/** The Iceland curiosity of the scenario. */
+const ids0 = (db: Db): string =>
+  db
+    .prepare<[], { id: string }>(
+      "SELECT id FROM mind_nodes WHERE title = 'Why does Iceland have so many volcanoes?'",
+    )
+    .get()?.id ?? '';
+
 const queryOf = (db: Db): QueryContext => ({
   db,
   laneName: createLaneNamer({ channelNames: new Map(), personName: () => undefined }),
@@ -389,6 +399,161 @@ describe('analysis: where her mind went and what reached replies', () => {
       { day: '2026-12-11', failedRuns: 1, interruptedRuns: 1, droppedJobs: 1 },
       { day: '2026-12-12', failedRuns: 0, interruptedRuns: 0, droppedJobs: 0 },
     ]);
+  });
+
+  it('candidates by kind, thought development, labels, band reliability and the measuring cost', () => {
+    let iceland = '';
+    let op = '';
+    const { db, clock } = scenario(({ mind, clock: c, a: na, b: nb }) => {
+      const pub = () => createTaint(PUBLIC);
+      c.set('2026-12-12T12:30:00.000Z');
+      op = unwrap(
+        mind.createNode(
+          {
+            type: 'opinion',
+            title: 'Volcanoes are patient',
+            body: 'Volcanoes are patient',
+            status: 'active',
+            score: 0.6,
+            data: {
+              statements: [
+                {
+                  at: '2026-12-12T12:30:00.000Z',
+                  statement: 'Volcanoes are patient',
+                  confidence: 0.6,
+                },
+              ],
+            },
+            origin: 'reading',
+          },
+          pub(),
+        ),
+      ).id;
+      c.set('2026-12-12T12:40:00.000Z');
+      iceland = unwrap(
+        mind.addThought({ text: 'Iceland again', nodeIds: [na, nb], facing: 'outward' }, pub()),
+      ).id;
+    });
+    const earlier =
+      db
+        .prepare<[], { id: string }>(
+          "SELECT id FROM thoughts WHERE text = 'Volcanoes in Iceland erupt again'",
+        )
+        .get()?.id ?? '';
+    const vectors = createMindVectorStore(db, { clock });
+    vectors.put('thought', earlier, 'm', new Float32Array([1, 0, 0]), 'h');
+    vectors.put('thought', iceland, 'm', new Float32Array([0.8, 0.6, 0]), 'h');
+    const sid = `${op}@2026-12-12T12:30:00.000Z`;
+    vectors.put('opinion', sid, 'm', new Float32Array([0, 0, 1]), 'h');
+    const exp = db.prepare(
+      'INSERT INTO mind_exposure (run_id, ts, lane, visibility_json, thought_id, thought_similarity, finding_id, finding_similarity, node_ids_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    exp.run(
+      'X1',
+      '2026-12-12T10:00:00.000Z',
+      'discord:ch:1',
+      '{"kind":"public"}',
+      iceland,
+      0.45,
+      null,
+      null,
+      '[]',
+    );
+    exp.run(
+      'X2',
+      '2026-12-12T11:00:00.000Z',
+      'discord:ch:1',
+      '{"kind":"public"}',
+      null,
+      null,
+      ids0(db),
+      0.25,
+      '[]',
+    );
+    exp.run(
+      'X3',
+      '2026-12-12T13:00:00.000Z',
+      'discord:ch:1',
+      '{"kind":"public"}',
+      null,
+      null,
+      null,
+      null,
+      '[]',
+    );
+    // A reply before the opinion existed is never paired with it.
+    vectors.put('reply', 'X1', 'm', new Float32Array([0, 0, 1]), 'h');
+    vectors.put('reply', 'X3', 'm', new Float32Array([0, 0.6, 0.8]), 'h');
+    const labels = createInfluenceLabelStore(db, { clock });
+    labels.set({ kind: 'thought', runId: 'X1', itemId: iceland, label: 'uses', similarity: 0.45 });
+    labels.set({ kind: 'finding', runId: 'X2', itemId: ids0(db), label: 'no', similarity: 0.25 });
+    labels.set({ kind: 'opinion', runId: 'X3', itemId: sid, label: 'unsure', similarity: 0.8 });
+    db.prepare(
+      "INSERT INTO llm_calls (id, run_id, role, model, purpose, attempt, cost_usd, outcome, ts, ts_ms, inner_life) VALUES ('V1', NULL, 'embeddings', 'm', 'mind_vectors', 1, 0.0002, 'ok', '2026-12-12T12:45:00.000Z', ?, 0), ('V2', NULL, 'embeddings', 'm', 'mind_impact', 1, 0.0001, 'ok', '2026-12-12T13:00:00.000Z', ?, 0)",
+    ).run(Date.parse('2026-12-12T12:45:00.000Z'), Date.parse('2026-12-12T13:00:00.000Z'));
+
+    const a = unwrap(buildAnalysis({ query: queryOf(db), settings: SETTINGS }, RANGE, clock.now()));
+    expect(contractValidator().validate(schema(), a)).toBe(true);
+    const inf = a.influence;
+    expect(inf.vectorsSince).not.toBeNull();
+    expect(inf.candidates.thought).toEqual([
+      expect.objectContaining({
+        runId: 'X1',
+        itemId: iceland,
+        excerpt: 'Iceland again',
+        similarity: 0.45,
+        label: 'uses',
+        nodeId: null,
+      }),
+    ]);
+    expect(inf.candidates.finding).toEqual([
+      expect.objectContaining({ runId: 'X2', similarity: 0.25, label: 'no' }),
+    ]);
+    expect(inf.candidates.opinion).toEqual([
+      expect.objectContaining({
+        runId: 'X3',
+        itemId: sid,
+        nodeId: op,
+        excerpt: 'Volcanoes are patient',
+        similarity: 0.8,
+        label: 'unsure',
+      }),
+    ]);
+    expect(inf.labels).toEqual({
+      finding: { uses: 0, no: 1, unsure: 0 },
+      thought: { uses: 1, no: 0, unsure: 0 },
+      opinion: { uses: 0, no: 0, unsure: 1 },
+    });
+    const band = (kind: string, b: string) =>
+      inf.reliability.find((r) => r.kind === kind && r.band === b);
+    expect(band('thought', 'under50')).toEqual({
+      kind: 'thought',
+      band: 'under50',
+      uses: 1,
+      no: 0,
+      unsure: 0,
+      precision: 1,
+    });
+    expect(band('finding', 'under30')).toMatchObject({ no: 1, precision: 0 });
+    expect(band('opinion', 'atLeast50')).toMatchObject({ unsure: 1, precision: null });
+    expect(inf.vectorCost[2]).toEqual({
+      day: '2026-12-12',
+      mindVectorsUsd: 0.0002,
+      mindImpactUsd: 0.0001,
+      calls: 2,
+    });
+    // Both thoughts of day 3 have vectors; only the later one builds on an earlier thought.
+    expect(a.development).toEqual({
+      measured: 2,
+      items: [
+        expect.objectContaining({
+          thoughtId: iceland,
+          earlierId: earlier,
+          similarity: 0.8,
+          sharedNodes: 0,
+        }),
+      ],
+    });
   });
 
   it('says "not measured" rather than zero before the data exists', () => {
@@ -587,7 +752,7 @@ describe('analysis', () => {
       spendUsd: 0.3,
     });
     const base = (days: AnalysisDay[]): Omit<Analysis, 'warnings'> => ({
-      contractVersion: '2.29.0',
+      contractVersion: '2.30.0',
       timezone: TZ,
       from: '2026-12-01',
       to: '2026-12-03',
@@ -639,6 +804,15 @@ describe('analysis', () => {
         nodesMeasuredSince: null,
         notesOpened: { chatRuns: 0, runs: 0, items: [] },
         contextNodes: null,
+        vectorsSince: null,
+        candidates: { finding: [], thought: [], opinion: [] },
+        labels: {
+          finding: { uses: 0, no: 0, unsure: 0 },
+          thought: { uses: 0, no: 0, unsure: 0 },
+          opinion: { uses: 0, no: 0, unsure: 0 },
+        },
+        reliability: [],
+        vectorCost: [],
       },
       lifecycle: {
         days: [],
@@ -647,6 +821,7 @@ describe('analysis', () => {
         researchOutcomes: [],
       },
       thoughtDays: [],
+      development: { measured: 0, items: [] },
       opinions: [],
       topicDays: [],
       health: { days: [] },

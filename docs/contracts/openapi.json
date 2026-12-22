@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "yuki-core observability API",
-    "version": "2.29.0",
+    "version": "2.30.0",
     "description": "Read-only, owner-only API of the yuki-core daemon. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`. JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`."
   },
   "servers": [
@@ -21134,13 +21134,509 @@
                             }
                           ],
                           "description": "Fact (context inclusion, not influence): the mind nodes whose content reached a reply (the finding shown, the nodes the shown thought was about). null: not measured in the range."
+                        },
+                        "vectorsSince": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Fact: when the first thought or opinion vector was stored. Before it, development and opinion candidates are not available. null: none yet."
+                        },
+                        "candidates": {
+                          "type": "object",
+                          "properties": {
+                            "finding": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "runId": {
+                                    "type": "string",
+                                    "description": "The reply run (open its trace)."
+                                  },
+                                  "ts": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                  },
+                                  "lane": {
+                                    "type": "string"
+                                  },
+                                  "itemId": {
+                                    "type": "string",
+                                    "description": "The finding (curiosity node id), the thought id, or the opinion statement (`<node id>@<time>`)."
+                                  },
+                                  "nodeId": {
+                                    "description": "The mind node to open (null for a thought).",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "excerpt": {
+                                    "description": "The item, shortened; null when no longer kept.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "similarity": {
+                                    "type": "number",
+                                    "description": "Heuristic: cosine similarity of the reply and the item."
+                                  },
+                                  "visibility": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "public"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "private"
+                                          },
+                                          "audience": {
+                                            "minItems": 1,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "pattern": "^[a-z]+:[^\\s:]+$"
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "audience"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    ],
+                                    "description": "The reply's label."
+                                  },
+                                  "label": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "uses",
+                                          "no",
+                                          "unsure"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "The owner's label, if any."
+                                  }
+                                },
+                                "required": [
+                                  "runId",
+                                  "ts",
+                                  "lane",
+                                  "itemId",
+                                  "nodeId",
+                                  "excerpt",
+                                  "similarity",
+                                  "visibility",
+                                  "label"
+                                ],
+                                "additionalProperties": false,
+                                "title": "InfluenceCandidate"
+                              }
+                            },
+                            "thought": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "runId": {
+                                    "type": "string",
+                                    "description": "The reply run (open its trace)."
+                                  },
+                                  "ts": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                  },
+                                  "lane": {
+                                    "type": "string"
+                                  },
+                                  "itemId": {
+                                    "type": "string",
+                                    "description": "The finding (curiosity node id), the thought id, or the opinion statement (`<node id>@<time>`)."
+                                  },
+                                  "nodeId": {
+                                    "description": "The mind node to open (null for a thought).",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "excerpt": {
+                                    "description": "The item, shortened; null when no longer kept.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "similarity": {
+                                    "type": "number",
+                                    "description": "Heuristic: cosine similarity of the reply and the item."
+                                  },
+                                  "visibility": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "public"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "private"
+                                          },
+                                          "audience": {
+                                            "minItems": 1,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "pattern": "^[a-z]+:[^\\s:]+$"
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "audience"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    ],
+                                    "description": "The reply's label."
+                                  },
+                                  "label": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "uses",
+                                          "no",
+                                          "unsure"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "The owner's label, if any."
+                                  }
+                                },
+                                "required": [
+                                  "runId",
+                                  "ts",
+                                  "lane",
+                                  "itemId",
+                                  "nodeId",
+                                  "excerpt",
+                                  "similarity",
+                                  "visibility",
+                                  "label"
+                                ],
+                                "additionalProperties": false,
+                                "title": "InfluenceCandidate"
+                              }
+                            },
+                            "opinion": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "runId": {
+                                    "type": "string",
+                                    "description": "The reply run (open its trace)."
+                                  },
+                                  "ts": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                  },
+                                  "lane": {
+                                    "type": "string"
+                                  },
+                                  "itemId": {
+                                    "type": "string",
+                                    "description": "The finding (curiosity node id), the thought id, or the opinion statement (`<node id>@<time>`)."
+                                  },
+                                  "nodeId": {
+                                    "description": "The mind node to open (null for a thought).",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "excerpt": {
+                                    "description": "The item, shortened; null when no longer kept.",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "similarity": {
+                                    "type": "number",
+                                    "description": "Heuristic: cosine similarity of the reply and the item."
+                                  },
+                                  "visibility": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "public"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "private"
+                                          },
+                                          "audience": {
+                                            "minItems": 1,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "pattern": "^[a-z]+:[^\\s:]+$"
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "audience"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    ],
+                                    "description": "The reply's label."
+                                  },
+                                  "label": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "uses",
+                                          "no",
+                                          "unsure"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "The owner's label, if any."
+                                  }
+                                },
+                                "required": [
+                                  "runId",
+                                  "ts",
+                                  "lane",
+                                  "itemId",
+                                  "nodeId",
+                                  "excerpt",
+                                  "similarity",
+                                  "visibility",
+                                  "label"
+                                ],
+                                "additionalProperties": false,
+                                "title": "InfluenceCandidate"
+                              }
+                            }
+                          },
+                          "required": [
+                            "finding",
+                            "thought",
+                            "opinion"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Heuristic candidates for review, never counted as influence: up to 20 per kind by similarity (and any labelled one in the range). Findings and thoughts come from the inner state; an opinion candidate pairs a reply with the closest earlier opinion statement."
+                        },
+                        "labels": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "enum": [
+                              "finding",
+                              "thought",
+                              "opinion"
+                            ]
+                          },
+                          "additionalProperties": {
+                            "type": "object",
+                            "properties": {
+                              "uses": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "no": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "unsure": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "uses",
+                              "no",
+                              "unsure"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "required": [
+                            "finding",
+                            "thought",
+                            "opinion"
+                          ],
+                          "description": "The owner's labels so far, per kind. Only `uses` is confirmed influence; `no` and `unsure` stay apart."
+                        },
+                        "reliability": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "finding",
+                                  "thought",
+                                  "opinion"
+                                ]
+                              },
+                              "band": {
+                                "type": "string",
+                                "enum": [
+                                  "under30",
+                                  "under40",
+                                  "under50",
+                                  "atLeast50"
+                                ]
+                              },
+                              "uses": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "no": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "unsure": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "precision": {
+                                "description": "uses / (uses + no) for labelled candidates in the band; null without any.",
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "band",
+                              "uses",
+                              "no",
+                              "unsure",
+                              "precision"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "How far the similarity can be trusted: labels by similarity band (all labels so far)."
+                        },
+                        "vectorCost": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "day": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                              },
+                              "mindVectorsUsd": {
+                                "type": "number",
+                                "description": "Thought, opinion and reply vectors."
+                              },
+                              "mindImpactUsd": {
+                                "type": "number",
+                                "description": "Reply-to-inner-state similarity."
+                              },
+                              "calls": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "day",
+                              "mindVectorsUsd",
+                              "mindImpactUsd",
+                              "calls"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "Fact: the cost of the measuring itself per day (llm_calls by purpose)."
                         }
                       },
                       "required": [
                         "thoughtMeasuredSince",
                         "nodesMeasuredSince",
                         "notesOpened",
-                        "contextNodes"
+                        "contextNodes",
+                        "vectorsSince",
+                        "candidates",
+                        "labels",
+                        "reliability",
+                        "vectorCost"
                       ],
                       "additionalProperties": false,
                       "title": "AnalysisInfluence",
@@ -21325,6 +21821,114 @@
                         "additionalProperties": false
                       },
                       "description": "Topic spread of her thoughts per day (facing is in `days`)."
+                    },
+                    "development": {
+                      "type": "object",
+                      "properties": {
+                        "measured": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Thoughts in the range with a vector."
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "thoughtId": {
+                                "type": "string"
+                              },
+                              "ts": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "excerpt": {
+                                "type": "string"
+                              },
+                              "earlierId": {
+                                "type": "string"
+                              },
+                              "earlierTs": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "earlierExcerpt": {
+                                "type": "string"
+                              },
+                              "similarity": {
+                                "type": "number"
+                              },
+                              "sharedNodes": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Fact: mind nodes both thoughts named."
+                              },
+                              "visibility": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "public"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "private"
+                                      },
+                                      "audience": {
+                                        "minItems": 1,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "pattern": "^[a-z]+:[^\\s:]+$"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "audience"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "thoughtId",
+                              "ts",
+                              "excerpt",
+                              "earlierId",
+                              "earlierTs",
+                              "earlierExcerpt",
+                              "similarity",
+                              "sharedNodes",
+                              "visibility"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "Heuristic candidates: a thought related to an earlier one (similarity .60–.85: related, not a repeat), up to 20, most similar first."
+                        }
+                      },
+                      "required": [
+                        "measured",
+                        "items"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Whether thoughts build on earlier ones (heuristic, for review)."
                     },
                     "opinions": {
                       "type": "array",
@@ -21609,6 +22213,7 @@
                     "influence",
                     "lifecycle",
                     "thoughtDays",
+                    "development",
                     "opinions",
                     "topicDays",
                     "health"

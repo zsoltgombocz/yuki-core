@@ -36,6 +36,7 @@ import {
   memoryRevertParamsSchema,
   mergeActionParamsSchema,
   ideaDecideParamsSchema,
+  influenceLabelParamsSchema,
   productionReviewParamsSchema,
   productionNewParamsSchema,
   mindRevertParamsSchema,
@@ -54,7 +55,7 @@ import type { EpochOutcome } from './persona-epoch.js';
 import type { PromiseOutcome } from './promises.js';
 import type { MemoryOutcome } from './memory.js';
 import type { MergeOutcome } from './merges.js';
-import type { IdeaOutcome, RevertOutcome } from './mind.js';
+import type { IdeaOutcome, LabelOutcome, RevertOutcome } from './mind.js';
 import type { ReviewOutcome } from './productions.js';
 import { checkPersonaFiles } from './persona-sync.js';
 import { isNewer, readReleases, RELEASES_MAX_AGE_MS, writeReleases } from './releases.js';
@@ -131,6 +132,13 @@ export type AdminSystem = {
   mindRevert?: (eventId: number) => RevertOutcome | undefined;
   /** Deciding a video idea from the web: `yukictl mind idea <id> <decision> --json` as yuki. */
   ideaDecide?: (id: string, decision: 'accept' | 'defer' | 'decline') => IdeaOutcome | undefined;
+  /** Labelling an influence candidate from the web: `yukictl mind label … --json` as yuki. */
+  influenceLabel?: (
+    kind: 'finding' | 'thought' | 'opinion',
+    runId: string,
+    itemId: string,
+    label: 'uses' | 'no' | 'unsure',
+  ) => LabelOutcome | undefined;
   /** `yukictl doctor` from the web: the checks, run by root here; absent where it cannot run. */
   doctor?: () => { name: string; ok: boolean; warn?: boolean; detail?: string }[];
 };
@@ -670,6 +678,7 @@ export async function processAdminRequests(deps: {
         !action.startsWith('merge_') &&
         action !== 'doctor_run' &&
         action !== 'idea_decide' &&
+        action !== 'influence_label' &&
         action !== 'production_review' &&
         action !== 'production_new' &&
         action !== 'mind_revert' &&
@@ -938,6 +947,7 @@ function handle(
     action !== 'merge_reject' &&
     action !== 'doctor_run' &&
     action !== 'idea_decide' &&
+    action !== 'influence_label' &&
     action !== 'production_review' &&
     action !== 'production_new' &&
     action !== 'mind_revert'
@@ -1085,6 +1095,24 @@ function handle(
         o.message.slice(0, 300),
       );
     return { status: 'applied', code: 'ok', message: `production ${o.id}: ${o.state}` };
+  }
+  if (action === 'influence_label') {
+    const p = influenceLabelParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match influence_label');
+    const run = ctx.sys.influenceLabel;
+    if (!run) return refused('not_supported', 'candidates cannot be labelled from the web here');
+    const o = run(p.data.kind, p.data.runId, p.data.itemId, p.data.label);
+    if (!o) return { status: 'failed', code: 'label_failed', message: 'the mind command failed' };
+    if (!o.ok)
+      return refused(
+        o.code === 'unknown_candidate' ? 'unknown_candidate' : 'label_failed',
+        o.message.slice(0, 300),
+      );
+    return {
+      status: 'applied',
+      code: 'ok',
+      message: `${o.kind} ${o.itemId} in run ${o.runId}: ${o.label}`,
+    };
   }
   if (action === 'idea_decide') {
     const p = ideaDecideParamsSchema.safeParse(params);

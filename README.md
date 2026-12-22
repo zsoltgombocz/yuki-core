@@ -166,33 +166,34 @@ It shows only its own steps. `--verbose` shows everything; output always goes to
 
 On the server (`sudo yukictl …` switches to the right user by itself):
 
-| What                            | Command                                                                                                             |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Installed version               | `cat /opt/yuki-core/.yuki-core-version`                                                                             |
-| Quick look                      | `sudo yukictl status` (`--json`): version, service, mode, today's spend, last messages, mind, backup, features      |
-| Check the installation          | `sudo yukictl doctor` (`--quiet`: only problems), or the web's Doctor page                                          |
-| One line per reply or job       | `sudo yukictl logs --since 2h` (`--lane general`, `--limit n`)                                                      |
-| Everything about one reply      | `sudo yukictl trace --last`, or `trace <run id or Discord message id>`                                              |
-| A day or a range as one file    | `sudo yukictl export --from 2026-12-14 [--to …] [--traces]` (gzip JSON, 0600)                                       |
-| What her mind did in a range    | `sudo yukictl mind export --from 2026-12-14 [--to …] [--out mind.json]` (gzip JSON, 0600)                           |
-| Decide one of her video ideas   | `sudo yukictl mind idea <project id> accept\|defer\|decline`                                                        |
-| Review a video script           | `sudo yukictl productions show <id>`, then `productions review <id> approve\|changes\|reject [--note …]`            |
-| Undo a change of her mind       | `sudo yukictl mind revert <event id>` (event ids are in `mind show <id>`)                                           |
-| Is her inner life healthy?      | `sudo yukictl analyze [--from 2026-12-14 --to …] [--json]` (read only, warnings first), or the web's Analysis page  |
-| Service log                     | `journalctl -u yuki-core -o cat -f \| npx pino-pretty`                                                              |
-| What Yuki learned about herself | `sudo yukictl self`                                                                                                 |
-| Her persona proposals           | `sudo yukictl proposals list \| show <id> \| apply <id> \| reject <id>`                                             |
-| Weekly merge proposals          | `sudo yukictl merges list \| apply <id> \| reject <id>`, or the web's Memory page                                   |
-| Backups                         | `sudo yukictl backup status \| run \| check \| restore-test \| ping`, or the web's Backup page                      |
-| Open promises                   | `sudo yukictl promise list \| done <id> \| drop <id>`, or the web's Promises page                                   |
-| Heartbeat balance (last 24 h)   | `sudo yukictl heartbeats`                                                                                           |
-| Memories and their history      | `sudo yukictl memory search <text> [--kind] [--person]`, `memory show <id>`, `memory revert <id> <rev>`, or the web |
-| Update                          | `sudo yukictl update`                                                                                               |
-| Remove (data kept)              | `sudo yukictl uninstall` (`--purge` deletes data too)                                                               |
-| Edit your persona               | the web platform's Persona page (or `sudo yukictl persona sync <dir>`)                                              |
-| Clean start for a new persona   | `sudo yukictl persona new-epoch` (`epochs`, `revert-epoch`), or the web                                             |
-| Settings                        | the web platform's Settings page (TOTP, history, automatic rollback), or `sudoedit /etc/yuki/config.yaml`           |
-| Secrets / persona files         | `sudoedit /etc/yuki/env`, `/etc/yuki/persona/<file>`                                                                |
+| What                            | Command                                                                                                              |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Installed version               | `cat /opt/yuki-core/.yuki-core-version`                                                                              |
+| Quick look                      | `sudo yukictl status` (`--json`): version, service, mode, today's spend, last messages, mind, backup, features       |
+| Check the installation          | `sudo yukictl doctor` (`--quiet`: only problems), or the web's Doctor page                                           |
+| One line per reply or job       | `sudo yukictl logs --since 2h` (`--lane general`, `--limit n`)                                                       |
+| Everything about one reply      | `sudo yukictl trace --last`, or `trace <run id or Discord message id>`                                               |
+| A day or a range as one file    | `sudo yukictl export --from 2026-12-14 [--to …] [--traces]` (gzip JSON, 0600)                                        |
+| What her mind did in a range    | `sudo yukictl mind export --from 2026-12-14 [--to …] [--out mind.json]` (gzip JSON, 0600)                            |
+| Decide one of her video ideas   | `sudo yukictl mind idea <project id> accept\|defer\|decline`                                                         |
+| Review a video script           | `sudo yukictl productions show <id>`, then `productions review <id> approve\|changes\|reject [--note …]`             |
+| Undo a change of her mind       | `sudo yukictl mind revert <event id>` (event ids are in `mind show <id>`)                                            |
+| Label an influence candidate    | `sudo yukictl mind label finding\|thought\|opinion <run id> <item id> uses\|no\|unsure` (or the web's Analysis page) |
+| Is her inner life healthy?      | `sudo yukictl analyze [--from 2026-12-14 --to …] [--json]` (read only, warnings first), or the web's Analysis page   |
+| Service log                     | `journalctl -u yuki-core -o cat -f \| npx pino-pretty`                                                               |
+| What Yuki learned about herself | `sudo yukictl self`                                                                                                  |
+| Her persona proposals           | `sudo yukictl proposals list \| show <id> \| apply <id> \| reject <id>`                                              |
+| Weekly merge proposals          | `sudo yukictl merges list \| apply <id> \| reject <id>`, or the web's Memory page                                    |
+| Backups                         | `sudo yukictl backup status \| run \| check \| restore-test \| ping`, or the web's Backup page                       |
+| Open promises                   | `sudo yukictl promise list \| done <id> \| drop <id>`, or the web's Promises page                                    |
+| Heartbeat balance (last 24 h)   | `sudo yukictl heartbeats`                                                                                            |
+| Memories and their history      | `sudo yukictl memory search <text> [--kind] [--person]`, `memory show <id>`, `memory revert <id> <rev>`, or the web  |
+| Update                          | `sudo yukictl update`                                                                                                |
+| Remove (data kept)              | `sudo yukictl uninstall` (`--purge` deletes data too)                                                                |
+| Edit your persona               | the web platform's Persona page (or `sudo yukictl persona sync <dir>`)                                               |
+| Clean start for a new persona   | `sudo yukictl persona new-epoch` (`epochs`, `revert-epoch`), or the web                                              |
+| Settings                        | the web platform's Settings page (TOTP, history, automatic rollback), or `sudoedit /etc/yuki/config.yaml`            |
+| Secrets / persona files         | `sudoedit /etc/yuki/env`, `/etc/yuki/persona/<file>`                                                                 |
 
 After changing settings, secrets or the persona, run `sudo systemctl restart yuki-core`.
 

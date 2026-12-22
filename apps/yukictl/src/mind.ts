@@ -1,8 +1,11 @@
 import { join } from 'node:path';
 import { createIdGenerator, formatHhMm, localDayKey, type Clock, type Config } from '@yuki/kernel';
 import {
+  cosine,
+  createInfluenceLabelStore,
   createJobRepository,
   createMindRepository,
+  readMindVectors,
   createProductionRepository,
   createTaint,
   openDatabase,
@@ -19,6 +22,85 @@ export type MindCommandDeps = {
   /** The database file; defaults to `{data_dir}/yuki.db`. */
   dbFile?: string;
 };
+
+const influenceKindSchema = z.enum(['finding', 'thought', 'opinion']);
+const influenceValueSchema = z.enum(['uses', 'no', 'unsure']);
+
+/** What `mind label <kind> <run> <item> <label> --json` did (the web's admin request reads it). */
+export const labelOutcomeSchema = z.union([
+  z.strictObject({
+    ok: z.literal(true),
+    kind: influenceKindSchema,
+    runId: z.string(),
+    itemId: z.string(),
+    label: influenceValueSchema,
+    similarity: z.number().nullable(),
+  }),
+  z.strictObject({
+    ok: z.literal(false),
+    code: z.enum(['unknown_candidate', 'failed']),
+    message: z.string(),
+  }),
+]);
+/** What `mind label` did. */
+export type LabelOutcome = z.infer<typeof labelOutcomeSchema>;
+
+/**
+ * The owner labels one influence candidate: whether the reply of `runId`
+ * demonstrably used the finding, the thought or the opinion statement. The
+ * candidate must exist (the reply carried that finding or thought, or has a
+ * vector to compare with that opinion statement); its similarity is kept with
+ * the label. A label changes nothing about her.
+ */
+export function labelInfluence(
+  db: ReturnType<typeof openDatabase>,
+  clock: Clock,
+  kind: 'finding' | 'thought' | 'opinion',
+  runId: string,
+  itemId: string,
+  label: 'uses' | 'no' | 'unsure',
+): LabelOutcome {
+  let similarity: number | null;
+  if (kind === 'opinion') {
+    const reply = readMindVectors(db, 'reply', [runId]).get(runId);
+    const statement = readMindVectors(db, 'opinion', [itemId]).get(itemId);
+    if (!reply || !statement)
+      return { ok: false, code: 'unknown_candidate', message: 'no such opinion candidate' };
+    similarity = Math.round(cosine(reply, statement) * 1000) / 1000;
+  } else {
+    const row = db
+      .prepare<
+        [string],
+        {
+          thought_id: string | null;
+          thought_similarity: number | null;
+          finding_id: string | null;
+          finding_similarity: number | null;
+        }
+      >(
+        'SELECT thought_id, thought_similarity, finding_id, finding_similarity FROM mind_exposure WHERE run_id = ?',
+      )
+      .get(runId);
+    const id = kind === 'finding' ? row?.finding_id : row?.thought_id;
+    if (!row || id !== itemId)
+      return {
+        ok: false,
+        code: 'unknown_candidate',
+        message: `that reply did not carry this ${kind}`,
+      };
+    similarity = kind === 'finding' ? row.finding_similarity : row.thought_similarity;
+  }
+  try {
+    createInfluenceLabelStore(db, { clock }).set({ kind, runId, itemId, label, similarity });
+  } catch (e) {
+    return {
+      ok: false,
+      code: 'failed',
+      message: (e instanceof Error ? e.message : String(e)).slice(0, 300),
+    };
+  }
+  return { ok: true, kind, runId, itemId, label, similarity };
+}
 
 /**
  * `yukictl mind [status] | curiosities | thoughts [n] | show <id>`: her mind
@@ -146,7 +228,7 @@ export function mindCommand(
   config: Config,
   sub: string | undefined,
   arg: string | undefined,
-  opts: { json: boolean; decision?: string },
+  opts: { json: boolean; decision?: string; rest?: readonly string[] },
   deps: MindCommandDeps,
 ): number {
   const db = openDatabase(deps.dbFile ?? join(config.paths.data_dir, 'yuki.db'));
@@ -253,8 +335,28 @@ export function mindCommand(
       );
       return o.ok ? 0 : 1;
     }
+    if (sub === 'label') {
+      const [runId, itemId, value] = opts.rest ?? [];
+      const kind = influenceKindSchema.safeParse(arg);
+      const label = influenceValueSchema.safeParse(value);
+      if (!kind.success || !label.success || runId === undefined || itemId === undefined) {
+        deps.out(
+          'usage: yukictl mind label finding|thought|opinion <run id> <item id> uses|no|unsure [--json]',
+        );
+        return 2;
+      }
+      const o = labelInfluence(db, deps.clock, kind.data, runId, itemId, label.data);
+      deps.out(
+        opts.json
+          ? JSON.stringify(o)
+          : o.ok
+            ? `${kind.data} ${itemId} in run ${runId}: ${label.data}`
+            : `${kind.data} ${itemId} in run ${runId}: ${o.message}`,
+      );
+      return o.ok ? 0 : 1;
+    }
     deps.out(
-      'usage: yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] | idea <id> accept|defer|decline | revert <event id> | export [--from] [--to] [--out]',
+      'usage: yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] | idea <id> accept|defer|decline | revert <event id> | label <kind> <run id> <item id> uses|no|unsure | export [--from] [--to] [--out]',
     );
     return 2;
   } finally {

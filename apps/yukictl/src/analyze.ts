@@ -107,6 +107,19 @@ export function formatAnalysis(a: Analysis): string[] {
   out.push(
     `  notes opened in chat: ${String(inf.notesOpened.runs)} of ${String(inf.notesOpened.chatRuns)} chat runs.`,
   );
+  const lab = inf.labels;
+  out.push(
+    `  candidates for review (heuristic): ${String(inf.candidates.finding.length)} findings, ${String(inf.candidates.thought.length)} thoughts, ${String(inf.candidates.opinion.length)} opinions${inf.vectorsSince === null ? '; thought and opinion vectors not stored yet' : ''}.`,
+  );
+  out.push(
+    `  your labels (only "uses" is confirmed): findings ${String(lab.finding.uses)} uses / ${String(lab.finding.no)} no / ${String(lab.finding.unsure)} unsure; thoughts ${String(lab.thought.uses)} / ${String(lab.thought.no)} / ${String(lab.thought.unsure)}; opinions ${String(lab.opinion.uses)} / ${String(lab.opinion.no)} / ${String(lab.opinion.unsure)}.`,
+  );
+  const measuring = inf.vectorCost.reduce((n, d) => n + d.mindVectorsUsd + d.mindImpactUsd, 0);
+  out.push(`  measuring cost: $${measuring.toFixed(4)} over the range (vectors and similarity).`);
+  if (a.development.items.length > 0)
+    out.push(
+      `  thoughts building on earlier ones (heuristic): ${String(a.development.items.length)} of ${String(a.development.measured)} with vectors.`,
+    );
   const life = a.lifecycle;
   const sum = (f: (d: (typeof life.days)[number]) => number): number =>
     life.days.reduce((n, d) => n + f(d), 0);

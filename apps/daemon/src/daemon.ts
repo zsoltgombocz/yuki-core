@@ -43,6 +43,9 @@ import {
   createPromiseStateRepository,
   createMindRepository,
   createMindExposureStore,
+  createMindVectorStore,
+  embeddingHash,
+  indexMindVectors,
   cosine,
   createEmbeddingStore,
   createProductionRepository,
@@ -213,6 +216,9 @@ export type Daemon = {
   /** Where the observability API listens, once started. */
   readonly apiAddress: { host: string; port: number } | undefined;
 };
+
+/** Thoughts and opinion statements embedded per run of the `mind_vectors` job at most. */
+const MIND_VECTOR_BATCH = 200;
 
 /** Discord DM lane of a person (`discord:<id>` → `discord:dm:<id>`). */
 export function dmLaneFor(person: PersonId): string | undefined {
@@ -406,6 +412,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const promiseStates = createPromiseStateRepository(db, { clock });
   const mindStore = createMindRepository(db, { clock, ids });
   const mindExposure = createMindExposureStore(db, { clock });
+  // Vectors of thoughts, opinion statements and replies: for measuring only.
+  const mindVectors = createMindVectorStore(db, { clock });
   // Kept as long as the thoughts they point to (mind.thoughts.keep_days), pruned at most hourly.
   let exposurePrunedMs = 0;
   const pruneExposure = (): void => {
@@ -883,12 +891,35 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         pruneExposure();
       };
       const shown = [inner.thought, inner.finding].filter((x) => x !== undefined);
-      if (!embedder || shown.length === 0 || reply.trim() === '') {
+      // The reply's vector is kept for the opinion-echo candidates: free when the similarity
+      // call embeds it anyway, otherwise one small call, and only once she has opinions with vectors.
+      const keepReply = (v: Float32Array | undefined, model: string): void => {
+        if (v) mindVectors.put('reply', runId, model, v, embeddingHash(reply.slice(0, 2000)));
+      };
+      if (!embedder || reply.trim() === '') {
         try {
           save(null, null);
         } catch (e) {
           logger.warn({ err: toError(e) }, 'mind impact not recorded');
         }
+        return;
+      }
+      if (shown.length === 0) {
+        try {
+          save(null, null);
+        } catch (e) {
+          logger.warn({ err: toError(e) }, 'mind impact not recorded');
+          return;
+        }
+        if (mindVectors.count('opinion') === 0) return;
+        void embedder
+          .embed([reply.slice(0, 2000)], 'mind_vectors')
+          .then((r) => {
+            if (r.ok) keepReply(r.value[0], embedder.model);
+          })
+          .catch((e: unknown) => {
+            logger.warn({ err: toError(e) }, 'reply vector not recorded');
+          });
         return;
       }
       void embedder
@@ -900,6 +931,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
             return rv && v ? Math.round(cosine(rv, v) * 1000) / 1000 : null;
           };
           save(inner.thought ? sim(0) : null, inner.finding ? sim(inner.thought ? 1 : 0) : null);
+          keepReply(rv, embedder.model);
         })
         .catch((e: unknown) => {
           logger.warn({ err: toError(e) }, 'mind impact not recorded');
@@ -1128,6 +1160,14 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         : []),
       ...(embedder
         ? [
+            {
+              // Thoughts and opinion statements get their vectors within minutes, older ones a
+              // bounded batch per run until caught up (measuring only; the budget guard applies).
+              name: 'mind_vectors',
+              cron: '*/5 * * * *',
+              missed: 'skip' as const,
+              run: () => indexMindVectors(mindVectors, embedder, MIND_VECTOR_BATCH),
+            },
             {
               // New and changed memories get their vectors (a batch every 10 minutes).
               name: 'embeddings_index',

@@ -42,6 +42,7 @@ function world(
     memoryRevert?: AdminSystem['memoryRevert'];
     merge?: AdminSystem['merge'];
     ideaDecide?: AdminSystem['ideaDecide'];
+    influenceLabel?: AdminSystem['influenceLabel'];
     productionReview?: AdminSystem['productionReview'];
     mindRevert?: AdminSystem['mindRevert'];
     productionNew?: AdminSystem['productionNew'];
@@ -72,6 +73,7 @@ function world(
     ...(opts.backup ? { backup: opts.backup } : {}),
     ...(opts.merge ? { merge: opts.merge } : {}),
     ...(opts.ideaDecide ? { ideaDecide: opts.ideaDecide } : {}),
+    ...(opts.influenceLabel ? { influenceLabel: opts.influenceLabel } : {}),
     ...(opts.productionReview ? { productionReview: opts.productionReview } : {}),
     ...(opts.mindRevert ? { mindRevert: opts.mindRevert } : {}),
     ...(opts.productionNew ? { productionNew: opts.productionNew } : {}),
@@ -965,6 +967,61 @@ describe('video ideas from the web', () => {
     expect(w.restarts()).toBe(0);
     const none = world();
     const n = none.insert('idea_decide', { id: 'N1', decision: 'decline' });
+    await none.run();
+    expect(none.result(n)).toMatchObject({ status: 'refused', code: 'not_supported' });
+  });
+});
+
+describe('influence labels from the web', () => {
+  it('stores the label as yuki without restarting; an unknown candidate or a bad label is refused', async () => {
+    const calls: string[][] = [];
+    const w = world({
+      influenceLabel: (kind, runId, itemId, label) => {
+        calls.push([kind, runId, itemId, label]);
+        return runId === 'R1'
+          ? { ok: true, kind, runId, itemId, label, similarity: 0.42 }
+          : {
+              ok: false,
+              code: 'unknown_candidate',
+              message: 'that reply did not carry this finding',
+            };
+      },
+    });
+    const a = w.insert('influence_label', {
+      kind: 'opinion',
+      runId: 'R1',
+      itemId: 'N1@2026-12-15T09:00:00.000Z',
+      label: 'uses',
+    });
+    const u = w.insert('influence_label', {
+      kind: 'finding',
+      runId: 'R9',
+      itemId: 'N2',
+      label: 'no',
+    });
+    const bad = w.insert('influence_label', {
+      kind: 'finding',
+      runId: 'R1',
+      itemId: 'N2',
+      label: 'maybe',
+    });
+    await w.run();
+    expect(w.result(a)).toMatchObject({
+      status: 'applied',
+      code: 'ok',
+      message: 'opinion N1@2026-12-15T09:00:00.000Z in run R1: uses',
+    });
+    expect(w.result(u)).toMatchObject({ status: 'refused', code: 'unknown_candidate' });
+    expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(calls).toHaveLength(2);
+    expect(w.restarts()).toBe(0);
+    const none = world();
+    const n = none.insert('influence_label', {
+      kind: 'thought',
+      runId: 'R1',
+      itemId: 'T1',
+      label: 'unsure',
+    });
     await none.run();
     expect(none.result(n)).toMatchObject({ status: 'refused', code: 'not_supported' });
   });

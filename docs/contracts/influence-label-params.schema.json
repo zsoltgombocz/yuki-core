@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/influence-label-params.schema.json",
+  "x-contract-version": "2.30.0",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "finding",
+        "thought",
+        "opinion"
+      ]
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "itemId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_:.@-]{1,120}$"
+    },
+    "label": {
+      "type": "string",
+      "enum": [
+        "uses",
+        "no",
+        "unsure"
+      ]
+    }
+  },
+  "required": [
+    "kind",
+    "runId",
+    "itemId",
+    "label"
+  ],
+  "additionalProperties": false,
+  "title": "InfluenceLabelParams"
+}
