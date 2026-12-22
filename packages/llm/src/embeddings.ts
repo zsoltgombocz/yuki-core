@@ -21,6 +21,12 @@ export type EmbedderDeps = {
   usdPerMtok: number;
   calls: Pick<LlmCallRepository, 'record'>;
   budget: Pick<BudgetGuard, 'status'>;
+  /**
+   * Purposes that may still run once the day's budget is spent: a check on a
+   * reply the budget guard already allowed, which costs a tiny fraction of
+   * that reply. Still recorded with its cost. Default: none.
+   */
+  pastBudget?: (purpose: string) => boolean;
   clock: Clock;
   logger: Logger;
   fetch?: typeof fetch;
@@ -35,7 +41,7 @@ const responseSchema = z.object({
 
 /**
  * An embedder for an OpenAI-compatible `/embeddings` endpoint. Refused once
- * the day's budget is spent; every attempt lands in `llm_calls` (role
+ * the day's budget is spent (except purposes `pastBudget` lets through); every attempt lands in `llm_calls` (role
  * `embedding`) with its tokens and cost.
  */
 export function createOpenAiEmbedder(deps: EmbedderDeps): Embedder {
@@ -45,7 +51,7 @@ export function createOpenAiEmbedder(deps: EmbedderDeps): Embedder {
     async embed(texts, purpose) {
       if (texts.length === 0) return ok([]);
       const s = deps.budget.status();
-      if (s.spentUsd >= s.dailyUsd)
+      if (s.spentUsd >= s.dailyUsd && deps.pastBudget?.(purpose) !== true)
         return err(llmError('budget_exceeded', 'the daily budget is spent', { retryable: false }));
       const started = deps.clock.nowMs();
       const record = (outcome: string, tokens: number, error?: string): void => {

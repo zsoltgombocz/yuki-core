@@ -3,7 +3,9 @@ import type { LlmCallInput } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
 import { createOpenAiEmbedder } from '../src/index.js';
 
-function setup(opts: { status?: number; spent?: number } = {}) {
+function setup(
+  opts: { status?: number; spent?: number; pastBudget?: (purpose: string) => boolean } = {},
+) {
   const calls: LlmCallInput[] = [];
   const bodies: unknown[] = [];
   const embedder = createOpenAiEmbedder({
@@ -14,6 +16,7 @@ function setup(opts: { status?: number; spent?: number } = {}) {
     usdPerMtok: 0.02,
     calls: { record: (c) => (calls.push(c), 'id') },
     budget: { status: () => ({ spentUsd: opts.spent ?? 0, dailyUsd: 1 }) as never },
+    ...(opts.pastBudget ? { pastBudget: opts.pastBudget } : {}),
     clock: createFakeClock('2026-12-21T10:00:00.000Z'),
     logger: createNullLogger(),
     fetch: (url, init) => {
@@ -76,5 +79,16 @@ describe('the OpenAI-compatible embedder', () => {
       error: { code: 'auth' },
     });
     expect(failing.calls).toMatchObject([{ outcome: 'error', error: 'http 401' }]);
+  });
+
+  it('lets a purpose it is told about through a spent day, still recorded with its cost', async () => {
+    const s = setup({ spent: 1, pastBudget: (p) => p === 'output_guard' });
+    const r = await s.embedder.embed(['a', 'b'], 'output_guard');
+    expect(r.ok).toBe(true);
+    expect(s.calls).toMatchObject([{ purpose: 'output_guard', costUsd: 0.01, outcome: 'ok' }]);
+    expect(await s.embedder.embed(['a'], 'recall_query')).toMatchObject({
+      ok: false,
+      error: { code: 'budget_exceeded' },
+    });
   });
 });

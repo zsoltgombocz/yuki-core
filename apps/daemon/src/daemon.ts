@@ -501,6 +501,10 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           usdPerMtok: embCfg.usd_per_mtok,
           calls,
           budget,
+          // The meaning check on a public reply keeps running while replies do: a spent
+          // budget must not open the way for a private memory said in other words.
+          pastBudget: (purpose) =>
+            purpose === 'output_guard' && config.llm.budget.on_exceeded !== 'stop',
           clock,
           logger: log('embeddings'),
         })
