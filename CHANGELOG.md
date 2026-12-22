@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-22
+
 ### Security
 
 - The web can no longer change the hosts a secret is sent to: `llm.base_url`, `embeddings.base_url` and a restic target's `repository` join the keys that change only on the server, so a web session (or someone holding it) cannot point the API keys or the rest-server credentials at another host.
@@ -708,7 +710,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.19.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.17.0...v0.18.0
