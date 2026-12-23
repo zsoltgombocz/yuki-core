@@ -1,5 +1,5 @@
 import { err, ok, type Clock, type Logger, type Result } from '@yuki/kernel';
-import { talkLaneOf } from '@yuki/context';
+import { TALK_LANE_PREFIX, talkLaneOf } from '@yuki/context';
 import type { EventFactory, EventPublisher } from '@yuki/events';
 import { privateTo, type MessageRepository } from '@yuki/memory';
 import type { TextSink } from '@yuki/outputs';
@@ -8,12 +8,12 @@ import type { StageEvent, StageHub } from '@yuki/stage';
 /** One message of the talk page as the page shows it. */
 export type TalkMessage = {
   id: string;
-  role: 'owner' | 'yuki';
+  /** `person`: the one talking on this page; `yuki`: her reply. */
+  role: 'person' | 'yuki';
   text: string;
   time: string;
   mood?: string;
   expression?: string;
-  runId?: string;
 };
 
 /** What a watcher of the talk page receives. */
@@ -21,26 +21,37 @@ export type TalkStreamEvent =
   { type: 'message'; message: TalkMessage } | { type: 'stage'; event: StageEvent };
 
 /** Why a message from the page was not taken. */
-export type TalkSendError = { code: 'empty' | 'too_long' | 'rejected'; message: string };
+export type TalkSendError = {
+  code: 'empty' | 'too_long' | 'rate_limited' | 'rejected';
+  message: string;
+};
 
-/** The talk page front: messages from the owner in, her replies and her avatar's signals out. */
+/** Who talks on a page: the person of a session, and the session (for its message rate). */
+export type TalkSpeaker = { personId: string; name: string; sessionId: string };
+
+/**
+ * The talk page front: messages from invited people in, her replies and her avatar's signals
+ * out. Every person has a lane of their own (`web:talk:<person id>`), private to them like a
+ * DM from them.
+ */
 export interface TalkFront {
-  /** The owner's talk lane (`web:talk:<owner id>`). */
-  readonly lane: string;
-  /** A message the owner wrote on the page: published like any front's message. */
-  send(text: string): Result<{ eventId: string }, TalkSendError>;
-  /** The newest messages of the lane, oldest first. */
-  history(limit: number): TalkMessage[];
-  /** Watch the page: replies, the owner's own messages (other tabs) and stage signals. */
-  subscribe(listener: (e: TalkStreamEvent) => void): () => void;
-  /** The text sink of `web:` lanes: a reply goes to the watchers and to the stage. */
+  /** The talk lane of a person. */
+  laneOf(personId: string): string;
+  /** A message a person wrote on the page: published like any front's message. */
+  send(speaker: TalkSpeaker, text: string): Result<{ eventId: string }, TalkSendError>;
+  /** The newest messages of a person's lane, oldest first. */
+  history(personId: string, limit: number): TalkMessage[];
+  /** Watch a person's page: replies, their own messages (other tabs) and stage signals. */
+  subscribe(personId: string, listener: (e: TalkStreamEvent) => void): () => void;
+  /** The text sink of `web:talk:` lanes: a reply goes to that lane's watchers and stage. */
   sink(): TextSink;
 }
 
 /** Dependencies of {@link createTalkFront}. */
 export type TalkFrontDeps = {
-  owner: { id: string; name: string };
   maxMessageChars: number;
+  /** Messages one session may send in a minute. */
+  messagesPerMinute: number;
   bus: EventPublisher;
   events: EventFactory;
   messages: Pick<MessageRepository, 'listChannel'>;
@@ -50,16 +61,17 @@ export type TalkFrontDeps = {
 };
 
 /**
- * Create the {@link TalkFront}. Only the owner talks here: every message is the owner's,
- * private to them, in their own lane, so memory and visibility work as in their DM.
+ * Create the {@link TalkFront}. A message is private to the person who wrote it, in their own
+ * lane, so memory and visibility work as in a DM from them; nothing of one lane reaches
+ * another lane's watchers.
  */
 export function createTalkFront(deps: TalkFrontDeps): TalkFront {
-  const lane = talkLaneOf(deps.owner.id);
-  const visibility = privateTo(deps.owner.id);
-  const listeners = new Set<(e: TalkStreamEvent) => void>();
+  const listeners = new Map<string, Set<(e: TalkStreamEvent) => void>>();
+  /** Send times of the last minute, by session. */
+  const sent = new Map<string, number[]>();
 
-  const broadcast = (e: TalkStreamEvent): void => {
-    for (const f of listeners) {
+  const broadcast = (lane: string, e: TalkStreamEvent): void => {
+    for (const f of listeners.get(lane) ?? []) {
       try {
         f(e);
       } catch (x) {
@@ -68,9 +80,23 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
     }
   };
 
+  const limited = (sessionId: string): boolean => {
+    const now = deps.clock.nowMs();
+    const recent = (sent.get(sessionId) ?? []).filter((t) => now - t < 60_000);
+    if (recent.length >= deps.messagesPerMinute) {
+      sent.set(sessionId, recent);
+      return true;
+    }
+    recent.push(now);
+    sent.set(sessionId, recent);
+    if (sent.size > 1000)
+      for (const [k, v] of sent) if (v.every((t) => now - t >= 60_000)) sent.delete(k);
+    return false;
+  };
+
   return {
-    lane,
-    send(text) {
+    laneOf: talkLaneOf,
+    send(speaker, text) {
       const t = text.trim();
       if (t === '') return err({ code: 'empty', message: 'the message is empty' });
       if (t.length > deps.maxMessageChars)
@@ -78,43 +104,58 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
           code: 'too_long',
           message: `longer than ${String(deps.maxMessageChars)} characters`,
         });
+      if (limited(speaker.sessionId))
+        return err({
+          code: 'rate_limited',
+          message: `at most ${String(deps.messagesPerMinute)} messages a minute`,
+        });
+      const lane = talkLaneOf(speaker.personId);
       const published = deps.bus.publish(
         deps.events.make({
           kind: 'message',
           source: 'web_chat',
           channel: lane,
-          person: { id: deps.owner.id, name: deps.owner.name },
+          person: { id: speaker.personId, name: speaker.name },
           text: t,
           addressed: true,
-          visibility,
+          visibility: privateTo(speaker.personId),
         }),
       );
       if (!published.ok) return err({ code: 'rejected', message: published.error.message });
       deps.stage.input(lane, { type: 'turn' });
-      broadcast({
+      broadcast(lane, {
         type: 'message',
-        message: { id: published.value.id, role: 'owner', text: t, time: published.value.ts },
+        message: { id: published.value.id, role: 'person', text: t, time: published.value.ts },
       });
       return ok({ eventId: published.value.id });
     },
-    history(limit) {
-      return deps.messages.listChannel(lane, visibility, { limit }).map((m) => ({
-        id: m.id,
-        role: m.role === 'yuki' ? 'yuki' : 'owner',
-        text: m.text,
-        time: m.ts,
-        ...(m.mood !== null ? { mood: m.mood } : {}),
-        ...(m.expression !== null ? { expression: m.expression } : {}),
-        ...(m.runId !== null ? { runId: m.runId } : {}),
-      }));
+    history(personId, limit) {
+      return deps.messages
+        .listChannel(talkLaneOf(personId), privateTo(personId), { limit })
+        .map((m) => ({
+          id: m.id,
+          role: m.role === 'yuki' ? 'yuki' : 'person',
+          text: m.text,
+          time: m.ts,
+          ...(m.mood !== null ? { mood: m.mood } : {}),
+          ...(m.expression !== null ? { expression: m.expression } : {}),
+        }));
     },
-    subscribe(listener) {
-      listeners.add(listener);
+    subscribe(personId, listener) {
+      const lane = talkLaneOf(personId);
+      let set = listeners.get(lane);
+      if (!set) {
+        set = new Set();
+        listeners.set(lane, set);
+      }
+      set.add(listener);
       const stop = deps.stage.subscribe(lane, (event) => {
         listener({ type: 'stage', event });
       });
       return () => {
-        listeners.delete(listener);
+        const s = listeners.get(lane);
+        s?.delete(listener);
+        if (s?.size === 0) listeners.delete(lane);
         stop();
       };
     },
@@ -122,20 +163,21 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
       return {
         kind: 'text',
         typing(channel) {
-          if (channel !== lane) return () => undefined;
-          deps.stage.input(lane, { type: 'run_started' });
+          if (!channel.startsWith(TALK_LANE_PREFIX)) return () => undefined;
+          deps.stage.input(channel, { type: 'run_started' });
           return () => {
-            deps.stage.input(lane, { type: 'run_finished' });
+            deps.stage.input(channel, { type: 'run_finished' });
           };
         },
         deliver(out) {
-          // Only the owner's own lane exists; anything else under web: has no page.
-          if (out.channel !== lane)
+          // Only talk lanes have a page; anything else under web: has none.
+          if (!out.channel.startsWith(TALK_LANE_PREFIX) || out.channel === TALK_LANE_PREFIX)
             return Promise.resolve(
               err({ code: 'unknown_channel' as const, message: `no talk page for ${out.channel}` }),
             );
+          const lane = out.channel;
           const time = deps.clock.now().toISOString();
-          broadcast({
+          broadcast(lane, {
             type: 'message',
             message: {
               id: out.runId,
@@ -144,7 +186,6 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
               time,
               ...(out.mood !== undefined ? { mood: out.mood } : {}),
               ...(out.expression !== undefined ? { expression: out.expression } : {}),
-              runId: out.runId,
             },
           });
           deps.stage.input(lane, {

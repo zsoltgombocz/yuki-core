@@ -17,7 +17,12 @@
             "too_large",
             "rate_limited",
             "unavailable",
-            "internal"
+            "internal",
+            "forbidden",
+            "no_session",
+            "invalid_invite",
+            "name_required",
+            "invalid_name"
           ]
         },
         "message": {

@@ -420,10 +420,20 @@ web:
   # Root-owned results and persona history of the web's admin requests (readable by yuki-web).
   admin_dir: /var/lib/yuki-admin
 
-# The talk page of the web platform (/talk): you write to her and her avatar answers.
-# Only you may talk there for now, through the web platform's login; needs web.enabled.
-web_chat:
+# The talk page: a separate public web app (yuki-public-web) where people with an invite link
+# write to her and her avatar answers. Each person talks in a lane of their own, private to
+# them like a DM. Needs observability.api.enabled; the app reaches the API with its own token
+# (good only for the talk routes). Invites: yukictl talk invite, or Talk invites in yuki-web.
+talk:
   enabled: false
+  # Environment variable with the talk app's token (at least 32 characters, not the API token).
+  token_env: YUKI_TALK_TOKEN
+  # Where the talk app is reached from outside; invite links are <public_url>/i/<code>.
+  public_url: null
+  # Days an invite link stays valid before it is used.
+  invite_days: 7
+  # Messages one session may send per minute (a leaked link cannot flood her).
+  messages_per_minute: 10
   # Longest message accepted from the page, in characters.
   max_message_chars: 2000
   # Messages the page shows when it opens.
@@ -673,7 +683,7 @@ content_filter:
       platform_rules: []
       # rewrite (once, then deflect) | deflect | hold (nothing sent, you are told) | log.
       on_hit: rewrite
-    # The web platform's talk page.
+    # The talk page.
     web_chat:
       # Check the avoid topics too.
       topics: false

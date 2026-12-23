@@ -57,12 +57,27 @@ export const STAGE_GESTURES = [
 /** A gesture. */
 export type StageGesture = (typeof STAGE_GESTURES)[number];
 
-/** Background behaviors when nobody talks to her; only `sleep` is emitted so far. */
-export const STAGE_AMBIENTS = ['sleep', 'pondering', 'new_thought', 'reading', 'bored'] as const;
+/**
+ * Background behaviors when nobody talks to her. Emitted so far: `sleep` (quiet hours),
+ * `reading` (a background job reads the web) and `writing` (a background job writes a note).
+ */
+export const STAGE_AMBIENTS = [
+  'sleep',
+  'pondering',
+  'new_thought',
+  'reading',
+  'writing',
+  'bored',
+] as const;
 /** A background behavior. */
 export type StageAmbient = (typeof STAGE_AMBIENTS)[number];
 
 const weight = z.number().min(0).max(1);
+const clipName = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[\w .-]+$/, 'letters, digits, space, dot, dash or underscore');
 const tempo = z.number().min(0.25).max(2);
 
 const moodLookSchema = z.strictObject({
@@ -103,6 +118,11 @@ export const stageFileSchema = z.strictObject({
   moods: z.partialRecord(z.enum(MOODS), moodLookSchema).optional(),
   gestures: z.partialRecord(z.enum(STAGE_GESTURES), gestureSchema).optional(),
   ambient: z.partialRecord(z.enum(STAGE_AMBIENTS), z.boolean()).optional(),
+  /**
+   * The animation clip of the avatar model played for a background behavior (e.g.
+   * `reading: Reading`); the page draws a built-in pose when the model has no such clip.
+   */
+  clips: z.partialRecord(z.enum(STAGE_AMBIENTS), clipName).optional(),
   /** Sleep on the page during quiet hours. */
   sleep: z.boolean().optional(),
 });
@@ -120,6 +140,8 @@ export type StageProfile = {
   moods: Record<Mood, StageMoodLook>;
   gestures: Record<StageGesture, { probability: number; cooldown_seconds: number }>;
   ambient: Record<StageAmbient, boolean>;
+  /** Animation clip names by background behavior. */
+  clips: Partial<Record<StageAmbient, string>>;
   sleep: boolean;
 };
 
@@ -169,7 +191,15 @@ export const DEFAULT_STAGE_PROFILE: StageProfile = {
     hair_flip: { probability: 0.3, cooldown_seconds: 90 },
     eye_roll: { probability: 0.3, cooldown_seconds: 60 },
   },
-  ambient: { sleep: true, pondering: true, new_thought: true, reading: true, bored: true },
+  ambient: {
+    sleep: true,
+    pondering: true,
+    new_thought: true,
+    reading: true,
+    writing: true,
+    bored: true,
+  },
+  clips: { reading: 'Reading', writing: 'Writing' },
   sleep: true,
 };
 
@@ -192,6 +222,7 @@ export function resolveStageProfile(file: z.infer<typeof stageFileSchema>): Stag
     moods: { ...d.moods, ...file.moods },
     gestures: { ...d.gestures, ...file.gestures },
     ambient: { ...d.ambient, ...file.ambient },
+    clips: { ...d.clips, ...file.clips },
     sleep: file.sleep ?? d.sleep,
   };
 }

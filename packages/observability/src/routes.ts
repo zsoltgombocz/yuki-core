@@ -62,6 +62,10 @@ import {
   talkAcceptedSchema,
   talkHistorySchema,
   talkMessageParamsSchema,
+  talkRedeemParamsSchema,
+  talkRedeemedSchema,
+  talkSessionSchema,
+  talkInvitesSchema,
   talkStreamEventSchema,
 } from './contracts.js';
 
@@ -74,8 +78,8 @@ export const messageIdParam = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
 /**
  * One endpoint. The server and the OpenAPI document both come from this table. Every route
- * reads, except the talk page's message route (`method: 'POST'`), which publishes a message
- * from the owner like any front does.
+ * reads, except two of the talk page's (`method: 'POST'`): using an invite, and a message
+ * published like any front's. The `/api/v1/talk/` routes take only the talk app's token.
  */
 export type RouteDef = {
   id: string;
@@ -403,12 +407,31 @@ export const ROUTES = [
     response: searchResultSchema,
   },
   {
+    id: 'redeemTalkInvite',
+    path: '/api/v1/talk/redeem',
+    method: 'POST',
+    summary: 'Use a talk invite: a session for its person',
+    description:
+      "Talk token only. 200 with the session token (shown once) and the person's name; 404 `invalid_invite` for an unknown, used up, expired or revoked code (one answer for all); 400 `name_required` when the invite opens a new person and no name came, `invalid_name` for a name that is not 1–40 letters, digits and spaces; 429 after too many failed codes.",
+    query: emptyQuerySchema,
+    body: talkRedeemParamsSchema,
+    response: talkRedeemedSchema,
+    notFound: true,
+  },
+  {
+    id: 'getTalkSession',
+    path: '/api/v1/talk/session',
+    summary: 'Who a talk session talks as (`x-talk-session`)',
+    query: emptyQuerySchema,
+    response: talkSessionSchema,
+  },
+  {
     id: 'postTalkMessage',
     path: '/api/v1/talk/messages',
     method: 'POST',
-    summary: "A message from the owner on the web platform's talk page",
+    summary: "A message on the talk page from the session's person",
     description:
-      "Published like any front's message, in the owner's talk lane (private to the owner); her reply comes on `GET /talk/stream`. 202 with the event id. 503 when `web_chat.enabled` is false.",
+      "Talk token and `x-talk-session`. Published like any front's message, in the person's own talk lane (private to them, like a DM from them); her reply comes on `GET /talk/stream`. 202 with the event id; 429 past the session's messages per minute. 503 when `talk.enabled` is false.",
     query: emptyQuerySchema,
     body: talkMessageParamsSchema,
     response: talkAcceptedSchema,
@@ -416,16 +439,16 @@ export const ROUTES = [
   {
     id: 'streamTalk',
     path: '/api/v1/talk/stream',
-    summary: 'The talk page live: her replies, the owner messages and her avatar signals',
+    summary: "The session's talk page live: her replies, its messages and her avatar signals",
     description:
-      'Server-sent events: `event: message` and `event: stage`, each `data:` one TalkStreamEvent. A new stream first gets the current stage state. Only the talk lane: nothing of another conversation.',
+      "Talk token and `x-talk-session`. Server-sent events: `event: message` and `event: stage`, each `data:` one TalkStreamEvent. A new stream first gets the current stage state. Only the session person's lane, plus background behaviors that carry no content (sleep, reading, writing).",
     query: emptyQuerySchema,
     response: { sse: talkStreamEventSchema },
   },
   {
     id: 'getTalkHistory',
     path: '/api/v1/talk/history',
-    summary: 'The newest messages of the talk page (web_chat.history_limit)',
+    summary: "The newest messages of the session person's talk page (talk.history_limit)",
     query: emptyQuerySchema,
     response: talkHistorySchema,
   },
@@ -433,8 +456,16 @@ export const ROUTES = [
     id: 'getStageProfile',
     path: '/api/v1/talk/stage-profile',
     summary: "Her avatar's body language: the defaults with the persona's stage.yaml over them",
+    description: 'Talk token and `x-talk-session`.',
     query: emptyQuerySchema,
     response: stageProfileSchema,
+  },
+  {
+    id: 'getTalkInvites',
+    path: '/api/v1/talk-invites',
+    summary: "The talk page's invites and sessions (no codes or tokens)",
+    query: emptyQuerySchema,
+    response: talkInvitesSchema,
   },
   {
     id: 'getStatus',

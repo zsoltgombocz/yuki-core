@@ -41,7 +41,14 @@ export type StageHubDeps = {
   settleMs?: number;
   /** How often quiet hours are looked at (default 60 s). */
   ambientPollMs?: number;
+  /** Whether a background behavior is shown at all (`stage.yaml` `ambient`); default on. */
+  ambientEnabled?: (behavior: StageAmbient) => boolean;
+  /** How long a background job's reading or writing shows after its last tool call (20 s). */
+  backgroundHoldMs?: number;
 };
+
+/** What a background job does that a page may show: only the kind, never what or where. */
+export type BackgroundActivity = 'reading' | 'writing';
 
 /** Receives one conversation's signals. */
 export type StageListener = (event: StageEvent) => void;
@@ -50,6 +57,11 @@ export type StageListener = (event: StageEvent) => void;
 export interface StageHub {
   /** Something happened in a lane. */
   input(lane: string, input: StageInput): void;
+  /**
+   * A background job (not a conversation) used a tool: every page is shown her reading or
+   * writing for a while. Only the tool's name is looked at, and only the kind goes out.
+   */
+  backgroundTool(name: string): void;
   /**
    * Watch a lane: the listener gets the lane's current state as signals at once, then every
    * new signal of that lane (and the ambient ones, which carry only public state). Returns
@@ -66,6 +78,16 @@ export interface StageHub {
 
 /** Tools during which she is shown reading. */
 const READING_TOOLS = new Set(['web_search', 'web_fetch']);
+
+/** What a background job's tool looks like on the page; undefined: nothing to show. */
+export function backgroundActivityOf(tool: string): BackgroundActivity | undefined {
+  if (READING_TOOLS.has(tool)) return 'reading';
+  if (WRITING_TOOLS.has(tool)) return 'writing';
+  return undefined;
+}
+
+/** Tools during which a background job is shown writing (her notes and journal). */
+const WRITING_TOOLS = new Set(['notes_write', 'journal_write']);
 
 /** Milliseconds per character of a reply shown without a voice (about 15 characters a second). */
 const MS_PER_CHAR = 65;
@@ -99,6 +121,10 @@ export function createStageHub(deps: StageHubDeps): StageHub {
   let seq = 0;
   let sleeping = false;
   let poll: TimerHandle | undefined;
+  const holdMs = deps.backgroundHoldMs ?? 20_000;
+  const enabled = deps.ambientEnabled ?? (() => true);
+  /** Background activities showing now, each with the timer that ends it. */
+  const background = new Map<BackgroundActivity, TimerHandle>();
 
   const laneOf = (id: string): Lane => {
     let l = lanes.get(id);
@@ -162,7 +188,25 @@ export function createStageHub(deps: StageHubDeps): StageHub {
     for (const l of lanes.values()) send(l, { t: 'ambient', behavior: 'sleep', active: now });
   };
 
+  const broadcast = (signal: StageSignal): void => {
+    for (const l of lanes.values()) send(l, signal);
+  };
+
   return {
+    backgroundTool(name) {
+      const kind = backgroundActivityOf(name);
+      if (kind === undefined || !enabled(kind)) return;
+      const running = background.get(kind);
+      if (running !== undefined) clock.clearTimeout(running);
+      else broadcast({ t: 'ambient', behavior: kind, active: true });
+      background.set(
+        kind,
+        clock.setTimeout(() => {
+          background.delete(kind);
+          broadcast({ t: 'ambient', behavior: kind, active: false });
+        }, holdMs),
+      );
+    },
     input(id, input) {
       const l = laneOf(id);
       switch (input.type) {
@@ -235,6 +279,8 @@ export function createStageHub(deps: StageHubDeps): StageHub {
       );
       if (snap.mood) listener(envelope({ t: 'mood', ...snap.mood }));
       if (sleeping) listener(envelope({ t: 'ambient', behavior: 'sleep', active: true }));
+      for (const kind of background.keys())
+        listener(envelope({ t: 'ambient', behavior: kind, active: true }));
       return () => {
         l.listeners.delete(listener);
         forgetIfIdle(id, l);
@@ -246,7 +292,7 @@ export function createStageHub(deps: StageHubDeps): StageHub {
         state: l?.state ?? 'idle',
         ...(l?.activity ? { activity: l.activity } : {}),
         ...(l?.mood ? { mood: l.mood } : {}),
-        ambient: sleeping ? ['sleep'] : [],
+        ambient: [...(sleeping ? (['sleep'] as const) : []), ...background.keys()],
       };
     },
     start() {
@@ -261,6 +307,8 @@ export function createStageHub(deps: StageHubDeps): StageHub {
       if (poll !== undefined) clock.clearTimeout(poll);
       poll = undefined;
       for (const l of lanes.values()) clearTimer(l);
+      for (const t of background.values()) clock.clearTimeout(t);
+      background.clear();
     },
   };
 }

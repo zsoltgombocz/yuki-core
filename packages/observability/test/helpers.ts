@@ -159,6 +159,36 @@ export async function startApi(
         },
       ],
     }),
+    talkInvites: () => ({
+      enabled: true,
+      publicUrl: 'https://talk.example.org',
+      defaultDays: 7,
+      invites: [
+        {
+          id: 'INV1',
+          personId: null,
+          label: 'the book club',
+          maxUses: 3,
+          uses: 1,
+          createdAt: '2026-12-12T09:00:00.000Z',
+          expiresAt: '2026-12-19T09:00:00.000Z',
+          lastUsedAt: '2026-12-12T10:00:00.000Z',
+          revokedAt: null,
+          state: 'open',
+        },
+      ],
+      sessions: [
+        {
+          id: 'SES1',
+          inviteId: 'INV1',
+          personId: 'web:P1',
+          personName: 'Taylor',
+          createdAt: '2026-12-12T10:00:00.000Z',
+          lastSeenAt: '2026-12-12T11:00:00.000Z',
+          revokedAt: null,
+        },
+      ],
+    }),
     ...extra,
   });
   const addr = await api.start();

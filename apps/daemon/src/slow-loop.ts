@@ -97,6 +97,8 @@ export type SlowLoopDeps = {
   dmLaneFor: (person: PersonId) => string | undefined;
   /** Extra jobs (the backup). */
   extraJobs?: ScheduledJob[];
+  /** Called with a tool's name before a background job runs it (the talk page shows her reading). */
+  onToolCall?: (name: string) => void;
   /** The mind loop's store, model client and daemon-side readings; absent: no mind loop. */
   mind?: {
     store: MindRepository;
@@ -199,6 +201,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       ],
       ...(input.onlyTools ? { onlyTools: input.onlyTools } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
+      ...(deps.onToolCall ? { onToolCall: deps.onToolCall } : {}),
     });
     const t = taint.current();
     return {

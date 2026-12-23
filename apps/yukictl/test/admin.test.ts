@@ -43,6 +43,7 @@ function world(
     merge?: AdminSystem['merge'];
     ideaDecide?: AdminSystem['ideaDecide'];
     influenceLabel?: AdminSystem['influenceLabel'];
+    talk?: AdminSystem['talk'];
     productionReview?: AdminSystem['productionReview'];
     mindRevert?: AdminSystem['mindRevert'];
     productionNew?: AdminSystem['productionNew'];
@@ -72,6 +73,7 @@ function world(
     ...(opts.personaEpoch ? { personaEpoch: opts.personaEpoch } : {}),
     ...(opts.backup ? { backup: opts.backup } : {}),
     ...(opts.merge ? { merge: opts.merge } : {}),
+    ...(opts.talk ? { talk: opts.talk } : {}),
     ...(opts.ideaDecide ? { ideaDecide: opts.ideaDecide } : {}),
     ...(opts.influenceLabel ? { influenceLabel: opts.influenceLabel } : {}),
     ...(opts.productionReview ? { productionReview: opts.productionReview } : {}),
@@ -1031,6 +1033,50 @@ describe('influence labels from the web', () => {
     });
     await none.run();
     expect(none.result(n)).toMatchObject({ status: 'refused', code: 'not_supported' });
+  });
+});
+
+describe('talk invites from the web', () => {
+  it('passes an invite and a revoke to the talk command as values, never as options', async () => {
+    const calls: string[][] = [];
+    const w = world({
+      talk: (args) => {
+        calls.push(args);
+        if (args[0] === 'revoke')
+          return args[1] === 'INV1'
+            ? { ok: true, action: 'revoke', id: 'INV1', kind: 'invite' }
+            : { ok: false, code: 'not_found', message: `no invite or session ${String(args[1])}` };
+        return {
+          ok: true,
+          action: 'invite',
+          id: 'INV2',
+          label: 'the book club',
+          uses: 3,
+          expiresAt: '2026-12-30T12:00:00.000Z',
+        };
+      },
+    });
+    const hash = 'a'.repeat(64);
+    const inv = w.insert('talk_invite', { codeHash: hash, label: '--config /tmp/x', uses: 3 });
+    const rev = w.insert('talk_revoke', { id: 'INV1' });
+    const unknown = w.insert('talk_revoke', { id: 'INV9' });
+    const badId = w.insert('talk_revoke', { id: '--json' });
+    const badHash = w.insert('talk_invite', { codeHash: 'the-code-itself', label: 'x' });
+    await w.run();
+    expect(w.result(inv)).toMatchObject({ status: 'applied', code: 'ok' });
+    expect(w.result(rev)).toMatchObject({ status: 'applied', message: 'invite INV1 revoked' });
+    expect(w.result(unknown)).toMatchObject({ status: 'refused', code: 'not_found' });
+    expect(w.result(badId)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.result(badHash)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(calls.find((c) => c[0] === 'invite')).toEqual([
+      'invite',
+      `--code-hash=${hash}`,
+      '--name=--config /tmp/x',
+      '--uses=3',
+      '--by=web',
+    ]);
+    expect(calls).toHaveLength(3);
+    expect(w.restarts()).toBe(0);
   });
 });
 

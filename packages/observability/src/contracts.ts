@@ -35,6 +35,11 @@ export const errorBodySchema = z
         'rate_limited',
         'unavailable',
         'internal',
+        'forbidden',
+        'no_session',
+        'invalid_invite',
+        'name_required',
+        'invalid_name',
       ]),
       message: z.string(),
       issues: z.array(z.strictObject({ path: z.string(), message: z.string() })).optional(),
@@ -620,24 +625,24 @@ export const runExportQuerySchema = z.strictObject({
 export const talkMessageSchema = z
   .strictObject({
     id: z.string(),
-    role: z.enum(['owner', 'yuki']),
+    role: z.enum(['person', 'yuki']).meta({
+      description: '`person`: the one talking on this page; `yuki`: her reply.',
+    }),
     text: z.string(),
     time: iso,
     mood: z.string().optional(),
     expression: z.string().optional(),
-    runId: z.string().optional().meta({ description: 'The run that wrote a reply of hers.' }),
   })
   .meta({ title: 'TalkMessage' });
 
 /** The talk page's recent messages. */
 export const talkHistorySchema = z
   .strictObject({
-    lane: z.string(),
     items: z.array(talkMessageSchema).meta({ description: 'Oldest first.' }),
   })
   .meta({ title: 'TalkHistory' });
 
-/** What the talk page sends: one message from the owner. */
+/** What the talk page sends: one message. */
 export const talkMessageParamsSchema = z
   .strictObject({ text: z.string().min(1).max(8000) })
   .meta({ title: 'TalkMessageParams' });
@@ -646,6 +651,90 @@ export const talkMessageParamsSchema = z
 export const talkAcceptedSchema = z
   .strictObject({ eventId: z.string() })
   .meta({ title: 'TalkAccepted' });
+
+/** Using an invite: its code, and the visitor's name when the invite opens a new person. */
+export const talkRedeemParamsSchema = z
+  .strictObject({
+    code: z.string().min(16).max(128),
+    name: z.string().min(1).max(200).optional(),
+  })
+  .meta({ title: 'TalkRedeemParams' });
+
+/** A session opened by an invite. The token is shown only here, once. */
+export const talkRedeemedSchema = z
+  .strictObject({
+    session: z.string().meta({ description: 'The session token (`x-talk-session`).' }),
+    sessionId: z.string(),
+    personName: z.string(),
+  })
+  .meta({ title: 'TalkRedeemed' });
+
+/** Who a talk session talks as. */
+export const talkSessionSchema = z
+  .strictObject({ sessionId: z.string(), personName: z.string() })
+  .meta({ title: 'TalkSession' });
+
+/** The talk page's invites and sessions, for the owner (no codes or tokens). */
+export const talkInvitesSchema = z
+  .strictObject({
+    enabled: z.boolean(),
+    publicUrl: z
+      .string()
+      .nullable()
+      .meta({ description: 'Invite links are `<publicUrl>/i/<code>`.' }),
+    defaultDays: z.number().int(),
+    invites: z.array(
+      z.strictObject({
+        id: z.string(),
+        personId: z.string().nullable(),
+        label: z.string(),
+        maxUses: z.number().int(),
+        uses: z.number().int(),
+        createdAt: iso,
+        expiresAt: iso,
+        lastUsedAt: iso.nullable(),
+        revokedAt: iso.nullable(),
+        state: z.enum(['open', 'used', 'expired', 'revoked']),
+      }),
+    ),
+    sessions: z.array(
+      z.strictObject({
+        id: z.string(),
+        inviteId: z.string(),
+        personId: z.string(),
+        personName: z.string(),
+        createdAt: iso,
+        lastSeenAt: iso,
+        revokedAt: iso.nullable(),
+      }),
+    ),
+  })
+  .meta({ title: 'TalkInvites' });
+
+/** Owner request `talk_invite`: an invite by the hash of a code its maker keeps. */
+export const talkInviteParamsSchema = z
+  .strictObject({
+    codeHash: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .meta({
+        description:
+          'Lowercase hex SHA-256 of the code (UTF-8); the code itself never leaves its maker.',
+      }),
+    personId: z.string().min(1).max(200).optional().meta({
+      description:
+        'Every use talks as this person; absent: each use gives a name and is a new person.',
+    }),
+    label: z.string().min(1).max(80),
+    uses: z.number().int().min(1).max(100).default(1),
+    days: z.number().int().min(1).max(90).optional(),
+  })
+  .meta({ title: 'TalkInviteParams' });
+
+/** Owner request `talk_revoke`: an invite (and its sessions) or one session. */
+export const talkRevokeParamsSchema = z
+  .strictObject({ id: z.string().min(1).max(64) })
+  .meta({ title: 'TalkRevokeParams' });
 
 /** One event of the talk stream: a message, or a signal for her avatar. */
 export const talkStreamEventSchema = z
@@ -682,6 +771,9 @@ export const stageProfileSchema = z
       z.strictObject({ probability: z.number(), cooldown_seconds: z.number() }),
     ),
     ambient: z.record(z.enum(STAGE_AMBIENTS), z.boolean()),
+    clips: z.partialRecord(z.enum(STAGE_AMBIENTS), z.string()).meta({
+      description: "The model's animation clip for a background behavior.",
+    }),
     sleep: z.boolean(),
     source: z.enum(['default', 'persona']).meta({
       description: '`persona` when stage.yaml exists and loaded; `default` otherwise.',
@@ -812,6 +904,8 @@ export const adminActionSchema = z.enum([
   'production_review',
   'production_new',
   'mind_revert',
+  'talk_invite',
+  'talk_revoke',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -866,6 +960,9 @@ export const adminResultCodeSchema = z.enum([
   'revert_failed',
   'unknown_candidate',
   'label_failed',
+  'unknown_person',
+  'not_found',
+  'talk_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -2683,6 +2780,12 @@ export const CONTRACTS = {
   'talk-history': talkHistorySchema,
   'talk-message-params': talkMessageParamsSchema,
   'talk-accepted': talkAcceptedSchema,
+  'talk-redeem-params': talkRedeemParamsSchema,
+  'talk-redeemed': talkRedeemedSchema,
+  'talk-session': talkSessionSchema,
+  'talk-invites': talkInvitesSchema,
+  'talk-invite-params': talkInviteParamsSchema,
+  'talk-revoke-params': talkRevokeParamsSchema,
   'talk-stream-event': talkStreamEventSchema,
   'stage-profile': stageProfileSchema,
   analysis: analysisSchema,
@@ -2747,6 +2850,8 @@ export type MindExportDocument = z.infer<typeof mindExportDocumentSchema>;
 export type RunExportDocument = z.infer<typeof runExportDocumentSchema>;
 /** One message of the talk page. */
 export type TalkMessage = z.infer<typeof talkMessageSchema>;
+/** The talk page's invites and sessions. */
+export type TalkInvites = z.infer<typeof talkInvitesSchema>;
 /** One event of the talk stream. */
 export type TalkStreamEvent = z.infer<typeof talkStreamEventSchema>;
 /** Her avatar's body language as the API serves it. */

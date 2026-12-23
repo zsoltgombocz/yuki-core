@@ -576,12 +576,21 @@ export const configSchema = z
       .prefault({}),
 
     /**
-     * The talk page of the web platform: you write to her there and her avatar answers. Only
-     * the owner may talk there for now (through the web platform's login).
+     * The talk page: a separate public web app (yuki-public-web) where invited people write to
+     * her and her avatar answers. It reaches the API with its own token, good only for the talk
+     * routes; who is talking comes from the session an invite link opened, never from the app.
      */
-    web_chat: z
+    talk: z
       .strictObject({
         enabled: z.boolean().default(false),
+        /** The talk app's token (at least 32 characters) from this environment variable. */
+        token_env: z.string().default('YUKI_TALK_TOKEN'),
+        /** Where the talk app is reached from outside, for invite links (`<url>/i/<code>`). */
+        public_url: z.url().nullable().default(null),
+        /** Days an invite link stays valid before it is used. */
+        invite_days: z.number().int().min(1).max(90).default(7),
+        /** Messages one session may send per minute (a leaked link cannot flood her). */
+        messages_per_minute: z.number().int().min(1).max(120).default(10),
         /** Longest message accepted from the page, in characters. */
         max_message_chars: z.number().int().min(1).max(8000).default(2000),
         /** Messages the page shows when it opens. */
@@ -948,6 +957,13 @@ export const configSchema = z
     }),
   })
   .superRefine((c, ctx) => {
+    // The talk app reaches her only through the API.
+    if (c.talk.enabled && !c.observability.api.enabled)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['talk', 'enabled'],
+        message: 'the talk page needs observability.api.enabled: true',
+      });
     // Owner decision: no public channel without the n-gram guard.
     if (!c.discord.enabled || c.output_guard.ngram) return;
     c.discord.channels.forEach((ch, i) => {

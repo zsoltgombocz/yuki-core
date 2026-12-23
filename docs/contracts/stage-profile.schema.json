@@ -222,6 +222,7 @@
           "pondering",
           "new_thought",
           "reading",
+          "writing",
           "bored"
         ]
       },
@@ -233,8 +234,27 @@
         "pondering",
         "new_thought",
         "reading",
+        "writing",
         "bored"
       ]
+    },
+    "clips": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "sleep",
+          "pondering",
+          "new_thought",
+          "reading",
+          "writing",
+          "bored"
+        ]
+      },
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "The model's animation clip for a background behavior."
     },
     "sleep": {
       "type": "boolean"
@@ -253,6 +273,7 @@
     "moods",
     "gestures",
     "ambient",
+    "clips",
     "sleep",
     "source"
   ],

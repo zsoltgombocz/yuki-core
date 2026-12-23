@@ -123,9 +123,18 @@ export function buildOpenApi(): Json {
             }
           : {}),
         responses: {
-          [post ? '202' : '200']: response(route),
+          [post && route.id !== 'redeemTalkInvite' ? '202' : '200']: response(route),
           '400': errorResponse('Invalid filters (unknown parameter, bad value, bad cursor).'),
-          '401': errorResponse('Missing or wrong bearer token.'),
+          '401': errorResponse(
+            route.path.startsWith('/api/v1/talk/') && route.id !== 'redeemTalkInvite'
+              ? 'Missing or wrong bearer token, or no live talk session.'
+              : 'Missing or wrong bearer token.',
+          ),
+          '403': errorResponse(
+            route.path.startsWith('/api/v1/talk/')
+              ? 'Not the talk token (the talk routes take only it).'
+              : 'The talk token (it is only for the talk routes).',
+          ),
           ...(route.notFound === true ? { '404': errorResponse('Not found.') } : {}),
           '413': errorResponse('A single object larger than max_response_bytes.'),
           '429': errorResponse('Rate limited; see Retry-After.'),
@@ -144,7 +153,7 @@ export function buildOpenApi(): Json {
       title: 'yuki-core observability API',
       version: CONTRACT_VERSION,
       description:
-        'Owner-only API of the yuki-core daemon: read-only, except the talk page message route. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`. JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`.',
+        'Owner-only API of the yuki-core daemon: read-only, except two talk page routes. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`: the owner token, except the `/api/v1/talk/` routes, which take only the talk app token (and a session in `x-talk-session`, except redeem). JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`.',
     },
     servers: [
       {

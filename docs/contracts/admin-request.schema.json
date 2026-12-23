@@ -34,7 +34,9 @@
         "influence_label",
         "production_review",
         "production_new",
-        "mind_revert"
+        "mind_revert",
+        "talk_invite",
+        "talk_revoke"
       ]
     },
     "params": {

@@ -62,7 +62,10 @@
         "not_revertible",
         "revert_failed",
         "unknown_candidate",
-        "label_failed"
+        "label_failed",
+        "unknown_person",
+        "not_found",
+        "talk_failed"
       ]
     },
     "message": {

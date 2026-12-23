@@ -31,6 +31,7 @@ import {
   createMemoryRepository,
   createMessageRepository,
   createPersonRepository,
+  createTalkAccessRepository,
   createPrivateTextSource,
   createProposalRepository,
   createSharePoolRepository,
@@ -83,6 +84,7 @@ import {
   createFtsRecallIndex,
   createHybridRecallIndex,
   createLaneNamer,
+  TALK_LANE_PREFIX,
   type LaneNamer,
 } from '@yuki/context';
 import {
@@ -162,6 +164,7 @@ import {
   readThoughtFacing,
   type QueryContext,
   type Status,
+  type TalkApi,
 } from '@yuki/observability';
 import {
   createNaploPublisher,
@@ -179,6 +182,7 @@ import { createDeliveryRecorder, createTurnRunner } from './runner.js';
 import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
 import { createTalkFront, routeSink, type TalkFront } from './talk.js';
+import { createTalkApi } from './talk-api.js';
 import { backupStatusOf } from './backup-status.js';
 import { createBackupJobs, createRestic } from '@yuki/slowloop';
 
@@ -218,8 +222,10 @@ export type Daemon = {
   stop(): Promise<void>;
   readonly db: Db;
   readonly bus: EventBus;
-  /** The web platform's talk page (`web_chat.enabled`); absent when off. */
+  /** The talk page (`talk.enabled`); absent when off. */
   readonly talk: TalkFront | undefined;
+  /** The talk page as the API serves it (sessions, invites); absent when off. */
+  readonly talkApi: TalkApi | undefined;
   readonly orchestrator: Orchestrator;
   readonly sink: TextSink;
   /** Closes and summarizes lane segments. */
@@ -795,21 +801,22 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     return p.ok ? p.value : undefined;
   };
   const quiet = parseQuietHours(config.orchestrator.quiet_hours);
-  const stageHub =
-    config.web.enabled && config.web_chat.enabled
-      ? createStageHub({
-          clock,
-          quietHours: () => inQuietHours(quiet, clock.now(), tz),
-          sleepEnabled: () => {
-            const p = stageProfile();
-            return p !== undefined && p.sleep && p.ambient.sleep;
-          },
-        })
-      : undefined;
+  const stageHub = config.talk.enabled
+    ? createStageHub({
+        clock,
+        quietHours: () => inQuietHours(quiet, clock.now(), tz),
+        sleepEnabled: () => {
+          const p = stageProfile();
+          return p !== undefined && p.sleep && p.ambient.sleep;
+        },
+        ambientEnabled: (b) => stageProfile()?.ambient[b] ?? true,
+      })
+    : undefined;
+  const talkAccess = createTalkAccessRepository(db, { clock, ids });
   const talk = stageHub
     ? createTalkFront({
-        owner: { id: config.owner.person_id, name: config.owner.display_name },
-        maxMessageChars: config.web_chat.max_message_chars,
+        maxMessageChars: config.talk.max_message_chars,
+        messagesPerMinute: config.talk.messages_per_minute,
         bus,
         events,
         messages,
@@ -864,8 +871,9 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const runner = createTurnRunner({
     ...(talk && stageHub
       ? {
+          // Only a talk lane's own run shows on its page; no other conversation does.
           onToolCall: (lane: string, name: string) => {
-            if (lane === talk.lane) stageHub.input(lane, { type: 'tool', name });
+            if (lane.startsWith(TALK_LANE_PREFIX)) stageHub.input(lane, { type: 'tool', name });
           },
         }
       : {}),
@@ -1143,6 +1151,14 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   );
   const slowLoop: ReturnType<typeof createSlowLoop> = createSlowLoop({
     toolNames: () => registry.names(),
+    // A background job reading the web or writing a note: the talk pages show only that kind.
+    ...(stageHub
+      ? {
+          onToolCall: (name: string) => {
+            stageHub.backgroundTool(name);
+          },
+        }
+      : {}),
     mind: {
       store: mindStore,
       llm,
@@ -1474,6 +1490,27 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       facing: readThoughtFacing(queryContext, clock.nowMs() - 86_400_000),
     };
   }
+  const talkApi = talk
+    ? createTalkApi({
+        talk,
+        access: talkAccess,
+        persons,
+        ids,
+        clock,
+        historyLimit: config.talk.history_limit,
+        stageProfile: () => {
+          const p = loadStageProfile(config.paths.persona_dir);
+          return p.ok
+            ? {
+                ...p.value,
+                source: existsSync(join(config.paths.persona_dir, STAGE_FILE))
+                  ? ('persona' as const)
+                  : ('default' as const),
+              }
+            : { ...DEFAULT_STAGE_PROFILE, source: 'default' as const };
+        },
+      })
+    : undefined;
   const apiConfig = config.observability.api;
   // The web platform needs the API: web.enabled turns it on too.
   const api =
@@ -1495,27 +1532,19 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           personaDir: config.paths.persona_dir,
           innerLifeCapUsd: config.llm.budget.daily_usd * config.llm.budget.inner_life_share,
           analysis: analysisSettingsOf(config),
-          ...(talk
+          ...(talkApi
             ? {
-                talk: {
-                  lane: talk.lane,
-                  send: (text: string) => talk.send(text),
-                  history: () => talk.history(config.web_chat.history_limit),
-                  subscribe: (l: Parameters<typeof talk.subscribe>[0]) => talk.subscribe(l),
-                  stageProfile: () => {
-                    const p = loadStageProfile(config.paths.persona_dir);
-                    return p.ok
-                      ? {
-                          ...p.value,
-                          source: existsSync(join(config.paths.persona_dir, STAGE_FILE))
-                            ? ('persona' as const)
-                            : ('default' as const),
-                        }
-                      : { ...DEFAULT_STAGE_PROFILE, source: 'default' as const };
-                  },
-                },
+                talk: talkApi,
+                talkToken: secrets.talkToken ?? '',
               }
             : {}),
+          talkInvites: () => ({
+            enabled: config.talk.enabled,
+            publicUrl: config.talk.public_url,
+            defaultDays: config.talk.invite_days,
+            invites: talkAccess.invites().map(({ createdBy: _by, ...i }) => i),
+            sessions: talkAccess.sessions(),
+          }),
           backup: () => backupStatusOf(jobs, config.slowloop.backup.targets),
           ...(opts.configFile !== undefined
             ? {
@@ -1551,6 +1580,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     },
     status,
     talk,
+    talkApi,
     db,
     bus,
     segmenter,

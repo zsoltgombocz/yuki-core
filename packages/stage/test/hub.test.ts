@@ -143,4 +143,60 @@ describe('stage hub', () => {
     expect(estimateSpeechMs('x'.repeat(100))).toBe(6500);
     expect(estimateSpeechMs('x'.repeat(10_000))).toBe(30_000);
   });
+
+  it('a background job reading or writing shows on every page as that kind only, for a while', async () => {
+    const { clock, hub, seen } = setup();
+    const other: StageEvent[] = [];
+    hub.subscribe('web:talk:web:9', (e) => other.push(e));
+    seen.length = 0;
+    other.length = 0;
+    hub.backgroundTool('web_fetch');
+    hub.backgroundTool('web_search');
+    hub.backgroundTool('notes_write');
+    hub.backgroundTool('memory_search');
+    const want = [
+      { t: 'ambient', behavior: 'reading', active: true },
+      { t: 'ambient', behavior: 'writing', active: true },
+    ];
+    expect(signals(seen)).toEqual(want);
+    expect(signals(other)).toEqual(want);
+    // Only the kind: no tool name, URL, query or text of any kind.
+    for (const e of seen) expect(Object.keys(e.signal).sort()).toEqual(['active', 'behavior', 't']);
+    expect(hub.snapshot(LANE).ambient).toEqual(['reading', 'writing']);
+    // A page opened meanwhile hears it at once.
+    const late: StageEvent[] = [];
+    hub.subscribe('web:talk:web:10', (e) => late.push(e));
+    expect(signals(late)).toContainEqual({ t: 'ambient', behavior: 'reading', active: true });
+    await clock.advanceAsync(20_000);
+    expect(signals(seen).slice(2)).toEqual([
+      { t: 'ambient', behavior: 'reading', active: false },
+      { t: 'ambient', behavior: 'writing', active: false },
+    ]);
+  });
+
+  it("another conversation's tool call never makes an ambient signal or reaches a page", () => {
+    const { hub, seen } = setup();
+    seen.length = 0;
+    hub.input(OTHER, { type: 'turn' });
+    hub.input(OTHER, { type: 'run_started' });
+    hub.input(OTHER, { type: 'tool', name: 'web_fetch' });
+    hub.input(OTHER, { type: 'tool', name: 'notes_write' });
+    expect(seen).toEqual([]);
+    expect(hub.snapshot(LANE).ambient).toEqual([]);
+  });
+
+  it('a background behavior turned off in stage.yaml is not shown', () => {
+    const clock = createFakeClock('2026-12-23T12:00:00.000Z');
+    const hub = createStageHub({
+      clock,
+      quietHours: () => false,
+      sleepEnabled: () => true,
+      ambientEnabled: (b) => b !== 'reading',
+    });
+    const seen: StageEvent[] = [];
+    hub.subscribe(LANE, (e) => seen.push(e));
+    seen.length = 0;
+    hub.backgroundTool('web_fetch');
+    expect(seen).toEqual([]);
+  });
 });

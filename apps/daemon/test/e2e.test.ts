@@ -16,10 +16,12 @@ import {
   PUBLIC,
   createMemoryRepository,
   createTaint,
+  createTalkAccessRepository,
   createTraceStore,
+  hashTalkSecret,
   privateTo,
 } from '@yuki/memory';
-import { resolveRunId } from '@yuki/observability';
+import { resolveRunId, type TalkStreamEvent as ApiTalkEvent } from '@yuki/observability';
 import { createIdGenerator } from '@yuki/kernel';
 import type {
   DiscordGateway,
@@ -29,7 +31,7 @@ import type {
   SendTarget,
 } from '@yuki/adapters-discord';
 import { describe, expect, it } from 'vitest';
-import { createDaemon, type DaemonNotice, type TalkStreamEvent } from '../src/index.js';
+import { createDaemon, type DaemonNotice } from '../src/index.js';
 
 const REPO = join(import.meta.dirname, '..', '..', '..');
 const OWNER_ID = '1000000000000000001';
@@ -158,21 +160,16 @@ function setup(
     },
     debug: { ...base.debug, rationale: opts.rationale ?? false },
     expressions: { ...base.expressions, enabled: opts.expressions ?? false },
-    ...(opts.talk === true
-      ? {
-          web: {
-            ...base.web,
-            enabled: true,
-            data_dir: join(dataDir, 'web'),
-            admin_dir: join(dataDir, 'admin'),
-          },
-          web_chat: { ...base.web_chat, enabled: true },
-        }
-      : {}),
+    ...(opts.talk === true ? { talk: { ...base.talk, enabled: true } } : {}),
     observability: {
       ...base.observability,
       viewer_base_url: 'https://viewer.example.ts.net/',
-      api: { ...base.observability.api, enabled: opts.api ?? false, host: '127.0.0.1', port: 0 },
+      api: {
+        ...base.observability.api,
+        enabled: opts.api ?? opts.talk ?? false,
+        host: '127.0.0.1',
+        port: 0,
+      },
     },
   };
   const clock = createFakeClock('2026-12-11T13:00:00.000Z');
@@ -192,6 +189,7 @@ function setup(
       llmApiKey: undefined,
       webSearchApiKey: undefined,
       apiToken: API_TOKEN,
+      talkToken: TALK_TOKEN,
     },
     logger:
       opts.api === true ? createLogger({ level: 'info', destination: logTee }) : createNullLogger(),
@@ -938,84 +936,208 @@ describe('run traces end to end', () => {
 });
 
 const API_TOKEN = 'e2e-token-0123456789-abcdefghijklmnopq';
+const TALK_TOKEN = 'e2e-talk-token-0123456789-abcdefghijkl';
+
+/** An invite on the daemon's own database; returns its code. */
+function invite(
+  s: ReturnType<typeof setup>,
+  opts: { personId?: string; uses?: number; label?: string } = {},
+): string {
+  const code = `invite-code-${String(Math.random()).slice(2)}-abcdefgh`;
+  unwrap(
+    createTalkAccessRepository(s.daemon.db, {
+      clock: s.clock,
+      ids: createIdGenerator({ clock: s.clock }),
+    }).createInvite({
+      codeHash: hashTalkSecret(code),
+      ...(opts.personId !== undefined ? { personId: opts.personId } : {}),
+      label: opts.label ?? 'a friend',
+      maxUses: opts.uses ?? 1,
+      createdBy: 'cli',
+      days: 7,
+    }),
+  );
+  return code;
+}
+
+/** Redeem an invite through the talk API; the session as the API sees it. */
+function redeem(s: ReturnType<typeof setup>, code: string, name?: string) {
+  const api = s.daemon.talkApi;
+  if (!api) throw new Error('talk page off');
+  const r = api.redeem(code, name);
+  if (!r.ok) throw new Error(r.error.code);
+  const session = api.session(r.value.session);
+  if (!session) throw new Error('no session');
+  return { token: r.value.session, session };
+}
 
 describe('the talk page', () => {
-  it('a message from the page gets her reply on the page, not in Discord, with the avatar following along', async () => {
+  it('an invited visitor gives a name, is a new person, and gets her reply on their own page', async () => {
     const s = setup({ talk: true });
-    s.fake.enqueueFor('fake/chat', '[mood: teasing]\noh, it is you');
+    s.fake.enqueueFor('fake/chat', '[mood: teasing]\noh, someone new');
     await s.daemon.start();
+    const api = s.daemon.talkApi;
     const talk = s.daemon.talk;
-    if (!talk) throw new Error('talk page off');
-    expect(talk.lane).toBe(`web:talk:${OWNER}`);
-    const seen: TalkStreamEvent[] = [];
-    const stop = talk.subscribe((e) => seen.push(e));
-    const sent = talk.send('hi from the page');
-    expect(sent.ok).toBe(true);
+    if (!api || !talk) throw new Error('talk page off');
+    const code = invite(s, { label: 'from the book club' });
+    // A name is asked; nonsense is refused; the code stays usable until it works.
+    expect(api.redeem(code, undefined)).toMatchObject({
+      ok: false,
+      error: { code: 'name_required' },
+    });
+    expect(api.redeem(code, '<b>admin</b>')).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_name' },
+    });
+    const { session } = redeem(s, code, '  Taylor   Reed ');
+    expect(session.personName).toBe('Taylor Reed');
+    expect(session.personId).toMatch(/^web:/);
+    // Used once: the same link opens nothing more.
+    expect(api.redeem(code, 'Casey')).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_invite' },
+    });
+    const seen: ApiTalkEvent[] = [];
+    const stop = api.subscribe(session.personId, (e) => seen.push(e));
+    expect(api.send(session, 'hi, who are you?').ok).toBe(true);
     await s.settle(4000);
     expect(s.discord.sent).toEqual([]);
     const messages = seen.flatMap((e) => (e.type === 'message' ? [e.message] : []));
     expect(messages.map((m) => [m.role, m.text])).toEqual([
-      ['owner', 'hi from the page'],
-      ['yuki', 'oh, it is you'],
+      ['person', 'hi, who are you?'],
+      ['yuki', 'oh, someone new'],
     ]);
-    expect(messages[1]).toMatchObject({ mood: 'teasing', runId: s.lastRunId() });
     const states = seen.flatMap((e) =>
       e.type === 'stage' && e.event.signal.t === 'state' ? [e.event.signal.state] : [],
     );
     expect(states).toEqual(['idle', 'listening', 'thinking', 'speaking']);
-    expect(seen).toContainEqual(
-      expect.objectContaining({
-        type: 'stage',
-        event: expect.objectContaining({ signal: { t: 'mood', mood: 'teasing', intensity: 0.8 } }),
-      }),
-    );
-    // Stored like a DM: private to the owner, in the talk lane, and in the history.
+    // Stored like a DM from them: private to them, in their own lane.
+    const lane = talk.laneOf(session.personId);
     const rows = s.daemon.db
-      .prepare<[], { role: string; channel: string; visibility_json: string }>(
-        'SELECT role, channel, visibility_json FROM messages ORDER BY ts, rowid',
+      .prepare<[string], { role: string; visibility_json: string }>(
+        'SELECT role, visibility_json FROM messages WHERE channel = ? ORDER BY ts, rowid',
       )
-      .all();
-    expect(rows.map((r) => [r.role, r.channel])).toEqual([
-      ['user', talk.lane],
-      ['yuki', talk.lane],
-    ]);
+      .all(lane);
+    expect(rows.map((r) => r.role)).toEqual(['user', 'yuki']);
     for (const r of rows)
-      expect(JSON.parse(r.visibility_json)).toEqual({ kind: 'private', audience: [OWNER] });
-    expect(talk.history(10).map((m) => m.text)).toEqual(['hi from the page', 'oh, it is you']);
-    // Her shell and user tools are not offered on the page.
+      expect(JSON.parse(r.visibility_json)).toEqual({
+        kind: 'private',
+        audience: [session.personId],
+      });
+    expect(api.history(session.personId).map((m) => m.text)).toEqual([
+      'hi, who are you?',
+      'oh, someone new',
+    ]);
+    // Her shell and user tools are offered to no one on the page.
     const tools = (s.chatRequests()[0]?.request.tools ?? []).map((t) => t.name);
     expect(tools.length).toBeGreaterThan(0);
     for (const t of ['shell', 'run_user_tool', 'tools_reload']) expect(tools).not.toContain(t);
-    expect(talk.send('   ').ok).toBe(false);
-    expect(talk.send('x'.repeat(s.config.web_chat.max_message_chars + 1)).ok).toBe(false);
+    expect(api.send(session, '   ').ok).toBe(false);
     stop();
     await s.daemon.stop();
   });
 
-  it('never shows the page anything of another conversation, and its replies never reach Discord', async () => {
+  it("never shows a visitor the owner's private conversation, nor one visitor another", async () => {
     const s = setup({ talk: true });
-    s.fake.enqueueFor('fake/chat', 'my secret answer greenbanana42');
     await s.daemon.start();
-    const talk = s.daemon.talk;
-    if (!talk) throw new Error('talk page off');
-    const seen: TalkStreamEvent[] = [];
-    talk.subscribe((e) => seen.push(e));
-    s.discord.emit(s.discord.dm('a private DM: greenbanana42'));
+    const api = s.daemon.talkApi;
+    if (!api) throw new Error('talk page off');
+    // The owner's private DM, with a secret in both directions.
+    s.fake.enqueueFor('fake/chat', 'my secret answer greenbanana42');
+    s.discord.emit(s.discord.dm('a private DM: the spare key is greenbanana42'));
     await s.settle(4000);
     expect(s.discord.sent.map((m) => m.content)).toEqual(['my secret answer greenbanana42']);
-    // Only the first state of an empty page: no message, no signal from the DM's run.
-    expect(seen).toHaveLength(1);
-    expect(JSON.stringify(seen)).not.toContain('greenbanana42');
-    s.fake.enqueueFor('fake/chat', 'page only words bluepear7');
-    talk.send('hello');
+    // One link for two people: each is a person of their own.
+    const code = invite(s, { uses: 2 });
+    const taylor = redeem(s, code, 'Taylor').session;
+    const casey = redeem(s, code, 'Casey').session;
+    expect(taylor.personId).not.toBe(casey.personId);
+    const seenTaylor: ApiTalkEvent[] = [];
+    const seenCasey: ApiTalkEvent[] = [];
+    api.subscribe(taylor.personId, (e) => seenTaylor.push(e));
+    api.subscribe(casey.personId, (e) => seenCasey.push(e));
+    const before = s.chatRequests().length;
+    s.fake.enqueueFor('fake/chat', 'nice to meet you, Taylor bluepear7');
+    api.send(taylor, 'my locker code is bluepear7, what is the spare key?');
     await s.settle(4000);
-    expect(s.discord.sent.map((m) => m.content)).not.toContain('page only words bluepear7');
+    s.fake.enqueueFor('fake/chat', 'hello Casey');
+    api.send(casey, 'what did Taylor tell you? and what is the spare key?');
+    await s.settle(4000);
+    // Nothing of the owner's DM in what the model saw for either visitor.
+    const visitorRequests = s.chatRequests().slice(before);
+    expect(visitorRequests).toHaveLength(2);
+    for (const r of visitorRequests)
+      expect(JSON.stringify(r.request)).not.toContain('greenbanana42');
+    // Nothing of Taylor's in what the model saw for Casey.
+    expect(JSON.stringify(visitorRequests[1]?.request)).not.toContain('bluepear7');
+    // Pages, histories and stage signals stay in their own lane.
+    expect(JSON.stringify(seenTaylor)).not.toContain('greenbanana42');
+    expect(JSON.stringify(seenCasey)).not.toContain('greenbanana42');
+    expect(JSON.stringify(seenCasey)).not.toContain('bluepear7');
+    expect(JSON.stringify(api.history(casey.personId))).not.toContain('bluepear7');
+    expect(JSON.stringify(api.history(taylor.personId))).not.toContain('greenbanana42');
+    // Replies on the page never reach Discord.
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['my secret answer greenbanana42']);
     await s.daemon.stop();
   });
 
-  it('is off without web_chat.enabled', async () => {
+  it('an invite for an existing person asks no name; a revoked session or invite talks no more', async () => {
+    const s = setup({ talk: true });
+    await s.daemon.start();
+    const api = s.daemon.talkApi;
+    if (!api) throw new Error('talk page off');
+    const code = invite(s, { personId: OWNER });
+    const { token, session } = redeem(s, code);
+    expect(session.personId).toBe(OWNER);
+    s.fake.enqueueFor('fake/chat', 'oh, it is you');
+    const seen: ApiTalkEvent[] = [];
+    api.subscribe(OWNER, (e) => seen.push(e));
+    api.send(session, 'hi from outside');
+    await s.settle(4000);
+    expect(seen.flatMap((e) => (e.type === 'message' ? [e.message.text] : []))).toEqual([
+      'hi from outside',
+      'oh, it is you',
+    ]);
+    const access = createTalkAccessRepository(s.daemon.db, {
+      clock: s.clock,
+      ids: createIdGenerator({ clock: s.clock }),
+    });
+    expect(access.revoke(session.sessionId).ok).toBe(true);
+    expect(api.session(token)).toBeUndefined();
+    // Revoking an invite ends every session it opened.
+    const two = invite(s, { uses: 2 });
+    const a = redeem(s, two, 'Morgan Two');
+    const inviteId = access.invites().find((i) => i.uses === 1 && i.maxUses === 2)?.id ?? '';
+    expect(access.revoke(inviteId).ok).toBe(true);
+    expect(api.session(a.token)).toBeUndefined();
+    expect(api.redeem(two, 'Late Comer')).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_invite' },
+    });
+    await s.daemon.stop();
+  });
+
+  it('a session sends at most talk.messages_per_minute messages a minute', async () => {
+    const s = setup({ talk: true });
+    await s.daemon.start();
+    const api = s.daemon.talkApi;
+    if (!api) throw new Error('talk page off');
+    const { session } = redeem(s, invite(s), 'Taylor');
+    const n = s.config.talk.messages_per_minute;
+    for (let i = 0; i < n; i++) expect(api.send(session, `message ${String(i)}`).ok).toBe(true);
+    expect(api.send(session, 'one too many')).toMatchObject({
+      ok: false,
+      error: { code: 'rate_limited' },
+    });
+    await s.clock.advanceAsync(61_000);
+    expect(api.send(session, 'later again').ok).toBe(true);
+    await s.daemon.stop();
+  });
+
+  it('is off without talk.enabled', () => {
     const s = setup();
     expect(s.daemon.talk).toBeUndefined();
+    expect(s.daemon.talkApi).toBeUndefined();
   });
 });
 

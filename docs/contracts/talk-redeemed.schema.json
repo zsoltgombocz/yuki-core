@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/talk-redeemed.schema.json",
+  "x-contract-version": "2.31.0",
+  "type": "object",
+  "properties": {
+    "session": {
+      "type": "string",
+      "description": "The session token (`x-talk-session`)."
+    },
+    "sessionId": {
+      "type": "string"
+    },
+    "personName": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "session",
+    "sessionId",
+    "personName"
+  ],
+  "additionalProperties": false,
+  "title": "TalkRedeemed"
+}

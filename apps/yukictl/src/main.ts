@@ -46,6 +46,7 @@ import { selfCommand } from './self.js';
 import { formatDoctor, realSystem, runDoctor } from './doctor.js';
 import { epochOutcomeSchema, personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
+import { talkCommand, talkOutcomeSchema } from './talk.js';
 import { ideaOutcomeSchema, labelOutcomeSchema, mindCommand, revertOutcomeSchema } from './mind.js';
 import { productionsCommand, reviewOutcomeSchema } from './productions.js';
 import { mindExportCommand } from './mind-export.js';
@@ -129,6 +130,14 @@ usage:
   yukictl doctor [--quiet] [--json] [--config <file>]
       Check the installation (run as root): permissions, sandbox isolation, egress rules,
       services, secrets. Green/red per line; exits non-zero when a check fails.
+  yukictl talk invite (--name <who it is for> | --person <id>) [--uses N] [--days N] [--json]
+  yukictl talk invites [--json]
+  yukictl talk revoke <invite id | session id> [--json]
+      Invite links of the talk page (talk.public_url/i/<code>; run as yuki on a server). An
+      invite with --person talks as that person; without it each visitor gives a name and is
+      a new person. --uses lets several people use one link (default 1); it expires after
+      --days (talk.invite_days). The code is printed once; only its hash is kept. Revoking an
+      invite also ends every session it opened.
   yukictl merges list | apply <id…> | reject <id…> [--config <file>]
       Near-duplicate merges proposed by the weekly consolidation (merge_mode: propose).
   yukictl proposals list | show <id> | apply <id> | reject <id…> [--config <file>]
@@ -196,6 +205,11 @@ function main(): number | Promise<number> {
       kind: { type: 'string' },
       person: { type: 'string' },
       note: { type: 'string' },
+      name: { type: 'string' },
+      uses: { type: 'string' },
+      days: { type: 'string' },
+      'code-hash': { type: 'string' },
+      by: { type: 'string' },
     },
   });
   const cmd = positionals[0];
@@ -220,6 +234,7 @@ function main(): number | Promise<number> {
       cmd !== 'mind' &&
       cmd !== 'productions' &&
       cmd !== 'analyze' &&
+      cmd !== 'talk' &&
       cmd !== 'doctor')
   ) {
     console.log(USAGE);
@@ -682,6 +697,31 @@ function main(): number | Promise<number> {
             return undefined;
           }
         },
+        // Talk invites from the web: the talk command as yuki (on a server), else as this user.
+        talk: (talkArgs) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'talk',
+            ...talkArgs,
+            '--json',
+            '--config',
+            file,
+          ];
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = talkOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
         // Merge proposals from the web: the merges command as yuki (on a server), else as this user.
         merge: (action, id) => {
           const args = [
@@ -1021,6 +1061,23 @@ function main(): number | Promise<number> {
     return selfCommand(config, (l) => {
       console.log(l);
     });
+  if (cmd === 'talk')
+    return talkCommand(
+      config,
+      positionals.slice(1),
+      (l) => {
+        console.log(l);
+      },
+      {
+        json: values.json === true,
+        ...(values.name !== undefined ? { name: values.name } : {}),
+        ...(values.person !== undefined ? { person: values.person } : {}),
+        ...(values.uses !== undefined ? { uses: values.uses } : {}),
+        ...(values.days !== undefined ? { days: values.days } : {}),
+        ...(values['code-hash'] !== undefined ? { codeHash: values['code-hash'] } : {}),
+        ...(values.by !== undefined ? { by: values.by } : {}),
+      },
+    );
   if (cmd === 'merges')
     return mergesCommand(
       config,

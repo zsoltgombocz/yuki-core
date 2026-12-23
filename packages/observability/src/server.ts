@@ -60,6 +60,8 @@ import {
   mergesQuerySchema,
   mindTimelineQuerySchema,
   talkMessageParamsSchema,
+  talkRedeemParamsSchema,
+  type TalkInvites,
   type StageProfileContract,
   type TalkMessage,
   type TalkStreamEvent,
@@ -123,20 +125,41 @@ export type ObservabilityApiDeps = {
   innerLifeCapUsd?: number;
   /** The settings `GET /api/v1/analysis` compares against; absent: 503. */
   analysis?: AnalysisSettings;
-  /** The talk page; absent (web_chat off): its routes answer 503. */
+  /** The talk page; absent (talk off): its routes answer 503. */
   talk?: TalkApi;
+  /**
+   * The talk app's token (from the environment): good only for `/api/v1/talk/*`, which take no
+   * other token. Absent: no one reaches the talk routes.
+   */
+  talkToken?: string;
+  /** The talk page's invites and sessions for the owner (`GET /api/v1/talk-invites`). */
+  talkInvites?: () => TalkInvites;
 };
 
-/** The talk page as the API serves it (wired by the daemon when `web_chat.enabled`). */
+/** Who talks on the page: the person of a session. */
+export type TalkSessionInfo = { sessionId: string; personId: string; personName: string };
+
+/** The talk page as the API serves it (wired by the daemon when `talk.enabled`). */
 export type TalkApi = {
-  /** The owner's talk lane. */
-  lane: string;
-  /** A message from the owner: published like any front's message. */
-  send(text: string): Result<{ eventId: string }, { code: string; message: string }>;
-  /** The newest messages, oldest first. */
-  history(): TalkMessage[];
-  /** Watch the page; returns the function that stops it. */
-  subscribe(listener: (e: TalkStreamEvent) => void): () => void;
+  /** Use an invite code: a new session token (returned once) and who it talks as. */
+  redeem(
+    code: string,
+    name: string | undefined,
+  ): Result<
+    { session: string; sessionId: string; personName: string },
+    { code: 'invalid_invite' | 'name_required' | 'invalid_name' | 'rate_limited'; message: string }
+  >;
+  /** The live session of a session token. */
+  session(token: string): TalkSessionInfo | undefined;
+  /** A message from a session's person: published like any front's message. */
+  send(
+    session: TalkSessionInfo,
+    text: string,
+  ): Result<{ eventId: string }, { code: string; message: string }>;
+  /** The newest messages of a person's page, oldest first. */
+  history(personId: string): TalkMessage[];
+  /** Watch a person's page; returns the function that stops it. */
+  subscribe(personId: string, listener: (e: TalkStreamEvent) => void): () => void;
   /** Her avatar's body language. */
   stageProfile(): StageProfileContract;
 };
@@ -200,10 +223,17 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     return false;
   };
 
-  const authorized = (req: IncomingMessage): boolean => {
+  const talkDigest =
+    deps.talkToken !== undefined && deps.talkToken !== '' ? digest(deps.talkToken) : undefined;
+  /** Which token a request carries: the owner's, the talk app's, or none of them. */
+  const tokenOf = (req: IncomingMessage): 'owner' | 'talk' | undefined => {
     const h = req.headers.authorization;
     const m = typeof h === 'string' ? /^Bearer (.+)$/.exec(h) : null;
-    return m?.[1] !== undefined && timingSafeEqual(digest(m[1]), tokenDigest);
+    if (m?.[1] === undefined) return undefined;
+    const d = digest(m[1]);
+    if (timingSafeEqual(d, tokenDigest)) return 'owner';
+    if (talkDigest !== undefined && timingSafeEqual(d, talkDigest)) return 'talk';
+    return undefined;
   };
 
   const corsHeaders = (req: IncomingMessage): Record<string, string> => {
@@ -933,38 +963,58 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     postTalkMessage: (req, res, url) => {
       parseQuery(url, emptyQuerySchema);
       const talk = needTalk();
-      readJsonBody(req).then(
-        (raw) => {
-          if (res.writableEnded) return;
-          const body = talkMessageParamsSchema.safeParse(raw);
-          if (!body.success) {
-            sendJson(req, res, 400, {
+      const session = needSession(req, talk);
+      postJson(
+        req,
+        res,
+        talkMessageParamsSchema,
+        'a talk message is { text } with 1–8000 characters',
+        (body) => {
+          const r = talk.send(session, body.text);
+          if (!r.ok) {
+            const status = r.error.code === 'rate_limited' ? 429 : 400;
+            sendJson(req, res, status, {
               error: {
-                code: 'bad_request',
-                message: 'a talk message is { text } with 1–8000 characters',
+                code: status === 429 ? 'rate_limited' : 'bad_request',
+                message: r.error.message,
               },
             });
             return;
           }
-          const r = talk.send(body.data.text);
-          if (!r.ok) {
-            sendJson(req, res, 400, { error: { code: 'bad_request', message: r.error.message } });
-            return;
-          }
           sendJson(req, res, 202, { eventId: r.value.eventId });
-          log.info({ module: 'api', event_id: r.value.eventId }, 'talk message taken');
-        },
-        (e: unknown) => {
-          const he = e instanceof HttpError ? e : new HttpError(400, 'bad_request', 'bad body');
-          if (!res.headersSent)
-            sendJson(req, res, he.status, { error: { code: he.code, message: he.message } });
+          log.info(
+            { module: 'api', event_id: r.value.eventId, session: session.sessionId },
+            'talk message taken',
+          );
         },
       );
       return STREAMING;
     },
+    redeemTalkInvite: (req, res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      const talk = needTalk();
+      postJson(req, res, talkRedeemParamsSchema, 'a redeem is { code, name? }', (body) => {
+        const r = talk.redeem(body.code, body.name);
+        if (!r.ok) {
+          const status =
+            r.error.code === 'rate_limited' ? 429 : r.error.code === 'invalid_invite' ? 404 : 400;
+          sendJson(req, res, status, { error: { code: r.error.code, message: r.error.message } });
+          return;
+        }
+        sendJson(req, res, 200, r.value);
+        log.info({ module: 'api', session: r.value.sessionId }, 'talk invite redeemed');
+      });
+      return STREAMING;
+    },
+    getTalkSession: (req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      const s = needSession(req, needTalk());
+      return { sessionId: s.sessionId, personName: s.personName };
+    },
     streamTalk: (req, res, url) => {
       parseQuery(url, emptyQuerySchema);
       const talk = needTalk();
+      const session = needSession(req, talk);
       if (streams.size >= cfg.max_streams)
         throw new HttpError(
           503,
@@ -978,7 +1028,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         connection: 'keep-alive',
       });
       res.write(': connected\n\n');
-      const unsubscribe = talk.subscribe((e) => {
+      const unsubscribe = talk.subscribe(session.personId, (e) => {
         res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
       });
       let timer = deps.clock.setTimeout(function ping() {
@@ -996,22 +1046,64 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       req.on('close', close);
       return STREAMING;
     },
-    getTalkHistory: (_req, _res, url) => {
+    getTalkHistory: (req, _res, url) => {
       parseQuery(url, emptyQuerySchema);
       const talk = needTalk();
-      return { lane: talk.lane, items: talk.history() };
+      const session = needSession(req, talk);
+      return { items: talk.history(session.personId) };
     },
-    getStageProfile: (_req, _res, url) => {
+    getStageProfile: (req, _res, url) => {
       parseQuery(url, emptyQuerySchema);
-      return needTalk().stageProfile();
+      const talk = needTalk();
+      needSession(req, talk);
+      return talk.stageProfile();
+    },
+    getTalkInvites: (_req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      if (!deps.talkInvites) throw new HttpError(503, 'unavailable', 'no talk invites here');
+      return deps.talkInvites();
     },
   };
 
   /** The talk page, or 503 when it is off. */
   const needTalk = (): TalkApi => {
     if (deps.talk === undefined)
-      throw new HttpError(503, 'unavailable', 'the talk page is off (web_chat.enabled)');
+      throw new HttpError(503, 'unavailable', 'the talk page is off (talk.enabled)');
     return deps.talk;
+  };
+
+  /** The live session of the request's `x-talk-session` header, or 401. */
+  const needSession = (req: IncomingMessage, talk: TalkApi): TalkSessionInfo => {
+    const h = req.headers['x-talk-session'];
+    const s = typeof h === 'string' && h.length <= 128 ? talk.session(h) : undefined;
+    if (!s) throw new HttpError(401, 'no_session', 'missing, unknown or revoked talk session');
+    return s;
+  };
+
+  /** Read and check a JSON body, then answer with `then`; a bad body gets 400 (or 413). */
+  const postJson = <T>(
+    req: IncomingMessage,
+    res: ServerResponse,
+    schema: z.ZodType<T>,
+    shape: string,
+    then: (body: T) => void,
+  ): void => {
+    readJsonBody(req).then(
+      (raw) => {
+        if (res.writableEnded) return;
+        const body = schema.safeParse(raw);
+        if (!body.success) {
+          sendJson(req, res, 400, { error: { code: 'bad_request', message: shape } });
+          return;
+        }
+        then(body.data);
+      },
+      (e: unknown) => {
+        const he = e instanceof HttpError ? e : new HttpError(400, 'bad_request', 'bad body');
+        if (!res.headersSent)
+          sendJson(req, res, he.status, { error: { code: he.code, message: he.message } });
+      },
+    );
   };
 
   /** A JSON request body of at most 64 KiB. */
@@ -1060,7 +1152,9 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     let bytes = 0;
     let streaming = false;
     try {
-      if (rateLimited(remote)) {
+      const token = tokenOf(req);
+      // The talk app has a bucket of its own: its visitors never use up the owner's.
+      if (rateLimited(token === 'talk' ? `talk:${remote}` : remote)) {
         res.setHeader('retry-after', '60');
         throw new HttpError(429, 'rate_limited', 'too many requests');
       }
@@ -1070,8 +1164,17 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         status = 204;
         return;
       }
-      if (!authorized(req))
+      if (token === undefined)
         throw new HttpError(401, 'unauthorized', 'missing or wrong bearer token');
+      // The talk routes take only the talk token, and the talk token only the talk routes: a
+      // stolen talk token reads nothing of hers.
+      const talkRoute = url.pathname.startsWith('/api/v1/talk/');
+      if (talkRoute !== (token === 'talk'))
+        throw new HttpError(
+          403,
+          'forbidden',
+          talkRoute ? 'the talk routes take the talk token' : 'the talk token is for talk routes',
+        );
       const hit = matchers
         .map((m) => ({ m, match: m.re.exec(url.pathname) }))
         .find((x) => x.match !== null);

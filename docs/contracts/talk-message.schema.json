@@ -10,9 +10,10 @@
     "role": {
       "type": "string",
       "enum": [
-        "owner",
+        "person",
         "yuki"
-      ]
+      ],
+      "description": "`person`: the one talking on this page; `yuki`: her reply."
     },
     "text": {
       "type": "string"
@@ -26,10 +27,6 @@
       "type": "string"
     },
     "expression": {
-      "type": "string"
-    },
-    "runId": {
-      "description": "The run that wrote a reply of hers.",
       "type": "string"
     }
   },

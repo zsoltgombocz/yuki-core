@@ -27,6 +27,8 @@ export type Secrets = {
   readonly embeddingsApiKey?: string | undefined;
   /** Bearer token of the observability API. */
   readonly apiToken: string | undefined;
+  /** Bearer token of the talk app: good only for the API's talk routes. */
+  readonly talkToken?: string | undefined;
 };
 
 /** A validated config together with its resolved secrets. */
@@ -143,6 +145,7 @@ export function parseConfig(input: unknown, opts: LoadOptions): Result<LoadedCon
     webSearchApiKey: opts.env[config.tools.web_search.api_key_env],
     embeddingsApiKey: opts.env[config.embeddings.api_key_env],
     apiToken: opts.env[config.observability.api.token_env],
+    talkToken: opts.env[config.talk.token_env],
   };
 
   if (opts.requireSecrets === true) {
@@ -164,6 +167,20 @@ export function parseConfig(input: unknown, opts: LoadOptions): Result<LoadedCon
         missing.push({
           path: 'observability.api.token_env',
           message: `environment variable ${config.observability.api.token_env} must hold at least 32 characters`,
+        });
+    }
+    if (config.talk.enabled) {
+      need('talk.token_env', config.talk.token_env, secrets.talkToken);
+      const n = secrets.talkToken?.length ?? 0;
+      if (n > 0 && n < 32)
+        missing.push({
+          path: 'talk.token_env',
+          message: `environment variable ${config.talk.token_env} must hold at least 32 characters`,
+        });
+      if (n > 0 && secrets.talkToken === secrets.apiToken)
+        missing.push({
+          path: 'talk.token_env',
+          message: 'the talk token must differ from the API token',
         });
     }
     if (missing.length > 0) {

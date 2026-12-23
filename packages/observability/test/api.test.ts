@@ -476,8 +476,8 @@ describe('filters', () => {
   it('every endpoint validates every filter it takes', async () => {
     const s = await start({ rate_limit_per_minute: 10_000 });
     for (const r of ROUTES) {
-      // The talk page's POST route takes a body, not filters (its own tests).
-      if ((r as RouteDef).method === 'POST') continue;
+      // The talk page's routes take the talk token (their own tests).
+      if ((r as RouteDef).method === 'POST' || r.path.startsWith('/api/v1/talk/')) continue;
       const shape = (r.query as unknown as z.ZodObject).shape as Record<string, unknown>;
       for (const key of Object.keys(shape)) {
         expect(INVALID, `invalid value for ${key}`).toHaveProperty(key);
@@ -757,6 +757,7 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/turns/stats': 'turn-stats',
       '/api/v1/activity-log/stats': 'activity-log-stats',
       '/api/v1/productions/{id}': 'production-detail',
+      '/api/v1/talk-invites': 'talk-invites',
     };
     const production = unwrap(
       createProductionRepository(s.db, {

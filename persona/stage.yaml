@@ -28,9 +28,17 @@ gestures:
   wave: { probability: 0.8, cooldown_seconds: 60 }
   shrug: { probability: 0.5, cooldown_seconds: 30 }
 
-# Background behaviors when nobody talks to her.
+# Background behaviors when nobody talks to her: sleep in quiet hours, reading while a
+# background job reads the web, writing while it writes a note.
 ambient:
   sleep: true
+  reading: true
+  writing: true
+
+# The model's animation clip for a background behavior; without it the page draws a pose.
+clips:
+  reading: Reading
+  writing: Writing
 
 # Sleep on the page during quiet hours.
 sleep: true
