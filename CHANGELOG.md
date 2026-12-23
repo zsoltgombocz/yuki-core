@@ -4,6 +4,14 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-23
+
+### Upgrade notes
+
+- Install yuki-web 0.19.0 (`yukictl update` does it). It adds the Talk sessions page.
+- The talk page is off unless you turn it on (`talk.enabled`). To use it, run yuki-public-web 0.1.0 (a separate app, e.g. in Docker on another host), give both the same `YUKI_TALK_TOKEN` (here in `/etc/yuki/env`), set `talk.public_url`, `talk.listen` and `talk.discord_login`, and allow only the app's host to reach the talk listener's port.
+- Optional: copy `persona/stage.yaml` into your persona (or create it in the persona editor) to tune the avatar's body language.
+
 ### Added
 
 - The talk page: a front for a separate public web app (yuki-public-web) where people log in with Discord, write to her and her avatar answers. Each person talks in a lane of their own (`web:talk:<person id>`), private to them like a DM from them, and is answered through the same path (content filter profile `web_chat`, budget, traces). Her shell and user tools are offered to no one there. Only the owner's own lane runs as the owner. Off by default: `talk.enabled`, `talk.listen` (the talk listener's `host`, `port` 8792, `rate_limit_per_minute` 600, `max_streams` 32), `talk.token_env` (`YUKI_TALK_TOKEN`), `talk.discord_login` (empty), `public_url`, `messages_per_minute` (10 per session), `max_message_chars` (2000) and `history_limit` (50).
@@ -757,7 +765,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.22.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.19.1...v0.20.0
