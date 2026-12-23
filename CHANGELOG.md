@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-24
+
 ### Added
 
 - A person's private lanes as one conversation (`context.merge_private_lanes`, on by default, 6 hours): when she answers in someone's Discord DM or on their talk page, the conversation history also holds that person's messages from their other private lane of the last few hours, in time order, each line marked with where it was said (`[Discord DM · 21:40]`, `[web · 21:52]`). A conversation started in the DM goes on on the talk page and back. Only lanes private to that one person are merged (never a public channel, another person or a line meant for several people); replies still go where the message came from. The trace lists the merged lanes (`merged_lane:<count>`) and their messages (`merged_message`).
@@ -769,7 +771,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.23.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.20.0...v0.21.0
