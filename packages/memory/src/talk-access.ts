@@ -51,10 +51,13 @@ export type TalkInvite = {
   state: TalkInviteState;
 };
 
-/** A device that redeemed an invite. */
+/** A device that redeemed an invite or logged in with Discord. */
 export type TalkSession = {
   id: string;
-  inviteId: string;
+  /** The invite it redeemed; null for a Discord login. */
+  inviteId: string | null;
+  /** How it was opened. */
+  via: 'invite' | 'discord';
   personId: string;
   personName: string;
   createdAt: string;
@@ -99,6 +102,8 @@ export interface TalkAccessRepository {
     personName: (personId: string) => string | undefined;
     createPerson: (name: string) => string;
   }): Result<TalkSession, TalkRedeemError>;
+  /** A session for an existing person without an invite (a Discord login the config allows). */
+  openSession(input: { tokenHash: string; personId: string; personName: string }): TalkSession;
   /** The live session with this token hash (neither it nor its invite revoked); marks it seen. */
   session(tokenHash: string): TalkSession | undefined;
   /** Revoke an invite (and every session it opened) or one session. */
@@ -122,7 +127,8 @@ type InviteRow = {
 type SessionRow = {
   id: string;
   token_hash: string;
-  invite_id: string;
+  invite_id: string | null;
+  via: 'invite' | 'discord';
   person_id: string;
   person_name: string;
   created_at: string;
@@ -163,12 +169,22 @@ export function createTalkAccessRepository(
   const toSession = (r: SessionRow): TalkSession => ({
     id: r.id,
     inviteId: r.invite_id,
+    via: r.via,
     personId: r.person_id,
     personName: r.person_name,
     createdAt: r.created_at,
     lastSeenAt: r.last_seen_at,
     revokedAt: r.revoked_at,
   });
+
+  const insertSession = (row: SessionRow): void => {
+    db.prepare(
+      `INSERT INTO talk_sessions (id, token_hash, invite_id, via, person_id, person_name,
+         created_at, last_seen_at, revoked_at)
+       VALUES (@id, @token_hash, @invite_id, @via, @person_id, @person_name, @created_at,
+         @last_seen_at, @revoked_at)`,
+    ).run(row);
+  };
 
   return {
     createInvite(input) {
@@ -254,18 +270,14 @@ export function createTalkAccessRepository(
           id: deps.ids(),
           token_hash: input.tokenHash,
           invite_id: r.id,
+          via: 'invite',
           person_id: personId,
           person_name: personName,
           created_at: at,
           last_seen_at: at,
           revoked_at: null,
         };
-        db.prepare(
-          `INSERT INTO talk_sessions (id, token_hash, invite_id, person_id, person_name,
-             created_at, last_seen_at, revoked_at)
-           VALUES (@id, @token_hash, @invite_id, @person_id, @person_name, @created_at,
-             @last_seen_at, @revoked_at)`,
-        ).run(row);
+        insertSession(row);
         db.prepare('UPDATE talk_invites SET uses = uses + 1, last_used_at = ? WHERE id = ?').run(
           at,
           r.id,
@@ -273,11 +285,28 @@ export function createTalkAccessRepository(
         return ok(toSession(row));
       })();
     },
+    openSession(input) {
+      if (!HEX64.test(input.tokenHash)) throw new Error('the token hash is not 64 hex characters');
+      const at = deps.clock.now().toISOString();
+      const row: SessionRow = {
+        id: deps.ids(),
+        token_hash: input.tokenHash,
+        invite_id: null,
+        via: 'discord',
+        person_id: input.personId,
+        person_name: input.personName,
+        created_at: at,
+        last_seen_at: at,
+        revoked_at: null,
+      };
+      insertSession(row);
+      return toSession(row);
+    },
     session(tokenHash) {
       if (!HEX64.test(tokenHash)) return undefined;
       const r = db
         .prepare<[string], SessionRow>(
-          `SELECT s.* FROM talk_sessions s JOIN talk_invites i ON i.id = s.invite_id
+          `SELECT s.* FROM talk_sessions s LEFT JOIN talk_invites i ON i.id = s.invite_id
            WHERE s.token_hash = ? AND s.revoked_at IS NULL AND i.revoked_at IS NULL`,
         )
         .get(tokenHash);

@@ -426,8 +426,22 @@ web:
 # (good only for the talk routes). Invites: yukictl talk invite, or Talk invites in yuki-web.
 talk:
   enabled: false
+  # The talk listener: only the talk routes, only with the talk token. Put it on an address the
+  # talk app reaches (e.g. this host's Tailscale IP) and firewall the port to the talk app's host.
+  listen:
+    # One IP address of this host, never a wildcard.
+    host: 127.0.0.1
+    # A port of its own, not the main API's.
+    port: 8792
+    # Requests per minute from one address (every visitor comes through the talk app's address).
+    rate_limit_per_minute: 600
+    # Talk pages open at once.
+    max_streams: 32
   # Environment variable with the talk app's token (at least 32 characters, not the API token).
   token_env: YUKI_TALK_TOKEN
+  # Discord ids that log in on the talk page with Discord, without an invite, as the person she
+  # already knows (e.g. the owner). Anyone else needs an invite link.
+  discord_login: []
   # Where the talk app is reached from outside; invite links are <public_url>/i/<code>.
   public_url: null
   # Days an invite link stays valid before it is used.

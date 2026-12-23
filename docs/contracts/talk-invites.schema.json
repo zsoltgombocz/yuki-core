@@ -114,7 +114,17 @@
             "type": "string"
           },
           "inviteId": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "invite",
+              "discord"
+            ]
           },
           "personId": {
             "type": "string"
@@ -148,6 +158,7 @@
         "required": [
           "id",
           "inviteId",
+          "via",
           "personId",
           "personName",
           "createdAt",

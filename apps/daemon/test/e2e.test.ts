@@ -22,7 +22,7 @@ import {
   privateTo,
 } from '@yuki/memory';
 import { resolveRunId, type TalkStreamEvent as ApiTalkEvent } from '@yuki/observability';
-import { createIdGenerator } from '@yuki/kernel';
+import { createIdGenerator, err, ok } from '@yuki/kernel';
 import type {
   DiscordGateway,
   IncomingMessage,
@@ -98,6 +98,7 @@ function fakeGateway() {
 
 function setup(
   opts: {
+    discordLogin?: string[];
     chatImages?: boolean;
     rationale?: boolean;
     api?: boolean;
@@ -160,7 +161,16 @@ function setup(
     },
     debug: { ...base.debug, rationale: opts.rationale ?? false },
     expressions: { ...base.expressions, enabled: opts.expressions ?? false },
-    ...(opts.talk === true ? { talk: { ...base.talk, enabled: true } } : {}),
+    ...(opts.talk === true
+      ? {
+          talk: {
+            ...base.talk,
+            enabled: true,
+            listen: { ...base.talk.listen, host: '127.0.0.1', port: 0 },
+            discord_login: opts.discordLogin ?? [],
+          },
+        }
+      : {}),
     observability: {
       ...base.observability,
       viewer_base_url: 'https://viewer.example.ts.net/',
@@ -201,6 +211,15 @@ function setup(
     notify: (n) => notices.push(n),
     slowLoop: opts.slowLoop ?? false,
     ...(opts.random ? { random: opts.random } : {}),
+    // Discord, faked: who each test access token belongs to.
+    discordWhoAmI: (accessToken) =>
+      Promise.resolve(
+        accessToken === 'access-of-owner'
+          ? ok({ id: OWNER_ID })
+          : accessToken === 'access-of-stranger'
+            ? ok({ id: '1000000000000000999' })
+            : err({ code: 'unauthorized' as const, message: 'unknown token' }),
+      ),
   });
   const settle = async (ms = 0) => {
     for (let i = 0; i < 5; i++) {
@@ -1114,6 +1133,81 @@ describe('the talk page', () => {
       ok: false,
       error: { code: 'invalid_invite' },
     });
+    await s.daemon.stop();
+  });
+
+  it('the owner logs in with Discord as themself, in their own lane; anyone else is not let in', async () => {
+    const s = setup({ talk: true, discordLogin: [OWNER_ID, '1000000000000000999'] });
+    await s.daemon.start();
+    const api = s.daemon.talkApi;
+    if (!api) throw new Error('talk page off');
+    // She knows the owner from Discord; the second listed id is no one she knows.
+    s.fake.enqueueFor('fake/chat', 'hey');
+    s.discord.emit(s.discord.dm('hello'));
+    await s.settle(4000);
+    const login = await api.loginDiscord('access-of-owner');
+    if (!login.ok) throw new Error(login.error.message);
+    const session = api.session(login.value.session);
+    expect(session?.personId).toBe(OWNER);
+    expect(await api.loginDiscord('access-of-stranger')).toMatchObject({
+      ok: false,
+      error: { code: 'not_allowed' },
+    });
+    expect(await api.loginDiscord('forged')).toMatchObject({
+      ok: false,
+      error: { code: 'not_allowed' },
+    });
+    // No new person: the owner talks as the owner, in the owner's talk lane.
+    const persons = s.daemon.db
+      .prepare<[], { id: string }>("SELECT id FROM persons WHERE id LIKE 'web:%'")
+      .all();
+    expect(persons).toEqual([]);
+    if (!session) throw new Error('no session');
+    s.fake.enqueueFor('fake/chat', 'from the page');
+    api.send(session, 'hi from the page');
+    await s.settle(4000);
+    const lanes = s.daemon.db
+      .prepare<[], { channel: string }>(
+        "SELECT DISTINCT channel FROM messages WHERE channel LIKE 'web:talk:%'",
+      )
+      .all();
+    expect(lanes).toEqual([{ channel: `web:talk:${OWNER}` }]);
+    await s.daemon.stop();
+  });
+
+  it('a Discord id not in talk.discord_login is not let in, even the owner', async () => {
+    const s = setup({ talk: true });
+    await s.daemon.start();
+    const api = s.daemon.talkApi;
+    if (!api) throw new Error('talk page off');
+    s.fake.enqueueFor('fake/chat', 'hey');
+    s.discord.emit(s.discord.dm('hello'));
+    await s.settle(4000);
+    expect(await api.loginDiscord('access-of-owner')).toMatchObject({
+      ok: false,
+      error: { code: 'not_allowed' },
+    });
+    await s.daemon.stop();
+  });
+
+  it('the talk listener serves only the talk routes with the talk token; the main API none', async () => {
+    const s = setup({ talk: true, api: true });
+    await s.daemon.start();
+    const talk = s.daemon.talkAddress;
+    const main = s.daemon.apiAddress;
+    if (!talk || !main) throw new Error('not listening');
+    expect(talk.port).not.toBe(main.port);
+    const at = (a: { port: number }, path: string, token: string | null) =>
+      fetch(`http://127.0.0.1:${String(a.port)}${path}`, {
+        headers: token !== null ? { authorization: `Bearer ${token}` } : {},
+      }).then((r) => r.status);
+    expect(await at(talk, '/api/v1/talk/stage-profile', TALK_TOKEN)).toBe(401); // no session
+    expect(await at(talk, '/api/v1/status', TALK_TOKEN)).toBe(404);
+    expect(await at(talk, '/api/v1/memories', TALK_TOKEN)).toBe(404);
+    expect(await at(talk, '/api/v1/talk/stage-profile', API_TOKEN)).toBe(401);
+    expect(await at(talk, '/api/v1/talk/stage-profile', null)).toBe(401);
+    expect(await at(main, '/api/v1/talk/stage-profile', API_TOKEN)).toBe(404);
+    expect(await at(main, '/api/v1/status', TALK_TOKEN)).toBe(401);
     await s.daemon.stop();
   });
 

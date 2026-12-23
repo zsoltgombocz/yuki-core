@@ -660,6 +660,14 @@ export const talkRedeemParamsSchema = z
   })
   .meta({ title: 'TalkRedeemParams' });
 
+/**
+ * A Discord login from the talk app: the OAuth access token it got for the visitor (scope
+ * `identify`). The API asks Discord itself who that is; the token is neither stored nor logged.
+ */
+export const talkDiscordLoginParamsSchema = z
+  .strictObject({ accessToken: z.string().min(1).max(512) })
+  .meta({ title: 'TalkDiscordLoginParams' });
+
 /** A session opened by an invite. The token is shown only here, once. */
 export const talkRedeemedSchema = z
   .strictObject({
@@ -700,7 +708,9 @@ export const talkInvitesSchema = z
     sessions: z.array(
       z.strictObject({
         id: z.string(),
-        inviteId: z.string(),
+        /** The invite it redeemed; null for a Discord login. */
+        inviteId: z.string().nullable(),
+        via: z.enum(['invite', 'discord']),
         personId: z.string(),
         personName: z.string(),
         createdAt: iso,
@@ -2782,6 +2792,7 @@ export const CONTRACTS = {
   'talk-accepted': talkAcceptedSchema,
   'talk-redeem-params': talkRedeemParamsSchema,
   'talk-redeemed': talkRedeemedSchema,
+  'talk-discord-login-params': talkDiscordLoginParamsSchema,
   'talk-session': talkSessionSchema,
   'talk-invites': talkInvitesSchema,
   'talk-invite-params': talkInviteParamsSchema,

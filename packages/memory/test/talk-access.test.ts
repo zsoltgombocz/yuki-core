@@ -99,9 +99,25 @@ describe('talk access', () => {
     expect(access.revoke(a.value.id)).toMatchObject({ ok: true, value: { kind: 'session' } });
     expect(access.session(hashTalkSecret('token-0'))).toBeUndefined();
     expect(access.session(hashTalkSecret('token-1'))?.id).toBe(b.value.id);
-    expect(access.revoke(a.value.inviteId)).toMatchObject({ ok: true, value: { kind: 'invite' } });
+    expect(access.revoke(a.value.inviteId ?? '')).toMatchObject({
+      ok: true,
+      value: { kind: 'invite' },
+    });
     expect(access.session(hashTalkSecret('token-1'))).toBeUndefined();
     expect(access.revoke('NOPE').ok).toBe(false);
+  });
+
+  it('a Discord login session has no invite and lives until it is revoked', () => {
+    const { access } = setup();
+    const s = access.openSession({
+      tokenHash: hashTalkSecret('discord-token'),
+      personId: 'discord:111',
+      personName: 'Morgan',
+    });
+    expect(s).toMatchObject({ inviteId: null, via: 'discord', personId: 'discord:111' });
+    expect(access.session(hashTalkSecret('discord-token'))?.id).toBe(s.id);
+    expect(access.revoke(s.id)).toMatchObject({ ok: true, value: { kind: 'session' } });
+    expect(access.session(hashTalkSecret('discord-token'))).toBeUndefined();
   });
 
   it('refuses a malformed invite', () => {

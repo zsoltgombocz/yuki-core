@@ -61,6 +61,7 @@ import {
   mindTimelineQuerySchema,
   talkMessageParamsSchema,
   talkRedeemParamsSchema,
+  talkDiscordLoginParamsSchema,
   type TalkInvites,
   type StageProfileContract,
   type TalkMessage,
@@ -99,7 +100,17 @@ import { buildAnalysis, type AnalysisSettings } from './analysis.js';
 /** Dependencies of {@link createObservabilityApi}. */
 export type ObservabilityApiDeps = {
   config: Config['observability']['api'];
-  /** The owner's bearer token (from the environment, never from config or the DB). */
+  /**
+   * Which routes this listener serves. `admin` (default): every route but the talk page's,
+   * with the owner's token. `talk`: only `/api/v1/talk/*`, with the talk app's token; it can
+   * listen where the talk app reaches it (another host over a private network) because it
+   * serves nothing of hers but the talk page.
+   */
+  surface?: 'admin' | 'talk';
+  /**
+   * The bearer token of this listener (from the environment, never from config or the DB):
+   * the owner's on `admin`, the talk app's on `talk`.
+   */
   token: string;
   clock: Clock;
   logger: Logger;
@@ -125,13 +136,8 @@ export type ObservabilityApiDeps = {
   innerLifeCapUsd?: number;
   /** The settings `GET /api/v1/analysis` compares against; absent: 503. */
   analysis?: AnalysisSettings;
-  /** The talk page; absent (talk off): its routes answer 503. */
+  /** The talk page (on the `talk` surface); absent: its routes answer 503. */
   talk?: TalkApi;
-  /**
-   * The talk app's token (from the environment): good only for `/api/v1/talk/*`, which take no
-   * other token. Absent: no one reaches the talk routes.
-   */
-  talkToken?: string;
   /** The talk page's invites and sessions for the owner (`GET /api/v1/talk-invites`). */
   talkInvites?: () => TalkInvites;
 };
@@ -148,6 +154,18 @@ export type TalkApi = {
   ): Result<
     { session: string; sessionId: string; personName: string },
     { code: 'invalid_invite' | 'name_required' | 'invalid_name' | 'rate_limited'; message: string }
+  >;
+  /**
+   * Log in with Discord: the talk app's OAuth access token for the visitor. A session only for
+   * a Discord id the config lets in that is a known person.
+   */
+  loginDiscord(
+    accessToken: string,
+  ): Promise<
+    Result<
+      { session: string; sessionId: string; personName: string },
+      { code: 'not_allowed' | 'unavailable' | 'rate_limited'; message: string }
+    >
   >;
   /** The live session of a session token. */
   session(token: string): TalkSessionInfo | undefined;
@@ -223,17 +241,12 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     return false;
   };
 
-  const talkDigest =
-    deps.talkToken !== undefined && deps.talkToken !== '' ? digest(deps.talkToken) : undefined;
-  /** Which token a request carries: the owner's, the talk app's, or none of them. */
-  const tokenOf = (req: IncomingMessage): 'owner' | 'talk' | undefined => {
+  const surface = deps.surface ?? 'admin';
+  /** Whether a request carries this listener's token. */
+  const hasToken = (req: IncomingMessage): boolean => {
     const h = req.headers.authorization;
     const m = typeof h === 'string' ? /^Bearer (.+)$/.exec(h) : null;
-    if (m?.[1] === undefined) return undefined;
-    const d = digest(m[1]);
-    if (timingSafeEqual(d, tokenDigest)) return 'owner';
-    if (talkDigest !== undefined && timingSafeEqual(d, talkDigest)) return 'talk';
-    return undefined;
+    return m?.[1] !== undefined && timingSafeEqual(digest(m[1]), tokenDigest);
   };
 
   const corsHeaders = (req: IncomingMessage): Record<string, string> => {
@@ -1006,6 +1019,42 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       });
       return STREAMING;
     },
+    loginTalkDiscord: (req, res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      const talk = needTalk();
+      postJson(
+        req,
+        res,
+        talkDiscordLoginParamsSchema,
+        'a Discord login is { accessToken }',
+        (body) => {
+          talk.loginDiscord(body.accessToken).then(
+            (r) => {
+              if (!r.ok) {
+                const status =
+                  r.error.code === 'rate_limited'
+                    ? 429
+                    : r.error.code === 'unavailable'
+                      ? 502
+                      : 403;
+                sendJson(req, res, status, {
+                  error: { code: r.error.code, message: r.error.message },
+                });
+                return;
+              }
+              sendJson(req, res, 200, r.value);
+              log.info({ module: 'api', session: r.value.sessionId }, 'talk Discord login');
+            },
+            (e: unknown) => {
+              log.error({ module: 'api', err: toError(e) }, 'talk Discord login failed');
+              if (!res.headersSent)
+                sendJson(req, res, 500, { error: { code: 'internal', message: 'internal error' } });
+            },
+          );
+        },
+      );
+      return STREAMING;
+    },
     getTalkSession: (req, _res, url) => {
       parseQuery(url, emptyQuerySchema);
       const s = needSession(req, needTalk());
@@ -1136,13 +1185,18 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       req.on('error', reject);
     });
 
-  const matchers = ROUTES.map((r: RouteDef) => {
-    const names: string[] = [];
-    const re = new RegExp(
-      `^${r.path.replace(/\{(\w+)\}/g, (_m, n: string) => (names.push(n), '([^/]+)'))}$`,
-    );
-    return { route: r, re, names };
-  });
+  // The talk routes live only on the talk listener, and the talk listener has nothing else:
+  // its token, even stolen, reads nothing of hers.
+  const isTalkRoute = (r: RouteDef): boolean => r.path.startsWith('/api/v1/talk/');
+  const matchers = ROUTES.filter((r) => isTalkRoute(r) === (surface === 'talk')).map(
+    (r: RouteDef) => {
+      const names: string[] = [];
+      const re = new RegExp(
+        `^${r.path.replace(/\{(\w+)\}/g, (_m, n: string) => (names.push(n), '([^/]+)'))}$`,
+      );
+      return { route: r, re, names };
+    },
+  );
 
   const handle = (req: IncomingMessage, res: ServerResponse): void => {
     const started = deps.clock.nowMs();
@@ -1152,9 +1206,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     let bytes = 0;
     let streaming = false;
     try {
-      const token = tokenOf(req);
-      // The talk app has a bucket of its own: its visitors never use up the owner's.
-      if (rateLimited(token === 'talk' ? `talk:${remote}` : remote)) {
+      if (rateLimited(remote)) {
         res.setHeader('retry-after', '60');
         throw new HttpError(429, 'rate_limited', 'too many requests');
       }
@@ -1164,17 +1216,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         status = 204;
         return;
       }
-      if (token === undefined)
-        throw new HttpError(401, 'unauthorized', 'missing or wrong bearer token');
-      // The talk routes take only the talk token, and the talk token only the talk routes: a
-      // stolen talk token reads nothing of hers.
-      const talkRoute = url.pathname.startsWith('/api/v1/talk/');
-      if (talkRoute !== (token === 'talk'))
-        throw new HttpError(
-          403,
-          'forbidden',
-          talkRoute ? 'the talk routes take the talk token' : 'the talk token is for talk routes',
-        );
+      if (!hasToken(req)) throw new HttpError(401, 'unauthorized', 'missing or wrong bearer token');
       const hit = matchers
         .map((m) => ({ m, match: m.re.exec(url.pathname) }))
         .find((x) => x.match !== null);
@@ -1252,7 +1294,10 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
           s.off('error', reject);
           server = s;
           const a = s.address() as AddressInfo;
-          log.info({ module: 'api', host: a.address, port: a.port }, 'observability API listening');
+          log.info(
+            { module: 'api', surface, host: a.address, port: a.port },
+            surface === 'talk' ? 'talk API listening' : 'observability API listening',
+          );
           resolve({ host: a.address, port: a.port });
         });
       });

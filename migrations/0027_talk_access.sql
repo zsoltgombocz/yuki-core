@@ -18,12 +18,14 @@ CREATE TABLE talk_invites (
   revoked_at    TEXT
 );
 
--- A device that redeemed an invite. It talks as its person until it is
--- revoked (or its invite is).
+-- A device that redeemed an invite, or that logged in with Discord as a
+-- person the config lets in without one (`via`). It talks as its person until
+-- it is revoked (or its invite is).
 CREATE TABLE talk_sessions (
   id            TEXT PRIMARY KEY,
   token_hash    TEXT NOT NULL UNIQUE,
-  invite_id     TEXT NOT NULL REFERENCES talk_invites(id),
+  invite_id     TEXT REFERENCES talk_invites(id),
+  via           TEXT NOT NULL CHECK (via IN ('invite', 'discord')),
   person_id     TEXT NOT NULL,
   person_name   TEXT NOT NULL,
   created_at    TEXT NOT NULL,

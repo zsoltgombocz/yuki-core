@@ -182,7 +182,8 @@ import { createDeliveryRecorder, createTurnRunner } from './runner.js';
 import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
 import { createTalkFront, routeSink, type TalkFront } from './talk.js';
-import { createTalkApi } from './talk-api.js';
+import { createTalkApi, type DiscordWhoAmI } from './talk-api.js';
+import { createDiscordWhoAmI } from './discord-whoami.js';
 import { backupStatusOf } from './backup-status.js';
 import { createBackupJobs, createRestic } from '@yuki/slowloop';
 
@@ -214,6 +215,8 @@ export type DaemonOptions = {
   slowLoop?: boolean;
   /** Randomness of the expression choice; tests pin it. */
   random?: () => number;
+  /** Asks Discord who a talk page login is (default: Discord's API); tests use a fake. */
+  discordWhoAmI?: DiscordWhoAmI;
 };
 
 /** A composed daemon. */
@@ -234,6 +237,8 @@ export type Daemon = {
   status(): Omit<Status, 'contractVersion'>;
   /** Where the observability API listens, once started. */
   readonly apiAddress: { host: string; port: number } | undefined;
+  /** Where the talk listener listens, once started (`talk.enabled`). */
+  readonly talkAddress: { host: string; port: number } | undefined;
 };
 
 /** Thoughts and opinion statements embedded per run of the `mind_vectors` job at most. */
@@ -1493,6 +1498,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const talkApi = talk
     ? createTalkApi({
         talk,
+        discordLogin: config.talk.discord_login,
+        discordWhoAmI: opts.discordWhoAmI ?? createDiscordWhoAmI(),
         access: talkAccess,
         persons,
         ids,
@@ -1532,12 +1539,6 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           personaDir: config.paths.persona_dir,
           innerLifeCapUsd: config.llm.budget.daily_usd * config.llm.budget.inner_life_share,
           analysis: analysisSettingsOf(config),
-          ...(talkApi
-            ? {
-                talk: talkApi,
-                talkToken: secrets.talkToken ?? '',
-              }
-            : {}),
           talkInvites: () => ({
             enabled: config.talk.enabled,
             publicUrl: config.talk.public_url,
@@ -1572,11 +1573,37 @@ export function createDaemon(opts: DaemonOptions): Daemon {
             ),
         })
       : undefined;
+  // The talk listener: only the talk routes, with the talk app's token, where the talk app
+  // reaches it (it may be another host); the main API never serves the talk page.
+  const talkServer = talkApi
+    ? createObservabilityApi({
+        surface: 'talk',
+        config: {
+          ...apiConfig,
+          host: config.talk.listen.host,
+          port: config.talk.listen.port,
+          rate_limit_per_minute: config.talk.listen.rate_limit_per_minute,
+          max_streams: config.talk.listen.max_streams,
+          cors_origins: [],
+        },
+        token: secrets.talkToken ?? '',
+        clock,
+        logger: log('talk-api'),
+        query: queryContext,
+        activityLog,
+        status,
+        talk: talkApi,
+      })
+    : undefined;
   let apiAddress: { host: string; port: number } | undefined;
+  let talkAddress: { host: string; port: number } | undefined;
 
   return {
     get apiAddress() {
       return apiAddress;
+    },
+    get talkAddress() {
+      return talkAddress;
     },
     status,
     talk,
@@ -1651,6 +1678,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         publisher.start();
       }
       if (api) apiAddress = await api.start();
+      if (talkServer) talkAddress = await talkServer.start();
       logger.info(
         { replayed, discord: adapter !== undefined, provider: config.llm.provider },
         'Yuki-core started',
@@ -1665,6 +1693,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         const left = await slowLoop.drain(graceMs);
         if (left.length > 0) logger.warn({ jobs: left }, 'jobs still running at shutdown');
       }
+      if (talkServer) await talkServer.stop();
       if (api) await api.stop();
       await publisher?.stop();
       if (adapter) await adapter.stop();

@@ -131,6 +131,10 @@ export function talkCommand(
         return 0;
       }
       if (invites.length === 0) out('no invites');
+      for (const s of sessions.filter((x) => x.via === 'discord'))
+        out(
+          `discord session ${s.id}  ${s.personName} (${s.personId})  seen ${s.lastSeenAt.slice(0, 16)}${s.revokedAt !== null ? '  revoked' : ''}`,
+        );
       for (const i of invites) {
         out(
           `${i.id}  ${i.state.padEnd(7)}  ${i.label}  ${String(i.uses)}/${String(i.maxUses)} used  until ${i.expiresAt.slice(0, 16)}${i.personId !== null ? `  as ${i.personId}` : ''}`,

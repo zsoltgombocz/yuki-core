@@ -63,6 +63,7 @@ import {
   talkHistorySchema,
   talkMessageParamsSchema,
   talkRedeemParamsSchema,
+  talkDiscordLoginParamsSchema,
   talkRedeemedSchema,
   talkSessionSchema,
   talkInvitesSchema,
@@ -78,8 +79,9 @@ export const messageIdParam = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
 /**
  * One endpoint. The server and the OpenAPI document both come from this table. Every route
- * reads, except two of the talk page's (`method: 'POST'`): using an invite, and a message
- * published like any front's. The `/api/v1/talk/` routes take only the talk app's token.
+ * reads, except the talk page's (`method: 'POST'`): using an invite, a Discord login, and a
+ * message published like any front's. The `/api/v1/talk/` routes are served only by the talk
+ * listener (`talk.listen`), with the talk app's token; the main API never serves them.
  */
 export type RouteDef = {
   id: string;
@@ -417,6 +419,17 @@ export const ROUTES = [
     body: talkRedeemParamsSchema,
     response: talkRedeemedSchema,
     notFound: true,
+  },
+  {
+    id: 'loginTalkDiscord',
+    path: '/api/v1/talk/login/discord',
+    method: 'POST',
+    summary: 'Log in on the talk page with Discord: a session for a person the config lets in',
+    description:
+      'Talk token only. The body carries the Discord OAuth access token the talk app got (scope `identify`); the API asks Discord who it is and opens a session only for a Discord id in `talk.discord_login` that is a known person. 200 with the session token (shown once); 403 `not_allowed` for anyone else (one answer for all); 502 `unavailable` when Discord does not answer; 429 after too many refused logins. The access token is neither stored nor logged.',
+    query: emptyQuerySchema,
+    body: talkDiscordLoginParamsSchema,
+    response: talkRedeemedSchema,
   },
   {
     id: 'getTalkSession',

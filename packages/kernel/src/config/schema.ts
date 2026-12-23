@@ -577,14 +577,40 @@ export const configSchema = z
 
     /**
      * The talk page: a separate public web app (yuki-public-web) where invited people write to
-     * her and her avatar answers. It reaches the API with its own token, good only for the talk
-     * routes; who is talking comes from the session an invite link opened, never from the app.
+     * her and her avatar answers. It reaches a listener of its own that serves only the talk
+     * routes, with its own token; who is talking comes from the session an invite link or a
+     * Discord login opened, never from the app.
      */
     talk: z
       .strictObject({
         enabled: z.boolean().default(false),
+        /**
+         * The talk listener: only the talk routes, only with the talk token. It may listen on an
+         * address of a private network (e.g. this host's Tailscale IP) so the talk app on another
+         * host reaches it; firewall the port to that host. Never a wildcard.
+         */
+        listen: z
+          .strictObject({
+            host: z
+              .string()
+              .default('127.0.0.1')
+              .refine(isAllowedApiHost, 'must be one IP address of this host, never a wildcard'),
+            /** 0 picks a free port (tests). */
+            port: z.number().int().min(0).max(65535).default(8792),
+            /** Requests per minute from one address (the talk app is one address for all). */
+            rate_limit_per_minute: z.number().int().positive().default(600),
+            /** Live talk pages open at once. */
+            max_streams: z.number().int().positive().max(500).default(32),
+          })
+          .prefault({}),
         /** The talk app's token (at least 32 characters) from this environment variable. */
         token_env: z.string().default('YUKI_TALK_TOKEN'),
+        /**
+         * Discord ids that log in on the talk page with Discord, without an invite, as the
+         * person they already are (the owner, a friend she knows from Discord). Checked here,
+         * never by the app.
+         */
+        discord_login: z.array(snowflake).default([]),
         /** Where the talk app is reached from outside, for invite links (`<url>/i/<code>`). */
         public_url: z.url().nullable().default(null),
         /** Days an invite link stays valid before it is used. */
@@ -957,12 +983,17 @@ export const configSchema = z
     }),
   })
   .superRefine((c, ctx) => {
-    // The talk app reaches her only through the API.
-    if (c.talk.enabled && !c.observability.api.enabled)
+    // The talk listener is a listener of its own, never the main API's address and port.
+    if (
+      c.talk.enabled &&
+      c.talk.listen.port !== 0 &&
+      c.talk.listen.port === c.observability.api.port &&
+      c.talk.listen.host === c.observability.api.host
+    )
       ctx.addIssue({
         code: 'custom',
-        path: ['talk', 'enabled'],
-        message: 'the talk page needs observability.api.enabled: true',
+        path: ['talk', 'listen', 'port'],
+        message: 'the talk listener needs a port of its own',
       });
     // Owner decision: no public channel without the n-gram guard.
     if (!c.discord.enabled || c.output_guard.ngram) return;

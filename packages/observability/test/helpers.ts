@@ -181,6 +181,7 @@ export async function startApi(
         {
           id: 'SES1',
           inviteId: 'INV1',
+          via: 'invite',
           personId: 'web:P1',
           personName: 'Taylor',
           createdAt: '2026-12-12T10:00:00.000Z',

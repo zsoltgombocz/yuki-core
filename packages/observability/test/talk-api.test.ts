@@ -4,7 +4,7 @@ import { err, ok } from '@yuki/kernel';
 import { DEFAULT_STAGE_PROFILE } from '@yuki/persona';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { TalkApi, TalkSessionInfo, TalkStreamEvent } from '../src/index.js';
-import { REPO, contractValidator, startApi } from './helpers.js';
+import { REPO, TOKEN, contractValidator, startApi } from './helpers.js';
 
 type Api = Awaited<ReturnType<typeof startApi>>;
 let running: Api[] = [];
@@ -27,6 +27,14 @@ function fakeTalk() {
       if (name === undefined) return err({ code: 'name_required', message: 'your name?' });
       return ok({ session: SESSION, sessionId: 'SES1', personName: name });
     },
+    loginDiscord: (accessToken) =>
+      Promise.resolve(
+        accessToken === 'discord-access-of-morgan'
+          ? ok({ session: SESSION, sessionId: 'SES2', personName: 'Morgan' })
+          : accessToken === 'discord-down'
+            ? err({ code: 'unavailable' as const, message: 'Discord did not answer' })
+            : err({ code: 'not_allowed' as const, message: 'ask for an invite link' }),
+      ),
     session: (token) => (token === SESSION ? TAYLOR : undefined),
     send: (session, text) => {
       if (text.includes('nope'))
@@ -64,9 +72,10 @@ async function start(withTalk: boolean) {
   const f = fakeTalk();
   const s = await startApi(
     { rate_limit_per_minute: 1000 },
-    withTalk ? { talk: f.talk, talkToken: TALK_TOKEN } : { talkToken: TALK_TOKEN },
+    { surface: 'talk', token: TALK_TOKEN, ...(withTalk ? { talk: f.talk } : {}) },
   );
-  running.push(s);
+  const admin = await startApi({ rate_limit_per_minute: 1000 });
+  running.push(s, admin);
   const headers = (extra: Record<string, string> = {}) => ({
     authorization: `Bearer ${TALK_TOKEN}`,
     'x-talk-session': SESSION,
@@ -79,7 +88,7 @@ async function start(withTalk: boolean) {
   ) => fetch(s.url(path), { method: 'POST', headers: h, body });
   const talkGet = (path: string, h: Record<string, string> = headers()) =>
     fetch(s.url(path), { headers: h });
-  return { s, post, talkGet, headers, ...f };
+  return { s, admin, post, talkGet, headers, ...f };
 }
 
 const schema = (name: string): object =>
@@ -128,13 +137,25 @@ describe('talk page API', () => {
     for (const p of TALK_GETS) expect((await talkGet(p)).status, p).toBe(503);
   });
 
-  it('the talk token reaches only the talk routes, and the owner token none of them', async () => {
-    const { s, talkGet } = await start(true);
-    // The talk token reads nothing of hers.
+  it('the talk listener serves only the talk routes, the main API none of them', async () => {
+    const { s, admin, talkGet } = await start(true);
+    // The talk listener has nothing of hers, whatever the token.
     for (const p of ['/api/v1/status', '/api/v1/turns', '/api/v1/memories', '/api/v1/talk-invites'])
-      expect((await s.get(p, {}, TALK_TOKEN)).status, p).toBe(403);
-    // The owner token is not the talk app's.
-    for (const p of TALK_GETS) expect((await s.get(p)).status, p).toBe(403);
+      expect((await s.get(p, {}, TALK_TOKEN)).status, p).toBe(404);
+    // The owner token is not the talk listener's, and the talk token not the main API's.
+    for (const p of TALK_GETS) expect((await s.get(p)).status, p).toBe(401);
+    expect((await admin.get('/api/v1/status', {}, TALK_TOKEN)).status).toBe(401);
+    // The main API never serves the talk page.
+    for (const p of TALK_GETS) expect((await admin.get(p)).status, p).toBe(404);
+    expect(
+      (
+        await fetch(admin.url('/api/v1/talk/messages'), {
+          method: 'POST',
+          headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+          body: '{"text":"hi"}',
+        })
+      ).status,
+    ).toBe(405);
     // No token, a wrong one: 401.
     expect((await s.get('/api/v1/talk/history', {}, null)).status).toBe(401);
     expect((await s.get('/api/v1/talk/history', {}, 'x'.repeat(40))).status).toBe(401);
@@ -171,6 +192,35 @@ describe('talk page API', () => {
     expect(contractValidator().validate(schema('talk-redeemed'), body)).toBe(true);
     expect(body).toEqual({ session: SESSION, sessionId: 'SES1', personName: 'Taylor' });
     expect((await post('/api/v1/talk/redeem', '{"code":"short"}', json)).status).toBe(400);
+  });
+
+  it('logs in with Discord: a session for whom the core lets in, one answer for anyone else', async () => {
+    const { post } = await start(true);
+    const json = { 'content-type': 'application/json', authorization: `Bearer ${TALK_TOKEN}` };
+    const ok1 = await post(
+      '/api/v1/talk/login/discord',
+      '{"accessToken":"discord-access-of-morgan"}',
+      json,
+    );
+    expect(ok1.status).toBe(200);
+    const body = await ok1.json();
+    expect(contractValidator().validate(schema('talk-redeemed'), body)).toBe(true);
+    expect(body).toMatchObject({ sessionId: 'SES2', personName: 'Morgan' });
+    const no = await post('/api/v1/talk/login/discord', '{"accessToken":"someone-else"}', json);
+    expect(no.status).toBe(403);
+    expect(((await no.json()) as { error: { code: string } }).error.code).toBe('not_allowed');
+    expect(
+      (await post('/api/v1/talk/login/discord', '{"accessToken":"discord-down"}', json)).status,
+    ).toBe(502);
+    expect((await post('/api/v1/talk/login/discord', '{"accessToken":""}', json)).status).toBe(400);
+    // Without the talk token: 401.
+    expect(
+      (
+        await post('/api/v1/talk/login/discord', '{"accessToken":"discord-access-of-morgan"}', {
+          'content-type': 'application/json',
+        })
+      ).status,
+    ).toBe(401);
   });
 
   it('takes a message as the session person with 202 and refuses a bad body, a wrong type and GET', async () => {
