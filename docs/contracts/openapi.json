@@ -3,7 +3,7 @@
   "info": {
     "title": "yuki-core observability API",
     "version": "2.31.0",
-    "description": "Owner-only API of the yuki-core daemon: read-only, except two talk page routes. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`: the owner token, except the `/api/v1/talk/` routes, which take only the talk app token (and a session in `x-talk-session`, except redeem). JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`."
+    "description": "Owner-only API of the yuki-core daemon: read-only, except two talk page routes. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`: the owner token, except the `/api/v1/talk/` routes, which take only the talk app token (and a session in `x-talk-session`, except the Discord login). JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`."
   },
   "servers": [
     {
@@ -373,9 +373,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -442,9 +440,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -511,9 +507,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -580,9 +574,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -649,9 +641,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -865,9 +855,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -934,9 +922,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -1003,9 +989,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -1072,9 +1056,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -1141,9 +1123,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -1668,9 +1648,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -1737,9 +1715,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -1806,9 +1782,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -1875,9 +1849,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -1944,9 +1916,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -2013,9 +1983,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -2808,9 +2776,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -2877,9 +2843,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -2946,9 +2910,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -3015,9 +2977,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -3084,9 +3044,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -3153,9 +3111,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -4645,9 +4601,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -4714,9 +4668,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -4783,9 +4735,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -4852,9 +4802,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -4921,9 +4869,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -4990,9 +4936,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -5105,9 +5049,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -5174,9 +5116,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -5243,9 +5183,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -5312,9 +5250,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -5381,9 +5317,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -5450,9 +5384,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -5753,9 +5685,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -5822,9 +5752,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -5891,9 +5819,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -5960,9 +5886,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -6029,9 +5953,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -6098,9 +6020,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -6363,9 +6283,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -6432,9 +6350,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -6501,9 +6417,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -6570,9 +6484,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -6639,9 +6551,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -6708,9 +6618,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -6998,9 +6906,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -7067,9 +6973,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -7136,9 +7040,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -7205,9 +7107,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -7274,9 +7174,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -7508,9 +7406,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -7577,9 +7473,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -7646,9 +7540,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -7715,9 +7607,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -7784,9 +7674,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -8116,9 +8004,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -8185,9 +8071,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -8254,9 +8138,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -8323,9 +8205,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -8392,9 +8272,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -8730,9 +8608,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -8799,9 +8675,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -8868,9 +8742,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -8937,9 +8809,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -9006,9 +8876,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -9218,9 +9086,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -9287,9 +9153,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -9356,9 +9220,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -9425,9 +9287,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -9494,9 +9354,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -11425,9 +11283,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -11494,9 +11350,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -11563,9 +11417,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -11632,9 +11484,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -11701,9 +11551,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -11869,9 +11717,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -11938,9 +11784,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -12007,9 +11851,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -12076,9 +11918,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -12145,9 +11985,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -12419,9 +12257,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -12488,9 +12324,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -12557,9 +12391,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -12626,9 +12458,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -12695,9 +12525,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -12891,9 +12719,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -12960,9 +12786,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -13029,9 +12853,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -13098,9 +12920,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -13167,9 +12987,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -13498,9 +13316,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -13567,9 +13383,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -13636,9 +13450,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -13705,9 +13517,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -13774,9 +13584,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -14045,9 +13853,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -14114,9 +13920,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -14183,9 +13987,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -14252,9 +14054,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -14321,9 +14121,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -14697,9 +14495,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -14766,9 +14562,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -14835,9 +14629,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -14904,9 +14696,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -14973,9 +14763,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -15297,9 +15085,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -15366,9 +15152,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -15435,9 +15219,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -15504,9 +15286,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -15573,9 +15353,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -15863,9 +15641,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -15932,9 +15708,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -16001,9 +15775,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -16070,9 +15842,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -16139,9 +15909,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -16789,9 +16557,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -16858,9 +16624,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -16927,9 +16691,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -16996,9 +16758,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -17065,9 +16825,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -17134,9 +16892,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -17368,9 +17124,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -17437,9 +17191,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -17506,9 +17258,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -17575,9 +17325,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -17644,9 +17392,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -17866,9 +17612,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -17935,9 +17679,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -18004,9 +17746,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -18073,9 +17813,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -18142,9 +17880,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -18779,9 +18515,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -18848,9 +18582,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -18917,9 +18649,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -18986,9 +18716,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -19055,9 +18783,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -19124,9 +18850,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -19367,9 +19091,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -19436,9 +19158,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -19505,9 +19225,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -19574,9 +19292,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -19643,9 +19359,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -19848,9 +19562,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -19917,9 +19629,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -19986,9 +19696,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -20055,9 +19763,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -20124,9 +19830,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -22221,9 +21925,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -22290,9 +21992,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -22359,9 +22059,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -22428,9 +22126,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -22497,9 +22193,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -24869,9 +24563,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -24938,9 +24630,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -25007,9 +24697,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -25076,9 +24764,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -25145,9 +24831,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -25468,9 +25152,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -25537,9 +25219,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -25606,9 +25286,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -25675,9 +25353,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -25744,9 +25420,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -26083,9 +25757,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -26152,9 +25824,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -26221,9 +25891,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -26290,9 +25958,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -26359,9 +26025,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -26428,9 +26092,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -26630,9 +26292,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -26699,9 +26359,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -26768,9 +26426,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -26837,9 +26493,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -26906,9 +26560,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -28081,9 +27733,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -28150,9 +27800,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -28219,9 +27867,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -28288,9 +27934,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -28357,9 +28001,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -28426,9 +28068,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -29260,9 +28900,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -29329,9 +28967,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -29398,9 +29034,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -29467,9 +29101,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -29536,9 +29168,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -29584,11 +29214,11 @@
         }
       }
     },
-    "/api/v1/talk/redeem": {
+    "/api/v1/talk/login/discord": {
       "post": {
-        "operationId": "redeemTalkInvite",
-        "summary": "Use a talk invite: a session for its person",
-        "description": "Talk token only. 200 with the session token (shown once) and the person's name; 404 `invalid_invite` for an unknown, used up, expired or revoked code (one answer for all); 400 `name_required` when the invite opens a new person and no name came, `invalid_name` for a name that is not 1–40 letters, digits and spaces; 429 after too many failed codes.",
+        "operationId": "loginTalkDiscord",
+        "summary": "Log in on the talk page with Discord: a session for a person the config lets in",
+        "description": "Talk token only. The body carries the Discord OAuth access token the talk app got (scope `identify`); the API asks Discord who it is and opens a session only for a Discord id in `talk.discord_login`, as the person that account is (known from Discord, or new under its Discord name). 200 with the session token (shown once); 403 `not_allowed` for anyone else (one answer for all); 502 `unavailable` when Discord does not answer; 429 after too many refused logins. The access token is neither stored nor logged.",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -29598,22 +29228,17 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
-                  "code": {
-                    "type": "string",
-                    "minLength": 16,
-                    "maxLength": 128
-                  },
-                  "name": {
+                  "accessToken": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 512
                   }
                 },
                 "required": [
-                  "code"
+                  "accessToken"
                 ],
                 "additionalProperties": false,
-                "title": "TalkRedeemParams"
+                "title": "TalkDiscordLoginParams"
               }
             }
           }
@@ -29644,7 +29269,7 @@
                     "personName"
                   ],
                   "additionalProperties": false,
-                  "title": "TalkRedeemed"
+                  "title": "TalkLoggedIn"
                 }
               }
             }
@@ -29673,9 +29298,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -29742,9 +29365,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -29811,78 +29432,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
-                          ]
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "issues": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "path": {
-                                "type": "string"
-                              },
-                              "message": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "path",
-                              "message"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false,
-                  "title": "Error",
-                  "description": "Every non-2xx response."
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "bad_request",
-                            "unauthorized",
-                            "not_found",
-                            "method_not_allowed",
-                            "too_large",
-                            "rate_limited",
-                            "unavailable",
-                            "internal",
-                            "forbidden",
-                            "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -29949,9 +29499,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -30018,9 +29566,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -30087,486 +29633,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
-                          ]
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "issues": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "path": {
-                                "type": "string"
-                              },
-                              "message": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "path",
-                              "message"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false,
-                  "title": "Error",
-                  "description": "Every non-2xx response."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/talk/login/discord": {
-      "post": {
-        "operationId": "loginTalkDiscord",
-        "summary": "Log in on the talk page with Discord: a session for a person the config lets in",
-        "description": "Talk token only. The body carries the Discord OAuth access token the talk app got (scope `identify`); the API asks Discord who it is and opens a session only for a Discord id in `talk.discord_login` that is a known person. 200 with the session token (shown once); 403 `not_allowed` for anyone else (one answer for all); 502 `unavailable` when Discord does not answer; 429 after too many refused logins. The access token is neither stored nor logged.",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "accessToken": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 512
-                  }
-                },
-                "required": [
-                  "accessToken"
-                ],
-                "additionalProperties": false,
-                "title": "TalkDiscordLoginParams"
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "session": {
-                      "type": "string",
-                      "description": "The session token (`x-talk-session`)."
-                    },
-                    "sessionId": {
-                      "type": "string"
-                    },
-                    "personName": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "session",
-                    "sessionId",
-                    "personName"
-                  ],
-                  "additionalProperties": false,
-                  "title": "TalkRedeemed"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid filters (unknown parameter, bad value, bad cursor).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "bad_request",
-                            "unauthorized",
-                            "not_found",
-                            "method_not_allowed",
-                            "too_large",
-                            "rate_limited",
-                            "unavailable",
-                            "internal",
-                            "forbidden",
-                            "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
-                          ]
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "issues": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "path": {
-                                "type": "string"
-                              },
-                              "message": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "path",
-                              "message"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false,
-                  "title": "Error",
-                  "description": "Every non-2xx response."
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or wrong bearer token, or no live talk session.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "bad_request",
-                            "unauthorized",
-                            "not_found",
-                            "method_not_allowed",
-                            "too_large",
-                            "rate_limited",
-                            "unavailable",
-                            "internal",
-                            "forbidden",
-                            "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
-                          ]
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "issues": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "path": {
-                                "type": "string"
-                              },
-                              "message": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "path",
-                              "message"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false,
-                  "title": "Error",
-                  "description": "Every non-2xx response."
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not the talk token (the talk routes take only it).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "bad_request",
-                            "unauthorized",
-                            "not_found",
-                            "method_not_allowed",
-                            "too_large",
-                            "rate_limited",
-                            "unavailable",
-                            "internal",
-                            "forbidden",
-                            "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
-                          ]
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "issues": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "path": {
-                                "type": "string"
-                              },
-                              "message": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "path",
-                              "message"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false,
-                  "title": "Error",
-                  "description": "Every non-2xx response."
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "A single object larger than max_response_bytes.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "bad_request",
-                            "unauthorized",
-                            "not_found",
-                            "method_not_allowed",
-                            "too_large",
-                            "rate_limited",
-                            "unavailable",
-                            "internal",
-                            "forbidden",
-                            "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
-                          ]
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "issues": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "path": {
-                                "type": "string"
-                              },
-                              "message": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "path",
-                              "message"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false,
-                  "title": "Error",
-                  "description": "Every non-2xx response."
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limited; see Retry-After.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "bad_request",
-                            "unauthorized",
-                            "not_found",
-                            "method_not_allowed",
-                            "too_large",
-                            "rate_limited",
-                            "unavailable",
-                            "internal",
-                            "forbidden",
-                            "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
-                          ]
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "issues": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "path": {
-                                "type": "string"
-                              },
-                              "message": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "path",
-                              "message"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false,
-                  "title": "Error",
-                  "description": "Every non-2xx response."
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The talk page is off, or too many live streams.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "bad_request",
-                            "unauthorized",
-                            "not_found",
-                            "method_not_allowed",
-                            "too_large",
-                            "rate_limited",
-                            "unavailable",
-                            "internal",
-                            "forbidden",
-                            "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -30667,9 +29734,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -30736,9 +29801,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -30805,9 +29868,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -30874,9 +29935,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -30943,9 +30002,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -31012,9 +30069,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -31135,9 +30190,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -31204,9 +30257,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -31273,9 +30324,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -31342,9 +30391,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -31411,9 +30458,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -31480,9 +30525,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -31904,9 +30947,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -31973,9 +31014,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -32042,9 +31081,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -32111,9 +31148,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -32180,9 +31215,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -32249,9 +31282,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -32387,9 +31418,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -32456,9 +31485,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -32525,9 +31552,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -32594,9 +31619,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -32663,9 +31686,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -32732,9 +31753,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -33098,9 +32117,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -33167,9 +32184,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -33236,9 +32251,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -33305,9 +32318,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -33374,9 +32385,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -33443,9 +32452,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -33491,10 +32498,10 @@
         }
       }
     },
-    "/api/v1/talk-invites": {
+    "/api/v1/talk-sessions": {
       "get": {
-        "operationId": "getTalkInvites",
-        "summary": "The talk page's invites and sessions (no codes or tokens)",
+        "operationId": "getTalkSessions",
+        "summary": "The talk page's sessions and who may log in (no tokens)",
         "parameters": [],
         "responses": {
           "200": {
@@ -33509,102 +32516,17 @@
                       "type": "boolean"
                     },
                     "publicUrl": {
-                      "description": "Invite links are `<publicUrl>/i/<code>`.",
                       "type": [
                         "string",
                         "null"
                       ]
                     },
-                    "defaultDays": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "invites": {
+                    "discordLogin": {
                       "type": "array",
                       "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "personId": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "label": {
-                            "type": "string"
-                          },
-                          "maxUses": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "uses": {
-                            "type": "integer",
-                            "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
-                          },
-                          "createdAt": {
-                            "type": "string",
-                            "format": "date-time",
-                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-                          },
-                          "expiresAt": {
-                            "type": "string",
-                            "format": "date-time",
-                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-                          },
-                          "lastUsedAt": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "format": "date-time",
-                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "revokedAt": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "format": "date-time",
-                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "state": {
-                            "type": "string",
-                            "enum": [
-                              "open",
-                              "used",
-                              "expired",
-                              "revoked"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "personId",
-                          "label",
-                          "maxUses",
-                          "uses",
-                          "createdAt",
-                          "expiresAt",
-                          "lastUsedAt",
-                          "revokedAt",
-                          "state"
-                        ],
-                        "additionalProperties": false
-                      }
+                        "type": "string"
+                      },
+                      "description": "The Discord ids that may log in (`talk.discord_login`)."
                     },
                     "sessions": {
                       "type": "array",
@@ -33613,19 +32535,6 @@
                         "properties": {
                           "id": {
                             "type": "string"
-                          },
-                          "inviteId": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "via": {
-                            "type": "string",
-                            "enum": [
-                              "invite",
-                              "discord"
-                            ]
                           },
                           "personId": {
                             "type": "string"
@@ -33654,17 +32563,20 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "allowed": {
+                            "type": "boolean",
+                            "description": "Whether `talk.discord_login` still lets this account in."
                           }
                         },
                         "required": [
                           "id",
-                          "inviteId",
-                          "via",
                           "personId",
                           "personName",
                           "createdAt",
                           "lastSeenAt",
-                          "revokedAt"
+                          "revokedAt",
+                          "allowed"
                         ],
                         "additionalProperties": false
                       }
@@ -33673,12 +32585,11 @@
                   "required": [
                     "enabled",
                     "publicUrl",
-                    "defaultDays",
-                    "invites",
+                    "discordLogin",
                     "sessions"
                   ],
                   "additionalProperties": false,
-                  "title": "TalkInvites"
+                  "title": "TalkSessions"
                 }
               }
             }
@@ -33707,9 +32618,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -33776,9 +32685,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -33845,9 +32752,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -33914,9 +32819,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -33983,9 +32886,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -34659,9 +33560,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -34728,9 +33627,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -34797,9 +33694,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -34866,9 +33761,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {
@@ -34935,9 +33828,7 @@
                             "internal",
                             "forbidden",
                             "no_session",
-                            "invalid_invite",
-                            "name_required",
-                            "invalid_name"
+                            "not_allowed"
                           ]
                         },
                         "message": {

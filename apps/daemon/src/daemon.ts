@@ -227,7 +227,7 @@ export type Daemon = {
   readonly bus: EventBus;
   /** The talk page (`talk.enabled`); absent when off. */
   readonly talk: TalkFront | undefined;
-  /** The talk page as the API serves it (sessions, invites); absent when off. */
+  /** The talk page as the API serves it (Discord logins, sessions); absent when off. */
   readonly talkApi: TalkApi | undefined;
   readonly orchestrator: Orchestrator;
   readonly sink: TextSink;
@@ -1502,7 +1502,6 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         discordWhoAmI: opts.discordWhoAmI ?? createDiscordWhoAmI(),
         access: talkAccess,
         persons,
-        ids,
         clock,
         historyLimit: config.talk.history_limit,
         stageProfile: () => {
@@ -1539,13 +1538,17 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           personaDir: config.paths.persona_dir,
           innerLifeCapUsd: config.llm.budget.daily_usd * config.llm.budget.inner_life_share,
           analysis: analysisSettingsOf(config),
-          talkInvites: () => ({
-            enabled: config.talk.enabled,
-            publicUrl: config.talk.public_url,
-            defaultDays: config.talk.invite_days,
-            invites: talkAccess.invites().map(({ createdBy: _by, ...i }) => i),
-            sessions: talkAccess.sessions(),
-          }),
+          talkSessions: () => {
+            const allowed = new Set(config.talk.discord_login.map((id) => `discord:${id}`));
+            return {
+              enabled: config.talk.enabled,
+              publicUrl: config.talk.public_url,
+              discordLogin: [...config.talk.discord_login],
+              sessions: talkAccess
+                .sessions()
+                .map((s) => ({ ...s, allowed: allowed.has(s.personId) })),
+            };
+          },
           backup: () => backupStatusOf(jobs, config.slowloop.backup.targets),
           ...(opts.configFile !== undefined
             ? {

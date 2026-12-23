@@ -37,9 +37,7 @@ export const errorBodySchema = z
         'internal',
         'forbidden',
         'no_session',
-        'invalid_invite',
-        'name_required',
-        'invalid_name',
+        'not_allowed',
       ]),
       message: z.string(),
       issues: z.array(z.strictObject({ path: z.string(), message: z.string() })).optional(),
@@ -652,14 +650,6 @@ export const talkAcceptedSchema = z
   .strictObject({ eventId: z.string() })
   .meta({ title: 'TalkAccepted' });
 
-/** Using an invite: its code, and the visitor's name when the invite opens a new person. */
-export const talkRedeemParamsSchema = z
-  .strictObject({
-    code: z.string().min(16).max(128),
-    name: z.string().min(1).max(200).optional(),
-  })
-  .meta({ title: 'TalkRedeemParams' });
-
 /**
  * A Discord login from the talk app: the OAuth access token it got for the visitor (scope
  * `identify`). The API asks Discord itself who that is; the token is neither stored nor logged.
@@ -668,80 +658,45 @@ export const talkDiscordLoginParamsSchema = z
   .strictObject({ accessToken: z.string().min(1).max(512) })
   .meta({ title: 'TalkDiscordLoginParams' });
 
-/** A session opened by an invite. The token is shown only here, once. */
-export const talkRedeemedSchema = z
+/** A session opened by a Discord login. The token is shown only here, once. */
+export const talkLoggedInSchema = z
   .strictObject({
     session: z.string().meta({ description: 'The session token (`x-talk-session`).' }),
     sessionId: z.string(),
     personName: z.string(),
   })
-  .meta({ title: 'TalkRedeemed' });
+  .meta({ title: 'TalkLoggedIn' });
 
 /** Who a talk session talks as. */
 export const talkSessionSchema = z
   .strictObject({ sessionId: z.string(), personName: z.string() })
   .meta({ title: 'TalkSession' });
 
-/** The talk page's invites and sessions, for the owner (no codes or tokens). */
-export const talkInvitesSchema = z
+/** The talk page's sessions, for the owner (no tokens). */
+export const talkSessionsSchema = z
   .strictObject({
     enabled: z.boolean(),
-    publicUrl: z
-      .string()
-      .nullable()
-      .meta({ description: 'Invite links are `<publicUrl>/i/<code>`.' }),
-    defaultDays: z.number().int(),
-    invites: z.array(
-      z.strictObject({
-        id: z.string(),
-        personId: z.string().nullable(),
-        label: z.string(),
-        maxUses: z.number().int(),
-        uses: z.number().int(),
-        createdAt: iso,
-        expiresAt: iso,
-        lastUsedAt: iso.nullable(),
-        revokedAt: iso.nullable(),
-        state: z.enum(['open', 'used', 'expired', 'revoked']),
-      }),
-    ),
+    publicUrl: z.string().nullable(),
+    discordLogin: z
+      .array(z.string())
+      .meta({ description: 'The Discord ids that may log in (`talk.discord_login`).' }),
     sessions: z.array(
       z.strictObject({
         id: z.string(),
-        /** The invite it redeemed; null for a Discord login. */
-        inviteId: z.string().nullable(),
-        via: z.enum(['invite', 'discord']),
         personId: z.string(),
         personName: z.string(),
         createdAt: iso,
         lastSeenAt: iso,
         revokedAt: iso.nullable(),
+        allowed: z
+          .boolean()
+          .meta({ description: 'Whether `talk.discord_login` still lets this account in.' }),
       }),
     ),
   })
-  .meta({ title: 'TalkInvites' });
+  .meta({ title: 'TalkSessions' });
 
-/** Owner request `talk_invite`: an invite by the hash of a code its maker keeps. */
-export const talkInviteParamsSchema = z
-  .strictObject({
-    codeHash: z
-      .string()
-      .regex(/^[0-9a-f]{64}$/)
-      .meta({
-        description:
-          'Lowercase hex SHA-256 of the code (UTF-8); the code itself never leaves its maker.',
-      }),
-    personId: z.string().min(1).max(200).optional().meta({
-      description:
-        'Every use talks as this person; absent: each use gives a name and is a new person.',
-    }),
-    label: z.string().min(1).max(80),
-    uses: z.number().int().min(1).max(100).default(1),
-    days: z.number().int().min(1).max(90).optional(),
-  })
-  .meta({ title: 'TalkInviteParams' });
-
-/** Owner request `talk_revoke`: an invite (and its sessions) or one session. */
+/** Owner request `talk_revoke`: end one talk session. */
 export const talkRevokeParamsSchema = z
   .strictObject({ id: z.string().min(1).max(64) })
   .meta({ title: 'TalkRevokeParams' });
@@ -914,7 +869,6 @@ export const adminActionSchema = z.enum([
   'production_review',
   'production_new',
   'mind_revert',
-  'talk_invite',
   'talk_revoke',
 ]);
 
@@ -2790,12 +2744,10 @@ export const CONTRACTS = {
   'talk-history': talkHistorySchema,
   'talk-message-params': talkMessageParamsSchema,
   'talk-accepted': talkAcceptedSchema,
-  'talk-redeem-params': talkRedeemParamsSchema,
-  'talk-redeemed': talkRedeemedSchema,
+  'talk-logged-in': talkLoggedInSchema,
   'talk-discord-login-params': talkDiscordLoginParamsSchema,
   'talk-session': talkSessionSchema,
-  'talk-invites': talkInvitesSchema,
-  'talk-invite-params': talkInviteParamsSchema,
+  'talk-sessions': talkSessionsSchema,
   'talk-revoke-params': talkRevokeParamsSchema,
   'talk-stream-event': talkStreamEventSchema,
   'stage-profile': stageProfileSchema,
@@ -2861,8 +2813,8 @@ export type MindExportDocument = z.infer<typeof mindExportDocumentSchema>;
 export type RunExportDocument = z.infer<typeof runExportDocumentSchema>;
 /** One message of the talk page. */
 export type TalkMessage = z.infer<typeof talkMessageSchema>;
-/** The talk page's invites and sessions. */
-export type TalkInvites = z.infer<typeof talkInvitesSchema>;
+/** The talk page's sessions. */
+export type TalkSessions = z.infer<typeof talkSessionsSchema>;
 /** One event of the talk stream. */
 export type TalkStreamEvent = z.infer<typeof talkStreamEventSchema>;
 /** Her avatar's body language as the API serves it. */

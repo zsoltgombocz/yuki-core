@@ -159,34 +159,19 @@ export async function startApi(
         },
       ],
     }),
-    talkInvites: () => ({
+    talkSessions: () => ({
       enabled: true,
       publicUrl: 'https://talk.example.org',
-      defaultDays: 7,
-      invites: [
-        {
-          id: 'INV1',
-          personId: null,
-          label: 'the book club',
-          maxUses: 3,
-          uses: 1,
-          createdAt: '2026-12-12T09:00:00.000Z',
-          expiresAt: '2026-12-19T09:00:00.000Z',
-          lastUsedAt: '2026-12-12T10:00:00.000Z',
-          revokedAt: null,
-          state: 'open',
-        },
-      ],
+      discordLogin: ['1000000000000000111'],
       sessions: [
         {
           id: 'SES1',
-          inviteId: 'INV1',
-          via: 'invite',
-          personId: 'web:P1',
+          personId: 'discord:1000000000000000111',
           personName: 'Taylor',
           createdAt: '2026-12-12T10:00:00.000Z',
           lastSeenAt: '2026-12-12T11:00:00.000Z',
           revokedAt: null,
+          allowed: true,
         },
       ],
     }),

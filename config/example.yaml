@@ -420,10 +420,11 @@ web:
   # Root-owned results and persona history of the web's admin requests (readable by yuki-web).
   admin_dir: /var/lib/yuki-admin
 
-# The talk page: a separate public web app (yuki-public-web) where people with an invite link
-# write to her and her avatar answers. Each person talks in a lane of their own, private to
-# them like a DM. Needs observability.api.enabled; the app reaches the API with its own token
-# (good only for the talk routes). Invites: yukictl talk invite, or Talk invites in yuki-web.
+# The talk page: a separate public web app (yuki-public-web) where people log in with Discord,
+# write to her and her avatar answers. Only the Discord ids in discord_login get in. Each person
+# talks in a lane of their own, private to them like a DM. The app reaches the talk listener
+# with its own token (good only for the talk routes). Sessions: yukictl talk sessions, or Talk
+# sessions in yuki-web. A change here takes effect after the restart that applies it.
 talk:
   enabled: false
   # The talk listener: only the talk routes, only with the talk token. Put it on an address the
@@ -439,14 +440,14 @@ talk:
     max_streams: 32
   # Environment variable with the talk app's token (at least 32 characters, not the API token).
   token_env: YUKI_TALK_TOKEN
-  # Discord ids that log in on the talk page with Discord, without an invite, as the person she
-  # already knows (e.g. the owner). Anyone else needs an invite link.
+  # The only Discord ids that may log in on the talk page (empty: nobody). Each talks as the
+  # person that Discord account is: you as yourself, someone she knows from Discord as
+  # themselves, anyone else as a new person under their Discord name. Removing an id ends its
+  # sessions.
   discord_login: []
-  # Where the talk app is reached from outside; invite links are <public_url>/i/<code>.
+  # Where the talk app is reached from outside (shown on the Talk sessions page).
   public_url: null
-  # Days an invite link stays valid before it is used.
-  invite_days: 7
-  # Messages one session may send per minute (a leaked link cannot flood her).
+  # Messages one session may send per minute (a stolen session cannot flood her).
   messages_per_minute: 10
   # Longest message accepted from the page, in characters.
   max_message_chars: 2000

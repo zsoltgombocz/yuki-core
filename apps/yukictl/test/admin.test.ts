@@ -1036,46 +1036,30 @@ describe('influence labels from the web', () => {
   });
 });
 
-describe('talk invites from the web', () => {
-  it('passes an invite and a revoke to the talk command as values, never as options', async () => {
+describe('talk sessions from the web', () => {
+  it('passes a session id to the talk command as a value; refuses an option-like id and an invite', async () => {
     const calls: string[][] = [];
     const w = world({
       talk: (args) => {
         calls.push(args);
-        if (args[0] === 'revoke')
-          return args[1] === 'INV1'
-            ? { ok: true, action: 'revoke', id: 'INV1', kind: 'invite' }
-            : { ok: false, code: 'not_found', message: `no invite or session ${String(args[1])}` };
-        return {
-          ok: true,
-          action: 'invite',
-          id: 'INV2',
-          label: 'the book club',
-          uses: 3,
-          expiresAt: '2026-12-30T12:00:00.000Z',
-        };
+        return args[1] === 'S1'
+          ? { ok: true, action: 'revoke', id: 'S1' }
+          : { ok: false, code: 'not_found', message: `no talk session ${String(args[1])}` };
       },
     });
-    const hash = 'a'.repeat(64);
-    const inv = w.insert('talk_invite', { codeHash: hash, label: '--config /tmp/x', uses: 3 });
-    const rev = w.insert('talk_revoke', { id: 'INV1' });
-    const unknown = w.insert('talk_revoke', { id: 'INV9' });
+    const rev = w.insert('talk_revoke', { id: 'S1' });
+    const unknown = w.insert('talk_revoke', { id: 'S9' });
     const badId = w.insert('talk_revoke', { id: '--json' });
-    const badHash = w.insert('talk_invite', { codeHash: 'the-code-itself', label: 'x' });
+    const invite = w.insert('talk_invite', { codeHash: 'a'.repeat(64), label: 'x' });
     await w.run();
-    expect(w.result(inv)).toMatchObject({ status: 'applied', code: 'ok' });
-    expect(w.result(rev)).toMatchObject({ status: 'applied', message: 'invite INV1 revoked' });
+    expect(w.result(rev)).toMatchObject({ status: 'applied', message: 'session S1 ended' });
     expect(w.result(unknown)).toMatchObject({ status: 'refused', code: 'not_found' });
     expect(w.result(badId)).toMatchObject({ status: 'refused', code: 'invalid_request' });
-    expect(w.result(badHash)).toMatchObject({ status: 'refused', code: 'invalid_request' });
-    expect(calls.find((c) => c[0] === 'invite')).toEqual([
-      'invite',
-      `--code-hash=${hash}`,
-      '--name=--config /tmp/x',
-      '--uses=3',
-      '--by=web',
+    expect(w.result(invite)).toMatchObject({ status: 'refused' });
+    expect([...calls].sort()).toEqual([
+      ['revoke', 'S1'],
+      ['revoke', 'S9'],
     ]);
-    expect(calls).toHaveLength(3);
     expect(w.restarts()).toBe(0);
   });
 });

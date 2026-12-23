@@ -130,14 +130,11 @@ usage:
   yukictl doctor [--quiet] [--json] [--config <file>]
       Check the installation (run as root): permissions, sandbox isolation, egress rules,
       services, secrets. Green/red per line; exits non-zero when a check fails.
-  yukictl talk invite (--name <who it is for> | --person <id>) [--uses N] [--days N] [--json]
-  yukictl talk invites [--json]
-  yukictl talk revoke <invite id | session id> [--json]
-      Invite links of the talk page (talk.public_url/i/<code>; run as yuki on a server). An
-      invite with --person talks as that person; without it each visitor gives a name and is
-      a new person. --uses lets several people use one link (default 1); it expires after
-      --days (talk.invite_days). The code is printed once; only its hash is kept. Revoking an
-      invite also ends every session it opened.
+  yukictl talk sessions [--json]
+  yukictl talk revoke <session id> [--json]
+      Sessions of the talk page (run as yuki on a server). Only the Discord ids in
+      talk.discord_login log in there; sessions lists every login and whether the config still
+      lets it in, revoke ends one.
   yukictl merges list | apply <id…> | reject <id…> [--config <file>]
       Near-duplicate merges proposed by the weekly consolidation (merge_mode: propose).
   yukictl proposals list | show <id> | apply <id> | reject <id…> [--config <file>]
@@ -205,11 +202,6 @@ function main(): number | Promise<number> {
       kind: { type: 'string' },
       person: { type: 'string' },
       note: { type: 'string' },
-      name: { type: 'string' },
-      uses: { type: 'string' },
-      days: { type: 'string' },
-      'code-hash': { type: 'string' },
-      by: { type: 'string' },
     },
   });
   const cmd = positionals[0];
@@ -697,7 +689,7 @@ function main(): number | Promise<number> {
             return undefined;
           }
         },
-        // Talk invites from the web: the talk command as yuki (on a server), else as this user.
+        // Ending a talk session from the web: the talk command as yuki (on a server), else as this user.
         talk: (talkArgs) => {
           const args = [
             fileURLToPath(import.meta.url),
@@ -1068,15 +1060,7 @@ function main(): number | Promise<number> {
       (l) => {
         console.log(l);
       },
-      {
-        json: values.json === true,
-        ...(values.name !== undefined ? { name: values.name } : {}),
-        ...(values.person !== undefined ? { person: values.person } : {}),
-        ...(values.uses !== undefined ? { uses: values.uses } : {}),
-        ...(values.days !== undefined ? { days: values.days } : {}),
-        ...(values['code-hash'] !== undefined ? { codeHash: values['code-hash'] } : {}),
-        ...(values.by !== undefined ? { by: values.by } : {}),
-      },
+      { json: values.json === true },
     );
   if (cmd === 'merges')
     return mergesCommand(

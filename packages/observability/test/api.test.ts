@@ -757,7 +757,7 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/turns/stats': 'turn-stats',
       '/api/v1/activity-log/stats': 'activity-log-stats',
       '/api/v1/productions/{id}': 'production-detail',
-      '/api/v1/talk-invites': 'talk-invites',
+      '/api/v1/talk-sessions': 'talk-sessions',
     };
     const production = unwrap(
       createProductionRepository(s.db, {

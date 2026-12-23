@@ -15,25 +15,24 @@ afterEach(async () => {
 
 const TALK_TOKEN = 'talk-token-0123456789-abcdefghijklmnopq';
 const SESSION = 'session-of-taylor-0123456789';
-const TAYLOR: TalkSessionInfo = { sessionId: 'SES1', personId: 'web:P1', personName: 'Taylor' };
+const TAYLOR: TalkSessionInfo = {
+  sessionId: 'SES1',
+  personId: 'discord:1000000000000000111',
+  personName: 'Taylor',
+};
 
 function fakeTalk() {
   const sent: { personId: string; text: string }[] = [];
   const watched: string[] = [];
   const listeners = new Set<(e: TalkStreamEvent) => void>();
   const talk: TalkApi = {
-    redeem: (code, name) => {
-      if (code !== 'a-good-invite-code-123') return err({ code: 'invalid_invite', message: 'no' });
-      if (name === undefined) return err({ code: 'name_required', message: 'your name?' });
-      return ok({ session: SESSION, sessionId: 'SES1', personName: name });
-    },
     loginDiscord: (accessToken) =>
       Promise.resolve(
         accessToken === 'discord-access-of-morgan'
           ? ok({ session: SESSION, sessionId: 'SES2', personName: 'Morgan' })
           : accessToken === 'discord-down'
             ? err({ code: 'unavailable' as const, message: 'Discord did not answer' })
-            : err({ code: 'not_allowed' as const, message: 'ask for an invite link' }),
+            : err({ code: 'not_allowed' as const, message: 'not allowed' }),
       ),
     session: (token) => (token === SESSION ? TAYLOR : undefined),
     send: (session, text) => {
@@ -131,16 +130,22 @@ describe('talk page API', () => {
   it('answers 503 on every talk route while the talk page is off', async () => {
     const { post, talkGet } = await start(false);
     expect((await post('/api/v1/talk/messages', '{"text":"hi"}')).status).toBe(503);
-    expect((await post('/api/v1/talk/redeem', '{"code":"a-good-invite-code-123"}')).status).toBe(
-      503,
-    );
+    expect(
+      (await post('/api/v1/talk/login/discord', '{"accessToken":"discord-access-of-morgan"}'))
+        .status,
+    ).toBe(503);
     for (const p of TALK_GETS) expect((await talkGet(p)).status, p).toBe(503);
   });
 
   it('the talk listener serves only the talk routes, the main API none of them', async () => {
     const { s, admin, talkGet } = await start(true);
     // The talk listener has nothing of hers, whatever the token.
-    for (const p of ['/api/v1/status', '/api/v1/turns', '/api/v1/memories', '/api/v1/talk-invites'])
+    for (const p of [
+      '/api/v1/status',
+      '/api/v1/turns',
+      '/api/v1/memories',
+      '/api/v1/talk-sessions',
+    ])
       expect((await s.get(p, {}, TALK_TOKEN)).status, p).toBe(404);
     // The owner token is not the talk listener's, and the talk token not the main API's.
     for (const p of TALK_GETS) expect((await s.get(p)).status, p).toBe(401);
@@ -159,7 +164,7 @@ describe('talk page API', () => {
     // No token, a wrong one: 401.
     expect((await s.get('/api/v1/talk/history', {}, null)).status).toBe(401);
     expect((await s.get('/api/v1/talk/history', {}, 'x'.repeat(40))).status).toBe(401);
-    // The talk token without a live session: 401 on everything but redeem.
+    // The talk token without a live session: 401 on everything but the Discord login.
     for (const p of TALK_GETS) {
       expect((await talkGet(p, { authorization: `Bearer ${TALK_TOKEN}` })).status, p).toBe(401);
       const wrong = await talkGet(p, {
@@ -173,27 +178,6 @@ describe('talk page API', () => {
     expect((await talkGet('/api/v1/talk/history?bogus=1')).status).toBe(400);
   });
 
-  it('redeems an invite: the session token once, a name when the invite asks for one', async () => {
-    const { post } = await start(true);
-    const json = { 'content-type': 'application/json', authorization: `Bearer ${TALK_TOKEN}` };
-    const bad = await post('/api/v1/talk/redeem', '{"code":"a-wrong-invite-code-12"}', json);
-    expect(bad.status).toBe(404);
-    expect(((await bad.json()) as { error: { code: string } }).error.code).toBe('invalid_invite');
-    const noName = await post('/api/v1/talk/redeem', '{"code":"a-good-invite-code-123"}', json);
-    expect(noName.status).toBe(400);
-    expect(((await noName.json()) as { error: { code: string } }).error.code).toBe('name_required');
-    const res = await post(
-      '/api/v1/talk/redeem',
-      '{"code":"a-good-invite-code-123","name":"Taylor"}',
-      json,
-    );
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(contractValidator().validate(schema('talk-redeemed'), body)).toBe(true);
-    expect(body).toEqual({ session: SESSION, sessionId: 'SES1', personName: 'Taylor' });
-    expect((await post('/api/v1/talk/redeem', '{"code":"short"}', json)).status).toBe(400);
-  });
-
   it('logs in with Discord: a session for whom the core lets in, one answer for anyone else', async () => {
     const { post } = await start(true);
     const json = { 'content-type': 'application/json', authorization: `Bearer ${TALK_TOKEN}` };
@@ -204,7 +188,7 @@ describe('talk page API', () => {
     );
     expect(ok1.status).toBe(200);
     const body = await ok1.json();
-    expect(contractValidator().validate(schema('talk-redeemed'), body)).toBe(true);
+    expect(contractValidator().validate(schema('talk-logged-in'), body)).toBe(true);
     expect(body).toMatchObject({ sessionId: 'SES2', personName: 'Morgan' });
     const no = await post('/api/v1/talk/login/discord', '{"accessToken":"someone-else"}', json);
     expect(no.status).toBe(403);
@@ -229,7 +213,7 @@ describe('talk page API', () => {
     expect(res.status).toBe(202);
     const body = await res.json();
     expect(contractValidator().validate(schema('talk-accepted'), body)).toBe(true);
-    expect(sent).toEqual([{ personId: 'web:P1', text: 'hello there' }]);
+    expect(sent).toEqual([{ personId: 'discord:1000000000000000111', text: 'hello there' }]);
     expect((await post('/api/v1/talk/messages', '{"text":""}')).status).toBe(400);
     expect((await post('/api/v1/talk/messages', '{"text":"hi","extra":1}')).status).toBe(400);
     expect((await post('/api/v1/talk/messages', 'not json')).status).toBe(400);
@@ -253,7 +237,9 @@ describe('talk page API', () => {
     const ajv = contractValidator();
     const h = await (await talkGet('/api/v1/talk/history')).json();
     expect(ajv.validate(schema('talk-history'), h), ajv.errorsText()).toBe(true);
-    expect(h).toMatchObject({ items: [{ id: 'M1', text: 'hi from web:P1' }, { id: 'R9' }] });
+    expect(h).toMatchObject({
+      items: [{ id: 'M1', text: 'hi from discord:1000000000000000111' }, { id: 'R9' }],
+    });
     const who = await (await talkGet('/api/v1/talk/session')).json();
     expect(ajv.validate(schema('talk-session'), who), ajv.errorsText()).toBe(true);
     expect(who).toEqual({ sessionId: 'SES1', personName: 'Taylor' });
@@ -265,7 +251,7 @@ describe('talk page API', () => {
     const { talkGet, listeners, watched } = await start(true);
     const res = await talkGet('/api/v1/talk/stream');
     expect(res.headers.get('content-type')).toContain('text/event-stream');
-    expect(watched).toEqual(['web:P1']);
+    expect(watched).toEqual(['discord:1000000000000000111']);
     for (const l of listeners)
       l({
         type: 'message',

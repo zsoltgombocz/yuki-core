@@ -38,7 +38,6 @@ import {
   mergeActionParamsSchema,
   ideaDecideParamsSchema,
   influenceLabelParamsSchema,
-  talkInviteParamsSchema,
   talkRevokeParamsSchema,
   productionReviewParamsSchema,
   productionNewParamsSchema,
@@ -143,8 +142,7 @@ export type AdminSystem = {
     label: 'uses' | 'no' | 'unsure',
   ) => LabelOutcome | undefined;
   /**
-   * The talk page's invites from the web: `yukictl talk invite … --json` or `talk revoke <id>
-   * --json` as yuki. The arguments are passed as an array, never through a shell.
+   * Ending a talk page session from the web: `yukictl talk revoke <id> --json` as yuki. The arguments are passed as an array, never through a shell.
    */
   talk?: (args: string[]) => TalkOutcome | undefined;
   /** `yukictl doctor` from the web: the checks, run by root here; absent where it cannot run. */
@@ -687,7 +685,6 @@ export async function processAdminRequests(deps: {
         action !== 'doctor_run' &&
         action !== 'idea_decide' &&
         action !== 'influence_label' &&
-        action !== 'talk_invite' &&
         action !== 'talk_revoke' &&
         action !== 'production_review' &&
         action !== 'production_new' &&
@@ -958,7 +955,6 @@ function handle(
     action !== 'doctor_run' &&
     action !== 'idea_decide' &&
     action !== 'influence_label' &&
-    action !== 'talk_invite' &&
     action !== 'talk_revoke' &&
     action !== 'production_review' &&
     action !== 'production_new' &&
@@ -1130,48 +1126,20 @@ function handle(
       message: `${o.kind} ${o.itemId} in run ${o.runId}: ${o.label}`,
     };
   }
-  if (action === 'talk_invite' || action === 'talk_revoke') {
+  if (action === 'talk_revoke') {
+    const p = talkRevokeParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match talk_revoke');
+    if (!/^[A-Za-z0-9]+$/.test(p.data.id)) return refused('invalid_request', 'not an id');
     const run = ctx.sys.talk;
-    let args: string[];
-    if (action === 'talk_invite') {
-      const p = talkInviteParamsSchema.safeParse(params);
-      if (!p.success) return refused('invalid_request', 'params do not match talk_invite');
-      // Values go as `--opt=value`: one starting with a dash is never read as an option.
-      args = [
-        'invite',
-        `--code-hash=${p.data.codeHash}`,
-        `--name=${p.data.label}`,
-        `--uses=${String(p.data.uses)}`,
-        ...(p.data.days !== undefined ? [`--days=${String(p.data.days)}`] : []),
-        ...(p.data.personId !== undefined ? [`--person=${p.data.personId}`] : []),
-        '--by=web',
-      ];
-    } else {
-      const p = talkRevokeParamsSchema.safeParse(params);
-      if (!p.success) return refused('invalid_request', 'params do not match talk_revoke');
-      if (!/^[A-Za-z0-9]+$/.test(p.data.id)) return refused('invalid_request', 'not an id');
-      args = ['revoke', p.data.id];
-    }
-    if (!run) return refused('not_supported', 'talk invites cannot be managed from the web here');
-    const o = run(args);
+    if (!run) return refused('not_supported', 'talk sessions cannot be ended from the web here');
+    const o = run(['revoke', p.data.id]);
     if (!o) return { status: 'failed', code: 'talk_failed', message: 'the talk command failed' };
     if (!o.ok)
       return refused(
-        o.code === 'unknown_person'
-          ? 'unknown_person'
-          : o.code === 'not_found'
-            ? 'not_found'
-            : 'invalid_request',
+        o.code === 'not_found' ? 'not_found' : 'invalid_request',
         o.message.slice(0, 300),
       );
-    return {
-      status: 'applied',
-      code: 'ok',
-      message:
-        o.action === 'invite'
-          ? `invite ${o.id} for ${o.label}: ${String(o.uses)} use(s), until ${o.expiresAt}`
-          : `${o.kind} ${o.id} revoked`,
-    };
+    return { status: 'applied', code: 'ok', message: `session ${o.id} ended` };
   }
   if (action === 'idea_decide') {
     const p = ideaDecideParamsSchema.safeParse(params);

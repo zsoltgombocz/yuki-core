@@ -576,10 +576,10 @@ export const configSchema = z
       .prefault({}),
 
     /**
-     * The talk page: a separate public web app (yuki-public-web) where invited people write to
-     * her and her avatar answers. It reaches a listener of its own that serves only the talk
-     * routes, with its own token; who is talking comes from the session an invite link or a
-     * Discord login opened, never from the app.
+     * The talk page: a separate public web app (yuki-public-web) where people log in with
+     * Discord, write to her and her avatar answers. It reaches a listener of its own that serves
+     * only the talk routes, with its own token; who is talking comes from the session a Discord
+     * login opened, never from the app.
      */
     talk: z
       .strictObject({
@@ -606,16 +606,15 @@ export const configSchema = z
         /** The talk app's token (at least 32 characters) from this environment variable. */
         token_env: z.string().default('YUKI_TALK_TOKEN'),
         /**
-         * Discord ids that log in on the talk page with Discord, without an invite, as the
-         * person they already are (the owner, a friend she knows from Discord). Checked here,
-         * never by the app.
+         * The only Discord ids that may log in on the talk page (empty: nobody), each as the
+         * person that Discord account is: the owner as the owner, someone she knows from Discord
+         * as themselves, anyone else as a new person under their Discord name. Checked here,
+         * never by the app. Removing an id ends its sessions after the restart that applies it.
          */
         discord_login: z.array(snowflake).default([]),
-        /** Where the talk app is reached from outside, for invite links (`<url>/i/<code>`). */
+        /** Where the talk app is reached from outside (shown on the owner's sessions page). */
         public_url: z.url().nullable().default(null),
-        /** Days an invite link stays valid before it is used. */
-        invite_days: z.number().int().min(1).max(90).default(7),
-        /** Messages one session may send per minute (a leaked link cannot flood her). */
+        /** Messages one session may send per minute (a stolen session cannot flood her). */
         messages_per_minute: z.number().int().min(1).max(120).default(10),
         /** Longest message accepted from the page, in characters. */
         max_message_chars: z.number().int().min(1).max(8000).default(2000),

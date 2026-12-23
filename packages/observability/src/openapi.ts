@@ -123,10 +123,10 @@ export function buildOpenApi(): Json {
             }
           : {}),
         responses: {
-          [post && route.id !== 'redeemTalkInvite' ? '202' : '200']: response(route),
+          [post && route.id !== 'loginTalkDiscord' ? '202' : '200']: response(route),
           '400': errorResponse('Invalid filters (unknown parameter, bad value, bad cursor).'),
           '401': errorResponse(
-            route.path.startsWith('/api/v1/talk/') && route.id !== 'redeemTalkInvite'
+            route.path.startsWith('/api/v1/talk/') && route.id !== 'loginTalkDiscord'
               ? 'Missing or wrong bearer token, or no live talk session.'
               : 'Missing or wrong bearer token.',
           ),
@@ -153,7 +153,7 @@ export function buildOpenApi(): Json {
       title: 'yuki-core observability API',
       version: CONTRACT_VERSION,
       description:
-        'Owner-only API of the yuki-core daemon: read-only, except two talk page routes. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`: the owner token, except the `/api/v1/talk/` routes, which take only the talk app token (and a session in `x-talk-session`, except redeem). JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`.',
+        'Owner-only API of the yuki-core daemon: read-only, except two talk page routes. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`: the owner token, except the `/api/v1/talk/` routes, which take only the talk app token (and a session in `x-talk-session`, except the Discord login). JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`.',
     },
     servers: [
       {

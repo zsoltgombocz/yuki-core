@@ -1,8 +1,14 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createSystemClock, loadConfig, unwrap, type Config } from '@yuki/kernel';
-import { migrate, openDatabase } from '@yuki/memory';
+import {
+  createIdGenerator,
+  createSystemClock,
+  loadConfig,
+  unwrap,
+  type Config,
+} from '@yuki/kernel';
+import { createTalkAccessRepository, hashTalkSecret, migrate, openDatabase } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
 import { talkCommand } from '../src/talk.js';
 
@@ -14,45 +20,50 @@ function setup() {
   const cfg: Config = {
     ...c,
     paths: { ...c.paths, data_dir: dir },
-    talk: { ...c.talk, public_url: 'https://talk.example.org/' },
+    talk: { ...c.talk, discord_login: ['1000000000000000111'] },
   };
   const db = openDatabase(join(dir, 'yuki.db'));
-  unwrap(migrate(db, { clock: createSystemClock() }));
+  const clock = createSystemClock();
+  unwrap(migrate(db, { clock }));
+  const access = createTalkAccessRepository(db, { clock, ids: createIdGenerator({ clock }) });
+  const a = access.openSession({
+    tokenHash: hashTalkSecret('tok-a'),
+    personId: 'discord:1000000000000000111',
+    personName: 'Taylor',
+  });
+  const b = access.openSession({
+    tokenHash: hashTalkSecret('tok-b'),
+    personId: 'discord:1000000000000000222',
+    personName: 'Casey',
+  });
   db.close();
   const lines: string[] = [];
   const run = (args: string[], opts: Parameters<typeof talkCommand>[3] = {}) =>
     talkCommand(cfg, args, (l) => lines.push(l), opts);
-  return { run, lines };
+  return { run, lines, a, b };
 }
 
 describe('yukictl talk', () => {
-  it('makes an invite link once, lists it without the code and revokes it', () => {
-    const { run, lines } = setup();
-    expect(run(['invite'], { name: 'the book club', uses: '3' })).toBe(0);
-    const link = lines.find((l) => l.startsWith('https://talk.example.org/i/')) ?? '';
-    const code = link.slice('https://talk.example.org/i/'.length);
-    expect(code.length).toBeGreaterThanOrEqual(40);
+  it('lists the sessions without tokens, says who may log in, and ends one', () => {
+    const { run, lines, a, b } = setup();
+    expect(run(['sessions'])).toBe(0);
+    const text = lines.join('\n');
+    expect(text).toContain('may log in: 1000000000000000111');
+    expect(text).toContain(`${a.id}  Taylor`);
+    expect(text).toMatch(new RegExp(`${b.id}  Casey .*no longer allowed`));
+    expect(text).not.toContain('tok-a');
     lines.length = 0;
-    expect(run(['invites'])).toBe(0);
-    expect(lines.join('\n')).toContain('the book club  0/3 used');
-    expect(lines.join('\n')).not.toContain(code);
-    const id = lines[0]?.split(' ')[0] ?? '';
-    lines.length = 0;
-    expect(run(['revoke', id])).toBe(0);
-    expect(lines).toEqual([`invite ${id} revoked`]);
+    expect(run(['revoke', a.id])).toBe(0);
+    expect(lines).toEqual([`session ${a.id} ended`]);
   });
 
-  it('takes a code hash from the web and answers in JSON; refuses what does not fit', () => {
-    const { run, lines } = setup();
-    expect(run(['invite'], { name: 'x', codeHash: 'b'.repeat(64), json: true, by: 'web' })).toBe(0);
-    const o = JSON.parse(lines.at(-1) ?? '') as { ok: boolean; action: string; uses: number };
-    expect(o).toMatchObject({ ok: true, action: 'invite', uses: 1 });
-    expect(lines.join('\n')).not.toContain('/i/');
-    expect(run(['invite'], { person: 'discord:404', json: true })).toBe(1);
-    expect(JSON.parse(lines.at(-1) ?? '')).toMatchObject({ ok: false, code: 'unknown_person' });
-    expect(run(['invite'], { json: true })).toBe(1);
-    expect(run(['invite'], { name: 'x', codeHash: 'NOT-HEX', json: true })).toBe(1);
+  it('answers in JSON for the web; refuses what does not fit', () => {
+    const { run, lines, a } = setup();
+    expect(run(['revoke', a.id], { json: true })).toBe(0);
+    expect(JSON.parse(lines.at(-1) ?? '')).toEqual({ ok: true, action: 'revoke', id: a.id });
     expect(run(['revoke', 'NOPE'], { json: true })).toBe(1);
     expect(JSON.parse(lines.at(-1) ?? '')).toMatchObject({ ok: false, code: 'not_found' });
+    expect(run(['revoke'], { json: true })).toBe(1);
+    expect(run(['invite'])).toBe(2);
   });
 });

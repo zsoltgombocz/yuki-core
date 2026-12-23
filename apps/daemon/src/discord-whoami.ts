@@ -2,7 +2,11 @@ import { err, ok } from '@yuki/kernel';
 import { z } from 'zod';
 import type { DiscordWhoAmI } from './talk-api.js';
 
-const userSchema = z.object({ id: z.string().regex(/^\d{5,25}$/) });
+const userSchema = z.object({
+  id: z.string().regex(/^\d{5,25}$/),
+  username: z.string().max(100).optional(),
+  global_name: z.string().max(100).nullish(),
+});
 
 /** How long Discord gets to say who an access token belongs to. */
 const TIMEOUT_MS = 10_000;
@@ -32,6 +36,7 @@ export function createDiscordWhoAmI(
       return err({ code: 'unavailable', message: `Discord answered ${String(res.status)}` });
     const body = userSchema.safeParse(await res.json().catch(() => null));
     if (!body.success) return err({ code: 'unavailable', message: 'Discord answered no user' });
-    return ok({ id: body.data.id });
+    const name = (body.data.global_name ?? body.data.username ?? '').trim();
+    return ok({ id: body.data.id, name: name === '' ? body.data.id : name });
   };
 }

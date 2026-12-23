@@ -35,7 +35,6 @@
         "production_review",
         "production_new",
         "mind_revert",
-        "talk_invite",
         "talk_revoke"
       ]
     },

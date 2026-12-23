@@ -60,9 +60,8 @@ import {
   mergesQuerySchema,
   mindTimelineQuerySchema,
   talkMessageParamsSchema,
-  talkRedeemParamsSchema,
   talkDiscordLoginParamsSchema,
-  type TalkInvites,
+  type TalkSessions,
   type StageProfileContract,
   type TalkMessage,
   type TalkStreamEvent,
@@ -138,8 +137,8 @@ export type ObservabilityApiDeps = {
   analysis?: AnalysisSettings;
   /** The talk page (on the `talk` surface); absent: its routes answer 503. */
   talk?: TalkApi;
-  /** The talk page's invites and sessions for the owner (`GET /api/v1/talk-invites`). */
-  talkInvites?: () => TalkInvites;
+  /** The talk page's sessions for the owner (`GET /api/v1/talk-sessions`). */
+  talkSessions?: () => TalkSessions;
 };
 
 /** Who talks on the page: the person of a session. */
@@ -147,17 +146,9 @@ export type TalkSessionInfo = { sessionId: string; personId: string; personName:
 
 /** The talk page as the API serves it (wired by the daemon when `talk.enabled`). */
 export type TalkApi = {
-  /** Use an invite code: a new session token (returned once) and who it talks as. */
-  redeem(
-    code: string,
-    name: string | undefined,
-  ): Result<
-    { session: string; sessionId: string; personName: string },
-    { code: 'invalid_invite' | 'name_required' | 'invalid_name' | 'rate_limited'; message: string }
-  >;
   /**
    * Log in with Discord: the talk app's OAuth access token for the visitor. A session only for
-   * a Discord id the config lets in that is a known person.
+   * a Discord id the config lets in, as the person that account is.
    */
   loginDiscord(
     accessToken: string,
@@ -1003,22 +994,6 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       );
       return STREAMING;
     },
-    redeemTalkInvite: (req, res, url) => {
-      parseQuery(url, emptyQuerySchema);
-      const talk = needTalk();
-      postJson(req, res, talkRedeemParamsSchema, 'a redeem is { code, name? }', (body) => {
-        const r = talk.redeem(body.code, body.name);
-        if (!r.ok) {
-          const status =
-            r.error.code === 'rate_limited' ? 429 : r.error.code === 'invalid_invite' ? 404 : 400;
-          sendJson(req, res, status, { error: { code: r.error.code, message: r.error.message } });
-          return;
-        }
-        sendJson(req, res, 200, r.value);
-        log.info({ module: 'api', session: r.value.sessionId }, 'talk invite redeemed');
-      });
-      return STREAMING;
-    },
     loginTalkDiscord: (req, res, url) => {
       parseQuery(url, emptyQuerySchema);
       const talk = needTalk();
@@ -1107,10 +1082,10 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       needSession(req, talk);
       return talk.stageProfile();
     },
-    getTalkInvites: (_req, _res, url) => {
+    getTalkSessions: (_req, _res, url) => {
       parseQuery(url, emptyQuerySchema);
-      if (!deps.talkInvites) throw new HttpError(503, 'unavailable', 'no talk invites here');
-      return deps.talkInvites();
+      if (!deps.talkSessions) throw new HttpError(503, 'unavailable', 'no talk sessions here');
+      return deps.talkSessions();
     },
   };
 

@@ -30,7 +30,7 @@ export type TalkSendError = {
 export type TalkSpeaker = { personId: string; name: string; sessionId: string };
 
 /**
- * The talk page front: messages from invited people in, her replies and her avatar's signals
+ * The talk page front: messages from the people who logged in with Discord in, her replies and her avatar's signals
  * out. Every person has a lane of their own (`web:talk:<person id>`), private to them like a
  * DM from them.
  */

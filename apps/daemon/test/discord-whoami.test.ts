@@ -7,19 +7,36 @@ const answer =
     Promise.resolve(new Response(JSON.stringify(body), { status }));
 
 describe('Discord who-am-I', () => {
-  it('asks /users/@me with the access token and returns the Discord id', async () => {
+  it('asks /users/@me with the access token and returns the Discord id and name', async () => {
     const seen: { url: string; auth: string | null }[] = [];
     const whoAmI = createDiscordWhoAmI({
       baseUrl: 'https://discord.test/api',
       fetch: ((url: string, init?: RequestInit) => {
         seen.push({ url, auth: new Headers(init?.headers).get('authorization') });
-        return Promise.resolve(new Response(JSON.stringify({ id: '1000000000000000042' })));
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: '1000000000000000042',
+              username: 'taylor_r',
+              global_name: 'Taylor',
+            }),
+          ),
+        );
       }) as typeof fetch,
     });
     expect(await whoAmI('the-access-token')).toEqual({
       ok: true,
-      value: { id: '1000000000000000042' },
+      value: { id: '1000000000000000042', name: 'Taylor' },
     });
+    // Without a display name, the username; without either, the id.
+    const only = (body: unknown) =>
+      createDiscordWhoAmI({ fetch: answer(200, body) })('x').then((r) =>
+        r.ok ? r.value.name : '',
+      );
+    expect(await only({ id: '1000000000000000042', username: 'taylor_r', global_name: null })).toBe(
+      'taylor_r',
+    );
+    expect(await only({ id: '1000000000000000042' })).toBe('1000000000000000042');
     expect(seen).toEqual([
       { url: 'https://discord.test/api/users/@me', auth: 'Bearer the-access-token' },
     ]);

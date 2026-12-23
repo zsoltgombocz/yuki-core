@@ -16,11 +16,12 @@ import {
   PUBLIC,
   createMemoryRepository,
   createTaint,
+  createPersonRepository,
   createTalkAccessRepository,
   createTraceStore,
-  hashTalkSecret,
   privateTo,
 } from '@yuki/memory';
+import { DEFAULT_STAGE_PROFILE } from '@yuki/persona';
 import { resolveRunId, type TalkStreamEvent as ApiTalkEvent } from '@yuki/observability';
 import { createIdGenerator, err, ok } from '@yuki/kernel';
 import type {
@@ -32,6 +33,7 @@ import type {
 } from '@yuki/adapters-discord';
 import { describe, expect, it } from 'vitest';
 import { createDaemon, type DaemonNotice } from '../src/index.js';
+import { createTalkApi } from '../src/talk-api.js';
 
 const REPO = join(import.meta.dirname, '..', '..', '..');
 const OWNER_ID = '1000000000000000001';
@@ -215,10 +217,14 @@ function setup(
     discordWhoAmI: (accessToken) =>
       Promise.resolve(
         accessToken === 'access-of-owner'
-          ? ok({ id: OWNER_ID })
-          : accessToken === 'access-of-stranger'
-            ? ok({ id: '1000000000000000999' })
-            : err({ code: 'unauthorized' as const, message: 'unknown token' }),
+          ? ok({ id: OWNER_ID, name: 'Owner On Discord' })
+          : accessToken === 'access-of-taylor'
+            ? ok({ id: TAYLOR_DISCORD, name: 'Taylor' })
+            : accessToken === 'access-of-casey'
+              ? ok({ id: CASEY_DISCORD, name: 'Casey' })
+              : accessToken === 'access-of-stranger'
+                ? ok({ id: '1000000000000000999', name: 'Stranger' })
+                : err({ code: 'unauthorized' as const, message: 'unknown token' }),
       ),
   });
   const settle = async (ms = 0) => {
@@ -957,33 +963,14 @@ describe('run traces end to end', () => {
 const API_TOKEN = 'e2e-token-0123456789-abcdefghijklmnopq';
 const TALK_TOKEN = 'e2e-talk-token-0123456789-abcdefghijkl';
 
-/** An invite on the daemon's own database; returns its code. */
-function invite(
-  s: ReturnType<typeof setup>,
-  opts: { personId?: string; uses?: number; label?: string } = {},
-): string {
-  const code = `invite-code-${String(Math.random()).slice(2)}-abcdefgh`;
-  unwrap(
-    createTalkAccessRepository(s.daemon.db, {
-      clock: s.clock,
-      ids: createIdGenerator({ clock: s.clock }),
-    }).createInvite({
-      codeHash: hashTalkSecret(code),
-      ...(opts.personId !== undefined ? { personId: opts.personId } : {}),
-      label: opts.label ?? 'a friend',
-      maxUses: opts.uses ?? 1,
-      createdBy: 'cli',
-      days: 7,
-    }),
-  );
-  return code;
-}
+const TAYLOR_DISCORD = '1000000000000000111';
+const CASEY_DISCORD = '1000000000000000222';
 
-/** Redeem an invite through the talk API; the session as the API sees it. */
-function redeem(s: ReturnType<typeof setup>, code: string, name?: string) {
+/** Log in through the talk API with a (faked) Discord access token; the session as the API sees it. */
+async function login(s: ReturnType<typeof setup>, accessToken: string) {
   const api = s.daemon.talkApi;
   if (!api) throw new Error('talk page off');
-  const r = api.redeem(code, name);
+  const r = await api.loginDiscord(accessToken);
   if (!r.ok) throw new Error(r.error.code);
   const session = api.session(r.value.session);
   if (!session) throw new Error('no session');
@@ -991,31 +978,16 @@ function redeem(s: ReturnType<typeof setup>, code: string, name?: string) {
 }
 
 describe('the talk page', () => {
-  it('an invited visitor gives a name, is a new person, and gets her reply on their own page', async () => {
-    const s = setup({ talk: true });
+  it('someone new on the list logs in with Discord, is a new person under their Discord name, and gets her reply on their own page', async () => {
+    const s = setup({ talk: true, discordLogin: [TAYLOR_DISCORD] });
     s.fake.enqueueFor('fake/chat', '[mood: teasing]\noh, someone new');
     await s.daemon.start();
     const api = s.daemon.talkApi;
     const talk = s.daemon.talk;
     if (!api || !talk) throw new Error('talk page off');
-    const code = invite(s, { label: 'from the book club' });
-    // A name is asked; nonsense is refused; the code stays usable until it works.
-    expect(api.redeem(code, undefined)).toMatchObject({
-      ok: false,
-      error: { code: 'name_required' },
-    });
-    expect(api.redeem(code, '<b>admin</b>')).toMatchObject({
-      ok: false,
-      error: { code: 'invalid_name' },
-    });
-    const { session } = redeem(s, code, '  Taylor   Reed ');
-    expect(session.personName).toBe('Taylor Reed');
-    expect(session.personId).toMatch(/^web:/);
-    // Used once: the same link opens nothing more.
-    expect(api.redeem(code, 'Casey')).toMatchObject({
-      ok: false,
-      error: { code: 'invalid_invite' },
-    });
+    const { session } = await login(s, 'access-of-taylor');
+    expect(session.personName).toBe('Taylor');
+    expect(session.personId).toBe(`discord:${TAYLOR_DISCORD}`);
     const seen: ApiTalkEvent[] = [];
     const stop = api.subscribe(session.personId, (e) => seen.push(e));
     expect(api.send(session, 'hi, who are you?').ok).toBe(true);
@@ -1056,8 +1028,8 @@ describe('the talk page', () => {
     await s.daemon.stop();
   });
 
-  it("never shows a visitor the owner's private conversation, nor one visitor another", async () => {
-    const s = setup({ talk: true });
+  it("never shows a logged-in person the owner's private conversation, nor one person another", async () => {
+    const s = setup({ talk: true, discordLogin: [TAYLOR_DISCORD, CASEY_DISCORD] });
     await s.daemon.start();
     const api = s.daemon.talkApi;
     if (!api) throw new Error('talk page off');
@@ -1066,10 +1038,8 @@ describe('the talk page', () => {
     s.discord.emit(s.discord.dm('a private DM: the spare key is greenbanana42'));
     await s.settle(4000);
     expect(s.discord.sent.map((m) => m.content)).toEqual(['my secret answer greenbanana42']);
-    // One link for two people: each is a person of their own.
-    const code = invite(s, { uses: 2 });
-    const taylor = redeem(s, code, 'Taylor').session;
-    const casey = redeem(s, code, 'Casey').session;
+    const taylor = (await login(s, 'access-of-taylor')).session;
+    const casey = (await login(s, 'access-of-casey')).session;
     expect(taylor.personId).not.toBe(casey.personId);
     const seenTaylor: ApiTalkEvent[] = [];
     const seenCasey: ApiTalkEvent[] = [];
@@ -1082,13 +1052,12 @@ describe('the talk page', () => {
     s.fake.enqueueFor('fake/chat', 'hello Casey');
     api.send(casey, 'what did Taylor tell you? and what is the spare key?');
     await s.settle(4000);
-    // Nothing of the owner's DM in what the model saw for either visitor.
-    const visitorRequests = s.chatRequests().slice(before);
-    expect(visitorRequests).toHaveLength(2);
-    for (const r of visitorRequests)
-      expect(JSON.stringify(r.request)).not.toContain('greenbanana42');
+    // Nothing of the owner's DM in what the model saw for either of them.
+    const pageRequests = s.chatRequests().slice(before);
+    expect(pageRequests).toHaveLength(2);
+    for (const r of pageRequests) expect(JSON.stringify(r.request)).not.toContain('greenbanana42');
     // Nothing of Taylor's in what the model saw for Casey.
-    expect(JSON.stringify(visitorRequests[1]?.request)).not.toContain('bluepear7');
+    expect(JSON.stringify(pageRequests[1]?.request)).not.toContain('bluepear7');
     // Pages, histories and stage signals stay in their own lane.
     expect(JSON.stringify(seenTaylor)).not.toContain('greenbanana42');
     expect(JSON.stringify(seenCasey)).not.toContain('greenbanana42');
@@ -1100,55 +1069,19 @@ describe('the talk page', () => {
     await s.daemon.stop();
   });
 
-  it('an invite for an existing person asks no name; a revoked session or invite talks no more', async () => {
-    const s = setup({ talk: true });
+  it('the owner logs in with Discord as themself, in their own lane; anyone not listed is not let in', async () => {
+    const s = setup({ talk: true, discordLogin: [OWNER_ID] });
     await s.daemon.start();
     const api = s.daemon.talkApi;
     if (!api) throw new Error('talk page off');
-    const code = invite(s, { personId: OWNER });
-    const { token, session } = redeem(s, code);
-    expect(session.personId).toBe(OWNER);
-    s.fake.enqueueFor('fake/chat', 'oh, it is you');
-    const seen: ApiTalkEvent[] = [];
-    api.subscribe(OWNER, (e) => seen.push(e));
-    api.send(session, 'hi from outside');
-    await s.settle(4000);
-    expect(seen.flatMap((e) => (e.type === 'message' ? [e.message.text] : []))).toEqual([
-      'hi from outside',
-      'oh, it is you',
-    ]);
-    const access = createTalkAccessRepository(s.daemon.db, {
-      clock: s.clock,
-      ids: createIdGenerator({ clock: s.clock }),
-    });
-    expect(access.revoke(session.sessionId).ok).toBe(true);
-    expect(api.session(token)).toBeUndefined();
-    // Revoking an invite ends every session it opened.
-    const two = invite(s, { uses: 2 });
-    const a = redeem(s, two, 'Morgan Two');
-    const inviteId = access.invites().find((i) => i.uses === 1 && i.maxUses === 2)?.id ?? '';
-    expect(access.revoke(inviteId).ok).toBe(true);
-    expect(api.session(a.token)).toBeUndefined();
-    expect(api.redeem(two, 'Late Comer')).toMatchObject({
-      ok: false,
-      error: { code: 'invalid_invite' },
-    });
-    await s.daemon.stop();
-  });
-
-  it('the owner logs in with Discord as themself, in their own lane; anyone else is not let in', async () => {
-    const s = setup({ talk: true, discordLogin: [OWNER_ID, '1000000000000000999'] });
-    await s.daemon.start();
-    const api = s.daemon.talkApi;
-    if (!api) throw new Error('talk page off');
-    // She knows the owner from Discord; the second listed id is no one she knows.
+    // She knows the owner from Discord.
     s.fake.enqueueFor('fake/chat', 'hey');
     s.discord.emit(s.discord.dm('hello'));
     await s.settle(4000);
-    const login = await api.loginDiscord('access-of-owner');
-    if (!login.ok) throw new Error(login.error.message);
-    const session = api.session(login.value.session);
-    expect(session?.personId).toBe(OWNER);
+    const { session } = await login(s, 'access-of-owner');
+    expect(session.personId).toBe(OWNER);
+    // The known person keeps the name she knows them by, not the Discord login's.
+    expect(session.personName).not.toBe('Owner On Discord');
     expect(await api.loginDiscord('access-of-stranger')).toMatchObject({
       ok: false,
       error: { code: 'not_allowed' },
@@ -1157,12 +1090,14 @@ describe('the talk page', () => {
       ok: false,
       error: { code: 'not_allowed' },
     });
-    // No new person: the owner talks as the owner, in the owner's talk lane.
-    const persons = s.daemon.db
-      .prepare<[], { id: string }>("SELECT id FROM persons WHERE id LIKE 'web:%'")
-      .all();
-    expect(persons).toEqual([]);
-    if (!session) throw new Error('no session');
+    // No person was made for anyone refused.
+    expect(
+      s.daemon.db
+        .prepare<[], { id: string }>(
+          "SELECT id FROM persons WHERE id = 'discord:1000000000000000999'",
+        )
+        .all(),
+    ).toEqual([]);
     s.fake.enqueueFor('fake/chat', 'from the page');
     api.send(session, 'hi from the page');
     await s.settle(4000);
@@ -1190,6 +1125,37 @@ describe('the talk page', () => {
     await s.daemon.stop();
   });
 
+  it('an ended session talks no more, and an id taken off the list loses its sessions', async () => {
+    const s = setup({ talk: true, discordLogin: [TAYLOR_DISCORD, CASEY_DISCORD] });
+    await s.daemon.start();
+    const api = s.daemon.talkApi;
+    const talk = s.daemon.talk;
+    if (!api || !talk) throw new Error('talk page off');
+    const taylor = await login(s, 'access-of-taylor');
+    const casey = await login(s, 'access-of-casey');
+    const access = createTalkAccessRepository(s.daemon.db, {
+      clock: s.clock,
+      ids: createIdGenerator({ clock: s.clock }),
+    });
+    expect(access.revoke(taylor.session.sessionId).ok).toBe(true);
+    expect(api.session(taylor.token)).toBeUndefined();
+    // The config is read at start: the restart that applies a shorter list ends the sessions
+    // of every id taken off it at their next request.
+    const restarted = createTalkApi({
+      talk,
+      discordLogin: [TAYLOR_DISCORD],
+      discordWhoAmI: () => Promise.resolve(err({ code: 'unavailable' as const, message: 'x' })),
+      access,
+      persons: createPersonRepository(s.daemon.db, { clock: s.clock }),
+      clock: s.clock,
+      historyLimit: 10,
+      stageProfile: () => ({ ...DEFAULT_STAGE_PROFILE, source: 'default' as const }),
+    });
+    expect(api.session(casey.token)).toBeDefined();
+    expect(restarted.session(casey.token)).toBeUndefined();
+    await s.daemon.stop();
+  });
+
   it('the talk listener serves only the talk routes with the talk token; the main API none', async () => {
     const s = setup({ talk: true, api: true });
     await s.daemon.start();
@@ -1212,11 +1178,11 @@ describe('the talk page', () => {
   });
 
   it('a session sends at most talk.messages_per_minute messages a minute', async () => {
-    const s = setup({ talk: true });
+    const s = setup({ talk: true, discordLogin: [TAYLOR_DISCORD] });
     await s.daemon.start();
     const api = s.daemon.talkApi;
     if (!api) throw new Error('talk page off');
-    const { session } = redeem(s, invite(s), 'Taylor');
+    const { session } = await login(s, 'access-of-taylor');
     const n = s.config.talk.messages_per_minute;
     for (let i = 0; i < n; i++) expect(api.send(session, `message ${String(i)}`).ok).toBe(true);
     expect(api.send(session, 'one too many')).toMatchObject({

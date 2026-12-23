@@ -20,9 +20,7 @@
             "internal",
             "forbidden",
             "no_session",
-            "invalid_invite",
-            "name_required",
-            "invalid_name"
+            "not_allowed"
           ]
         },
         "message": {
