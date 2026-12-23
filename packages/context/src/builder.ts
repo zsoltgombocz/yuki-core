@@ -54,7 +54,7 @@ import {
   recency,
   type RecallIndex,
 } from './recall.js';
-import { defaultLaneNamer, type LaneNamer } from './lanes.js';
+import { defaultLaneNamer, TALK_LANE_PREFIX, type LaneNamer } from './lanes.js';
 import { collectToday, renderToday, selectToday, type TodayItem } from './today.js';
 import { defaultEstimator, type TokenEstimator } from './tokens.js';
 import { closingInstruction, NO_SELF_CLOSING, type ClosingVerdict } from './closing.js';
@@ -643,6 +643,46 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           }
         }
       }
+      // A person's other private lanes (their DM, their talk page) as one conversation: only
+      // messages private to exactly that person, from the last `window_hours`.
+      const mergedLanes = new Map<ChannelId, number>();
+      const mergeCfg = deps.config.context.merge_private_lanes;
+      const solo =
+        req.audience.kind === 'private' && req.audience.audience.length === 1
+          ? req.audience.audience[0]
+          : undefined;
+      if (
+        mergeCfg.enabled &&
+        solo !== undefined &&
+        req.sessionId !== undefined &&
+        isPersonLane(req.lane)
+      ) {
+        const since = new Date(now.getTime() - mergeCfg.window_hours * 3_600_000).toISOString();
+        const onlyTheirs = (v: Visibility): boolean =>
+          v.kind === 'private' && v.audience.length === 1 && v.audience[0] === solo;
+        const extra: MessageRecord[] = [];
+        for (const lane of deps.messages.channelsOf(solo, since)) {
+          if (lane === req.lane || !isPersonLane(lane)) continue;
+          const msgs = deps.messages
+            .listChannel(lane, req.audience, { since, limit: HISTORY_LOAD_LIMIT })
+            .filter((m) => onlyTheirs(m.visibility) && !turnIds.has(m.id));
+          if (msgs.length === 0) continue;
+          mergedLanes.set(lane, msgs.length);
+          extra.push(...msgs);
+        }
+        if (extra.length > 0)
+          sessionMsgs = [...sessionMsgs, ...extra].sort((a, b) =>
+            a.ts === b.ts ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.ts < b.ts ? -1 : 1,
+          );
+      }
+      const renderMsg = (m: MessageRecord): string =>
+        renderHistory(
+          m,
+          nameOf,
+          tz,
+          now,
+          mergedLanes.size > 0 ? privateLaneLabel(m.channel) : undefined,
+        );
       const historySummaries =
         deps.segments?.summaries(
           sessionMsgs.flatMap((m) => (m.segmentId === null ? [] : [m.segmentId])),
@@ -678,7 +718,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         : '';
       const unitCost = (u: HistoryUnit): number =>
         u.kind === 'msg'
-          ? est.estimate(renderHistory(u.m, nameOf, tz, now)) + 4
+          ? est.estimate(renderMsg(u.m)) + 4
           : est.estimate(segmentBlock(u.memory, u.msgs)) + 1;
       const historyCost = (units: readonly HistoryUnit[]): number =>
         units.reduce((s, u) => s + unitCost(u), 0) + est.estimate(summaryText);
@@ -1126,7 +1166,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
       const messages: LlmMessage[] = [{ role: 'system', content: system }];
       for (const u of history) {
         if (u.kind !== 'msg') continue;
-        const text = renderHistory(u.m, nameOf, tz, now);
+        const text = renderMsg(u.m);
         pushMerged(
           messages,
           u.m.role === 'yuki'
@@ -1183,9 +1223,15 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
             ...(previousSummary ? [{ id: previousSummary.id, kind: 'episode' }] : []),
             ...history.map((u) =>
               u.kind === 'msg'
-                ? { id: u.m.id, kind: 'message' }
+                ? { id: u.m.id, kind: u.m.channel === req.lane ? 'message' : 'merged_message' }
                 : { id: u.memory.id, kind: 'segment' },
             ),
+            // The person's other private lanes merged into History, and how many of their
+            // messages were loaded from each.
+            ...[...mergedLanes].map(([lane, n]) => ({
+              id: lane,
+              kind: `merged_lane:${String(n)}`,
+            })),
           ],
           dropped: droppedHistory,
         },
@@ -1306,10 +1352,25 @@ function renderHistory(
   nameOf: (id: PersonId | null) => string,
   tz: string,
   now: Date,
+  /** Where the line was said, when History holds more than one lane. */
+  where?: string,
 ): string {
   // Her own lines stay plain: a timestamp there gets copied into replies.
   if (m.role === 'yuki') return m.text;
-  return `[${formatHhMm(new Date(m.ts), tz)}, ${agoText(m.ts, now, tz)}] ${nameOf(m.personId)}: ${m.text}`;
+  const at = `${formatHhMm(new Date(m.ts), tz)}, ${agoText(m.ts, now, tz)}`;
+  return `[${where !== undefined ? `${where} · ${at}` : at}] ${nameOf(m.personId)}: ${m.text}`;
+}
+
+/** A lane private to one person: their Discord DM or their talk page. */
+function isPersonLane(lane: ChannelId): boolean {
+  return lane.startsWith('discord:dm:') || lane.startsWith(TALK_LANE_PREFIX);
+}
+
+/** The short name of a person's private lane in merged History. */
+function privateLaneLabel(lane: ChannelId): string {
+  if (lane.startsWith(TALK_LANE_PREFIX)) return 'web';
+  if (lane.startsWith('discord:dm:')) return 'Discord DM';
+  return lane;
 }
 
 /** Yuki's self-initiated messages in the lane since the person last wrote. */

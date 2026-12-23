@@ -49,6 +49,7 @@ export const CONTEXT_CONFIG: Pick<Config, 'timezone' | 'owner' | 'context'> = {
     },
     run_ceiling_tokens: { chat: 48000, background: 96000 },
     history_max_turns: 60,
+    merge_private_lanes: { enabled: true, window_hours: 6 },
     inner_state: true,
     closing: { enabled: true, min_confidence: 0.7, timeout_ms: 2500, activity_thread_days: 1 },
     style_examples: { mode: 'dynamic', count: 4 },

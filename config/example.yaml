@@ -312,6 +312,9 @@ context:
   run_ceiling_tokens: { chat: 48000, background: 96000 }
   # Maximum history turns considered.
   history_max_turns: 60
+  # A person's private lanes (their Discord DM, their talk page) as one conversation: History also
+  # holds the other lane's messages of the last window_hours, each marked with where it was said.
+  merge_private_lanes: { enabled: true, window_hours: 6 }
   # Inner state block (mood, what is on her mind, the speaker, voice reminder) before the turn.
   inner_state: true
   # Closing classifier: a utility-model call per DM message decides whether the person is leaving

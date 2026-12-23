@@ -440,6 +440,18 @@ export const configSchema = z
           })
           .prefault({}),
         history_max_turns: z.number().int().positive().default(60),
+        /**
+         * A person's private lanes (their Discord DM, their talk page) shown as one
+         * conversation: History also holds their messages of the person's other private lanes
+         * from the last `window_hours`, each line marked with where it was said. Only lanes
+         * private to that one person; replies still go where the message came from.
+         */
+        merge_private_lanes: z
+          .strictObject({
+            enabled: z.boolean().default(true),
+            window_hours: z.number().positive().max(168).default(6),
+          })
+          .prefault({}),
         /** Inner state block before the final user turn; never trimmed. */
         inner_state: z.boolean().default(true),
         /**
