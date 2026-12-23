@@ -111,6 +111,9 @@ importers:
       '@yuki/slowloop':
         specifier: workspace:*
         version: link:../../packages/slowloop
+      '@yuki/stage':
+        specifier: workspace:*
+        version: link:../../packages/stage
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -319,6 +322,9 @@ importers:
       '@yuki/slowloop':
         specifier: workspace:*
         version: link:../slowloop
+      '@yuki/stage':
+        specifier: workspace:*
+        version: link:../stage
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -416,6 +422,18 @@ importers:
       '@yuki/agent':
         specifier: workspace:*
         version: link:../agent
+
+  packages/stage:
+    dependencies:
+      '@yuki/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@yuki/persona':
+        specifier: workspace:*
+        version: link:../persona
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
 packages:
 

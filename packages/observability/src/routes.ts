@@ -58,6 +58,11 @@ import {
   turnStatsSchema,
   activityLogStatsQuerySchema,
   activityLogStatsSchema,
+  stageProfileSchema,
+  talkAcceptedSchema,
+  talkHistorySchema,
+  talkMessageParamsSchema,
+  talkStreamEventSchema,
 } from './contracts.js';
 
 /** A run id path parameter. */
@@ -67,10 +72,18 @@ export const personIdParam = z.string().regex(/^[A-Za-z0-9_:.-]{1,100}$/);
 /** A Discord message id (snowflake) or an internal message id. */
 export const messageIdParam = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
-/** One read-only endpoint. The server and the OpenAPI document both come from this table. */
+/**
+ * One endpoint. The server and the OpenAPI document both come from this table. Every route
+ * reads, except the talk page's message route (`method: 'POST'`), which publishes a message
+ * from the owner like any front does.
+ */
 export type RouteDef = {
   id: string;
   path: string;
+  /** GET unless set. */
+  method?: 'POST';
+  /** The JSON body of a POST route. */
+  body?: z.ZodType;
   summary: string;
   description?: string;
   params?: Record<string, z.ZodType>;
@@ -388,6 +401,40 @@ export const ROUTES = [
       'Grouped hits, each group best match first and capped by `limit`. Full-text search for memories and messages; names, run text and mind nodes by substring. Every hit with its label (owner only).',
     query: searchQuerySchema,
     response: searchResultSchema,
+  },
+  {
+    id: 'postTalkMessage',
+    path: '/api/v1/talk/messages',
+    method: 'POST',
+    summary: "A message from the owner on the web platform's talk page",
+    description:
+      "Published like any front's message, in the owner's talk lane (private to the owner); her reply comes on `GET /talk/stream`. 202 with the event id. 503 when `web_chat.enabled` is false.",
+    query: emptyQuerySchema,
+    body: talkMessageParamsSchema,
+    response: talkAcceptedSchema,
+  },
+  {
+    id: 'streamTalk',
+    path: '/api/v1/talk/stream',
+    summary: 'The talk page live: her replies, the owner messages and her avatar signals',
+    description:
+      'Server-sent events: `event: message` and `event: stage`, each `data:` one TalkStreamEvent. A new stream first gets the current stage state. Only the talk lane: nothing of another conversation.',
+    query: emptyQuerySchema,
+    response: { sse: talkStreamEventSchema },
+  },
+  {
+    id: 'getTalkHistory',
+    path: '/api/v1/talk/history',
+    summary: 'The newest messages of the talk page (web_chat.history_limit)',
+    query: emptyQuerySchema,
+    response: talkHistorySchema,
+  },
+  {
+    id: 'getStageProfile',
+    path: '/api/v1/talk/stage-profile',
+    summary: "Her avatar's body language: the defaults with the persona's stage.yaml over them",
+    query: emptyQuerySchema,
+    response: stageProfileSchema,
   },
   {
     id: 'getStatus',

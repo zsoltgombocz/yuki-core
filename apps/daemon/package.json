@@ -18,6 +18,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
+    "@yuki/activity-log": "workspace:*",
     "@yuki/adapters-discord": "workspace:*",
     "@yuki/agent": "workspace:*",
     "@yuki/context": "workspace:*",
@@ -25,13 +26,13 @@
     "@yuki/kernel": "workspace:*",
     "@yuki/llm": "workspace:*",
     "@yuki/memory": "workspace:*",
-    "@yuki/activity-log": "workspace:*",
     "@yuki/observability": "workspace:*",
     "@yuki/orchestrator": "workspace:*",
     "@yuki/outputs": "workspace:*",
     "@yuki/perception": "workspace:*",
     "@yuki/persona": "workspace:*",
     "@yuki/slowloop": "workspace:*",
+    "@yuki/stage": "workspace:*",
     "zod": "^4.6.7"
   }
 }

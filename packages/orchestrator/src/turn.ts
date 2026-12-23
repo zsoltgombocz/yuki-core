@@ -91,7 +91,8 @@ export interface TurnRunner {
 
 /** `base(source, addressed)`: the base priority of a turn. */
 export function basePriority(source: FrontSource, addressed: boolean): number {
-  if (source === 'discord_dm') return 1.0;
+  // The owner's talk page is a private conversation like a DM.
+  if (source === 'discord_dm' || source === 'web_chat') return 1.0;
   if (source === 'internal') return 0.5;
   return addressed ? 0.8 : 0.3;
 }
@@ -105,6 +106,7 @@ export function ttlMs(
   const s = ((): number | null => {
     switch (source) {
       case 'discord_dm':
+      case 'web_chat':
       case 'internal':
         return null;
       case 'discord_channel':

@@ -420,6 +420,15 @@ web:
   # Root-owned results and persona history of the web's admin requests (readable by yuki-web).
   admin_dir: /var/lib/yuki-admin
 
+# The talk page of the web platform (/talk): you write to her and her avatar answers.
+# Only you may talk there for now, through the web platform's login; needs web.enabled.
+web_chat:
+  enabled: false
+  # Longest message accepted from the page, in characters.
+  max_message_chars: 2000
+  # Messages the page shows when it opens.
+  history_limit: 50
+
 # Kaomoji and emoji are added by code from persona/expressions.yaml, not written by the model.
 # Without that file this does nothing.
 expressions:
@@ -663,6 +672,14 @@ content_filter:
       # Platform rule categories.
       platform_rules: []
       # rewrite (once, then deflect) | deflect | hold (nothing sent, you are told) | log.
+      on_hit: rewrite
+    # The web platform's talk page.
+    web_chat:
+      # Check the avoid topics too.
+      topics: false
+      # Platform rule categories.
+      platform_rules: []
+      # What a hit does.
       on_hit: rewrite
     # Guild channels.
     discord_channel:

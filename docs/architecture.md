@@ -267,6 +267,7 @@ Yuki behaves like a discreet person. She may know that something was said privat
   | `voice.md`          | a short reminder shown every turn                                  |
   | `appearance.md`     | how she looks; optional, read only through `my_appearance`         |
   | `expressions.yaml`  | kaomoji and emoji per mood                                         |
+  | `stage.yaml`        | the avatar's body language on the talk page; optional              |
 
   `character.md`, `lore.md` and `rules.md` are in the core layer of every call. `style-examples.md` is picked from per turn (all of it with `style_examples.mode: all`), and `voice.md` goes in the inner state block. `appearance.md` stays out of the prompt: when it has text, the core layer gets one line pointing to `my_appearance`, which reads the file when it is called, so an edit counts at the next call. Other files in the directory (any other `.md` or `.yaml`) are kept, edited in the web, backed up and checked for tool names, but nothing reads them into the prompt. `character.md`, `rules.md` and `style-examples.md` are required: the daemon does not start without them. The other files are optional and degrade: one that cannot be read, is not UTF-8, or (`appearance.md`) is longer than 12,000 characters is left out with its prompt line, and the daemon starts anyway and raises a `persona_file_skipped` alert. The checks before installing (`persona check`, `persona sync`, web edits) refuse such a file.
 
@@ -314,7 +315,8 @@ An in-process cron scheduler, in local time. A job never overlaps itself. Missed
 
 ## 12. Outputs
 
-- **Sinks.** The text sink is built. Speech and stage sinks have interfaces: only the foreground front may drive them.
+- **Sinks.** The text sink is built. Speech and stage sinks have interfaces: only the foreground front may drive them. Lanes under `web:` go to the talk page instead of Discord.
+- **The talk page.** The web platform's `/talk` page is a front of its own: the owner's message is published on the bus (`source: web_chat`, lane `web:talk:<owner>`, private to the owner) and runs like a DM, without `shell`, `run_user_tool` and `tools_reload`. Her reply goes to the page's stream. A stage hub (`packages/stage`) turns what happens in that lane (a turn, the run's start and end, a web tool, the delivered reply with its mood and expression) into stage signals: `state` (idle, listening, thinking with an optional `reading`, speaking, settling), `mood`, `speech_start`/`speech_end` with a duration from the text while there is no voice, and `ambient` sleep in quiet hours; `gesture` and `viseme` are defined for later. Signals go only to the lane's own watchers, and ambient ones carry only public state. The renderer turns them into motion with `persona/stage.yaml`.
 - **Delivery.** Discord sends are chunked under 2000 characters and ordered per lane, with a typing indicator and rate-limit retries.
 - **Outbox.** It is persistent: transient failures are retried with backoff, in order, resuming partial sends. After 15 minutes the reply is dropped with an alert.
 - **Before sending:**

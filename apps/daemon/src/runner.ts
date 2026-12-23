@@ -56,6 +56,8 @@ export const BUDGET_APOLOGY =
 /** Dependencies of {@link createTurnRunner}. */
 export type TurnRunnerDeps = {
   ownerId: PersonId;
+  /** A tool is about to run in a lane's turn (the talk page shows her reading). */
+  onToolCall?: (lane: ChannelId, name: string) => void;
   /**
    * A group channel's topic turn: may she add something real? (one utility
    * call; false skips the turn, true or a failed check runs it).
@@ -562,7 +564,10 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
 
         const person = turn.person;
         const origin: CallOrigin =
-          person?.id === deps.ownerId && turn.source === 'discord_dm' ? 'owner_dm' : 'chat';
+          person?.id === deps.ownerId &&
+          (turn.source === 'discord_dm' || turn.source === 'web_chat')
+            ? 'owner_dm'
+            : 'chat';
         const runAgent = (
           purpose: string,
           messages: LlmMessage[],
@@ -576,6 +581,14 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             messages,
             contextLimit: built.value.limitTokens,
             rebuildContext: rebuild,
+            ...(turn.source === 'web_chat' ? { excludeTools: WEB_CHAT_EXCLUDED_TOOLS } : {}),
+            ...(deps.onToolCall
+              ? {
+                  onToolCall: (name: string) => {
+                    deps.onToolCall?.(turn.lane, name);
+                  },
+                }
+              : {}),
             context: {
               audience,
               taint,
@@ -887,6 +900,12 @@ function roomText(turn: Turn): string {
   ].join('\n');
 }
 
+/**
+ * Tools never offered on the talk page: the web server holds a token that writes there as the
+ * owner, so a stolen web session must not reach her shell or her user tools.
+ */
+export const WEB_CHAT_EXCLUDED_TOOLS = ['shell', 'run_user_tool', 'tools_reload'] as const;
+
 function frontOf(source: FrontSource): FrontSource {
   return source === 'internal' ? 'discord_dm' : source;
 }
@@ -900,9 +919,11 @@ function describeTurn(turn: Turn, nowMs: number): NonNullable<RunTrace['turn']> 
         ? 'enrichment: a sub-task finished'
         : turn.source === 'discord_dm'
           ? 'DM: always answered'
-          : turn.addressed
-            ? 'channel: addressed (mention, reply to Yuki, or require_mention: false)'
-            : 'channel: not addressed';
+          : turn.source === 'web_chat'
+            ? 'talk page: always answered'
+            : turn.addressed
+              ? 'channel: addressed (mention, reply to Yuki, or require_mention: false)'
+              : 'channel: not addressed';
   return {
     id: turn.id,
     kind: turn.kind,

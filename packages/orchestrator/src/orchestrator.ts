@@ -578,7 +578,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       expiresAtMs,
       basePriority: basePriority(first.source, addressed),
       // v1: unaddressed public messages are stored as context only.
-      respond: first.source === 'discord_dm' || addressed,
+      respond: first.source === 'discord_dm' || first.source === 'web_chat' || addressed,
     };
     enqueue(turn);
   };
@@ -1007,7 +1007,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     )
       return false;
     if (mode !== 'quiet') return true;
-    return turn.person?.id === owner && (turn.source === 'discord_dm' || turn.kind !== 'message');
+    return (
+      turn.person?.id === owner &&
+      (turn.source === 'discord_dm' || turn.source === 'web_chat' || turn.kind !== 'message')
+    );
   };
 
   const dropExpired = (nowMs: number): void => {

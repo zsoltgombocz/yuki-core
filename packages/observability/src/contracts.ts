@@ -7,13 +7,15 @@ import {
   OUTREACH_LEVELS,
   runTraceSchema,
 } from '@yuki/memory';
+import { MOODS, STAGE_AMBIENTS, STAGE_FACES, STAGE_GESTURES, STAGE_POSTURES } from '@yuki/persona';
+import { stageEventSchema } from '@yuki/stage';
 
 /**
  * Version of the observability data contracts. A breaking change
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.30.0';
+export const CONTRACT_VERSION = '2.31.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -613,6 +615,79 @@ export const runExportQuerySchema = z.strictObject({
       "Include the conversation of the run's lane around it (the 40 messages up to the end of the run and the 10 after). Default false.",
   }),
 });
+
+/** One message of the talk page. */
+export const talkMessageSchema = z
+  .strictObject({
+    id: z.string(),
+    role: z.enum(['owner', 'yuki']),
+    text: z.string(),
+    time: iso,
+    mood: z.string().optional(),
+    expression: z.string().optional(),
+    runId: z.string().optional().meta({ description: 'The run that wrote a reply of hers.' }),
+  })
+  .meta({ title: 'TalkMessage' });
+
+/** The talk page's recent messages. */
+export const talkHistorySchema = z
+  .strictObject({
+    lane: z.string(),
+    items: z.array(talkMessageSchema).meta({ description: 'Oldest first.' }),
+  })
+  .meta({ title: 'TalkHistory' });
+
+/** What the talk page sends: one message from the owner. */
+export const talkMessageParamsSchema = z
+  .strictObject({ text: z.string().min(1).max(8000) })
+  .meta({ title: 'TalkMessageParams' });
+
+/** A message taken from the talk page. */
+export const talkAcceptedSchema = z
+  .strictObject({ eventId: z.string() })
+  .meta({ title: 'TalkAccepted' });
+
+/** One event of the talk stream: a message, or a signal for her avatar. */
+export const talkStreamEventSchema = z
+  .discriminatedUnion('type', [
+    z.strictObject({ type: z.literal('message'), message: talkMessageSchema }),
+    z.strictObject({ type: z.literal('stage'), event: stageEventSchema }),
+  ])
+  .meta({
+    title: 'TalkStreamEvent',
+    description:
+      'SSE `event: message` carries `message`, `event: stage` carries a stage signal `{seq, at, signal}`.',
+  });
+
+const stageLookSchema = z.strictObject({
+  face: z.partialRecord(z.enum(STAGE_FACES), z.number()),
+  posture: z.enum(STAGE_POSTURES),
+  tempo: z.number(),
+});
+
+/** Her avatar's body language: the built-in defaults with the persona's stage.yaml over them. */
+export const stageProfileSchema = z
+  .strictObject({
+    baseline: z.strictObject({
+      face: z.partialRecord(z.enum(STAGE_FACES), z.number()),
+      posture: z.enum(STAGE_POSTURES),
+      tempo: z.number(),
+      blink_seconds: z.tuple([z.number(), z.number()]),
+      gesture_rate: z.number(),
+      mood_fade_minutes: z.number(),
+    }),
+    moods: z.record(z.enum(MOODS), stageLookSchema),
+    gestures: z.record(
+      z.enum(STAGE_GESTURES),
+      z.strictObject({ probability: z.number(), cooldown_seconds: z.number() }),
+    ),
+    ambient: z.record(z.enum(STAGE_AMBIENTS), z.boolean()),
+    sleep: z.boolean(),
+    source: z.enum(['default', 'persona']).meta({
+      description: '`persona` when stage.yaml exists and loaded; `default` otherwise.',
+    }),
+  })
+  .meta({ title: 'StageProfile' });
 
 /** The export document of one run (`yuki-run-<id>.json.gz`). */
 export const runExportDocumentSchema = z
@@ -2604,6 +2679,12 @@ export const CONTRACTS = {
   'mind-node-detail': mindNodeDetailSchema,
   'mind-export': mindExportDocumentSchema,
   'run-export': runExportDocumentSchema,
+  'talk-message': talkMessageSchema,
+  'talk-history': talkHistorySchema,
+  'talk-message-params': talkMessageParamsSchema,
+  'talk-accepted': talkAcceptedSchema,
+  'talk-stream-event': talkStreamEventSchema,
+  'stage-profile': stageProfileSchema,
   analysis: analysisSchema,
   thought: thoughtSchema,
   'update-params': updateParamsSchema,
@@ -2664,6 +2745,12 @@ export type ThoughtItem = z.infer<typeof thoughtSchema>;
 export type MindExportDocument = z.infer<typeof mindExportDocumentSchema>;
 /** The export document of one run. */
 export type RunExportDocument = z.infer<typeof runExportDocumentSchema>;
+/** One message of the talk page. */
+export type TalkMessage = z.infer<typeof talkMessageSchema>;
+/** One event of the talk stream. */
+export type TalkStreamEvent = z.infer<typeof talkStreamEventSchema>;
+/** Her avatar's body language as the API serves it. */
+export type StageProfileContract = z.infer<typeof stageProfileSchema>;
 /** One open promise as `GET /api/v1/promises` lists it. */
 export type OpenPromiseItem = z.infer<typeof openPromiseSchema>;
 export type UpdateParams = z.infer<typeof updateParamsSchema>;

@@ -18,6 +18,7 @@ const REQUIRED = [
   'packages/slowloop',
   'packages/adapters-discord',
   'packages/outputs',
+  'packages/stage',
   'packages/activity-log',
   'packages/observability',
   'packages/migrate-hermes',

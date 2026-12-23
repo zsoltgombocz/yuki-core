@@ -24,6 +24,7 @@
     "@yuki/memory": "workspace:*",
     "@yuki/persona": "workspace:*",
     "@yuki/slowloop": "workspace:*",
+    "@yuki/stage": "workspace:*",
     "zod": "^4.6.7"
   }
 }

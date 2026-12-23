@@ -20,6 +20,7 @@ import {
   loadExpressions,
   loadFormats,
   loadPersona,
+  loadStageProfile,
   styleExampleProblems,
 } from '@yuki/persona';
 
@@ -83,6 +84,8 @@ export function checkPersonaFiles(dir: string, files: ReadonlyMap<string, string
   if (!formats.ok) problems.push(formats.error.message);
   const blocklist = loadBlocklistFile(dir);
   if (!blocklist.ok) problems.push(blocklist.error.message);
+  const stage = loadStageProfile(dir);
+  if (!stage.ok) problems.push(stage.error.message);
   const md = Object.fromEntries([...files].filter(([n]) => n.endsWith('.md')));
   for (const m of unknownToolMentions(md))
     problems.push(`${m.file}:${String(m.line)}: no tool called ${m.name}`);

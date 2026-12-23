@@ -339,6 +339,8 @@ or a "NOT LIKE THIS / LIKE THIS" pair. `persona check` and web edits refuse an e
 
 **yuki-web** is the browser interface to Yuki. It is a separate release, installed next to yuki-core on the same server. It shows the activity log, runs (chat, proactive, heartbeat, nightly), traces, logs with a live tail, outreach decisions and costs, with search and filters, downloads a day or a date range as one file, and edits the persona with a diff preview, history and rollback. An update button follows.
 
+**The talk page** (`/talk` in yuki-web) is where you write to her and her avatar answers. Turn it on with `web_chat.enabled: true` (and `web.enabled`). Only you talk there for now, through the web login; the conversation is private to you like your DM, and her shell and user tools are not offered there. Her avatar's body language comes from `persona/stage.yaml` (optional; edit it in the persona editor).
+
 - **Install:** each yuki-core release pins the yuki-web release it goes with (`yukiWeb` in `package.json`). `enable` downloads that release, verifies its checksum and installs it:
 
   ```bash
@@ -471,6 +473,7 @@ packages/
   perception/        attachments and image captions
   adapters-discord/  Discord text adapter
   outputs/           sinks, outbox, guards
+  stage/             stage signals for an avatar and the hub that derives them
   activity-log/      activity log entries and delivery
   observability/     data contracts, read queries, read-only API
   migrate-hermes/    importer from the previous runtime (not finished)

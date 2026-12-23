@@ -1,0 +1,339 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/talk-stream-event.schema.json",
+  "x-contract-version": "2.31.0",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "message"
+        },
+        "message": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "owner",
+                "yuki"
+              ]
+            },
+            "text": {
+              "type": "string"
+            },
+            "time": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            "mood": {
+              "type": "string"
+            },
+            "expression": {
+              "type": "string"
+            },
+            "runId": {
+              "description": "The run that wrote a reply of hers.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "role",
+            "text",
+            "time"
+          ],
+          "additionalProperties": false,
+          "title": "TalkMessage"
+        }
+      },
+      "required": [
+        "type",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "stage"
+        },
+        "event": {
+          "type": "object",
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            "signal": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "t": {
+                      "type": "string",
+                      "const": "state"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "idle",
+                        "listening",
+                        "thinking",
+                        "speaking",
+                        "settling"
+                      ]
+                    },
+                    "activity": {
+                      "type": "string",
+                      "enum": [
+                        "reading"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "t",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "t": {
+                      "type": "string",
+                      "const": "mood"
+                    },
+                    "mood": {
+                      "type": "string",
+                      "enum": [
+                        "happy",
+                        "funny",
+                        "playful",
+                        "joking",
+                        "excited",
+                        "teasing",
+                        "curious",
+                        "thinking",
+                        "shy",
+                        "pout",
+                        "sad",
+                        "panic",
+                        "sleepy",
+                        "calm"
+                      ]
+                    },
+                    "intensity": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "expression": {
+                      "type": "string",
+                      "maxLength": 40
+                    }
+                  },
+                  "required": [
+                    "t",
+                    "mood",
+                    "intensity"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "t": {
+                      "type": "string",
+                      "const": "gesture"
+                    },
+                    "name": {
+                      "type": "string",
+                      "enum": [
+                        "nod",
+                        "head_shake",
+                        "tilt",
+                        "wave",
+                        "shrug",
+                        "dismiss",
+                        "point",
+                        "hair_flip",
+                        "eye_roll"
+                      ]
+                    },
+                    "utteranceId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "at_ms": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "t",
+                    "name",
+                    "utteranceId",
+                    "at_ms"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "t": {
+                      "type": "string",
+                      "const": "speech_start"
+                    },
+                    "utteranceId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "durationMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "audio": {
+                      "type": "string",
+                      "enum": [
+                        "text",
+                        "tts"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "t",
+                    "utteranceId",
+                    "durationMs",
+                    "audio"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "t": {
+                      "type": "string",
+                      "const": "viseme"
+                    },
+                    "utteranceId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "at_ms": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "viseme": {
+                      "type": "string",
+                      "enum": [
+                        "aa",
+                        "ih",
+                        "ou",
+                        "ee",
+                        "oh",
+                        "sil"
+                      ]
+                    },
+                    "weight": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  },
+                  "required": [
+                    "t",
+                    "utteranceId",
+                    "at_ms",
+                    "viseme",
+                    "weight"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "t": {
+                      "type": "string",
+                      "const": "speech_end"
+                    },
+                    "utteranceId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  },
+                  "required": [
+                    "t",
+                    "utteranceId"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "t": {
+                      "type": "string",
+                      "const": "ambient"
+                    },
+                    "behavior": {
+                      "type": "string",
+                      "enum": [
+                        "sleep",
+                        "pondering",
+                        "new_thought",
+                        "reading",
+                        "bored"
+                      ]
+                    },
+                    "active": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "t",
+                    "behavior",
+                    "active"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "seq",
+            "at",
+            "signal"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "event"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "title": "TalkStreamEvent",
+  "description": "SSE `event: message` carries `message`, `event: stage` carries a stage signal `{seq, at, signal}`."
+}

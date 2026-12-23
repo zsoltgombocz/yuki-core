@@ -13,6 +13,7 @@ export const FRONT_SOURCES = [
   'discord_channel',
   'discord_voice',
   'twitch_chat',
+  'web_chat',
   'internal',
 ] as const;
 /** A front source. */
@@ -77,7 +78,13 @@ const base = {
   causation: ulidSchema.optional(),
 };
 
-const externalSource = z.enum(['discord_dm', 'discord_channel', 'discord_voice', 'twitch_chat']);
+const externalSource = z.enum([
+  'discord_dm',
+  'discord_channel',
+  'discord_voice',
+  'twitch_chat',
+  'web_chat',
+]);
 
 /** Meta of a `message` event: adapter-specific fields plus optional notes about skipped files. */
 export const messageMetaSchema = z.looseObject({

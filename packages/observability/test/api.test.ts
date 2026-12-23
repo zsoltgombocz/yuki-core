@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import {
   ROUTES,
+  type RouteDef,
   createObservabilityApi,
   generateContractFiles,
   CONTRACTS,
@@ -475,6 +476,8 @@ describe('filters', () => {
   it('every endpoint validates every filter it takes', async () => {
     const s = await start({ rate_limit_per_minute: 10_000 });
     for (const r of ROUTES) {
+      // The talk page's POST route takes a body, not filters (its own tests).
+      if ((r as RouteDef).method === 'POST') continue;
       const shape = (r.query as unknown as z.ZodObject).shape as Record<string, unknown>;
       for (const key of Object.keys(shape)) {
         expect(INVALID, `invalid value for ${key}`).toHaveProperty(key);
@@ -775,7 +778,8 @@ describe('contracts (docs/contracts)', () => {
         r.id === 'getExport' ||
         r.id === 'getMindExport' ||
         r.id === 'getRunExport' ||
-        r.id === 'getAnalysis'
+        r.id === 'getAnalysis' ||
+        r.path.startsWith('/api/v1/talk/')
       )
         continue;
       const path =

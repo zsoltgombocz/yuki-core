@@ -29,7 +29,7 @@ import type {
   SendTarget,
 } from '@yuki/adapters-discord';
 import { describe, expect, it } from 'vitest';
-import { createDaemon, type DaemonNotice } from '../src/index.js';
+import { createDaemon, type DaemonNotice, type TalkStreamEvent } from '../src/index.js';
 
 const REPO = join(import.meta.dirname, '..', '..', '..');
 const OWNER_ID = '1000000000000000001';
@@ -106,6 +106,8 @@ function setup(
     random?: () => number;
     /** A persona directory instead of the repository's example. */
     personaDir?: string;
+    /** The web platform with its talk page. */
+    talk?: boolean;
   } = {},
 ) {
   const base = unwrap(loadConfig(join(REPO, 'config', 'dev.yaml'), { env: {} })).config;
@@ -156,6 +158,17 @@ function setup(
     },
     debug: { ...base.debug, rationale: opts.rationale ?? false },
     expressions: { ...base.expressions, enabled: opts.expressions ?? false },
+    ...(opts.talk === true
+      ? {
+          web: {
+            ...base.web,
+            enabled: true,
+            data_dir: join(dataDir, 'web'),
+            admin_dir: join(dataDir, 'admin'),
+          },
+          web_chat: { ...base.web_chat, enabled: true },
+        }
+      : {}),
     observability: {
       ...base.observability,
       viewer_base_url: 'https://viewer.example.ts.net/',
@@ -926,6 +939,86 @@ describe('run traces end to end', () => {
 
 const API_TOKEN = 'e2e-token-0123456789-abcdefghijklmnopq';
 
+describe('the talk page', () => {
+  it('a message from the page gets her reply on the page, not in Discord, with the avatar following along', async () => {
+    const s = setup({ talk: true });
+    s.fake.enqueueFor('fake/chat', '[mood: teasing]\noh, it is you');
+    await s.daemon.start();
+    const talk = s.daemon.talk;
+    if (!talk) throw new Error('talk page off');
+    expect(talk.lane).toBe(`web:talk:${OWNER}`);
+    const seen: TalkStreamEvent[] = [];
+    const stop = talk.subscribe((e) => seen.push(e));
+    const sent = talk.send('hi from the page');
+    expect(sent.ok).toBe(true);
+    await s.settle(4000);
+    expect(s.discord.sent).toEqual([]);
+    const messages = seen.flatMap((e) => (e.type === 'message' ? [e.message] : []));
+    expect(messages.map((m) => [m.role, m.text])).toEqual([
+      ['owner', 'hi from the page'],
+      ['yuki', 'oh, it is you'],
+    ]);
+    expect(messages[1]).toMatchObject({ mood: 'teasing', runId: s.lastRunId() });
+    const states = seen.flatMap((e) =>
+      e.type === 'stage' && e.event.signal.t === 'state' ? [e.event.signal.state] : [],
+    );
+    expect(states).toEqual(['idle', 'listening', 'thinking', 'speaking']);
+    expect(seen).toContainEqual(
+      expect.objectContaining({
+        type: 'stage',
+        event: expect.objectContaining({ signal: { t: 'mood', mood: 'teasing', intensity: 0.8 } }),
+      }),
+    );
+    // Stored like a DM: private to the owner, in the talk lane, and in the history.
+    const rows = s.daemon.db
+      .prepare<[], { role: string; channel: string; visibility_json: string }>(
+        'SELECT role, channel, visibility_json FROM messages ORDER BY ts, rowid',
+      )
+      .all();
+    expect(rows.map((r) => [r.role, r.channel])).toEqual([
+      ['user', talk.lane],
+      ['yuki', talk.lane],
+    ]);
+    for (const r of rows)
+      expect(JSON.parse(r.visibility_json)).toEqual({ kind: 'private', audience: [OWNER] });
+    expect(talk.history(10).map((m) => m.text)).toEqual(['hi from the page', 'oh, it is you']);
+    // Her shell and user tools are not offered on the page.
+    const tools = (s.chatRequests()[0]?.request.tools ?? []).map((t) => t.name);
+    expect(tools.length).toBeGreaterThan(0);
+    for (const t of ['shell', 'run_user_tool', 'tools_reload']) expect(tools).not.toContain(t);
+    expect(talk.send('   ').ok).toBe(false);
+    expect(talk.send('x'.repeat(s.config.web_chat.max_message_chars + 1)).ok).toBe(false);
+    stop();
+    await s.daemon.stop();
+  });
+
+  it('never shows the page anything of another conversation, and its replies never reach Discord', async () => {
+    const s = setup({ talk: true });
+    s.fake.enqueueFor('fake/chat', 'my secret answer greenbanana42');
+    await s.daemon.start();
+    const talk = s.daemon.talk;
+    if (!talk) throw new Error('talk page off');
+    const seen: TalkStreamEvent[] = [];
+    talk.subscribe((e) => seen.push(e));
+    s.discord.emit(s.discord.dm('a private DM: greenbanana42'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['my secret answer greenbanana42']);
+    // Only the first state of an empty page: no message, no signal from the DM's run.
+    expect(seen).toHaveLength(1);
+    expect(JSON.stringify(seen)).not.toContain('greenbanana42');
+    s.fake.enqueueFor('fake/chat', 'page only words bluepear7');
+    talk.send('hello');
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).not.toContain('page only words bluepear7');
+    await s.daemon.stop();
+  });
+
+  it('is off without web_chat.enabled', async () => {
+    const s = setup();
+    expect(s.daemon.talk).toBeUndefined();
+  });
+});
+
 describe('observability API end to end', () => {
   it('a Discord reply is findable by its message id, with turn, run, trace, logs and activity log link', async () => {
     const s = setup({ api: true });
@@ -991,7 +1084,7 @@ describe('observability API end to end', () => {
 
     const status = await get('/api/v1/status');
     expect(status).toMatchObject({
-      contractVersion: '2.30.0',
+      contractVersion: '2.31.0',
       logStore: true,
       traces: true,
       persona: { name: 'Yuki', epoch: null },

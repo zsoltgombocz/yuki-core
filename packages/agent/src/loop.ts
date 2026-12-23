@@ -102,6 +102,8 @@ export type AgentRunInput = {
    * search, fetch and notes.
    */
   onlyTools?: readonly string[];
+  /** Called with a tool's name before it runs (an avatar shows her reading). */
+  onToolCall?: (name: string) => void;
 };
 
 /** The agent loop. */
@@ -434,6 +436,7 @@ export function createAgent(deps: AgentDeps): Agent {
             });
             // Parallel tool calls are executed sequentially in v1.
             for (const call of reply.toolCalls) {
+              if (!excluded.has(call.name)) input.onToolCall?.(call.name);
               const r = excluded.has(call.name)
                 ? {
                     ok: false,

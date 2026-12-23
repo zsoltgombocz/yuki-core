@@ -104,7 +104,11 @@ import {
   loadFormats,
   loadPersona,
   loadPersonaModes,
+  loadStageProfile,
+  DEFAULT_STAGE_PROFILE,
+  STAGE_FILE,
 } from '@yuki/persona';
+import { createStageHub } from '@yuki/stage';
 import {
   createAgent,
   createBraveSearch,
@@ -125,7 +129,13 @@ import {
   noSearch,
   type WebSearchProvider,
 } from '@yuki/agent';
-import { createOrchestrator, namesHer, type Orchestrator } from '@yuki/orchestrator';
+import {
+  createOrchestrator,
+  inQuietHours,
+  namesHer,
+  parseQuietHours,
+  type Orchestrator,
+} from '@yuki/orchestrator';
 import { createPerception } from '@yuki/perception';
 import {
   combineGuards,
@@ -168,6 +178,7 @@ import { createPresenceMemory } from './presence-memory.js';
 import { createDeliveryRecorder, createTurnRunner } from './runner.js';
 import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
+import { createTalkFront, routeSink, type TalkFront } from './talk.js';
 import { backupStatusOf } from './backup-status.js';
 import { createBackupJobs, createRestic } from '@yuki/slowloop';
 
@@ -207,6 +218,8 @@ export type Daemon = {
   stop(): Promise<void>;
   readonly db: Db;
   readonly bus: EventBus;
+  /** The web platform's talk page (`web_chat.enabled`); absent when off. */
+  readonly talk: TalkFront | undefined;
   readonly orchestrator: Orchestrator;
   readonly sink: TextSink;
   /** Closes and summarizes lane segments. */
@@ -776,10 +789,39 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     logger: log('runner'),
     onReply,
   });
+  // The talk page (web platform): its own front, its replies and her avatar's signals.
+  const stageProfile = () => {
+    const p = loadStageProfile(config.paths.persona_dir);
+    return p.ok ? p.value : undefined;
+  };
+  const quiet = parseQuietHours(config.orchestrator.quiet_hours);
+  const stageHub =
+    config.web.enabled && config.web_chat.enabled
+      ? createStageHub({
+          clock,
+          quietHours: () => inQuietHours(quiet, clock.now(), tz),
+          sleepEnabled: () => {
+            const p = stageProfile();
+            return p !== undefined && p.sleep && p.ambient.sleep;
+          },
+        })
+      : undefined;
+  const talk = stageHub
+    ? createTalkFront({
+        owner: { id: config.owner.person_id, name: config.owner.display_name },
+        maxMessageChars: config.web_chat.max_message_chars,
+        bus,
+        events,
+        messages,
+        stage: stageHub,
+        clock,
+        logger: log('talk'),
+      })
+    : undefined;
   // Guard first (held outputs never queue), then the outbox around the platform sink.
   const outboxStore = createOutboxRepository(db, { clock, ids });
   const outbox = createOutbox({
-    inner: adapter ? adapter.sink() : logSink(logger),
+    inner: routeSink(adapter ? adapter.sink() : logSink(logger), talk?.sink()),
     store: outboxStore,
     clock,
     logger: log('outbox'),
@@ -820,6 +862,13 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   /** The runner asks the orchestrator for the mode; both are created here. */
   const orchestratorRef: { current?: Orchestrator } = {};
   const runner = createTurnRunner({
+    ...(talk && stageHub
+      ? {
+          onToolCall: (lane: string, name: string) => {
+            if (lane === talk.lane) stageHub.input(lane, { type: 'tool', name });
+          },
+        }
+      : {}),
     // A group channel's topic turn: does she have something real to add? (one cheap call)
     roomCheck: async (roomText) => {
       const r = await completeStructured(
@@ -1446,6 +1495,27 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           personaDir: config.paths.persona_dir,
           innerLifeCapUsd: config.llm.budget.daily_usd * config.llm.budget.inner_life_share,
           analysis: analysisSettingsOf(config),
+          ...(talk
+            ? {
+                talk: {
+                  lane: talk.lane,
+                  send: (text: string) => talk.send(text),
+                  history: () => talk.history(config.web_chat.history_limit),
+                  subscribe: (l: Parameters<typeof talk.subscribe>[0]) => talk.subscribe(l),
+                  stageProfile: () => {
+                    const p = loadStageProfile(config.paths.persona_dir);
+                    return p.ok
+                      ? {
+                          ...p.value,
+                          source: existsSync(join(config.paths.persona_dir, STAGE_FILE))
+                            ? ('persona' as const)
+                            : ('default' as const),
+                        }
+                      : { ...DEFAULT_STAGE_PROFILE, source: 'default' as const };
+                  },
+                },
+              }
+            : {}),
           backup: () => backupStatusOf(jobs, config.slowloop.backup.targets),
           ...(opts.configFile !== undefined
             ? {
@@ -1480,6 +1550,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       return apiAddress;
     },
     status,
+    talk,
     db,
     bus,
     segmenter,
@@ -1511,6 +1582,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       reminderService.start();
       segmenter.start(60_000);
       outbox.start();
+      stageHub?.start();
       startPruning();
       if (adminResults) pollAdminResults();
       // Missed nightly/weekly runs are made up in the background, not before Discord connects.
@@ -1570,6 +1642,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       slowLoop.stop();
       segmenter.stop();
       outbox.stop();
+      stageHub?.stop();
       if (pruneTimer !== undefined) clock.clearTimeout(pruneTimer);
       if (adminTimer !== undefined) clock.clearTimeout(adminTimer);
       orch.stop();

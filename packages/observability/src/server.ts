@@ -15,7 +15,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Clock, Config, Logger } from '@yuki/kernel';
+import type { Clock, Config, Logger, Result } from '@yuki/kernel';
 import { isAllowedApiHost, toError } from '@yuki/kernel';
 import { ACTIVITY_LOG_CATEGORIES } from '@yuki/memory';
 import type {
@@ -59,6 +59,10 @@ import {
   activityLogStatsQuerySchema,
   mergesQuerySchema,
   mindTimelineQuerySchema,
+  talkMessageParamsSchema,
+  type StageProfileContract,
+  type TalkMessage,
+  type TalkStreamEvent,
 } from './contracts.js';
 import { listMerges } from './merge-queries.js';
 import { queryMemories, readMemoryDetail } from './memory-queries.js';
@@ -119,9 +123,25 @@ export type ObservabilityApiDeps = {
   innerLifeCapUsd?: number;
   /** The settings `GET /api/v1/analysis` compares against; absent: 503. */
   analysis?: AnalysisSettings;
+  /** The talk page; absent (web_chat off): its routes answer 503. */
+  talk?: TalkApi;
 };
 
-/** The read-only observability API. */
+/** The talk page as the API serves it (wired by the daemon when `web_chat.enabled`). */
+export type TalkApi = {
+  /** The owner's talk lane. */
+  lane: string;
+  /** A message from the owner: published like any front's message. */
+  send(text: string): Result<{ eventId: string }, { code: string; message: string }>;
+  /** The newest messages, oldest first. */
+  history(): TalkMessage[];
+  /** Watch the page; returns the function that stops it. */
+  subscribe(listener: (e: TalkStreamEvent) => void): () => void;
+  /** Her avatar's body language. */
+  stageProfile(): StageProfileContract;
+};
+
+/** The observability API. */
 export interface ObservabilityApi {
   /** Listen on the configured host and port; resolves with the bound address. */
   start(): Promise<{ host: string; port: number }>;
@@ -910,7 +930,119 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       parseQuery(url, emptyQuerySchema);
       return { contractVersion: CONTRACT_VERSION, ...deps.status() };
     },
+    postTalkMessage: (req, res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      const talk = needTalk();
+      readJsonBody(req).then(
+        (raw) => {
+          if (res.writableEnded) return;
+          const body = talkMessageParamsSchema.safeParse(raw);
+          if (!body.success) {
+            sendJson(req, res, 400, {
+              error: {
+                code: 'bad_request',
+                message: 'a talk message is { text } with 1–8000 characters',
+              },
+            });
+            return;
+          }
+          const r = talk.send(body.data.text);
+          if (!r.ok) {
+            sendJson(req, res, 400, { error: { code: 'bad_request', message: r.error.message } });
+            return;
+          }
+          sendJson(req, res, 202, { eventId: r.value.eventId });
+          log.info({ module: 'api', event_id: r.value.eventId }, 'talk message taken');
+        },
+        (e: unknown) => {
+          const he = e instanceof HttpError ? e : new HttpError(400, 'bad_request', 'bad body');
+          if (!res.headersSent)
+            sendJson(req, res, he.status, { error: { code: he.code, message: he.message } });
+        },
+      );
+      return STREAMING;
+    },
+    streamTalk: (req, res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      const talk = needTalk();
+      if (streams.size >= cfg.max_streams)
+        throw new HttpError(
+          503,
+          'unavailable',
+          `too many live streams (max ${String(cfg.max_streams)})`,
+        );
+      res.writeHead(200, {
+        ...baseHeaders,
+        ...corsHeaders(req),
+        'content-type': 'text/event-stream; charset=utf-8',
+        connection: 'keep-alive',
+      });
+      res.write(': connected\n\n');
+      const unsubscribe = talk.subscribe((e) => {
+        res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
+      });
+      let timer = deps.clock.setTimeout(function ping() {
+        res.write(': ping\n\n');
+        timer = deps.clock.setTimeout(ping, PING_MS);
+      }, PING_MS);
+      const close = (): void => {
+        if (!streams.has(close)) return;
+        streams.delete(close);
+        unsubscribe();
+        deps.clock.clearTimeout(timer);
+        res.end();
+      };
+      streams.add(close);
+      req.on('close', close);
+      return STREAMING;
+    },
+    getTalkHistory: (_req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      const talk = needTalk();
+      return { lane: talk.lane, items: talk.history() };
+    },
+    getStageProfile: (_req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      return needTalk().stageProfile();
+    },
   };
+
+  /** The talk page, or 503 when it is off. */
+  const needTalk = (): TalkApi => {
+    if (deps.talk === undefined)
+      throw new HttpError(503, 'unavailable', 'the talk page is off (web_chat.enabled)');
+    return deps.talk;
+  };
+
+  /** A JSON request body of at most 64 KiB. */
+  const readJsonBody = (req: IncomingMessage): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      const type = req.headers['content-type'] ?? '';
+      if (!/^application\/json\b/i.test(type)) {
+        req.resume();
+        reject(new HttpError(400, 'bad_request', 'the body must be application/json'));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      req.on('data', (c: Buffer) => {
+        size += c.length;
+        if (size > 65_536) {
+          reject(new HttpError(413, 'too_large', 'the body is larger than 64 KiB'));
+          req.destroy();
+          return;
+        }
+        chunks.push(c);
+      });
+      req.on('end', () => {
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
+        } catch {
+          reject(new HttpError(400, 'bad_request', 'the body is not JSON'));
+        }
+      });
+      req.on('error', reject);
+    });
 
   const matchers = ROUTES.map((r: RouteDef) => {
     const names: string[] = [];
@@ -940,13 +1072,19 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       }
       if (!authorized(req))
         throw new HttpError(401, 'unauthorized', 'missing or wrong bearer token');
-      if (req.method !== 'GET' && req.method !== 'HEAD') {
-        res.setHeader('allow', 'GET, HEAD');
-        throw new HttpError(405, 'method_not_allowed', 'this API is read-only');
-      }
       const hit = matchers
         .map((m) => ({ m, match: m.re.exec(url.pathname) }))
         .find((x) => x.match !== null);
+      // Everything reads, except the routes that say otherwise (the talk page's messages).
+      const writes = hit?.m.route.method === 'POST';
+      if (writes ? req.method !== 'POST' : req.method !== 'GET' && req.method !== 'HEAD') {
+        res.setHeader('allow', writes ? 'POST' : 'GET, HEAD');
+        throw new HttpError(
+          405,
+          'method_not_allowed',
+          writes ? 'this route takes POST' : 'this API is read-only',
+        );
+      }
       if (!hit?.match) throw new HttpError(404, 'not_found', 'no such endpoint');
       const params: Record<string, string> = {};
       hit.m.names.forEach((n, i) => {

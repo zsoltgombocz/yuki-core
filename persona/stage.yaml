@@ -1,0 +1,36 @@
+# Her avatar's body language on the web platform's talk page (optional, owner-only).
+# Every section may be left out; what is left out keeps the built-in default.
+# Faces: happy, angry, sad, relaxed, surprised, smug, halfLidded, pout, blush, browRaise (weights 0–1).
+# Postures: neutral, open, lean_in, hand_on_hip, head_tilt, chin_on_finger, look_away,
+#   arms_crossed, slumped, shoulders_up, hands_up, sagging.
+
+# How she looks when nothing in particular is going on.
+baseline:
+  face: { relaxed: 0.2 }
+  posture: neutral
+  # Speed of breathing, sway and gestures; 1 is an ordinary avatar.
+  tempo: 1
+  # Seconds between blinks: a random value in this range.
+  blink_seconds: [2, 6]
+  # Overall gesture frequency (0–1).
+  gesture_rate: 0.5
+  # Minutes for a mood to fade back to the baseline.
+  mood_fade_minutes: 5
+
+# One look per mood (the moods of her replies); a mood left out keeps its default.
+moods:
+  happy: { face: { happy: 0.7 }, posture: open, tempo: 1 }
+  curious: { face: { surprised: 0.3, browRaise: 0.5 }, posture: lean_in, tempo: 1 }
+  sleepy: { face: { halfLidded: 0.9, relaxed: 0.5 }, posture: slumped, tempo: 0.5 }
+
+# Gestures: the chance a fitting sentence gets one, and seconds before it may come again.
+gestures:
+  wave: { probability: 0.8, cooldown_seconds: 60 }
+  shrug: { probability: 0.5, cooldown_seconds: 30 }
+
+# Background behaviors when nobody talks to her.
+ambient:
+  sleep: true
+
+# Sleep on the page during quiet hours.
+sleep: true

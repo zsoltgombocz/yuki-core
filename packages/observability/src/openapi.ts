@@ -102,14 +102,28 @@ export function buildOpenApi(): Json {
         };
       }),
     ];
+    const post = route.method === 'POST';
     paths[route.path] = {
-      get: {
+      ...paths[route.path],
+      [post ? 'post' : 'get']: {
         operationId: route.id,
         summary: route.summary,
         ...(route.description !== undefined ? { description: route.description } : {}),
         parameters,
+        ...(route.body !== undefined
+          ? {
+              requestBody: {
+                required: true,
+                content: {
+                  'application/json': {
+                    schema: z.toJSONSchema(route.body, { target: 'draft-2020-12', io: 'input' }),
+                  },
+                },
+              },
+            }
+          : {}),
         responses: {
-          '200': response(route),
+          [post ? '202' : '200']: response(route),
           '400': errorResponse('Invalid filters (unknown parameter, bad value, bad cursor).'),
           '401': errorResponse('Missing or wrong bearer token.'),
           ...(route.notFound === true ? { '404': errorResponse('Not found.') } : {}),
@@ -117,7 +131,9 @@ export function buildOpenApi(): Json {
           '429': errorResponse('Rate limited; see Retry-After.'),
           ...(route.id === 'listLogs' || route.id === 'streamLogs'
             ? { '503': errorResponse('Log store off, or too many live streams.') }
-            : {}),
+            : route.path.startsWith('/api/v1/talk/')
+              ? { '503': errorResponse('The talk page is off, or too many live streams.') }
+              : {}),
         },
       },
     };
@@ -128,7 +144,7 @@ export function buildOpenApi(): Json {
       title: 'yuki-core observability API',
       version: CONTRACT_VERSION,
       description:
-        'Read-only, owner-only API of the yuki-core daemon. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`. JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`.',
+        'Owner-only API of the yuki-core daemon: read-only, except the talk page message route. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`. JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`.',
     },
     servers: [
       {

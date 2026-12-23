@@ -752,7 +752,7 @@ describe('analysis', () => {
       spendUsd: 0.3,
     });
     const base = (days: AnalysisDay[]): Omit<Analysis, 'warnings'> => ({
-      contractVersion: '2.30.0',
+      contractVersion: '2.31.0',
       timezone: TZ,
       from: '2026-12-01',
       to: '2026-12-03',

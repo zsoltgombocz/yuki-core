@@ -1,0 +1,261 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/stage-profile.schema.json",
+  "x-contract-version": "2.31.0",
+  "type": "object",
+  "properties": {
+    "baseline": {
+      "type": "object",
+      "properties": {
+        "face": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "enum": [
+              "happy",
+              "angry",
+              "sad",
+              "relaxed",
+              "surprised",
+              "smug",
+              "halfLidded",
+              "pout",
+              "blush",
+              "browRaise"
+            ]
+          },
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "posture": {
+          "type": "string",
+          "enum": [
+            "neutral",
+            "open",
+            "lean_in",
+            "hand_on_hip",
+            "head_tilt",
+            "chin_on_finger",
+            "look_away",
+            "arms_crossed",
+            "slumped",
+            "shoulders_up",
+            "hands_up",
+            "sagging"
+          ]
+        },
+        "tempo": {
+          "type": "number"
+        },
+        "blink_seconds": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "gesture_rate": {
+          "type": "number"
+        },
+        "mood_fade_minutes": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "face",
+        "posture",
+        "tempo",
+        "blink_seconds",
+        "gesture_rate",
+        "mood_fade_minutes"
+      ],
+      "additionalProperties": false
+    },
+    "moods": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "happy",
+          "funny",
+          "playful",
+          "joking",
+          "excited",
+          "teasing",
+          "curious",
+          "thinking",
+          "shy",
+          "pout",
+          "sad",
+          "panic",
+          "sleepy",
+          "calm"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "face": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "enum": [
+                "happy",
+                "angry",
+                "sad",
+                "relaxed",
+                "surprised",
+                "smug",
+                "halfLidded",
+                "pout",
+                "blush",
+                "browRaise"
+              ]
+            },
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "posture": {
+            "type": "string",
+            "enum": [
+              "neutral",
+              "open",
+              "lean_in",
+              "hand_on_hip",
+              "head_tilt",
+              "chin_on_finger",
+              "look_away",
+              "arms_crossed",
+              "slumped",
+              "shoulders_up",
+              "hands_up",
+              "sagging"
+            ]
+          },
+          "tempo": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "face",
+          "posture",
+          "tempo"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "happy",
+        "funny",
+        "playful",
+        "joking",
+        "excited",
+        "teasing",
+        "curious",
+        "thinking",
+        "shy",
+        "pout",
+        "sad",
+        "panic",
+        "sleepy",
+        "calm"
+      ]
+    },
+    "gestures": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "nod",
+          "head_shake",
+          "tilt",
+          "wave",
+          "shrug",
+          "dismiss",
+          "point",
+          "hair_flip",
+          "eye_roll"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "probability": {
+            "type": "number"
+          },
+          "cooldown_seconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "probability",
+          "cooldown_seconds"
+        ],
+        "additionalProperties": false
+      },
+      "required": [
+        "nod",
+        "head_shake",
+        "tilt",
+        "wave",
+        "shrug",
+        "dismiss",
+        "point",
+        "hair_flip",
+        "eye_roll"
+      ]
+    },
+    "ambient": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "sleep",
+          "pondering",
+          "new_thought",
+          "reading",
+          "bored"
+        ]
+      },
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "required": [
+        "sleep",
+        "pondering",
+        "new_thought",
+        "reading",
+        "bored"
+      ]
+    },
+    "sleep": {
+      "type": "boolean"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "default",
+        "persona"
+      ],
+      "description": "`persona` when stage.yaml exists and loaded; `default` otherwise."
+    }
+  },
+  "required": [
+    "baseline",
+    "moods",
+    "gestures",
+    "ambient",
+    "sleep",
+    "source"
+  ],
+  "additionalProperties": false,
+  "title": "StageProfile"
+}

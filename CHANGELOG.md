@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- The talk page: a new front for the web platform's `/talk` page, where the owner writes to her and her avatar answers. A message from the page is published like any front's message in its own lane (`web:talk:<owner>`), private to the owner like a DM, and answered through the same path (content filter profile `web_chat`, budget, traces). Her shell and user tools are not offered there, so a stolen web session cannot reach them. Off by default: `web_chat.enabled` (with `web.enabled`), `max_message_chars` (2000) and `history_limit` (50).
+- Stage signals for an avatar: a hub turns what really happens in a conversation into signals for a renderer: listening when a message arrives, thinking while the run works (reading while a web tool runs), speaking with the reply's mood and expression for as long as the reply takes to say, then settling and idle; asleep during quiet hours. Signals of a conversation go only to its own page, never anything of another one.
+- `persona/stage.yaml` (optional, owner-only, edited in the web persona editor): her avatar's body language: a baseline (face, posture, tempo, blinking, gesture rate, how fast a mood fades), a look per mood, gesture chances and cooldowns, background behaviors and sleep. Without it the built-in lazy, smug defaults apply; an invalid file is refused by the persona checks.
+- API (contract 2.31.0, additive): `POST /api/v1/talk/messages` (the only route that writes; 202 with the event id), `GET /api/v1/talk/stream` (SSE: `message` and `stage` events), `GET /api/v1/talk/history` and `GET /api/v1/talk/stage-profile`; new schemas `talk-message`, `talk-history`, `talk-message-params`, `talk-accepted`, `talk-stream-event`, `stage-profile`.
+
 ### Fixed
 
 - A background job that used no tool (most outreach checks find nothing to do) no longer writes a `today` line. Those "outreach hour: no tool used, nothing read or written" lines filled the day's lines in her context and became "On your mind today", pushing out what she really did.

@@ -221,6 +221,7 @@ export const DEFAULT_FILTER_PROFILES: Record<
   { topics: boolean; platform_rules: string[]; on_hit: 'rewrite' | 'deflect' | 'hold' | 'log' }
 > = {
   discord_dm: { topics: false, platform_rules: [], on_hit: 'rewrite' },
+  web_chat: { topics: false, platform_rules: [], on_hit: 'rewrite' },
   discord_channel: { topics: true, platform_rules: [], on_hit: 'rewrite' },
   video: {
     topics: true,
@@ -571,6 +572,20 @@ export const configSchema = z
         data_dir: z.string().min(1).default('/var/lib/yuki-web'),
         /** Root-owned results and persona history of admin requests, readable by yuki-web. */
         admin_dir: z.string().min(1).default('/var/lib/yuki-admin'),
+      })
+      .prefault({}),
+
+    /**
+     * The talk page of the web platform: you write to her there and her avatar answers. Only
+     * the owner may talk there for now (through the web platform's login).
+     */
+    web_chat: z
+      .strictObject({
+        enabled: z.boolean().default(false),
+        /** Longest message accepted from the page, in characters. */
+        max_message_chars: z.number().int().min(1).max(8000).default(2000),
+        /** Messages the page shows when it opens. */
+        history_limit: z.number().int().min(1).max(200).default(50),
       })
       .prefault({}),
 
