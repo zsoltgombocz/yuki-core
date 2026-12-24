@@ -592,6 +592,8 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             contextLimit: built.value.limitTokens,
             rebuildContext: rebuild,
             ...(turn.source === 'web_chat' ? { excludeTools: WEB_CHAT_EXCLUDED_TOOLS } : {}),
+            // The promise check never changes the reply: it runs after the reply has gone out.
+            deferPromiseCheck: true,
             ...(deps.onToolCall
               ? {
                   onToolCall: (name: string) => {
@@ -847,6 +849,10 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           result.reply.mood,
           expressed?.expression,
         );
+        if (sent && result.afterDelivery)
+          result.afterDelivery().catch((e: unknown) => {
+            deps.logger.warn({ err: toError(e), run_id: result.runId }, 'promise check failed');
+          });
         if (sent && built.value.inner !== undefined && result.runId !== '')
           deps.noteInner?.({
             runId: result.runId,

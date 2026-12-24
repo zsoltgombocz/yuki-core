@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Changed
+
+- Replies go out sooner: the check for a promise she made without recording it now runs after the reply has gone out, not before, since it never changes the reply. The person no longer waits for it (0.2–0.9 s, and 1–2 s more when it asks her to record the promise). Its verdict still lands in the trace.
+
 ## [0.25.1] - 2026-12-24
 
 ### Upgrade notes

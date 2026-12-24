@@ -74,6 +74,12 @@ export type AgentResult = {
   toolCalls: { name: string; ok: boolean }[];
   promise: PromiseCheck;
   error?: string;
+  /**
+   * With `deferPromiseCheck`: the promise check of the reply, to run once it has gone out (it
+   * never changes the reply's text, so the person does not wait for it). It records its result
+   * in the trace; the run's `promise` stays `not_checked` until then.
+   */
+  afterDelivery?: () => Promise<PromiseCheck>;
 };
 
 /** Input of {@link Agent.run}. The run id and lifecycle are owned by the agent. */
@@ -94,6 +100,8 @@ export type AgentRunInput = {
   signal?: AbortSignal;
   /** No tools offered: one plain answer (summaries, activity log paragraphs). */
   noTools?: boolean;
+  /** Check the reply for an unrecorded promise after delivery (`afterDelivery`), not before. */
+  deferPromiseCheck?: boolean;
   /** Tools not offered in this run; a call to one anyway is refused (e.g. `today_log` in a heartbeat). */
   excludeTools?: readonly string[];
   /**
@@ -126,7 +134,7 @@ export type AgentDeps = {
   mood?: { classifier: MoodClassifier; modeOf: (model: string) => MoodMode };
   notify: (n: AgentNotice) => void;
   /** Owner-only run traces; every run writes one, failed ones too. */
-  traces?: Pick<TraceStore, 'write'>;
+  traces?: Pick<TraceStore, 'write' | 'amend'>;
   /** Overrides of {@link DEFAULT_LIMITS} per run kind (from config). */
   limits?: Partial<Record<RunKind, Partial<RunLimits>>>;
 };
@@ -543,6 +551,20 @@ export function createAgent(deps: AgentDeps): Agent {
               deps.logger.warn({ run_id: runId, code: m.error.code }, 'mood classification failed');
               moodTrace = { source: 'classifier', value: null, error: m.error.code };
             }
+          }
+          if (input.deferPromiseCheck === true && input.kind !== 'slow' && deps.promiseChecker) {
+            const h = stopped();
+            if (h) return { ...h, reply: parsed };
+            const text = parsed.text;
+            const raw = reply.content;
+            return {
+              ...finish({ outcome: 'replied', reply: parsed, promise: { status: 'not_checked' } }),
+              afterDelivery: async () => {
+                const p = await enforcePromises(text, raw);
+                deps.traces?.amend(runId, { promise: p });
+                return p;
+              },
+            };
           }
           const promise = await enforcePromises(parsed.text, reply.content);
           const h = stopped();

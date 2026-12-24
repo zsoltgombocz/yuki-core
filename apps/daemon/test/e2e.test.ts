@@ -403,6 +403,44 @@ describe('end to end with FakeLlm', () => {
     await s.daemon.stop();
   });
 
+  it('the promise check runs after the reply has gone out, and its verdict lands in the trace', async () => {
+    const s = setup();
+    // Utility answers in order: the closing check, then the promise check (a commitment).
+    s.fake.enqueueFor(
+      'fake/utility',
+      '{"leaving": false, "confidence": 0.9, "activity": null}',
+      JSON.stringify({ commitment: true, what: 'read the article later' }),
+    );
+    s.fake.enqueueFor('fake/chat', "i'll read it later, promise.", 'no tool');
+    // When the reply goes out, note whether the promise check had been asked yet.
+    const checksBeforeSend: number[] = [];
+    const push = s.discord.sent.push.bind(s.discord.sent);
+    s.discord.sent.push = (...items) => {
+      checksBeforeSend.push(
+        s.fake.requests.filter((r) => r.request.responseFormat?.name === 'commitment_check').length,
+      );
+      return push(...items);
+    };
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('can you read this article?'));
+    await s.settle(4000);
+    await s.settleUntil(
+      () =>
+        s.fake.requests.filter((r) => r.request.responseFormat?.name === 'commitment_check')
+          .length > 0,
+    );
+    await s.settle(0);
+    expect(s.discord.sent.map((m) => m.content)).toEqual(["i'll read it later, promise."]);
+    expect(checksBeforeSend).toEqual([0]);
+    const trace = s.traces.read(s.lastRunId(), { kind: 'operator' });
+    expect(trace?.promise).toEqual({
+      status: 'flagged',
+      what: 'read the article later',
+      resolved: false,
+    });
+    await s.daemon.stop();
+  });
+
   it('closing classifier: a leaving owner gets a short-reply instruction, the activity becomes a thread, the trace keeps the verdict', async () => {
     const s = setup();
     // Utility calls in order: closing check, promise check after the reply, for each message.
