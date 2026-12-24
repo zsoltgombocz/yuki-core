@@ -36,6 +36,16 @@ describe('content filter layer 1 (blocklist)', () => {
     expect(short.match('baaab')).toEqual({ category: 'x' });
   });
 
+  it('a star term keeps its doubled letters: an ordinary word with one of them is not a hit', () => {
+    const star = createBlocklist(parseBlocklist('[x]\nxagg*\nzim*\n'));
+    expect(star.match('xaggle')).toEqual({ category: 'x' });
+    expect(star.match('xaaaggle')).toEqual({ category: 'x' });
+    expect(star.match('x4ggers')).toEqual({ category: 'x' });
+    expect(star.match('xagly night')).toBeUndefined();
+    expect(star.match('zimmy')).toEqual({ category: 'x' });
+    expect(star.match('zi')).toBeUndefined();
+  });
+
   it('a missing file blocks nothing and says so', () => {
     const missing = loadBlocklist('/nonexistent/blocklist.txt');
     expect(missing.missing).toBe(true);

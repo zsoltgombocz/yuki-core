@@ -28,7 +28,7 @@ const SUBSTITUTIONS: Readonly<Record<string, string>> = {
  * Fold a text for matching: NFKC, lower case, diacritics removed and common
  * character substitutions (`0→o`, `1→i`, `3→e`, `4→a`, `5→s`, `@→a`, `$→s`)
  * folded, so `n4sty` and `násty` both read `nasty`. Repeated letters are
- * handled per word by {@link collapse}.
+ * handled per word when matching (each letter at least as often as in the term).
  */
 export function foldForMatch(text: string): string {
   const base = text
@@ -44,6 +44,35 @@ export function foldForMatch(text: string): string {
 /** A word with repeated letters collapsed (`naaasty` → `nasty`). */
 export function collapse(word: string): string {
   return word.replace(/(\p{L})\1+/gu, '$1');
+}
+
+/** A word as runs of one letter: `naaasty` → n×1 a×3 s×1 t×1 y×1. */
+type Run = { ch: string; n: number };
+function runsOf(word: string): Run[] {
+  const out: Run[] = [];
+  for (const ch of word) {
+    const last = out.at(-1);
+    if (last?.ch === ch) last.n++;
+    else out.push({ ch, n: 1 });
+  }
+  return out;
+}
+
+/**
+ * Whether a word reads as a term: the same letters in the same order, each repeated at
+ * least as often as in the term (`naaasty` is `nasty`; `as` is not `ass`). With `prefix`
+ * the word may go on after the term, but a doubled letter of the term stays doubled:
+ * `xagg*` matches `xaggle` and `xaaaggle`, never `xagle`.
+ */
+function readsAs(word: Run[], term: Run[], prefix: boolean): boolean {
+  if (term.length === 0) return false;
+  if (prefix ? word.length < term.length : word.length !== term.length) return false;
+  for (let i = 0; i < term.length; i++) {
+    const w = word[i];
+    const t = term[i];
+    if (t === undefined || w?.ch !== t.ch || w.n < t.n) return false;
+  }
+  return true;
 }
 
 /** The words of a folded text. */
@@ -77,15 +106,15 @@ export function parseBlocklist(text: string): BlocklistTerm[] {
 
 /** Create a {@link Blocklist} from parsed terms. A multi-word term matches those words in a row. */
 export function createBlocklist(terms: readonly BlocklistTerm[]): Blocklist {
-  // A word matches a term when both read the same with repeats collapsed and the
-  // word is not shorter: `naaasty` matches `nasty`, but `as` does not match `ass`.
+  // A word matches a term when it reads the same letter by letter, each letter repeated at
+  // least as often (see readsAs): `naaasty` matches `nasty`, `as` does not match `ass`.
   const parsed = terms
-    .map((t) => ({ ...t, parts: words(t.term).map((w) => ({ c: collapse(w), len: w.length })) }))
+    .map((t) => ({ ...t, parts: words(t.term).map(runsOf) }))
     .filter((t) => t.parts.length > 0);
   return {
     size: () => parsed.length,
     match(text) {
-      const ws = words(foldForMatch(text)).map((w) => ({ c: collapse(w), len: w.length }));
+      const ws = words(foldForMatch(text)).map(runsOf);
       for (let i = 0; i < ws.length; i++) {
         for (const t of parsed) {
           const n = t.parts.length;
@@ -98,9 +127,7 @@ export function createBlocklist(terms: readonly BlocklistTerm[]): Blocklist {
               hit = false;
               break;
             }
-            const last = k === n - 1;
-            const same = w.c === p.c && w.len >= p.len;
-            if (!(same || (last && t.prefix && w.c.startsWith(p.c) && w.len >= p.len))) {
+            if (!readsAs(w, p, t.prefix && k === n - 1)) {
               hit = false;
               break;
             }

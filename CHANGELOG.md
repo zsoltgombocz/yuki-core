@@ -4,6 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-25
+
+### Fixed
+
+- The blocklist no longer blocks ordinary words through a star term with a doubled letter: a word must repeat each letter at least as often as the term does, also before the star, so `xagg*` matches `xaggle` and `xaaaggle` but no longer `xagly` (repeats were collapsed before comparing, which made the doubled letter count once). Whole-word terms follow the same rule.
+
+### Changed
+
+- `yukictl web enable` and `yukictl update` install yuki-web 0.19.2 (the run page shows her draft before the content filter).
+
 ## [0.26.0] - 2026-12-24
 
 Contract **2.33.0** (additions only).
@@ -855,7 +865,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.1...HEAD
+[0.26.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.5...v0.26.0
 [0.25.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.4...v0.25.5
 [0.25.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.3...v0.25.4
