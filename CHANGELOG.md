@@ -4,6 +4,18 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- `voice.tts.instructions` is gone: remove it from the config if you set it. Her speaking style now comes from the reply's mood and the optional persona file `speech.yaml`.
+
+### Changed
+
+- Her spoken replies sound the way they feel: every piece is said with the reply's mood (teasing: smug and drawn-out; sad: quiet and slow; …), from built-in neutral tones per mood with the optional persona file `speech.yaml` over them (`base`: her voice in general; `moods`: a line for any of the 14 moods). Read for every piece, so an edit counts without a restart.
+
+### Removed
+
+- `voice.tts.instructions` (one fixed style for every line), replaced by the mood-based style above.
+
 ## [0.25.0] - 2026-12-24
 
 ### Upgrade notes

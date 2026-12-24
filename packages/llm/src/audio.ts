@@ -9,11 +9,14 @@ export type SpeechAudio = { audio: Uint8Array; mediaType: string };
 
 /** Text to speech on an OpenRouter-compatible `/audio/speech` endpoint. */
 export interface SpeechSynthesizer {
-  /** One piece of text as audio. Every attempt is recorded with its (estimated) cost. */
+  /**
+   * One piece of text as audio, with an optional style line (how to say it: the reply's mood).
+   * Every attempt is recorded with its (estimated) cost.
+   */
   speak(
     text: string,
     purpose: string,
-    signal?: AbortSignal,
+    opts?: { instructions?: string | null; signal?: AbortSignal },
   ): Promise<Result<SpeechAudio, LlmError>>;
 }
 
@@ -46,8 +49,6 @@ export type SpeechSynthesizerDeps = AudioDeps & {
   /** The provider's voice id, or null for the model's default. */
   voice: string | null;
   speed: number;
-  /** A style instruction for models that take one, or null. */
-  instructions: string | null;
   /**
    * Estimated USD per 1,000 input characters: the raw audio response carries no cost, so the
    * recorded cost is this estimate (tune it against the provider's activity page).
@@ -98,7 +99,8 @@ const timeoutSignal = (ms: number, signal?: AbortSignal): AbortSignal =>
 export function createSpeechSynthesizer(deps: SpeechSynthesizerDeps): SpeechSynthesizer {
   const doFetch = deps.fetch ?? fetch;
   return {
-    async speak(text, purpose, signal) {
+    async speak(text, purpose, opts = {}) {
+      const instructions = opts.instructions ?? null;
       if (spent(deps.budget))
         return err(llmError('budget_exceeded', 'the daily budget is spent', { retryable: false }));
       const started = deps.clock.nowMs();
@@ -126,11 +128,11 @@ export function createSpeechSynthesizer(deps: SpeechSynthesizerDeps): SpeechSynt
             model: deps.model,
             input: text,
             ...(deps.voice !== null ? { voice: deps.voice } : {}),
-            ...(deps.instructions !== null ? { instructions: deps.instructions } : {}),
+            ...(instructions !== null ? { instructions } : {}),
             response_format: 'mp3',
             speed: deps.speed,
           }),
-          signal: timeoutSignal(deps.timeoutMs ?? 20_000, signal),
+          signal: timeoutSignal(deps.timeoutMs ?? 20_000, opts.signal),
         });
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);

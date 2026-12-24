@@ -41,7 +41,6 @@ const synth = (reply: () => Response, spent = 0) => {
       model: 'qwen/qwen-audio-3.1-tts-flash',
       voice: 'Luna_v3.1',
       speed: 1,
-      instructions: null,
       usdPer1kChars: 0.05,
     }),
   };
@@ -71,6 +70,14 @@ describe('text to speech', () => {
       { role: 'tts', purpose: 'talk_speech', inputTokens: 11, outcome: 'ok' },
     ]);
     expect(s.calls[0]?.costUsd).toBeCloseTo(0.00055);
+  });
+
+  it('sends the style line of this piece when there is one', async () => {
+    const s = synth(
+      () => new Response(new Uint8Array([1]), { headers: { 'content-type': 'audio/mpeg' } }),
+    );
+    await s.tts.speak('hi', 'talk_speech', { instructions: 'Teasing and smug.' });
+    expect(s.seen[0]?.body.instructions).toBe('Teasing and smug.');
   });
 
   it('refuses once the day is spent, without calling', async () => {

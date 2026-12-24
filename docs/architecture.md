@@ -258,16 +258,17 @@ Yuki behaves like a discreet person. She may know that something was said privat
 
 - **Owner-written files** in `paths.persona_dir`:
 
-  | File                | What                                                               |
-  | ------------------- | ------------------------------------------------------------------ |
-  | `character.md`      | who she is                                                         |
-  | `rules.md`          | hard rules                                                         |
-  | `lore.md`           | established facts about her                                        |
-  | `style-examples.md` | one example per `##` section: a `them:` / `me:` dialogue or a pair |
-  | `voice.md`          | a short reminder shown every turn                                  |
-  | `appearance.md`     | how she looks; optional, read only through `my_appearance`         |
-  | `expressions.yaml`  | kaomoji and emoji per mood                                         |
-  | `stage.yaml`        | the avatar's body language on the talk page; optional              |
+  | File                | What                                                                       |
+  | ------------------- | -------------------------------------------------------------------------- |
+  | `character.md`      | who she is                                                                 |
+  | `rules.md`          | hard rules                                                                 |
+  | `lore.md`           | established facts about her                                                |
+  | `style-examples.md` | one example per `##` section: a `them:` / `me:` dialogue or a pair         |
+  | `voice.md`          | a short reminder shown every turn                                          |
+  | `appearance.md`     | how she looks; optional, read only through `my_appearance`                 |
+  | `expressions.yaml`  | kaomoji and emoji per mood                                                 |
+  | `stage.yaml`        | the avatar's body language on the talk page; optional                      |
+  | `speech.yaml`       | how her spoken replies sound: a `base` style and a line per mood; optional |
 
   `character.md`, `lore.md` and `rules.md` are in the core layer of every call. `style-examples.md` is picked from per turn (all of it with `style_examples.mode: all`), and `voice.md` goes in the inner state block. `appearance.md` stays out of the prompt: when it has text, the core layer gets one line pointing to `my_appearance`, which reads the file when it is called, so an edit counts at the next call. Other files in the directory (any other `.md` or `.yaml`) are kept, edited in the web, backed up and checked for tool names, but nothing reads them into the prompt. `character.md`, `rules.md` and `style-examples.md` are required: the daemon does not start without them. The other files are optional and degrade: one that cannot be read, is not UTF-8, or (`appearance.md`) is longer than 12,000 characters is left out with its prompt line, and the daemon starts anyway and raises a `persona_file_skipped` alert. The checks before installing (`persona check`, `persona sync`, web edits) refuse such a file.
 

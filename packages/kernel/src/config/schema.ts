@@ -651,8 +651,6 @@ export const configSchema = z
             voice: z.string().min(1).max(120).nullable().default(null),
             /** Speaking speed (1 normal). */
             speed: z.number().min(0.5).max(2).default(1),
-            /** A style instruction for models that take one (e.g. "lazy, smug, soft"); null: none. */
-            instructions: z.string().min(1).max(500).nullable().default(null),
             /**
              * Estimated USD per 1,000 characters spoken: the audio response carries no cost, so
              * this estimate is what is recorded. Check it against the provider's activity page.

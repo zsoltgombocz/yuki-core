@@ -109,7 +109,9 @@ import {
   loadPersona,
   loadPersonaModes,
   loadStageProfile,
+  loadVoiceStyle,
   DEFAULT_STAGE_PROFILE,
+  DEFAULT_VOICE_STYLE,
   STAGE_FILE,
 } from '@yuki/persona';
 import { createStageHub } from '@yuki/stage';
@@ -1530,7 +1532,6 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           model: ttsCfg.model,
           voice: ttsCfg.voice,
           speed: ttsCfg.speed,
-          instructions: ttsCfg.instructions,
           usdPer1kChars: ttsCfg.usd_per_1k_chars,
           timeoutMs: ttsCfg.timeout_ms,
           logger: log('voice'),
@@ -1549,7 +1550,24 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       : undefined;
   const talkApi = talk
     ? createTalkApi({
-        ...(synthesizer ? { speech: { synthesizer, maxPartChars: ttsCfg.max_part_chars } } : {}),
+        ...(synthesizer
+          ? {
+              speech: {
+                synthesizer,
+                maxPartChars: ttsCfg.max_part_chars,
+                // Read for each piece, so an edit of speech.yaml counts without a restart.
+                style: () => {
+                  const v = loadVoiceStyle(config.paths.persona_dir);
+                  if (v.ok) return v.value;
+                  log('voice').warn(
+                    { code: v.error.code, error: v.error.message },
+                    'speech.yaml not used',
+                  );
+                  return DEFAULT_VOICE_STYLE;
+                },
+              },
+            }
+          : {}),
         ...(transcriber
           ? {
               transcription: {

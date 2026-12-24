@@ -70,7 +70,7 @@ export interface TalkFront {
    * The text of one of her replies on a person's page, by the id the page got it under (live:
    * the run id; history: the message id), or undefined when it is not hers or not on that page.
    */
-  utterance(personId: string, id: string): string | undefined;
+  utterance(personId: string, id: string): { text: string; mood?: string } | undefined;
   /** Watch a person's page: replies, their own messages (other tabs) and stage signals. */
   subscribe(personId: string, listener: (e: TalkStreamEvent) => void): () => void;
   /** The text sink of `web:talk:` lanes: a reply goes to that lane's watchers and stage. */
@@ -120,15 +120,15 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
   const listeners = new Map<string, Set<(e: TalkStreamEvent) => void>>();
   /** Send times of the last minute, by session. */
   const sent = new Map<string, number[]>();
-  /** Her newest replies by lane (id → text), for speech before the message is stored. */
-  const delivered = new Map<string, Map<string, string>>();
-  const remember = (lane: string, id: string, text: string): void => {
+  /** Her newest replies by lane (id → text and mood), for speech before the message is stored. */
+  const delivered = new Map<string, Map<string, { text: string; mood?: string }>>();
+  const remember = (lane: string, id: string, reply: { text: string; mood?: string }): void => {
     let m = delivered.get(lane);
     if (!m) {
       m = new Map();
       delivered.set(lane, m);
     }
-    m.set(id, text);
+    m.set(id, reply);
     while (m.size > RECENT_UTTERANCES) {
       const first = m.keys().next();
       if (first.done === true) break;
@@ -269,9 +269,12 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
       const lane = talkLaneOf(personId);
       const recent = delivered.get(lane)?.get(id);
       if (recent !== undefined) return recent;
-      return deps.messages
+      const m = deps.messages
         .listChannel(lane, privateTo(personId), { limit: UTTERANCE_LOOKBACK })
-        .find((m) => m.role === 'yuki' && (m.id === id || m.runId === id))?.text;
+        .find((x) => x.role === 'yuki' && (x.id === id || x.runId === id));
+      return m === undefined
+        ? undefined
+        : { text: m.text, ...(m.mood !== null ? { mood: m.mood } : {}) };
     },
     subscribe(personId, listener) {
       const lane = talkLaneOf(personId);
@@ -309,7 +312,10 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
             );
           const lane = out.channel;
           const time = deps.clock.now().toISOString();
-          remember(lane, out.runId, out.text);
+          remember(lane, out.runId, {
+            text: out.text,
+            ...(out.mood !== undefined ? { mood: out.mood } : {}),
+          });
           broadcast(lane, {
             type: 'message',
             message: {

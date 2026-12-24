@@ -6,6 +6,7 @@ import {
   type TalkAccessRepository,
 } from '@yuki/memory';
 import { speechParts, type SpeechSynthesizer, type SpeechTranscriber } from '@yuki/llm';
+import { voiceInstructions, type VoiceStyle } from '@yuki/persona';
 import type {
   StageProfileContract,
   TalkApi,
@@ -43,7 +44,12 @@ export type TalkApiDeps = {
   historyLimit: number;
   stageProfile: () => StageProfileContract;
   /** Her voice (`voice.tts`); absent: replies are not spoken. */
-  speech?: { synthesizer: SpeechSynthesizer; maxPartChars: number };
+  speech?: {
+    synthesizer: SpeechSynthesizer;
+    maxPartChars: number;
+    /** Her speaking style (`speech.yaml` over the built-in mood tones), read for each piece. */
+    style: () => VoiceStyle;
+  };
   /** Transcription (`voice.stt`); absent: recordings are refused. */
   transcription?: { transcriber: SpeechTranscriber; maxSeconds: number; perMinute: number };
 };
@@ -131,14 +137,17 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
     async speech(session, id, part) {
       if (!speech) return err({ code: 'off', message: 'speech is off (voice.tts.enabled)' });
       // Only her own reply on this person's page: the text never comes from the request.
-      const text = deps.talk.utterance(session.personId, id);
-      if (text === undefined) return err({ code: 'not_found', message: 'no such reply here' });
-      const piece = speechParts(text, speech.maxPartChars)[part];
+      const reply = deps.talk.utterance(session.personId, id);
+      if (reply === undefined) return err({ code: 'not_found', message: 'no such reply here' });
+      const piece = speechParts(reply.text, speech.maxPartChars)[part];
       if (piece === undefined) return err({ code: 'not_found', message: 'no such part' });
       const key = `${deps.talk.laneOf(session.personId)} ${id} ${String(part)}`;
       let pending = spoken.get(key);
       if (pending === undefined) {
-        pending = speech.synthesizer.speak(piece, 'talk_speech');
+        // Said the way her reply felt: the mood's tone over her base style.
+        pending = speech.synthesizer.speak(piece, 'talk_speech', {
+          instructions: voiceInstructions(speech.style(), reply.mood),
+        });
         spoken.set(key, pending);
         while (spoken.size > SPEECH_CACHE) {
           const first = spoken.keys().next();

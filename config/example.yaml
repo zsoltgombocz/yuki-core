@@ -470,8 +470,6 @@ voice:
     voice: null
     # Speaking speed (0.5-2).
     speed: 1
-    # A style instruction for models that take one; null: none.
-    instructions: null
     # Estimated USD per 1,000 characters (the audio answer carries no cost).
     usd_per_1k_chars: 0.03
     # Longest piece spoken at once; a reply is split at sentence ends.

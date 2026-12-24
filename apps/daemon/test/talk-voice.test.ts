@@ -1,5 +1,5 @@
 import { createFakeClock, err, ok } from '@yuki/kernel';
-import { DEFAULT_STAGE_PROFILE } from '@yuki/persona';
+import { DEFAULT_STAGE_PROFILE, DEFAULT_VOICE_STYLE } from '@yuki/persona';
 import type { SpeechSynthesizer, SpeechTranscriber } from '@yuki/llm';
 import type { TalkStreamEvent } from '@yuki/observability';
 import { describe, expect, it } from 'vitest';
@@ -24,7 +24,9 @@ function setup(opts: { spent?: boolean } = {}) {
     ],
     // Morgan's page holds her reply R1; nobody else's does.
     utterance: (personId, id) =>
-      personId === MORGAN.personId && (id === 'R1' || id === 'M2') ? REPLY : undefined,
+      personId === MORGAN.personId && (id === 'R1' || id === 'M2')
+        ? { text: REPLY, mood: 'teasing' }
+        : undefined,
     subscribe: (_p, l) => {
       watcher = l;
       return () => undefined;
@@ -33,9 +35,11 @@ function setup(opts: { spent?: boolean } = {}) {
       throw new Error('not used');
     },
   };
+  const styles: (string | null | undefined)[] = [];
   const synthesizer: SpeechSynthesizer = {
-    speak: (text) => {
+    speak: (text, _purpose, o) => {
       spoken.push(text);
+      styles.push(o?.instructions);
       return Promise.resolve(
         opts.spent
           ? err({ code: 'budget_exceeded', message: 'spent', retryable: false })
@@ -58,10 +62,14 @@ function setup(opts: { spent?: boolean } = {}) {
     clock,
     historyLimit: 50,
     stageProfile: () => ({ ...DEFAULT_STAGE_PROFILE, source: 'default' }),
-    speech: { synthesizer, maxPartChars: 300 },
+    speech: {
+      synthesizer,
+      maxPartChars: 300,
+      style: () => ({ ...DEFAULT_VOICE_STYLE, base: 'Soft-spoken.' }),
+    },
     transcription: { transcriber, maxSeconds: 10, perMinute: 2 },
   });
-  return { api, spoken, heard, emit: (e: FrontEvent) => watcher?.(e) };
+  return { api, spoken, heard, styles, emit: (e: FrontEvent) => watcher?.(e) };
 }
 
 describe('her voice on the talk page', () => {
@@ -85,6 +93,8 @@ describe('her voice on the talk page', () => {
     expect(b.ok).toBe(true);
     await s.api.speech(MORGAN, 'R1', 0);
     expect(s.spoken).toEqual(['two am?', 'how very rebellious of you. go get some rest.']);
+    // Said in the reply's mood, over her base style.
+    expect(s.styles[0]).toBe(`Soft-spoken. ${DEFAULT_VOICE_STYLE.moods.teasing}`);
   });
 
   it('never speaks another page’s reply, an unknown id or a part past the end', async () => {

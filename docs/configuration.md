@@ -176,7 +176,6 @@ Her voice wherever she speaks or listens (the talk page now, voice channels late
 | `tts.model`            | `qwen/qwen-audio-3.1-tts-flash` | a model of the provider's `/audio/speech` catalog                                                               |
 | `tts.voice`            | `null`                          | the model's voice id (its voice list); null: the model's default                                                |
 | `tts.speed`            | `1`                             | speaking speed (0.5–2)                                                                                          |
-| `tts.instructions`     | `null`                          | a style instruction, for models that take one                                                                   |
 | `tts.usd_per_1k_chars` | `0.03`                          | estimated price per 1,000 characters (the audio answer carries no cost); check it against the provider          |
 | `tts.max_part_chars`   | `300`                           | longest piece spoken at once: a reply is split at sentence ends, the first sentence alone so speech starts soon |
 | `tts.timeout_ms`       | `20000`                         | give up on one piece after this long                                                                            |
@@ -187,6 +186,8 @@ Her voice wherever she speaks or listens (the talk page now, voice channels late
 | `stt.per_minute`       | `20`                            | recordings one talk session may send per minute                                                                 |
 | `stt.usd_per_minute`   | `0.006`                         | price per minute of audio, recorded when the answer reports no cost                                             |
 | `stt.timeout_ms`       | `20000`                         | give up on one recording after this long                                                                        |
+
+How a reply is said comes from its mood: every piece carries a style line made of the persona's `speech.yaml` (`base`: her voice in general; `moods`: a line per mood, any of the 14) over built-in neutral tones per mood (teasing: smug, drawn-out; sad: quiet and slow; …). The file is optional and read for every piece, so an edit counts without a restart; models that ignore style lines just read the text.
 
 On the talk page only her own replies are spoken, by the id the page got them under: the text never comes from the page, so the voice cannot be used to say anything else. Recordings are transcribed and not kept; the page sends the words as a message.
 
