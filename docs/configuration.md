@@ -39,6 +39,7 @@ A public channel requires `output_guard.ngram: true`.
 | ------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `provider`                                  | `openrouter`         | `openrouter` or `fake` (development)                                                                          |
 | `api_key_env`                               | `OPENROUTER_API_KEY` | env var with the key                                                                                          |
+| `request_timeout_ms`                        | `60000`              | how long one model call may take; 5000–600000 (a smaller number would fail every call at once)                |
 | `roles.<chat\|background\|utility\|vision>` |                      | `model`, `fallback` chain, `temperature`, optional `top_p`, `min_p`, penalties                                |
 | `capabilities.<model>`                      |                      | `images`, `max_context_tokens`, `max_output_tokens`, `reasoning`, `sampling`, `mood_mode`, `provider` routing |
 | `reasoning`                                 | chat `none`          | reasoning effort per role                                                                                     |

@@ -1,4 +1,4 @@
-import { formatHhMm, localDayKey, zonedParts, type Clock } from '@yuki/kernel';
+import { formatHhMm, localDayKey, zonedParts, type Clock, type Logger } from '@yuki/kernel';
 import type { JobRepository } from '@yuki/memory';
 import { z } from 'zod';
 
@@ -103,7 +103,12 @@ export function createWebSlot(deps: {
   quietAt: (at: Date) => boolean;
   /** `mind.research.web_slots_per_day`. */
   perDay: number;
+  /** Each slot event (taken, done, given back, interrupted by a restart) is logged here, ids only. */
+  logger?: Pick<Logger, 'info'>;
 }): WebSlot {
+  const logSlot = (event: string, fields: Record<string, unknown>): void => {
+    deps.logger?.info({ event, ...fields }, 'web slot');
+  };
   const tz = deps.timezone;
   const read = (): State => {
     const r = stateSchema.safeParse(deps.jobs.get(WEB_SLOT_JOB)?.state ?? {});
@@ -202,13 +207,16 @@ export function createWebSlot(deps: {
           },
         ],
       });
+      logSlot('taken', { id, by: use.by, kind: use.kind, node: use.node ?? null });
       return id;
     },
     finish(id) {
       setStatus(id, 'done');
+      logSlot('done', { id });
     },
     giveBack(id) {
       setStatus(id, 'interrupted');
+      logSlot('given_back', { id });
     },
     recover() {
       const s = read();
@@ -221,6 +229,7 @@ export function createWebSlot(deps: {
           e.status === 'running' ? { ...e, status: 'interrupted' } : e,
         ),
       });
+      logSlot('interrupted', { ids: left.map((e) => e.id) });
       return nodes;
     },
     queue(node) {

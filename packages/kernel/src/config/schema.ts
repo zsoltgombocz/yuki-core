@@ -320,7 +320,9 @@ export const configSchema = z
         provider: z.enum(['openrouter', 'fake']),
         api_key_env: envName,
         base_url: z.url(),
-        request_timeout_ms: z.number().int().positive().default(60_000),
+        // Below a few seconds every call would fail at once (a stray small number, e.g. a
+        // code a password manager typed into the field, once stopped all calls for an hour).
+        request_timeout_ms: z.number().int().min(5000).max(600_000).default(60_000),
         roles: z.strictObject({
           chat: roleConfig(0.95),
           background: roleConfig(0.7),

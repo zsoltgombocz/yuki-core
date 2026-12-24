@@ -65,6 +65,8 @@ type Opts = {
   research?: string;
   /** The background run throws instead of answering. */
   runThrows?: boolean;
+  /** Called while the background run is away (e.g. to change a node meanwhile). */
+  duringRun?: (db: ReturnType<typeof openDatabase>) => void;
   mind?: Partial<Config['mind']>;
   scheduler?: TickScheduler;
 };
@@ -123,6 +125,7 @@ function setup(opts: Opts = {}) {
     run: (input) => {
       runs.push(input);
       during.push(researchingNode(jobs.get(MIND_JOB)?.state));
+      opts.duringRun?.(db);
       if (opts.runThrows === true) return Promise.reject(new Error('stopped'));
       return Promise.resolve({
         runId: 'R1',
@@ -294,6 +297,57 @@ describe('research', () => {
     ); // While the run was in flight the job state named the curiosity; afterwards it is cleared.
     expect(s.during).toEqual([id]);
     expect(researchingNode(s.jobs.get(MIND_JOB)?.state)).toBeNull();
+  });
+
+  it('a question made private while its research was away still gets the result, and stays private', async () => {
+    const owner = privateTo(MORGAN);
+    let qid = '';
+    const s = setup({
+      research:
+        '{"today": "read", "research": {"outcome": "answered", "answer": "Gaps over two seconds feel awkward mostly between strangers."}}',
+      duringRun: (db) => {
+        db.prepare('UPDATE mind_nodes SET visibility_json = ? WHERE id = ?').run(
+          JSON.stringify(owner),
+          qid,
+        );
+      },
+    });
+    qid = s.curiosity('When does a silence feel awkward?', 0.8);
+    await s.loop.tick();
+    expect(s.runs).toHaveLength(1);
+    expect(s.mind.get(qid, PUBLIC)).toBeUndefined();
+    expect(s.mind.get(qid, owner)).toMatchObject({
+      status: 'answered',
+      visibility: owner,
+      data: expect.objectContaining({
+        researchRuns: 1,
+        answer: 'Gaps over two seconds feel awkward mostly between strangers.',
+      }),
+    });
+    expect(s.notices.some((n) => n.type === 'mind_write_failed')).toBe(false);
+  });
+
+  it('a too long opinion is cut and a null opinion id is none: the finished research is kept', async () => {
+    const long = `Silence between friends is comfortable ${'and calm '.repeat(30)}`.trim();
+    const s = setup({
+      research: JSON.stringify({
+        today: 'read',
+        research: {
+          outcome: 'progress',
+          answer: 'Friends tolerate longer pauses.',
+          opinion: { id: null, statement: long, confidence: 0.6 },
+        },
+      }),
+    });
+    const q = s.curiosity('Why are pauses awkward?', 0.8);
+    await s.loop.tick();
+    expect(s.mind.get(q, PUBLIC)?.data.answer).toBe('Friends tolerate longer pauses.');
+    const ops = s.mind.list(PUBLIC, { types: ['opinion'] });
+    expect(ops).toHaveLength(1);
+    expect(ops[0]?.title.length).toBeLessThanOrEqual(200);
+    expect(s.notices).toContainEqual(
+      expect.objectContaining({ type: 'mind_research', outcome: 'progress' }),
+    );
   });
 
   it('a note reported with or without notes/ is one note, and the next run on the topic is told to add to it', async () => {

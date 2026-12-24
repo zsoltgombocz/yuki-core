@@ -10,6 +10,7 @@ import {
   type JobRepository,
   type MemoryRepository,
   type MindNode,
+  type MindNodePatch,
   type MindRepository,
 } from '@yuki/memory';
 import { DEFAULT_PERSONA_NAME } from '@yuki/persona';
@@ -65,6 +66,7 @@ export type MindNotice =
       count: number;
       runId?: string;
     }
+  | { type: 'mind_write_failed'; node: string; event: string; code: string; runId?: string }
   | OpinionNotice
   | ProjectNotice
   | SparkNotice
@@ -270,14 +272,30 @@ const tickSchema = z.object({
   rest: z.boolean().optional().catch(undefined),
 });
 
+/** A text cut to `max` characters, on a word when it can, with an ellipsis. */
+function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
 const researchSchema = z.object({
   outcome: z.enum(['answered', 'progress', 'no_progress']),
   answer: z.string().max(1500).optional(),
   follow_ups: z.array(z.string().trim().min(3).max(300)).max(MAX_FOLLOW_UPS).default([]),
   opinion: z
     .object({
-      id: z.string().optional(),
-      statement: z.string().trim().min(3).max(200),
+      // Models write null for "none"; a too long statement is cut, not a reason to lose the run.
+      id: z
+        .string()
+        .nullish()
+        .transform((v) => v ?? undefined),
+      statement: z
+        .string()
+        .trim()
+        .min(3)
+        .transform((v) => clip(v, 200)),
       confidence: z.number().min(0).max(1).default(0.6),
       reason: z.string().max(300).optional(),
     })
@@ -510,14 +528,29 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
     });
     const taint = createTaint(result.taint);
     const d = curiosityData(node);
+    // The tick may have narrowed the node's label while the run was away (made it
+    // private): write back under the node's own label, so the result is not lost.
+    // The write joins labels, so who may see the node never widens.
+    const writeAs = deps.mind.labelOf(node.id) ?? audience;
+    const writeBack = (patch: MindNodePatch, reason: string): void => {
+      const r = deps.mind.updateNode(node.id, patch, writeAs, taint, {
+        runId: result.runId,
+        event: 'research',
+        reason,
+      });
+      if (!r.ok) {
+        deps.logger.warn({ node: node.id, code: r.error.code }, 'research write-back failed');
+        deps.notify({
+          type: 'mind_write_failed',
+          node: node.id,
+          event: 'research',
+          code: r.error.code,
+          runId: result.runId,
+        });
+      }
+    };
     if (!parsed.success) {
-      deps.mind.updateNode(
-        node.id,
-        { data: { ...node.data, researchRuns: d.researchRuns + 1 } },
-        audience,
-        taint,
-        { runId: result.runId, event: 'research', reason: 'no usable outcome' },
-      );
+      writeBack({ data: { ...node.data, researchRuns: d.researchRuns + 1 } }, 'no usable outcome');
       return 'failed';
     }
     // Models sometimes put the note's path where the answer goes: keep it as the note instead.
@@ -534,8 +567,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         : o.outcome === 'progress'
           ? Math.max(0, (node.score ?? 0) - 0.1)
           : (node.score ?? 0);
-    deps.mind.updateNode(
-      node.id,
+    writeBack(
       {
         status: o.outcome === 'answered' ? 'answered' : bored ? 'dropped' : 'open',
         score,
@@ -547,13 +579,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
           ...(o.answer ? { answer: o.answer } : {}),
         },
       },
-      audience,
-      taint,
-      {
-        runId: result.runId,
-        event: 'research',
-        reason: bored ? `bored: ${String(noProgress)} runs without progress` : o.outcome,
-      },
+      bored ? `bored: ${String(noProgress)} runs without progress` : o.outcome,
     );
     for (const q of o.follow_ups)
       addCuriosity(q, 'reading', result.taint, {
@@ -1170,6 +1196,36 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
           if (changed > 0) label += `, cascade ${c.id} (${String(changed)})`;
         }
       }
+      // What the tick was shown and what it chose, ids and codes only, so a later look at
+      // the logs can tell a pick from a fallback (a pick outside the offer runs the first one).
+      const pickedId =
+        t?.research === null || t?.research === undefined
+          ? null
+          : typeof t.research === 'string'
+            ? t.research
+            : t.research.id;
+      deps.logger.info(
+        {
+          audience: audience.kind,
+          shown: curiosities.map((c) => c.id),
+          offer: discovery ? [] : offer.map((n) => n.id),
+          discovery,
+          menu: menu.map((m) => (m.id !== undefined ? `${m.action}:${m.id}` : m.action)),
+          pick: {
+            research: pickedId,
+            inOffer: pickedId !== null && offer.some((n) => n.id === pickedId),
+            next: t?.next ?? null,
+            action: t?.action
+              ? t.action.id !== undefined
+                ? `${t.action.kind}:${t.action.id}`
+                : t.action.kind
+              : null,
+            rest: t === undefined,
+          },
+          outcome: r.ok ? 'ok' : r.error.code,
+        },
+        'thought tick choice',
+      );
       return label;
     },
 

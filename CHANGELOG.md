@@ -4,6 +4,28 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-24
+
+Contract **2.33.0** (additions only).
+
+### Added
+
+- Every export (the normal export, the run export and the mind export) names the core release that wrote it (`coreVersion`), and the startup log line carries it too.
+- The mind export carries the settings that explain the mind in its range (`settings`: tick cap and budget, tick minutes, web slots, itch threshold, request timeout); numbers and switches only.
+- Each thought tick logs what it was shown and what it chose ("thought tick choice": the questions shown, the research offer, the menu, its pick and whether the pick was in the offer, the next plan, the action), ids and codes only.
+- The hourly web slot logs every event ("web slot": taken, done, given back, interrupted by a restart).
+- A failed write-back of a research run is an alert in the activity log (`mind_write_failed`) instead of going unseen.
+
+### Changed
+
+- The heartbeat balance counts the outreach checks apart (`counts.outreach`): they run on their own clock and do no work of hers, so they no longer make rest look dominant; the shares are of the other heartbeats.
+- `llm.request_timeout_ms` must be between 5000 and 600000: a stray small number (once an authenticator code typed into the field) would fail every model call at once.
+
+### Fixed
+
+- A research run no longer loses its result when the thought tick made the question private while the run was reading: the result is written back under the question's own label (who may see it never widens).
+- A finished research run is no longer thrown away for a too long opinion (cut to 200 characters) or for an opinion id of `null` (taken as none).
+
 ## [0.25.5] - 2026-12-24
 
 ### Fixed
@@ -833,7 +855,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.5...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.5...v0.26.0
 [0.25.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.4...v0.25.5
 [0.25.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.3...v0.25.4
 [0.25.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.2...v0.25.3

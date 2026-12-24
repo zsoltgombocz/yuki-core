@@ -102,6 +102,7 @@ export function buildRunExport(
   const doc: RunExportDocument = {
     exportVersion: 1,
     contractVersion: CONTRACT_VERSION,
+    ...(src.query.coreVersion !== undefined ? { coreVersion: src.query.coreVersion } : {}),
     timezone: src.query.timezone,
     generatedAt: now.toISOString(),
     runId: req.runId,

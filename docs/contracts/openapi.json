@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "yuki-core observability API",
-    "version": "2.32.0",
+    "version": "2.33.0",
     "description": "Owner-only API of the yuki-core daemon: read-only, except two talk page routes. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`: the owner token, except the `/api/v1/talk/` routes, which take only the talk app token (and a session in `x-talk-session`, except the Discord login). JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`."
   },
   "servers": [
@@ -3218,6 +3218,10 @@
                       "const": 1
                     },
                     "contractVersion": {
+                      "type": "string"
+                    },
+                    "coreVersion": {
+                      "description": "The core release that wrote this export (since 2.33.0).",
                       "type": "string"
                     },
                     "timezone": {
@@ -9458,6 +9462,10 @@
                       "const": 1
                     },
                     "contractVersion": {
+                      "type": "string"
+                    },
+                    "coreVersion": {
+                      "description": "The core release that wrote this export (since 2.33.0).",
                       "type": "string"
                     },
                     "timezone": {
@@ -19922,6 +19930,23 @@
                     },
                     "contractVersion": {
                       "type": "string"
+                    },
+                    "coreVersion": {
+                      "description": "The core release that wrote this export (since 2.33.0).",
+                      "type": "string"
+                    },
+                    "settings": {
+                      "description": "Settings that explain the mind in this range (tick cap and budget, web slots, request timeout); numbers and switches only (since 2.33.0).",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "number",
+                          "boolean"
+                        ]
+                      }
                     },
                     "timezone": {
                       "type": "string"
@@ -34553,6 +34578,12 @@
                               "maximum": 9007199254740991
                             },
                             "rest": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "outreach": {
+                              "description": "Outreach checks (since 2.33.0): counted apart, never a dominant kind; the shares are of the other heartbeats.",
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991

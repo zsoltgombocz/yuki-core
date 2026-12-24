@@ -376,6 +376,12 @@ export function buildMindExport(
   const doc: [keyof MindExport, unknown][] = [
     ['exportVersion', 1],
     ['contractVersion', CONTRACT_VERSION],
+    ...(src.query.coreVersion !== undefined
+      ? ([['coreVersion', src.query.coreVersion]] as [keyof MindExport, unknown][])
+      : []),
+    ...(src.query.settings !== undefined
+      ? ([['settings', src.query.settings]] as [keyof MindExport, unknown][])
+      : []),
     ['timezone', tz],
     ['from', req.from],
     ['to', req.to],

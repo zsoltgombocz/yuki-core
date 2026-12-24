@@ -15,7 +15,7 @@ import { stageEventSchema } from '@yuki/stage';
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.32.0';
+export const CONTRACT_VERSION = '2.33.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -312,6 +312,10 @@ export const statusSchema = z
           roam: z.number().int(),
           inner: z.number().int(),
           rest: z.number().int(),
+          outreach: z.number().int().optional().meta({
+            description:
+              'Outreach checks (since 2.33.0): counted apart, never a dominant kind; the shares are of the other heartbeats.',
+          }),
         }),
         dominant: z
           .strictObject({
@@ -805,6 +809,10 @@ export const runExportDocumentSchema = z
   .strictObject({
     exportVersion: z.literal(1),
     contractVersion: z.string(),
+    coreVersion: z
+      .string()
+      .optional()
+      .meta({ description: 'The core release that wrote this export (since 2.33.0).' }),
     timezone: z.string(),
     generatedAt: iso,
     runId: z.string(),
@@ -832,6 +840,10 @@ export const exportDocumentSchema = z
   .strictObject({
     exportVersion: z.literal(1),
     contractVersion: z.string(),
+    coreVersion: z
+      .string()
+      .optional()
+      .meta({ description: 'The core release that wrote this export (since 2.33.0).' }),
     timezone: z.string(),
     from: localDay,
     to: localDay,
@@ -1845,6 +1857,17 @@ export const mindExportDocumentSchema = z
   .strictObject({
     exportVersion: z.literal(1),
     contractVersion: z.string(),
+    coreVersion: z
+      .string()
+      .optional()
+      .meta({ description: 'The core release that wrote this export (since 2.33.0).' }),
+    settings: z
+      .record(z.string(), z.union([z.number(), z.boolean()]))
+      .optional()
+      .meta({
+        description:
+          'Settings that explain the mind in this range (tick cap and budget, web slots, request timeout); numbers and switches only (since 2.33.0).',
+      }),
     timezone: z.string(),
     from: localDay,
     to: localDay,

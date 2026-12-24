@@ -140,10 +140,11 @@ export function buildExport(
 
   const head: Pick<
     ExportDocument,
-    'exportVersion' | 'contractVersion' | 'timezone' | 'from' | 'to' | 'generatedAt'
+    'exportVersion' | 'contractVersion' | 'coreVersion' | 'timezone' | 'from' | 'to' | 'generatedAt'
   > = {
     exportVersion: 1,
     contractVersion: CONTRACT_VERSION,
+    ...(src.query.coreVersion !== undefined ? { coreVersion: src.query.coreVersion } : {}),
     timezone: tz,
     from: req.from,
     to: req.to,

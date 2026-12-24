@@ -1418,7 +1418,7 @@ describe('observability API end to end', () => {
 
     const status = await get('/api/v1/status');
     expect(status).toMatchObject({
-      contractVersion: '2.32.0',
+      contractVersion: '2.33.0',
       logStore: true,
       traces: true,
       persona: { name: 'Yuki', epoch: null },

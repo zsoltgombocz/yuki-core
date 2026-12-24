@@ -91,7 +91,8 @@ export type HeartbeatLogEntry = z.infer<typeof heartbeatLogEntrySchema>;
 /** The heartbeats of the last 24 hours by kind, and the one that dominates them, if any. */
 export type HeartbeatBalance = {
   total: number;
-  counts: Record<HeartbeatGroup, number>;
+  /** By group; `outreach` counts the outreach checks, which never make a kind dominant. */
+  counts: Record<HeartbeatGroup, number> & { outreach: number };
   dominant: { kind: HeartbeatGroup; percent: number } | null;
 };
 
@@ -122,19 +123,23 @@ export function heartbeatBalance(
   nowMs: number,
   warnShare: number,
 ): HeartbeatBalance {
-  const counts: Record<HeartbeatGroup, number> = { promise: 0, roam: 0, inner: 0, rest: 0 };
+  const counts = { promise: 0, roam: 0, inner: 0, rest: 0, outreach: 0 };
   let total = 0;
   for (const e of log) {
     const age = nowMs - Date.parse(e.at);
     if (!(age >= 0 && age < DAY_MS)) continue;
-    counts[e.group]++;
+    // The outreach check runs on its own clock (about every half hour) and does no work of
+    // her own: it is counted apart, so it does not look like too much rest.
+    if (e.kind === 'outreach') counts.outreach++;
+    else counts[e.group]++;
     total++;
   }
+  const work = total - counts.outreach;
   let dominant: HeartbeatBalance['dominant'] = null;
-  if (total >= BALANCE_MIN_HEARTBEATS)
-    for (const k of Object.keys(counts) as HeartbeatGroup[])
-      if (counts[k] / total > warnShare)
-        dominant = { kind: k, percent: Math.round((counts[k] / total) * 100) };
+  if (work >= BALANCE_MIN_HEARTBEATS)
+    for (const k of ['promise', 'roam', 'inner', 'rest'] as const)
+      if (counts[k] / work > warnShare)
+        dominant = { kind: k, percent: Math.round((counts[k] / work) * 100) };
   return { total, counts, dominant };
 }
 

@@ -133,13 +133,29 @@ describe('promise heartbeats and the balance', () => {
     const b = heartbeatBalance(log(['rest', 'rest', 'rest', 'rest', 'rest', 'roam']), now, 0.7);
     expect(b).toEqual({
       total: 6,
-      counts: { promise: 0, roam: 1, inner: 0, rest: 5 },
+      counts: { promise: 0, roam: 1, inner: 0, rest: 5, outreach: 0 },
       dominant: { kind: 'rest', percent: 83 },
     });
     expect(heartbeatBalance(log(['rest', 'rest', 'rest']), now, 0.7).dominant).toBeNull();
     expect(
       heartbeatBalance(log(['rest', 'rest', 'rest', 'roam', 'roam', 'inner']), now, 0.7).dominant,
     ).toBeNull();
+  });
+
+  it('counts outreach checks apart: they never make rest look dominant', () => {
+    const outreach = Array.from({ length: 8 }, (_, i) => ({
+      at: ago(i + 1),
+      kind: 'outreach',
+      group: 'rest' as const,
+    }));
+    const b = heartbeatBalance(
+      [...outreach, ...log(['roam', 'inner', 'promise', 'roam', 'inner', 'rest'])],
+      now,
+      0.7,
+    );
+    expect(b.counts).toEqual({ promise: 1, roam: 2, inner: 2, rest: 1, outreach: 8 });
+    expect(b.total).toBe(14);
+    expect(b.dominant).toBeNull();
   });
 });
 
@@ -460,7 +476,7 @@ describe('the outreach check', () => {
     expect(h.notices).toContainEqual({
       type: 'heartbeat_imbalance',
       kind: 'promise',
-      percent: 88,
+      percent: 100,
       total: 8,
     });
     h.clock.advance(3_600_000);

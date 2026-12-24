@@ -1443,6 +1443,17 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     primaryModel: (role) => primaryModelOf(config, role),
     hasTrace: (runId) => traces?.exists(runId) ?? false,
     timezone: tz,
+    ...(coreVersion !== undefined ? { coreVersion } : {}),
+    settings: {
+      mind_enabled: config.mind.enabled,
+      tick_minutes: config.mind.tick_minutes,
+      foreground_tick_minutes: config.mind.foreground_tick_minutes,
+      tick_max_per_day: config.mind.tick.max_per_day,
+      tick_daily_usd: config.mind.tick.daily_usd,
+      web_slots_per_day: config.mind.research.web_slots_per_day,
+      itch_threshold: config.mind.research.itch_threshold,
+      llm_request_timeout_ms: config.llm.request_timeout_ms,
+    },
     ownerId: config.owner.person_id,
   };
   const status = (): Omit<Status, 'contractVersion'> => {
@@ -1767,7 +1778,12 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       if (api) apiAddress = await api.start();
       if (talkServer) talkAddress = await talkServer.start();
       logger.info(
-        { replayed, discord: adapter !== undefined, provider: config.llm.provider },
+        {
+          version: coreVersion ?? 'unknown',
+          replayed,
+          discord: adapter !== undefined,
+          provider: config.llm.provider,
+        },
         'Yuki-core started',
       );
     },

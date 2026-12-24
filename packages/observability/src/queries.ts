@@ -24,6 +24,13 @@ export type QueryContext = {
   timezone: string;
   /** The owner's PersonId (people: `isOwner`, effective outreach). */
   ownerId?: string;
+  /** The core release this daemon runs, written into every export. */
+  coreVersion?: string;
+  /**
+   * A few settings that explain the mind's behavior (tick cap, web slots, request timeout),
+   * for the mind export. Numbers and switches only; never secrets.
+   */
+  settings?: Record<string, number | boolean>;
 };
 
 /** Filter of {@link queryTurns}. */

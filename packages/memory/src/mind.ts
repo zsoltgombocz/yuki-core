@@ -150,6 +150,12 @@ export interface MindRepository {
     meta?: MindChangeMeta,
   ): Result<MindNode, MindError>;
   get(id: string, audience: Audience): MindNode | undefined;
+  /**
+   * Only the node's visibility label, never its content: lets a run write back to
+   * its own node after the node's label narrowed while the run was away (the write
+   * joins labels, so it never widens who may see the node).
+   */
+  labelOf(id: string): Visibility | undefined;
   list(
     audience: Audience,
     filter?: {
@@ -434,6 +440,11 @@ export function createMindRepository(
       const after = rowOf.get(id);
       if (!after) return err({ code: 'not_found', message: `node ${id} vanished` });
       return ok(toNode(after));
+    },
+
+    labelOf(id) {
+      const row = rowOf.get(id);
+      return row ? toNode(row).visibility : undefined;
     },
 
     get(id, audience) {

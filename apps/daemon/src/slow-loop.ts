@@ -341,6 +341,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     timezone: tz,
     quietAt: (at) => inQuietHours(quietHours, at, tz),
     perDay: config.mind.research.web_slots_per_day,
+    logger: log,
   });
   // The scheduler: the thought tick is the one clock that starts her own work, one runner
   // runs it (one job at a time, beside conversations), and the duties (outreach decision,

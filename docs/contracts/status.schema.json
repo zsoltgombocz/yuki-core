@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/status.schema.json",
-  "x-contract-version": "2.32.0",
+  "x-contract-version": "2.33.0",
   "type": "object",
   "properties": {
     "contractVersion": {
@@ -189,6 +189,12 @@
               "maximum": 9007199254740991
             },
             "rest": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "outreach": {
+              "description": "Outreach checks (since 2.33.0): counted apart, never a dominant kind; the shares are of the other heartbeats.",
               "type": "integer",
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
