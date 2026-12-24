@@ -686,7 +686,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     notify,
     promiseChecker: createLlmPromiseChecker(llm, { name: selfName }),
     mood: {
-      classifier: createLlmMoodClassifier(llm, { name: selfName }),
+      classifier: createLlmMoodClassifier(llm, {
+        name: selfName,
+        // Her everyday voice alone is no mood: only what stands out gets one.
+        usualVoice: persona.value.voice,
+      }),
       modeOf: (model) => moodModeOf(config.llm.capabilities, model),
     },
     ...(traces ? { traces } : {}),

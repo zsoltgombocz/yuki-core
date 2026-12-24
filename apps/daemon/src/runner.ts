@@ -594,6 +594,8 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             ...(turn.source === 'web_chat' ? { excludeTools: WEB_CHAT_EXCLUDED_TOOLS } : {}),
             // The promise check never changes the reply: it runs after the reply has gone out.
             deferPromiseCheck: true,
+            // The mood label reads her reply as an answer to this.
+            ...(turn.kind !== 'proactive' && turn.text !== '' ? { said: turn.text } : {}),
             ...(deps.onToolCall
               ? {
                   onToolCall: (name: string) => {

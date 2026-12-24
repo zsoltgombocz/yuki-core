@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.25.3] - 2026-12-24
+
+### Changed
+
+- The mood label of a reply (for chat models that do not tag their own mood) is fairer: the labeller now reads the reply as an answer to what the person said, gets a short meaning for each mood, and knows her everyday voice (the persona's `voice.md`). A small jab inside a reply about something else is no longer "teasing", and a reply in only her everyday voice gets no mood, so her face, picture and spoken tone stay at rest. Same single call, same cost.
+
 ## [0.25.2] - 2026-12-24
 
 ### Changed
@@ -810,7 +816,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.2...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.3...HEAD
+[0.25.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.24.1...v0.25.0

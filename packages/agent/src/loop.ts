@@ -100,6 +100,8 @@ export type AgentRunInput = {
   signal?: AbortSignal;
   /** No tools offered: one plain answer (summaries, activity log paragraphs). */
   noTools?: boolean;
+  /** What the person said that this run answers: context for the reply's mood label. */
+  said?: string;
   /** Check the reply for an unrecorded promise after delivery (`afterDelivery`), not before. */
   deferPromiseCheck?: boolean;
   /** Tools not offered in this run; a call to one anyway is refused (e.g. `today_log` in a heartbeat). */
@@ -543,7 +545,12 @@ export function createAgent(deps: AgentDeps): Agent {
           }
           if (parsed.mood !== undefined) moodTrace = { source: 'tag', value: parsed.mood };
           else if (deps.mood?.modeOf(reply.model) === 'post_classify') {
-            const m = await deps.mood.classifier.classify(parsed.text, ac.signal, runId);
+            const m = await deps.mood.classifier.classify(
+              parsed.text,
+              ac.signal,
+              runId,
+              input.said,
+            );
             if (m.ok) {
               moodTrace = { source: 'classifier', value: m.value };
               if (m.value !== null) parsed = { ...parsed, mood: m.value };
