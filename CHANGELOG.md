@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-24
+
 ### Fixed
 
 - She no longer sends someone off who is not leaving. The closing classifier now reads each line with its local time and the time now, and its rules say that telling when you slept or woke up ("I fell asleep at 2am" in the morning), being in bed or relaxing while still chatting, a thanks, or something that starts only later is not leaving; when unsure, the person stays. A real closing turn still gets a short, warm reply with no new topic, but she answers what they said instead of telling them to rest or get going.
@@ -776,7 +778,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.24.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.24.1...HEAD
+[0.24.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.21.0...v0.22.0
