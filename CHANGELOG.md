@@ -4,8 +4,11 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-24
+
 ### Upgrade notes
 
+- Installs yuki-web 0.19.1 (password managers keep out of the Settings fields).
 - `voice.tts.instructions` is gone: remove it from the config if you set it. Her speaking style now comes from the reply's mood and the optional persona file `speech.yaml`.
 
 ### Changed
@@ -801,7 +804,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.1...HEAD
+[0.25.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.23.0...v0.24.0
