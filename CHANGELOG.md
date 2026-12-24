@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-12-24
+
 ### Changed
 
 - Replies go out sooner: the check for a promise she made without recording it now runs after the reply has gone out, not before, since it never changes the reply. The person no longer waits for it (0.2–0.9 s, and 1–2 s more when it asks her to record the promise). Its verdict still lands in the trace.
@@ -808,7 +810,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.2...HEAD
+[0.25.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.24.0...v0.24.1
