@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/talk-voice.schema.json",
+  "x-contract-version": "2.32.0",
+  "type": "object",
+  "properties": {
+    "tts": {
+      "type": "boolean",
+      "description": "Her replies can be spoken (`voice.tts.enabled`)."
+    },
+    "stt": {
+      "type": "boolean",
+      "description": "Recordings are transcribed (`voice.stt.enabled`)."
+    },
+    "sttMaxSeconds": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "tts",
+    "stt",
+    "sttMaxSeconds"
+  ],
+  "additionalProperties": false,
+  "title": "TalkVoice"
+}

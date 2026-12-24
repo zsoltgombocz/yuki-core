@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/talk-speech-params.schema.json",
+  "x-contract-version": "2.32.0",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The id the page got her reply under (live or from history)."
+    },
+    "part": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 200
+    }
+  },
+  "required": [
+    "id",
+    "part"
+  ],
+  "additionalProperties": false,
+  "title": "TalkSpeechParams"
+}

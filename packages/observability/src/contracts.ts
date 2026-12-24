@@ -15,7 +15,7 @@ import { stageEventSchema } from '@yuki/stage';
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.31.0';
+export const CONTRACT_VERSION = '2.32.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -630,6 +630,10 @@ export const talkMessageSchema = z
     time: iso,
     mood: z.string().optional(),
     expression: z.string().optional(),
+    speech: z.strictObject({ parts: z.number().int().nonnegative() }).optional().meta({
+      description:
+        'Her replies when speech is on: how many pieces `POST /talk/speech` speaks it in, at sentence ends (0: nothing to say aloud).',
+    }),
   })
   .meta({ title: 'TalkMessage' });
 
@@ -644,6 +648,38 @@ export const talkHistorySchema = z
 export const talkMessageParamsSchema = z
   .strictObject({ text: z.string().min(1).max(8000) })
   .meta({ title: 'TalkMessageParams' });
+
+/** What the talk page may do with her voice. */
+export const talkVoiceSchema = z
+  .strictObject({
+    tts: z.boolean().meta({ description: 'Her replies can be spoken (`voice.tts.enabled`).' }),
+    stt: z.boolean().meta({ description: 'Recordings are transcribed (`voice.stt.enabled`).' }),
+    sttMaxSeconds: z.number().int().positive(),
+  })
+  .meta({ title: 'TalkVoice' });
+
+/** One piece of one of her replies to speak. */
+export const talkSpeechParamsSchema = z
+  .strictObject({
+    id: z.string().min(1).max(64).meta({
+      description: 'The id the page got her reply under (live or from history).',
+    }),
+    part: z.number().int().nonnegative().max(200),
+  })
+  .meta({ title: 'TalkSpeechParams' });
+
+/** A recording from the talk page to transcribe (base64, at most about 1.5 MB of audio). */
+export const talkTranscribeParamsSchema = z
+  .strictObject({
+    audio: z.string().min(1).max(2_000_000),
+    format: z.enum(['webm', 'ogg', 'mp4', 'm4a', 'wav', 'mp3']),
+  })
+  .meta({ title: 'TalkTranscribeParams' });
+
+/** The words of a recording. */
+export const talkTranscriptSchema = z
+  .strictObject({ text: z.string() })
+  .meta({ title: 'TalkTranscript' });
 
 /** A message taken from the talk page. */
 export const talkAcceptedSchema = z
@@ -2750,6 +2786,10 @@ export const CONTRACTS = {
   'talk-sessions': talkSessionsSchema,
   'talk-revoke-params': talkRevokeParamsSchema,
   'talk-stream-event': talkStreamEventSchema,
+  'talk-voice': talkVoiceSchema,
+  'talk-speech-params': talkSpeechParamsSchema,
+  'talk-transcribe-params': talkTranscribeParamsSchema,
+  'talk-transcript': talkTranscriptSchema,
   'stage-profile': stageProfileSchema,
   analysis: analysisSchema,
   thought: thoughtSchema,
@@ -2813,6 +2853,7 @@ export type MindExportDocument = z.infer<typeof mindExportDocumentSchema>;
 export type RunExportDocument = z.infer<typeof runExportDocumentSchema>;
 /** One message of the talk page. */
 export type TalkMessage = z.infer<typeof talkMessageSchema>;
+export type TalkVoice = z.infer<typeof talkVoiceSchema>;
 /** The talk page's sessions. */
 export type TalkSessions = z.infer<typeof talkSessionsSchema>;
 /** One event of the talk stream. */

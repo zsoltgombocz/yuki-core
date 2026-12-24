@@ -635,6 +635,59 @@ export const configSchema = z
       })
       .prefault({}),
 
+    /**
+     * Her voice, for every place that speaks or listens (the talk page now; voice channels
+     * later): text to speech and speech to text through the LLM provider (`llm.base_url`, its
+     * key). Every call is recorded with its cost and stops when the day's budget is spent.
+     */
+    voice: z
+      .strictObject({
+        tts: z
+          .strictObject({
+            enabled: z.boolean().default(false),
+            /** A text-to-speech model of the provider (its `/audio/speech` catalog). */
+            model: z.string().min(1).default('qwen/qwen-audio-3.1-tts-flash'),
+            /** The model's voice id (see the provider's voice list); null: the model's default. */
+            voice: z.string().min(1).max(120).nullable().default(null),
+            /** Speaking speed (1 normal). */
+            speed: z.number().min(0.5).max(2).default(1),
+            /** A style instruction for models that take one (e.g. "lazy, smug, soft"); null: none. */
+            instructions: z.string().min(1).max(500).nullable().default(null),
+            /**
+             * Estimated USD per 1,000 characters spoken: the audio response carries no cost, so
+             * this estimate is what is recorded. Check it against the provider's activity page.
+             */
+            usd_per_1k_chars: z.number().nonnegative().default(0.03),
+            /** Longest piece spoken at once; a reply is split at sentence ends. */
+            max_part_chars: z.number().int().min(40).max(1000).default(300),
+            /** Give up on one piece after this long. */
+            timeout_ms: z.number().int().min(1000).max(120_000).default(20_000),
+          })
+          .prefault({}),
+        stt: z
+          .strictObject({
+            enabled: z.boolean().default(false),
+            /** A transcription model of the provider (its `/audio/transcriptions` catalog). */
+            model: z.string().min(1).default('openai/whisper-large-v3-turbo'),
+            /** ISO-639-1 language hint ("en", "hu"); null: detected. */
+            language: z
+              .string()
+              .regex(/^[a-z]{2}$/)
+              .nullable()
+              .default(null),
+            /** Longest recording accepted, in seconds. */
+            max_seconds: z.number().int().min(1).max(60).default(30),
+            /** Recordings one talk session may send per minute. */
+            per_minute: z.number().int().min(1).max(120).default(20),
+            /** USD per minute of audio, recorded when the response reports no cost. */
+            usd_per_minute: z.number().nonnegative().default(0.006),
+            /** Give up on one recording after this long. */
+            timeout_ms: z.number().int().min(1000).max(120_000).default(20_000),
+          })
+          .prefault({}),
+      })
+      .prefault({}),
+
     /** Expressions added by code to chat replies; needs `persona/expressions.yaml`. */
     expressions: z
       .strictObject({

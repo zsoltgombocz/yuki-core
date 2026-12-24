@@ -5,6 +5,11 @@ import { privateTo, type MessageRepository } from '@yuki/memory';
 import type { TextSink } from '@yuki/outputs';
 import type { StageEvent, StageHub } from '@yuki/stage';
 
+/** Her replies per lane kept for speech before they are stored. */
+const RECENT_UTTERANCES = 20;
+/** Stored messages searched for a reply to speak. */
+const UTTERANCE_LOOKBACK = 200;
+
 /** One message of the talk page as the page shows it. */
 export type TalkMessage = {
   id: string;
@@ -41,6 +46,11 @@ export interface TalkFront {
   send(speaker: TalkSpeaker, text: string): Result<{ eventId: string }, TalkSendError>;
   /** The newest messages of a person's lane, oldest first. */
   history(personId: string, limit: number): TalkMessage[];
+  /**
+   * The text of one of her replies on a person's page, by the id the page got it under (live:
+   * the run id; history: the message id), or undefined when it is not hers or not on that page.
+   */
+  utterance(personId: string, id: string): string | undefined;
   /** Watch a person's page: replies, their own messages (other tabs) and stage signals. */
   subscribe(personId: string, listener: (e: TalkStreamEvent) => void): () => void;
   /** The text sink of `web:talk:` lanes: a reply goes to that lane's watchers and stage. */
@@ -69,6 +79,21 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
   const listeners = new Map<string, Set<(e: TalkStreamEvent) => void>>();
   /** Send times of the last minute, by session. */
   const sent = new Map<string, number[]>();
+  /** Her newest replies by lane (id → text), for speech before the message is stored. */
+  const delivered = new Map<string, Map<string, string>>();
+  const remember = (lane: string, id: string, text: string): void => {
+    let m = delivered.get(lane);
+    if (!m) {
+      m = new Map();
+      delivered.set(lane, m);
+    }
+    m.set(id, text);
+    while (m.size > RECENT_UTTERANCES) {
+      const first = m.keys().next();
+      if (first.done === true) break;
+      m.delete(first.value);
+    }
+  };
 
   const broadcast = (lane: string, e: TalkStreamEvent): void => {
     for (const f of listeners.get(lane) ?? []) {
@@ -141,6 +166,14 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
           ...(m.expression !== null ? { expression: m.expression } : {}),
         }));
     },
+    utterance(personId, id) {
+      const lane = talkLaneOf(personId);
+      const recent = delivered.get(lane)?.get(id);
+      if (recent !== undefined) return recent;
+      return deps.messages
+        .listChannel(lane, privateTo(personId), { limit: UTTERANCE_LOOKBACK })
+        .find((m) => m.role === 'yuki' && (m.id === id || m.runId === id))?.text;
+    },
     subscribe(personId, listener) {
       const lane = talkLaneOf(personId);
       let set = listeners.get(lane);
@@ -177,6 +210,7 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
             );
           const lane = out.channel;
           const time = deps.clock.now().toISOString();
+          remember(lane, out.runId, out.text);
           broadcast(lane, {
             type: 'message',
             message: {

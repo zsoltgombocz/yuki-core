@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/talk-stream-event.schema.json",
-  "x-contract-version": "2.31.0",
+  "x-contract-version": "2.32.0",
   "oneOf": [
     {
       "type": "object",
@@ -37,6 +37,21 @@
             },
             "expression": {
               "type": "string"
+            },
+            "speech": {
+              "description": "Her replies when speech is on: how many pieces `POST /talk/speech` speaks it in, at sentence ends (0: nothing to say aloud).",
+              "type": "object",
+              "properties": {
+                "parts": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "parts"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [

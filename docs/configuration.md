@@ -166,6 +166,30 @@ Semantic recall. Off without the API key in the environment.
 | `index_batch`    | `100`                       | memories embedded per indexing run (every 10 minutes) |
 | `min_similarity` | `0.35`                      | a semantic hit needs at least this cosine similarity  |
 
+## `voice`
+
+Her voice wherever she speaks or listens (the talk page now, voice channels later): text to speech and speech to text through the LLM provider (`llm.base_url` and its key). Both are off by default. Every call lands in `llm_calls` (roles `tts`, `stt`) with its cost and stops when the day's budget is spent.
+
+| Key                    | Default                         | Meaning                                                                                                         |
+| ---------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `tts.enabled`          | `false`                         | speak her replies                                                                                               |
+| `tts.model`            | `qwen/qwen-audio-3.1-tts-flash` | a model of the provider's `/audio/speech` catalog                                                               |
+| `tts.voice`            | `null`                          | the model's voice id (its voice list); null: the model's default                                                |
+| `tts.speed`            | `1`                             | speaking speed (0.5–2)                                                                                          |
+| `tts.instructions`     | `null`                          | a style instruction, for models that take one                                                                   |
+| `tts.usd_per_1k_chars` | `0.03`                          | estimated price per 1,000 characters (the audio answer carries no cost); check it against the provider          |
+| `tts.max_part_chars`   | `300`                           | longest piece spoken at once: a reply is split at sentence ends, the first sentence alone so speech starts soon |
+| `tts.timeout_ms`       | `20000`                         | give up on one piece after this long                                                                            |
+| `stt.enabled`          | `false`                         | transcribe recordings (the talk page's microphone)                                                              |
+| `stt.model`            | `openai/whisper-large-v3-turbo` | a model of the provider's `/audio/transcriptions` catalog                                                       |
+| `stt.language`         | `null`                          | ISO-639-1 hint (`en`, `hu`); null: detected                                                                     |
+| `stt.max_seconds`      | `30`                            | longest recording accepted                                                                                      |
+| `stt.per_minute`       | `20`                            | recordings one talk session may send per minute                                                                 |
+| `stt.usd_per_minute`   | `0.006`                         | price per minute of audio, recorded when the answer reports no cost                                             |
+| `stt.timeout_ms`       | `20000`                         | give up on one recording after this long                                                                        |
+
+On the talk page only her own replies are spoken, by the id the page got them under: the text never comes from the page, so the voice cannot be used to say anything else. Recordings are transcribed and not kept; the page sends the words as a message.
+
 ## `productions`
 
 Short videos: an accepted video idea becomes a production (research, a script package with marked facts and sources, a fact check and filters), which waits for the owner's review. Nothing is published by her.

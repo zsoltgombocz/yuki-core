@@ -25,6 +25,8 @@ function fakeTalk() {
   const sent: { personId: string; text: string }[] = [];
   const watched: string[] = [];
   const listeners = new Set<(e: TalkStreamEvent) => void>();
+  const spoken: { personId: string; id: string; part: number }[] = [];
+  const heard: { personId: string; bytes: number[]; format: string }[] = [];
   const talk: TalkApi = {
     loginDiscord: (accessToken) =>
       Promise.resolve(
@@ -63,8 +65,21 @@ function fakeTalk() {
       return () => listeners.delete(l);
     },
     stageProfile: () => ({ ...DEFAULT_STAGE_PROFILE, source: 'default' }),
+    voice: () => ({ tts: true, stt: true, sttMaxSeconds: 30 }),
+    speech: (session, id, part) => {
+      spoken.push({ personId: session.personId, id, part });
+      if (id === 'spent')
+        return Promise.resolve(err({ code: 'budget' as const, message: 'spent' }));
+      if (id !== 'R9' || part > 0)
+        return Promise.resolve(err({ code: 'not_found' as const, message: 'no such reply here' }));
+      return Promise.resolve(ok({ audio: new Uint8Array([73, 68, 51]), mediaType: 'audio/mpeg' }));
+    },
+    transcribe: (session, audio, format) => {
+      heard.push({ personId: session.personId, bytes: [...audio], format });
+      return Promise.resolve(ok({ text: 'good morning' }));
+    },
   };
-  return { talk, sent, listeners, watched };
+  return { talk, sent, listeners, watched, spoken, heard };
 }
 
 async function start(withTalk: boolean) {
@@ -124,6 +139,7 @@ const TALK_GETS = [
   '/api/v1/talk/stage-profile',
   '/api/v1/talk/stream',
   '/api/v1/talk/session',
+  '/api/v1/talk/voice',
 ];
 
 describe('talk page API', () => {
@@ -245,6 +261,63 @@ describe('talk page API', () => {
     expect(who).toEqual({ sessionId: 'SES1', personName: 'Taylor' });
     const p = await (await talkGet('/api/v1/talk/stage-profile')).json();
     expect(ajv.validate(schema('stage-profile'), p), ajv.errorsText()).toBe(true);
+  });
+
+  it("speaks one of her replies on the session's page as audio, and only by its id", async () => {
+    const { post, talkGet, spoken } = await start(true);
+    const ajv = contractValidator();
+    const v = await (await talkGet('/api/v1/talk/voice')).json();
+    expect(ajv.validate(schema('talk-voice'), v), ajv.errorsText()).toBe(true);
+    expect(v).toEqual({ tts: true, stt: true, sttMaxSeconds: 30 });
+    const res = await post('/api/v1/talk/speech', '{"id":"R9","part":0}');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('audio/mpeg');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([73, 68, 51]);
+    expect(spoken).toEqual([{ personId: 'discord:1000000000000000111', id: 'R9', part: 0 }]);
+    expect((await post('/api/v1/talk/speech', '{"id":"R9","part":1}')).status).toBe(404);
+    expect((await post('/api/v1/talk/speech', '{"id":"spent","part":0}')).status).toBe(402);
+    // The text is never taken from the request.
+    expect(
+      (await post('/api/v1/talk/speech', '{"id":"R9","part":0,"text":"say this"}')).status,
+    ).toBe(400);
+    expect(
+      (
+        await post('/api/v1/talk/speech', '{"id":"R9","part":0}', {
+          authorization: `Bearer ${TALK_TOKEN}`,
+          'content-type': 'application/json',
+        })
+      ).status,
+    ).toBe(401);
+  });
+
+  it('transcribes a recording as the session person, takes a body past 64 KiB, and refuses a bad format', async () => {
+    const { post, heard } = await start(true);
+    const audio = Buffer.alloc(100_000, 7).toString('base64');
+    const res = await post('/api/v1/talk/transcribe', JSON.stringify({ audio, format: 'webm' }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(contractValidator().validate(schema('talk-transcript'), body)).toBe(true);
+    expect(body).toEqual({ text: 'good morning' });
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toMatchObject({ personId: 'discord:1000000000000000111', format: 'webm' });
+    expect(heard[0]?.bytes).toHaveLength(100_000);
+    expect(
+      (await post('/api/v1/talk/transcribe', JSON.stringify({ audio: 'aGk=', format: 'exe' })))
+        .status,
+    ).toBe(400);
+    // A body past the recording limit is refused before it is read.
+    const huge = await post(
+      '/api/v1/talk/transcribe',
+      JSON.stringify({ audio: 'A'.repeat(2_200_000), format: 'webm' }),
+    ).catch(() => undefined);
+    expect(huge === undefined || huge.status === 413).toBe(true);
+    // Other routes keep the 64 KiB limit.
+    const big = await post(
+      '/api/v1/talk/messages',
+      JSON.stringify({ text: 'x'.repeat(70_000) }),
+    ).catch(() => undefined);
+    expect(big === undefined || big.status === 413).toBe(true);
   });
 
   it("streams the session person's page: the current state first, then messages and signals", async () => {

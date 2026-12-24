@@ -67,6 +67,10 @@ import {
   talkSessionSchema,
   talkSessionsSchema,
   talkStreamEventSchema,
+  talkVoiceSchema,
+  talkSpeechParamsSchema,
+  talkTranscribeParamsSchema,
+  talkTranscriptSchema,
 } from './contracts.js';
 
 /** A run id path parameter. */
@@ -93,8 +97,8 @@ export type RouteDef = {
   description?: string;
   params?: Record<string, z.ZodType>;
   query: z.ZodType;
-  /** JSON response, `sse` for the live tail, or `download` for a gzip JSON file. */
-  response: z.ZodType | { sse: z.ZodType } | { download: z.ZodType };
+  /** JSON response, `sse` for the live tail, `download` for a gzip JSON file, or `audio` bytes. */
+  response: z.ZodType | { sse: z.ZodType } | { download: z.ZodType } | { audio: string };
   notFound?: boolean;
 };
 
@@ -451,6 +455,36 @@ export const ROUTES = [
     summary: "The newest messages of the session person's talk page (talk.history_limit)",
     query: emptyQuerySchema,
     response: talkHistorySchema,
+  },
+  {
+    id: 'getTalkVoice',
+    path: '/api/v1/talk/voice',
+    summary: 'Whether her replies can be spoken and recordings transcribed on the talk page',
+    description: 'Talk token and `x-talk-session`.',
+    query: emptyQuerySchema,
+    response: talkVoiceSchema,
+  },
+  {
+    id: 'postTalkSpeech',
+    path: '/api/v1/talk/speech',
+    method: 'POST',
+    summary: "One piece of one of her replies on the session's page, spoken (audio/mpeg)",
+    description:
+      "Talk token and `x-talk-session`. Only her own replies on the session person's page, by the id the page got them under; the text is never taken from the request, so this speaks nothing else. Pieces are split at sentence ends (`speech.parts` on the message): ask for part 0 first and the next while one plays. Recorded with its cost; 402 `budget` when the day's budget is spent, 404 when the reply or part is not there, 503 when `voice.tts.enabled` is false.",
+    query: emptyQuerySchema,
+    body: talkSpeechParamsSchema,
+    response: { audio: 'audio/mpeg' },
+  },
+  {
+    id: 'postTalkTranscribe',
+    path: '/api/v1/talk/transcribe',
+    method: 'POST',
+    summary: "The words of a recording from the session's person",
+    description:
+      "Talk token and `x-talk-session`. The audio is transcribed and not kept; the page sends the words as a message itself. At most `voice.stt.per_minute` recordings a minute per session (429), about `voice.stt.max_seconds` long (413 when larger). Recorded with its cost; 402 `budget` when the day's budget is spent, 503 when `voice.stt.enabled` is false.",
+    query: emptyQuerySchema,
+    body: talkTranscribeParamsSchema,
+    response: talkTranscriptSchema,
   },
   {
     id: 'getStageProfile',

@@ -72,6 +72,8 @@ import {
   createLlmClient,
   completeStructured,
   createOpenAiEmbedder,
+  createSpeechSynthesizer,
+  createSpeechTranscriber,
   createOpenRouterBackend,
   type ModelBackend,
   moodModeOf,
@@ -217,6 +219,8 @@ export type DaemonOptions = {
   random?: () => number;
   /** Asks Discord who a talk page login is (default: Discord's API); tests use a fake. */
   discordWhoAmI?: DiscordWhoAmI;
+  /** The HTTP client of her voice (text to speech, transcription); tests use a fake. */
+  voiceFetch?: typeof fetch;
 };
 
 /** A composed daemon. */
@@ -1496,8 +1500,55 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       facing: readThoughtFacing(queryContext, clock.nowMs() - 86_400_000),
     };
   }
+  // Her voice goes through the LLM provider with its key; with the fake provider only a test's
+  // fake client speaks.
+  const voiceOn = config.llm.provider !== 'fake' || opts.voiceFetch !== undefined;
+  const voiceBase = {
+    apiKey: secrets.llmApiKey ?? '',
+    baseUrl: config.llm.base_url,
+    calls,
+    budget,
+    clock,
+    ...(opts.voiceFetch ? { fetch: opts.voiceFetch } : {}),
+  };
+  const ttsCfg = config.voice.tts;
+  const sttCfg = config.voice.stt;
+  const synthesizer =
+    voiceOn && ttsCfg.enabled
+      ? createSpeechSynthesizer({
+          ...voiceBase,
+          model: ttsCfg.model,
+          voice: ttsCfg.voice,
+          speed: ttsCfg.speed,
+          instructions: ttsCfg.instructions,
+          usdPer1kChars: ttsCfg.usd_per_1k_chars,
+          timeoutMs: ttsCfg.timeout_ms,
+          logger: log('voice'),
+        })
+      : undefined;
+  const transcriber =
+    voiceOn && sttCfg.enabled
+      ? createSpeechTranscriber({
+          ...voiceBase,
+          model: sttCfg.model,
+          language: sttCfg.language,
+          usdPerMinute: sttCfg.usd_per_minute,
+          timeoutMs: sttCfg.timeout_ms,
+          logger: log('voice'),
+        })
+      : undefined;
   const talkApi = talk
     ? createTalkApi({
+        ...(synthesizer ? { speech: { synthesizer, maxPartChars: ttsCfg.max_part_chars } } : {}),
+        ...(transcriber
+          ? {
+              transcription: {
+                transcriber,
+                maxSeconds: sttCfg.max_seconds,
+                perMinute: sttCfg.per_minute,
+              },
+            }
+          : {}),
         talk,
         discordLogin: config.talk.discord_login,
         discordWhoAmI: opts.discordWhoAmI ?? createDiscordWhoAmI(),

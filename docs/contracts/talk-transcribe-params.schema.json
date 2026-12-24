@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/talk-transcribe-params.schema.json",
+  "x-contract-version": "2.32.0",
+  "type": "object",
+  "properties": {
+    "audio": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000000
+    },
+    "format": {
+      "type": "string",
+      "enum": [
+        "webm",
+        "ogg",
+        "mp4",
+        "m4a",
+        "wav",
+        "mp3"
+      ]
+    }
+  },
+  "required": [
+    "audio",
+    "format"
+  ],
+  "additionalProperties": false,
+  "title": "TalkTranscribeParams"
+}

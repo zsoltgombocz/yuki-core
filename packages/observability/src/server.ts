@@ -61,9 +61,12 @@ import {
   mindTimelineQuerySchema,
   talkMessageParamsSchema,
   talkDiscordLoginParamsSchema,
+  talkSpeechParamsSchema,
+  talkTranscribeParamsSchema,
   type TalkSessions,
   type StageProfileContract,
   type TalkMessage,
+  type TalkVoice,
   type TalkStreamEvent,
 } from './contracts.js';
 import { listMerges } from './merge-queries.js';
@@ -171,6 +174,35 @@ export type TalkApi = {
   subscribe(personId: string, listener: (e: TalkStreamEvent) => void): () => void;
   /** Her avatar's body language. */
   stageProfile(): StageProfileContract;
+  /** What the page may do with her voice. */
+  voice(): TalkVoice;
+  /** One piece of one of her replies on the session person's page, as audio. */
+  speech(
+    session: TalkSessionInfo,
+    id: string,
+    part: number,
+  ): Promise<Result<{ audio: Uint8Array; mediaType: string }, TalkVoiceError>>;
+  /** The words of a recording from the session's person (not kept). */
+  transcribe(
+    session: TalkSessionInfo,
+    audio: Uint8Array,
+    format: string,
+  ): Promise<Result<{ text: string }, TalkVoiceError>>;
+};
+
+/** Why a voice request of the talk page failed. */
+export type TalkVoiceError = {
+  code: 'off' | 'not_found' | 'rate_limited' | 'too_large' | 'budget' | 'failed';
+  message: string;
+};
+
+const VOICE_STATUS: Record<TalkVoiceError['code'], number> = {
+  off: 503,
+  not_found: 404,
+  rate_limited: 429,
+  too_large: 413,
+  budget: 402,
+  failed: 502,
 };
 
 /** The observability API. */
@@ -182,6 +214,10 @@ export interface ObservabilityApi {
 }
 
 const DEFAULT_LIMIT = 50;
+/** Largest JSON request body (a recording to transcribe has its own limit). */
+const JSON_BODY_BYTES = 65_536;
+/** Largest recording body: about 1.5 MB of audio as base64. */
+const TRANSCRIBE_BODY_BYTES = 2_100_000;
 const STREAMING = Symbol('streaming');
 const PING_MS = 15_000;
 /** How often the mind stream looks for new events. */
@@ -1076,6 +1112,77 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       const session = needSession(req, talk);
       return { items: talk.history(session.personId) };
     },
+    getTalkVoice: (req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      const talk = needTalk();
+      needSession(req, talk);
+      return talk.voice();
+    },
+    postTalkSpeech: (req, res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      const talk = needTalk();
+      const session = needSession(req, talk);
+      postJson(req, res, talkSpeechParamsSchema, 'speech is { id, part }', (body) => {
+        talk.speech(session, body.id, body.part).then(
+          (r) => {
+            if (res.writableEnded) return;
+            if (!r.ok) {
+              sendJson(req, res, VOICE_STATUS[r.error.code], {
+                error: { code: r.error.code, message: r.error.message },
+              });
+              return;
+            }
+            res.writeHead(200, {
+              ...baseHeaders,
+              ...corsHeaders(req),
+              'content-type': r.value.mediaType,
+              'content-length': String(r.value.audio.length),
+              'cache-control': 'no-store',
+            });
+            res.end(Buffer.from(r.value.audio));
+          },
+          (e: unknown) => {
+            log.error({ module: 'api', err: toError(e) }, 'talk speech failed');
+            if (!res.headersSent)
+              sendJson(req, res, 500, { error: { code: 'internal', message: 'internal error' } });
+          },
+        );
+      });
+      return STREAMING;
+    },
+    postTalkTranscribe: (req, res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      const talk = needTalk();
+      const session = needSession(req, talk);
+      postJson(
+        req,
+        res,
+        talkTranscribeParamsSchema,
+        'a recording is { audio (base64), format }',
+        (body) => {
+          const audio = Buffer.from(body.audio, 'base64');
+          talk.transcribe(session, new Uint8Array(audio), body.format).then(
+            (r) => {
+              if (res.writableEnded) return;
+              if (!r.ok) {
+                sendJson(req, res, VOICE_STATUS[r.error.code], {
+                  error: { code: r.error.code, message: r.error.message },
+                });
+                return;
+              }
+              sendJson(req, res, 200, { text: r.value.text });
+            },
+            (e: unknown) => {
+              log.error({ module: 'api', err: toError(e) }, 'talk transcription failed');
+              if (!res.headersSent)
+                sendJson(req, res, 500, { error: { code: 'internal', message: 'internal error' } });
+            },
+          );
+        },
+        TRANSCRIBE_BODY_BYTES,
+      );
+      return STREAMING;
+    },
     getStageProfile: (req, _res, url) => {
       parseQuery(url, emptyQuerySchema);
       const talk = needTalk();
@@ -1111,8 +1218,9 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     schema: z.ZodType<T>,
     shape: string,
     then: (body: T) => void,
+    maxBytes = JSON_BODY_BYTES,
   ): void => {
-    readJsonBody(req).then(
+    readJsonBody(req, maxBytes).then(
       (raw) => {
         if (res.writableEnded) return;
         const body = schema.safeParse(raw);
@@ -1130,8 +1238,8 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     );
   };
 
-  /** A JSON request body of at most 64 KiB. */
-  const readJsonBody = (req: IncomingMessage): Promise<unknown> =>
+  /** A JSON request body of at most `maxBytes` (64 KiB unless a route says otherwise). */
+  const readJsonBody = (req: IncomingMessage, maxBytes: number): Promise<unknown> =>
     new Promise((resolve, reject) => {
       const type = req.headers['content-type'] ?? '';
       if (!/^application\/json\b/i.test(type)) {
@@ -1143,8 +1251,10 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       let size = 0;
       req.on('data', (c: Buffer) => {
         size += c.length;
-        if (size > 65_536) {
-          reject(new HttpError(413, 'too_large', 'the body is larger than 64 KiB'));
+        if (size > maxBytes) {
+          reject(
+            new HttpError(413, 'too_large', `the body is larger than ${String(maxBytes)} bytes`),
+          );
           req.destroy();
           return;
         }

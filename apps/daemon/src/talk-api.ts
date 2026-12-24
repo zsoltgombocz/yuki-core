@@ -5,8 +5,19 @@ import {
   type PersonRepository,
   type TalkAccessRepository,
 } from '@yuki/memory';
-import type { StageProfileContract, TalkApi } from '@yuki/observability';
+import { speechParts, type SpeechSynthesizer, type SpeechTranscriber } from '@yuki/llm';
+import type {
+  StageProfileContract,
+  TalkApi,
+  TalkMessage,
+  TalkStreamEvent,
+} from '@yuki/observability';
 import type { TalkFront } from './talk.js';
+
+/** Spoken pieces kept, so a replay or a second tab does not pay again. */
+const SPEECH_CACHE = 64;
+/** Rough upper bound of compressed audio per second (opus/webm at a generous bitrate). */
+const AUDIO_BYTES_PER_SECOND = 48_000;
 
 /** Refused Discord logins allowed in {@link REFUSED_WINDOW_MS} before logging in pauses. */
 const MAX_REFUSED_LOGINS = 20;
@@ -31,6 +42,10 @@ export type TalkApiDeps = {
   clock: Clock;
   historyLimit: number;
   stageProfile: () => StageProfileContract;
+  /** Her voice (`voice.tts`); absent: replies are not spoken. */
+  speech?: { synthesizer: SpeechSynthesizer; maxPartChars: number };
+  /** Transcription (`voice.stt`); absent: recordings are refused. */
+  transcription?: { transcriber: SpeechTranscriber; maxSeconds: number; perMinute: number };
 };
 
 /**
@@ -46,6 +61,18 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
     code: 'not_allowed' as const,
     message: 'this Discord account cannot talk here',
   });
+
+  const speech = deps.speech;
+  const transcription = deps.transcription;
+  /** Spoken pieces by `lane id part`, oldest first; a pending one is shared. */
+  const spoken = new Map<string, Promise<Awaited<ReturnType<SpeechSynthesizer['speak']>>>>();
+  /** Recording times of the last minute, by session. */
+  const recordings = new Map<string, number[]>();
+  /** Her replies carry how many spoken pieces they have, when speech is on. */
+  const withSpeech = (m: TalkMessage): TalkMessage =>
+    speech && m.role === 'yuki'
+      ? { ...m, speech: { parts: speechParts(m.text, speech.maxPartChars).length } }
+      : m;
 
   return {
     async loginDiscord(accessToken) {
@@ -89,8 +116,73 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
         text,
       );
     },
-    history: (personId) => deps.talk.history(personId, deps.historyLimit),
-    subscribe: (personId, listener) => deps.talk.subscribe(personId, listener),
+    history: (personId) => deps.talk.history(personId, deps.historyLimit).map(withSpeech),
+    subscribe: (personId, listener) =>
+      deps.talk.subscribe(personId, (e: TalkStreamEvent) => {
+        listener(e.type === 'message' ? { ...e, message: withSpeech(e.message) } : e);
+      }),
     stageProfile: deps.stageProfile,
+    voice: () => ({
+      tts: speech !== undefined,
+      stt: transcription !== undefined,
+      sttMaxSeconds: transcription?.maxSeconds ?? 0,
+    }),
+    async speech(session, id, part) {
+      if (!speech) return err({ code: 'off', message: 'speech is off (voice.tts.enabled)' });
+      // Only her own reply on this person's page: the text never comes from the request.
+      const text = deps.talk.utterance(session.personId, id);
+      if (text === undefined) return err({ code: 'not_found', message: 'no such reply here' });
+      const piece = speechParts(text, speech.maxPartChars)[part];
+      if (piece === undefined) return err({ code: 'not_found', message: 'no such part' });
+      const key = `${deps.talk.laneOf(session.personId)} ${id} ${String(part)}`;
+      let pending = spoken.get(key);
+      if (pending === undefined) {
+        pending = speech.synthesizer.speak(piece, 'talk_speech');
+        spoken.set(key, pending);
+        while (spoken.size > SPEECH_CACHE) {
+          const first = spoken.keys().next();
+          if (first.done === true) break;
+          spoken.delete(first.value);
+        }
+      }
+      const r = await pending;
+      if (r.ok) return ok(r.value);
+      spoken.delete(key);
+      return err(
+        r.error.code === 'budget_exceeded'
+          ? { code: 'budget', message: "the day's budget is spent" }
+          : { code: 'failed', message: 'the voice did not answer; try again' },
+      );
+    },
+    async transcribe(session, audio, format) {
+      if (!transcription)
+        return err({ code: 'off', message: 'transcription is off (voice.stt.enabled)' });
+      if (audio.length > transcription.maxSeconds * AUDIO_BYTES_PER_SECOND)
+        return err({
+          code: 'too_large',
+          message: `longer than ${String(transcription.maxSeconds)} seconds`,
+        });
+      const now = deps.clock.nowMs();
+      const recent = (recordings.get(session.sessionId) ?? []).filter((t) => now - t < 60_000);
+      if (recent.length >= transcription.perMinute) {
+        recordings.set(session.sessionId, recent);
+        return err({
+          code: 'rate_limited',
+          message: `at most ${String(transcription.perMinute)} recordings a minute`,
+        });
+      }
+      recent.push(now);
+      recordings.set(session.sessionId, recent);
+      if (recordings.size > 1000)
+        for (const [k, v] of recordings)
+          if (v.every((t) => now - t >= 60_000)) recordings.delete(k);
+      const r = await transcription.transcriber.transcribe(audio, format, 'talk_transcribe');
+      if (r.ok) return ok(r.value);
+      return err(
+        r.error.code === 'budget_exceeded'
+          ? { code: 'budget', message: "the day's budget is spent" }
+          : { code: 'failed', message: 'the transcription did not answer; try again' },
+      );
+    },
   };
 }

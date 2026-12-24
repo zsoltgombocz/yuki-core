@@ -38,6 +38,16 @@ const response = (route: RouteDef): Json => {
       },
     };
   }
+  if ('audio' in route.response) {
+    return {
+      description: 'Audio bytes.',
+      content: {
+        [route.response.audio]: {
+          schema: { type: 'string', contentMediaType: route.response.audio },
+        },
+      },
+    };
+  }
   if ('sse' in route.response) {
     return {
       description: 'An event stream; every `data:` line is one LogEvent.',

@@ -113,6 +113,8 @@ function setup(
     personaDir?: string;
     /** The web platform with its talk page. */
     talk?: boolean;
+    /** Her voice (TTS and STT) through this fake HTTP client. */
+    voiceFetch?: typeof fetch;
   } = {},
 ) {
   const base = unwrap(loadConfig(join(REPO, 'config', 'dev.yaml'), { env: {} })).config;
@@ -173,6 +175,14 @@ function setup(
           },
         }
       : {}),
+    ...(opts.voiceFetch
+      ? {
+          voice: {
+            tts: { ...base.voice.tts, enabled: true },
+            stt: { ...base.voice.stt, enabled: true },
+          },
+        }
+      : {}),
     observability: {
       ...base.observability,
       viewer_base_url: 'https://viewer.example.ts.net/',
@@ -213,6 +223,7 @@ function setup(
     notify: (n) => notices.push(n),
     slowLoop: opts.slowLoop ?? false,
     ...(opts.random ? { random: opts.random } : {}),
+    ...(opts.voiceFetch ? { voiceFetch: opts.voiceFetch } : {}),
     // Discord, faked: who each test access token belongs to.
     discordWhoAmI: (accessToken) =>
       Promise.resolve(
@@ -1034,6 +1045,63 @@ describe('the talk page', () => {
     await s.daemon.stop();
   });
 
+  it('speaks her live reply in pieces and transcribes a recording, each call recorded with its cost', async () => {
+    const asked: { url: string; body: Record<string, unknown> }[] = [];
+    const voiceFetch: typeof fetch = (url, init) => {
+      const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<
+        string,
+        unknown
+      >;
+      asked.push({ url: url instanceof Request ? url.url : url.toString(), body });
+      return Promise.resolve(
+        (url instanceof Request ? url.url : url.toString()).endsWith('/audio/speech')
+          ? new Response(new Uint8Array([9, 9]), { headers: { 'content-type': 'audio/mpeg' } })
+          : new Response(JSON.stringify({ text: 'are you awake', usage: { cost: 0.0002 } })),
+      );
+    };
+    const s = setup({ talk: true, discordLogin: [TAYLOR_DISCORD], voiceFetch });
+    s.fake.enqueueFor('fake/chat', '[mood: teasing]\nfinally awake? took you long enough.');
+    await s.daemon.start();
+    const api = s.daemon.talkApi;
+    if (!api) throw new Error('talk page off');
+    const { session } = await login(s, 'access-of-taylor');
+    expect(api.voice()).toEqual({ tts: true, stt: true, sttMaxSeconds: 30 });
+    const heard = await api.transcribe(session, new Uint8Array([1, 2, 3]), 'webm');
+    expect(heard).toEqual({ ok: true, value: { text: 'are you awake' } });
+    const seen: ApiTalkEvent[] = [];
+    api.subscribe(session.personId, (e) => seen.push(e));
+    api.send(session, 'are you awake');
+    await s.settle(4000);
+    const reply = seen
+      .flatMap((e) => (e.type === 'message' ? [e.message] : []))
+      .find((m) => m.role === 'yuki');
+    expect(reply?.speech).toEqual({ parts: 2 });
+    const first = await api.speech(session, reply?.id ?? '', 0);
+    expect(first.ok && [...first.value.audio]).toEqual([9, 9]);
+    expect((await api.speech(session, reply?.id ?? '', 1)).ok).toBe(true);
+    expect(asked.filter((a) => a.url.endsWith('/audio/speech')).map((a) => a.body.input)).toEqual([
+      'finally awake?',
+      'took you long enough.',
+    ]);
+    // After it is stored, the history id speaks the same reply.
+    const stored = api.history(session.personId).find((m) => m.role === 'yuki');
+    expect(stored?.speech).toEqual({ parts: 2 });
+    expect((await api.speech(session, stored?.id ?? '', 0)).ok).toBe(true);
+    const rows = s.daemon.db
+      .prepare<[], { role: string; purpose: string; cost_usd: number }>(
+        "SELECT role, purpose, cost_usd FROM llm_calls WHERE role IN ('tts', 'stt') ORDER BY rowid",
+      )
+      .all();
+    expect(rows.map((r) => [r.role, r.purpose])).toEqual([
+      ['stt', 'talk_transcribe'],
+      ['tts', 'talk_speech'],
+      ['tts', 'talk_speech'],
+      ['tts', 'talk_speech'],
+    ]);
+    expect(rows[0]?.cost_usd).toBeCloseTo(0.0002);
+    await s.daemon.stop();
+  });
+
   it("never shows a logged-in person the owner's private conversation, nor one person another", async () => {
     const s = setup({ talk: true, discordLogin: [TAYLOR_DISCORD, CASEY_DISCORD] });
     await s.daemon.start();
@@ -1272,7 +1340,7 @@ describe('observability API end to end', () => {
 
     const status = await get('/api/v1/status');
     expect(status).toMatchObject({
-      contractVersion: '2.31.0',
+      contractVersion: '2.32.0',
       logStore: true,
       traces: true,
       persona: { name: 'Yuki', epoch: null },

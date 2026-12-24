@@ -457,6 +457,44 @@ talk:
   # Messages the page shows when it opens.
   history_limit: 50
 
+# Her voice, wherever she speaks or listens (the talk page now): through the LLM provider and its
+# key. Every call is recorded with its cost and stops when the day's budget is spent.
+voice:
+  # Text to speech: her replies spoken.
+  tts:
+    # Speak her replies.
+    enabled: false
+    # A model of the provider's text-to-speech catalog.
+    model: qwen/qwen-audio-3.1-tts-flash
+    # The model's voice id (see its voice list); null: the model's default.
+    voice: null
+    # Speaking speed (0.5-2).
+    speed: 1
+    # A style instruction for models that take one; null: none.
+    instructions: null
+    # Estimated USD per 1,000 characters (the audio answer carries no cost).
+    usd_per_1k_chars: 0.03
+    # Longest piece spoken at once; a reply is split at sentence ends.
+    max_part_chars: 300
+    # Give up on one piece after this long.
+    timeout_ms: 20000
+  # Speech to text: the talk page's microphone.
+  stt:
+    # Transcribe recordings.
+    enabled: false
+    # A model of the provider's transcription catalog.
+    model: openai/whisper-large-v3-turbo
+    # Language hint ("en", "hu"); null: detected.
+    language: null
+    # Longest recording accepted, in seconds.
+    max_seconds: 30
+    # Recordings one talk session may send per minute.
+    per_minute: 20
+    # USD per minute of audio, when the answer reports no cost.
+    usd_per_minute: 0.006
+    # Give up on one recording after this long.
+    timeout_ms: 20000
+
 # Kaomoji and emoji are added by code from persona/expressions.yaml, not written by the model.
 # Without that file this does nothing.
 expressions:
