@@ -1122,6 +1122,8 @@ describe('the talk page', () => {
     api.subscribe(session.personId, (e) => seen.push(e));
     expect(api.send(session, '', [{ mime: 'image/png', bytes: png }]).ok).toBe(true);
     await s.settle(4000);
+    // Wait for her reply: on a slow machine the run may still be under way.
+    await s.settleUntil(() => seen.some((e) => e.type === 'message' && e.message.role === 'yuki'));
     const last = s.chatRequests()[0]?.request.messages.at(-1);
     expect(
       last?.role === 'user' &&
