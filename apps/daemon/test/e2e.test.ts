@@ -1102,6 +1102,44 @@ describe('the talk page', () => {
     await s.daemon.stop();
   });
 
+  it('a picture from the page reaches her like a Discord one, private to that person; a disguised file is refused', async () => {
+    const s = setup({ talk: true, discordLogin: [TAYLOR_DISCORD] });
+    s.fake.enqueueFor('fake/chat', 'is that your desk? chaos.');
+    await s.daemon.start();
+    const api = s.daemon.talkApi;
+    if (!api) throw new Error('talk page off');
+    const { session } = await login(s, 'access-of-taylor');
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    // A file that only says it is a picture, an empty message: refused, nothing published.
+    expect(
+      api.send(session, 'look', [
+        { mime: 'image/png', bytes: new TextEncoder().encode('#!/bin/sh') },
+      ]).ok,
+    ).toBe(false);
+    expect(api.send(session, 'look', [{ mime: 'image/jpeg', bytes: png }]).ok).toBe(false);
+    expect(api.send(session, '  ', []).ok).toBe(false);
+    const seen: ApiTalkEvent[] = [];
+    api.subscribe(session.personId, (e) => seen.push(e));
+    expect(api.send(session, '', [{ mime: 'image/png', bytes: png }]).ok).toBe(true);
+    await s.settle(4000);
+    const last = s.chatRequests()[0]?.request.messages.at(-1);
+    expect(
+      last?.role === 'user' &&
+        Array.isArray(last.content) &&
+        last.content.some((p) => p.type === 'image'),
+    ).toBe(true);
+    const mine = seen.flatMap((e) => (e.type === 'message' ? [e.message] : []));
+    expect(mine[0]).toMatchObject({ role: 'person', images: 1 });
+    expect(api.history(session.personId)[0]).toMatchObject({ role: 'person', images: 1 });
+    const rows = s.daemon.db
+      .prepare<[], { visibility_json: string }>('SELECT visibility_json FROM attachments')
+      .all();
+    expect(rows.map((r) => JSON.parse(r.visibility_json) as unknown)).toEqual([
+      { kind: 'private', audience: [session.personId] },
+    ]);
+    await s.daemon.stop();
+  });
+
   it("never shows a logged-in person the owner's private conversation, nor one person another", async () => {
     const s = setup({ talk: true, discordLogin: [TAYLOR_DISCORD, CASEY_DISCORD] });
     await s.daemon.start();

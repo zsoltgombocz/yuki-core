@@ -30131,13 +30131,39 @@
                 "properties": {
                   "text": {
                     "type": "string",
-                    "minLength": 1,
                     "maxLength": 8000
+                  },
+                  "images": {
+                    "description": "Pictures with the message (since 2.32.0), checked like Discord ones: the bytes must be the declared type and one `perception.allowed_mime` allows, within `perception.max_image_bytes` and `max_images_per_turn`.",
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "mime": {
+                          "type": "string",
+                          "enum": [
+                            "image/png",
+                            "image/jpeg",
+                            "image/webp",
+                            "image/gif"
+                          ]
+                        },
+                        "data": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 11000000,
+                          "description": "The picture, base64."
+                        }
+                      },
+                      "required": [
+                        "mime",
+                        "data"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
-                "required": [
-                  "text"
-                ],
                 "additionalProperties": false,
                 "title": "TalkMessageParams"
               }

@@ -7,6 +7,7 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 ### Added
 
 - Her voice (`voice`, off by default): text to speech and speech to text through the LLM provider, for every place that speaks or listens. On the talk page her replies can be spoken (`voice.tts`, default model `qwen/qwen-audio-3.1-tts-flash`, the voice, speed and a style instruction configurable): a reply is split at sentence ends and the first sentence is spoken while the next is made, so speech starts after about one sentence. Only her own replies on that person's page are spoken, by their id; the text never comes from the page. The page's microphone is transcribed (`voice.stt`, default `openai/whisper-large-v3-turbo`), limited per session and in length, and not kept. Every call is recorded with its cost (roles `tts`, `stt`) and stops when the day's budget is spent. **Contract 2.32.0:** `GET /talk/voice`, `POST /talk/speech` (audio), `POST /talk/transcribe`, and `speech.parts` on her talk messages.
+- Pictures on the talk page: a message may carry pictures (`images` on `POST /talk/messages`, text optional with a picture), checked like Discord ones (the bytes must really be an image type `perception.allowed_mime` allows, within `perception.max_image_bytes` and `max_images_per_turn`), kept privately for that person, and seen by her the same way. Talk messages show how many pictures came with them (`images`).
 
 ## [0.24.1] - 2026-12-24
 

@@ -832,6 +832,16 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         stage: stageHub,
         clock,
         logger: log('talk'),
+        // Pictures from the page follow the same rules as Discord's.
+        images: {
+          dir: join(config.paths.data_dir, 'attachments'),
+          allowedMime: config.perception.allowed_mime,
+          maxBytes: config.perception.max_image_bytes,
+          maxPerMessage: config.perception.max_images_per_turn,
+          retentionDays: config.perception.retention_days,
+          attachments,
+          ids,
+        },
       })
     : undefined;
   // Guard first (held outputs never queue), then the outbox around the platform sink.

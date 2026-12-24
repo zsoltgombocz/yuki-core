@@ -1,7 +1,15 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { err, ok, type Clock, type Logger, type Result } from '@yuki/kernel';
 import { TALK_LANE_PREFIX, talkLaneOf } from '@yuki/context';
-import type { EventFactory, EventPublisher } from '@yuki/events';
-import { privateTo, type MessageRepository } from '@yuki/memory';
+import type { Attachment, EventFactory, EventPublisher } from '@yuki/events';
+import {
+  privateTo,
+  type AttachmentRepository,
+  type MessageRecord,
+  type MessageRepository,
+} from '@yuki/memory';
 import type { TextSink } from '@yuki/outputs';
 import type { StageEvent, StageHub } from '@yuki/stage';
 
@@ -19,7 +27,12 @@ export type TalkMessage = {
   time: string;
   mood?: string;
   expression?: string;
+  /** How many pictures the person sent with it. */
+  images?: number;
 };
+
+/** A picture sent from the page: its declared type and its bytes. */
+export type TalkImage = { mime: string; bytes: Uint8Array };
 
 /** What a watcher of the talk page receives. */
 export type TalkStreamEvent =
@@ -27,7 +40,7 @@ export type TalkStreamEvent =
 
 /** Why a message from the page was not taken. */
 export type TalkSendError = {
-  code: 'empty' | 'too_long' | 'rate_limited' | 'rejected';
+  code: 'empty' | 'too_long' | 'rate_limited' | 'rejected' | 'bad_image';
   message: string;
 };
 
@@ -42,8 +55,15 @@ export type TalkSpeaker = { personId: string; name: string; sessionId: string };
 export interface TalkFront {
   /** The talk lane of a person. */
   laneOf(personId: string): string;
-  /** A message a person wrote on the page: published like any front's message. */
-  send(speaker: TalkSpeaker, text: string): Result<{ eventId: string }, TalkSendError>;
+  /**
+   * A message a person wrote on the page, with pictures or without: published like any front's
+   * message. Pictures are checked like Discord's (type, size, count) and kept privately.
+   */
+  send(
+    speaker: TalkSpeaker,
+    text: string,
+    images?: readonly TalkImage[],
+  ): Result<{ eventId: string }, TalkSendError>;
   /** The newest messages of a person's lane, oldest first. */
   history(personId: string, limit: number): TalkMessage[];
   /**
@@ -68,7 +88,28 @@ export type TalkFrontDeps = {
   stage: StageHub;
   clock: Clock;
   logger: Logger;
+  /** Pictures from the page (`perception`); absent: pictures are refused. */
+  images?: {
+    dir: string;
+    allowedMime: readonly string[];
+    maxBytes: number;
+    maxPerMessage: number;
+    retentionDays: number;
+    attachments: Pick<AttachmentRepository, 'recordForEvent' | 'forEvent'>;
+    ids: () => string;
+  };
 };
+
+/** The image type the bytes really are (by their first bytes), or undefined. */
+export function sniffImage(b: Uint8Array): string | undefined {
+  const at = (i: number): number => b[i] ?? -1;
+  if (at(0) === 0x89 && at(1) === 0x50 && at(2) === 0x4e && at(3) === 0x47) return 'image/png';
+  if (at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return 'image/jpeg';
+  if (at(0) === 0x47 && at(1) === 0x49 && at(2) === 0x46 && at(3) === 0x38) return 'image/gif';
+  const ascii = (from: number, to: number): string => String.fromCharCode(...b.subarray(from, to));
+  if (b.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
+  return undefined;
+}
 
 /**
  * Create the {@link TalkFront}. A message is private to the person who wrote it, in their own
@@ -105,6 +146,19 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
     }
   };
 
+  /** How many pictures came with a stored message (its events' attachments). */
+  const imagesOf = (personId: string, eventIds: MessageRecord['eventIds']): { images?: number } => {
+    const pic = deps.images;
+    if (!pic || eventIds.length === 0) return {};
+    const n = eventIds.reduce(
+      (sum, id) =>
+        sum +
+        pic.attachments.forEvent(id, privateTo(personId)).filter((a) => a.kind === 'image').length,
+      0,
+    );
+    return n > 0 ? { images: n } : {};
+  };
+
   const limited = (sessionId: string): boolean => {
     const now = deps.clock.nowMs();
     const recent = (sent.get(sessionId) ?? []).filter((t) => now - t < 60_000);
@@ -121,9 +175,27 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
 
   return {
     laneOf: talkLaneOf,
-    send(speaker, text) {
+    send(speaker, text, images = []) {
       const t = text.trim();
-      if (t === '') return err({ code: 'empty', message: 'the message is empty' });
+      if (t === '' && images.length === 0)
+        return err({ code: 'empty', message: 'the message is empty' });
+      const pic = deps.images;
+      if (images.length > 0) {
+        if (!pic) return err({ code: 'bad_image', message: 'pictures are not taken here' });
+        if (images.length > pic.maxPerMessage)
+          return err({
+            code: 'bad_image',
+            message: `at most ${String(pic.maxPerMessage)} pictures a message`,
+          });
+        for (const im of images) {
+          if (im.bytes.length > pic.maxBytes)
+            return err({ code: 'bad_image', message: 'a picture is too large' });
+          // The bytes decide, not the declared type: only the image types the config allows.
+          const real = sniffImage(im.bytes);
+          if (real === undefined || real !== im.mime || !pic.allowedMime.includes(real))
+            return err({ code: 'bad_image', message: 'not a picture of an accepted type' });
+        }
+      }
       if (t.length > deps.maxMessageChars)
         return err({
           code: 'too_long',
@@ -135,22 +207,48 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
           message: `at most ${String(deps.messagesPerMinute)} messages a minute`,
         });
       const lane = talkLaneOf(speaker.personId);
+      const attachments: Attachment[] = [];
+      if (pic && images.length > 0) {
+        mkdirSync(pic.dir, { recursive: true });
+        for (const im of images) {
+          const sha256 = createHash('sha256').update(im.bytes).digest('hex');
+          const storagePath = join(pic.dir, sha256);
+          if (!existsSync(storagePath)) writeFileSync(storagePath, im.bytes, { mode: 0o600 });
+          attachments.push({
+            id: pic.ids(),
+            kind: 'image',
+            mime: im.mime,
+            bytes: im.bytes.length,
+            sha256,
+            storagePath,
+          });
+        }
+      }
       const published = deps.bus.publish(
         deps.events.make({
           kind: 'message',
           source: 'web_chat',
           channel: lane,
           person: { id: speaker.personId, name: speaker.name },
-          text: t,
+          ...(t !== '' ? { text: t } : {}),
           addressed: true,
           visibility: privateTo(speaker.personId),
+          attachments,
         }),
       );
       if (!published.ok) return err({ code: 'rejected', message: published.error.message });
+      if (pic && attachments.length > 0)
+        pic.attachments.recordForEvent(published.value, { retentionDays: pic.retentionDays });
       deps.stage.input(lane, { type: 'turn' });
       broadcast(lane, {
         type: 'message',
-        message: { id: published.value.id, role: 'person', text: t, time: published.value.ts },
+        message: {
+          id: published.value.id,
+          role: 'person',
+          text: t,
+          time: published.value.ts,
+          ...(attachments.length > 0 ? { images: attachments.length } : {}),
+        },
       });
       return ok({ eventId: published.value.id });
     },
@@ -164,6 +262,7 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
           time: m.ts,
           ...(m.mood !== null ? { mood: m.mood } : {}),
           ...(m.expression !== null ? { expression: m.expression } : {}),
+          ...imagesOf(personId, m.eventIds),
         }));
     },
     utterance(personId, id) {

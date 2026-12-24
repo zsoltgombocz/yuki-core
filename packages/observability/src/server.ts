@@ -167,6 +167,7 @@ export type TalkApi = {
   send(
     session: TalkSessionInfo,
     text: string,
+    images?: readonly { mime: string; bytes: Uint8Array }[],
   ): Result<{ eventId: string }, { code: string; message: string }>;
   /** The newest messages of a person's page, oldest first. */
   history(personId: string): TalkMessage[];
@@ -216,6 +217,8 @@ export interface ObservabilityApi {
 const DEFAULT_LIMIT = 50;
 /** Largest JSON request body (a recording to transcribe has its own limit). */
 const JSON_BODY_BYTES = 65_536;
+/** Largest talk message body: text and a few pictures the page has scaled down. */
+const TALK_MESSAGE_BODY_BYTES = 12_000_000;
 /** Largest recording body: about 1.5 MB of audio as base64. */
 const TRANSCRIBE_BODY_BYTES = 2_100_000;
 const STREAMING = Symbol('streaming');
@@ -1008,9 +1011,13 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         req,
         res,
         talkMessageParamsSchema,
-        'a talk message is { text } with 1–8000 characters',
+        'a talk message is { text?, images? }: up to 8000 characters, pictures as base64',
         (body) => {
-          const r = talk.send(session, body.text);
+          const images = (body.images ?? []).map((im) => ({
+            mime: im.mime,
+            bytes: new Uint8Array(Buffer.from(im.data, 'base64')),
+          }));
+          const r = talk.send(session, body.text ?? '', images);
           if (!r.ok) {
             const status = r.error.code === 'rate_limited' ? 429 : 400;
             sendJson(req, res, status, {
@@ -1027,6 +1034,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
             'talk message taken',
           );
         },
+        TALK_MESSAGE_BODY_BYTES,
       );
       return STREAMING;
     },

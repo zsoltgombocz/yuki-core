@@ -27,6 +27,7 @@ function fakeTalk() {
   const listeners = new Set<(e: TalkStreamEvent) => void>();
   const spoken: { personId: string; id: string; part: number }[] = [];
   const heard: { personId: string; bytes: number[]; format: string }[] = [];
+  const pictures: { mime: string; bytes: number }[] = [];
   const talk: TalkApi = {
     loginDiscord: (accessToken) =>
       Promise.resolve(
@@ -37,7 +38,8 @@ function fakeTalk() {
             : err({ code: 'not_allowed' as const, message: 'not allowed' }),
       ),
     session: (token) => (token === SESSION ? TAYLOR : undefined),
-    send: (session, text) => {
+    send: (session, text, images) => {
+      for (const im of images ?? []) pictures.push({ mime: im.mime, bytes: im.bytes.length });
       if (text.includes('nope'))
         return err({ code: 'too_long', message: 'longer than 5 characters' });
       if (text.includes('flood'))
@@ -79,7 +81,7 @@ function fakeTalk() {
       return Promise.resolve(ok({ text: 'good morning' }));
     },
   };
-  return { talk, sent, listeners, watched, spoken, heard };
+  return { talk, sent, listeners, watched, spoken, heard, pictures };
 }
 
 async function start(withTalk: boolean) {
@@ -224,13 +226,33 @@ describe('talk page API', () => {
   });
 
   it('takes a message as the session person with 202 and refuses a bad body, a wrong type and GET', async () => {
-    const { post, talkGet, sent } = await start(true);
+    const { post, talkGet, sent, pictures } = await start(true);
     const res = await post('/api/v1/talk/messages', '{"text":"hello there"}');
     expect(res.status).toBe(202);
     const body = await res.json();
     expect(contractValidator().validate(schema('talk-accepted'), body)).toBe(true);
     expect(sent).toEqual([{ personId: 'discord:1000000000000000111', text: 'hello there' }]);
     expect((await post('/api/v1/talk/messages', '{"text":""}')).status).toBe(400);
+    expect((await post('/api/v1/talk/messages', '{}')).status).toBe(400);
+    // A picture, base64, past the 64 KiB of other bodies: passed on as bytes.
+    const picture = Buffer.alloc(80_000, 9).toString('base64');
+    expect(
+      (
+        await post(
+          '/api/v1/talk/messages',
+          JSON.stringify({ images: [{ mime: 'image/png', data: picture }] }),
+        )
+      ).status,
+    ).toBe(202);
+    expect(pictures.at(-1)).toEqual({ mime: 'image/png', bytes: 80_000 });
+    expect(
+      (
+        await post(
+          '/api/v1/talk/messages',
+          JSON.stringify({ images: [{ mime: 'application/x-sh', data: 'aGk=' }] }),
+        )
+      ).status,
+    ).toBe(400);
     expect((await post('/api/v1/talk/messages', '{"text":"hi","extra":1}')).status).toBe(400);
     expect((await post('/api/v1/talk/messages', 'not json')).status).toBe(400);
     expect(
@@ -245,7 +267,7 @@ describe('talk page API', () => {
     expect((await post('/api/v1/talk/messages', '{"text":"nope"}')).status).toBe(400);
     expect((await post('/api/v1/talk/messages', '{"text":"flood"}')).status).toBe(429);
     expect((await talkGet('/api/v1/talk/messages')).status).toBe(405);
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(2);
   });
 
   it("serves the session person's history, who it is and the stage profile as their contracts say", async () => {
@@ -314,8 +336,8 @@ describe('talk page API', () => {
     expect(huge === undefined || huge.status === 413).toBe(true);
     // Other routes keep the 64 KiB limit.
     const big = await post(
-      '/api/v1/talk/messages',
-      JSON.stringify({ text: 'x'.repeat(70_000) }),
+      '/api/v1/talk/speech',
+      JSON.stringify({ id: 'x'.repeat(70_000), part: 0 }),
     ).catch(() => undefined);
     expect(big === undefined || big.status === 413).toBe(true);
   });

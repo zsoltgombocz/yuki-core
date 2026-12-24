@@ -646,7 +646,25 @@ export const talkHistorySchema = z
 
 /** What the talk page sends: one message. */
 export const talkMessageParamsSchema = z
-  .strictObject({ text: z.string().min(1).max(8000) })
+  .strictObject({
+    text: z.string().max(8000).optional(),
+    images: z
+      .array(
+        z.strictObject({
+          mime: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+          data: z.string().min(1).max(11_000_000).meta({ description: 'The picture, base64.' }),
+        }),
+      )
+      .max(8)
+      .optional()
+      .meta({
+        description:
+          'Pictures with the message (since 2.32.0), checked like Discord ones: the bytes must be the declared type and one `perception.allowed_mime` allows, within `perception.max_image_bytes` and `max_images_per_turn`.',
+      }),
+  })
+  .refine((p) => (p.text ?? '').trim() !== '' || (p.images ?? []).length > 0, {
+    error: 'a message needs text or a picture',
+  })
   .meta({ title: 'TalkMessageParams' });
 
 /** What the talk page may do with her voice. */

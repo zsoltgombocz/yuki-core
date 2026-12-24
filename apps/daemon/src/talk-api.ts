@@ -110,10 +110,11 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
       if (s === undefined || !allowed.has(s.personId)) return undefined;
       return { sessionId: s.id, personId: s.personId, personName: s.personName };
     },
-    send(session, text) {
+    send(session, text, images) {
       return deps.talk.send(
         { personId: session.personId, name: session.personName, sessionId: session.sessionId },
         text,
+        images,
       );
     },
     history: (personId) => deps.talk.history(personId, deps.historyLimit).map(withSpeech),
