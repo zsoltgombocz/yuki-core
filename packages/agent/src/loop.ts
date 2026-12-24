@@ -610,7 +610,8 @@ export function createAgent(deps: AgentDeps): Agent {
                 {
                   role: 'user',
                   content:
-                    `[system check] Your reply commits you to: "${what}". If you really promised that, call promise_add now. ` +
+                    `[system check] Your reply may commit you to: "${what}". Only if YOU promised to do it, call promise_add now. ` +
+                    'If it is something the other person will do, or you asked them to do it, do not record a promise. ' +
                     'Do not write another message.',
                 },
               ],

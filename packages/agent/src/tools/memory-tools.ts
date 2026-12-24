@@ -58,6 +58,26 @@ function noPromise(deps: BuiltinDeps, ctx: ToolContext, id: string): ToolFailure
 }
 
 /** memory_search, remember, memory_update, forget, promise_add, promise_update, promise_done, today_log, journal_write. */
+/** Words of a promise, for comparing two: lowercase letters and digits, short words left out. */
+function promiseWords(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length > 2),
+  );
+}
+
+/** Whether two promises say the same thing (most of their words in common). */
+export function samePromise(a: string, b: string): boolean {
+  const x = promiseWords(a);
+  const y = promiseWords(b);
+  if (x.size === 0 || y.size === 0) return a.trim().toLowerCase() === b.trim().toLowerCase();
+  let both = 0;
+  for (const w of x) if (y.has(w)) both++;
+  return both / Math.min(x.size, y.size) >= 0.8 && both / Math.max(x.size, y.size) >= 0.75;
+}
+
 export function memoryTools(deps: BuiltinDeps): AnyTool[] {
   return [
     defineTool({
@@ -294,7 +314,7 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
     defineTool({
       name: 'promise_add',
       description:
-        'Record something you promised a person. Call this whenever your reply promises to do something.',
+        'Record something YOU promised to do for a person. Call this whenever your reply promises that you will do something. Not for what the other person will do (show you something, send a report): that is a thread to ask about later (remember, kind thread). If you already have an open promise for the same thing, it is not recorded twice.',
       schema: z.strictObject({
         what: z.string().min(1).max(500),
         person: z
@@ -314,6 +334,19 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
       execute(args, ctx) {
         const p = resolvePerson(deps, ctx, args.person);
         if (!p.ok) return Promise.resolve(p);
+        // The same promise twice (a follow-up check, a repeat in the next reply) stays one.
+        const same = deps.memories
+          .list(ctx.audience, {
+            kinds: ['promise'],
+            personId: p.value.id,
+            statuses: ['open'],
+            limit: 50,
+          })
+          .find((m) => samePromise(m.content, args.what));
+        if (same !== undefined)
+          return Promise.resolve(
+            ok(`Already promised to ${p.value.name} (${same.id}); not recorded again.`),
+          );
         const r = deps.memories.write(
           {
             kind: 'promise',

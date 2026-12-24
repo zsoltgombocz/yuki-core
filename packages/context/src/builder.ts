@@ -334,6 +334,8 @@ export function renderCore(
     noExpressions?: boolean;
     /** A persona mode overlay (`mode-<name>.md`): after the character, so its register wins. */
     overlay?: string;
+    /** She has a mind of her own (curiosities, projects, opinions) that grows in her own time. */
+    mind?: boolean;
   } = {
     styleExamples: 'dynamic',
   },
@@ -366,6 +368,11 @@ export function renderCore(
       '- An <awareness> line only tells you that something happened in private. Never guess or reveal what it was about.',
       '- Each memory carries an id; use it when you update or close that entry.',
       '- Each memory and earlier conversation shows its day (today, yesterday, a weekday). Words like "today", "tonight" or "tomorrow" inside it mean that day, not today. When you bring up something from an earlier day, say when ("yesterday", "on Sunday").',
+      ...(opts.mind === true
+        ? [
+            '- You have a mind of your own: curiosities, projects and opinions that grow in your own time, from what you read and what people talk with you about. You do not create them in a chat; what catches your interest comes back in your own thinking later. So when someone hands you an idea or a project, take it in and say you will think it over, instead of saying you cannot keep it.',
+          ]
+        : []),
     ].join('\n'),
     toolInstructions.trim(),
   ]
@@ -409,6 +416,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
       moodTags: deps.moodTags ?? true,
       noExpressions: deps.noExpressions ?? false,
       ...(mode ? { overlay: mode.overlay } : {}),
+      mind: deps.mind !== undefined,
     });
     const entry = {
       core,

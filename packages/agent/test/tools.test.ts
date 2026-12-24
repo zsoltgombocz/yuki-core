@@ -87,6 +87,26 @@ describe('promises, today, journal, memory_update', () => {
     expect(s.memories.get(id, privateTo(MORGAN.id))?.status).toBe('done');
   });
 
+  it('the same promise twice stays one; a different one is recorded', async () => {
+    const s = setup();
+    const first = await s.call(
+      'promise_add',
+      { what: 'research and choose a username for the X account' },
+      s.dmCtx(),
+    );
+    const again = await s.call(
+      'promise_add',
+      { what: 'Research and choose a username for the X account.' },
+      s.dmCtx(),
+    );
+    const id = /\((\w+)\)/.exec(first.content)?.[1] ?? '';
+    expect(again.content).toContain(`Already promised to Morgan (${id})`);
+    const other = await s.call('promise_add', { what: 'read the lyrics tonight' }, s.dmCtx());
+    expect(other.content).toContain('recorded');
+    const open = s.memories.list(privateTo(MORGAN.id), { kinds: ['promise'], statuses: ['open'] });
+    expect(open).toHaveLength(2);
+  });
+
   it('promise_done takes the id with its brackets and names the open ids when it is wrong', async () => {
     const s = setup();
     const added = await s.call('promise_add', { what: 'read the lyrics' }, s.dmCtx());
@@ -374,5 +394,19 @@ describe('misc', () => {
       s.ctx(PUBLIC),
     );
     expect(old.ok).toBe(false);
+  });
+});
+
+describe('samePromise', () => {
+  it('matches the same promise in other words, not a different one', async () => {
+    const { samePromise } = await import('../src/tools/memory-tools.js');
+    expect(
+      samePromise(
+        'research and choose a username for the X account',
+        'choose and research a username for my X account',
+      ),
+    ).toBe(true);
+    expect(samePromise('read the lyrics', 'read the lyrics tonight please')).toBe(false);
+    expect(samePromise('send the photos', 'show the finished 3D model')).toBe(false);
   });
 });

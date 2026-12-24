@@ -332,6 +332,16 @@ describe('appearance notes', () => {
   });
 });
 
+describe('her own mind', () => {
+  it('with a mind she knows ideas grow in her own thinking later; without one the line is not there', () => {
+    const withMind = renderCore(PERSONA, 'Morgan', '', { styleExamples: 'dynamic', mind: true });
+    expect(withMind).toContain('You have a mind of your own');
+    expect(withMind).toContain('say you will think it over');
+    const without = renderCore(PERSONA, 'Morgan', '', { styleExamples: 'dynamic' });
+    expect(without).not.toContain('mind of your own');
+  });
+});
+
 describe('mood-tag instructions per mood mode', () => {
   const persona = {
     ...PERSONA,

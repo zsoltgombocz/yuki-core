@@ -37,7 +37,8 @@ export function createLlmPromiseChecker(
               content:
                 `You classify chat replies written by ${self}. Decide whether the reply commits ${self} to do something later ` +
                 '(e.g. "I\'ll read it", "I\'ll check tomorrow", "let me look into it later"). Doing something right now in ' +
-                'the reply is not a commitment. Answer with JSON {"commitment": boolean, "what": short description}.',
+                'the reply is not a commitment, and neither is asking or telling the other person to do something (only what ' +
+                `${self} herself will do counts). Answer with JSON {"commitment": boolean, "what": short description}.`,
             },
             { role: 'user', content: reply },
           ],
