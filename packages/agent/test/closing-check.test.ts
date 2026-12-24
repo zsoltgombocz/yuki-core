@@ -74,6 +74,32 @@ describe('closing classifier', () => {
     expect(p.seen[0]?.req.messages[0]?.content).toContain('a title or a quote');
   });
 
+  it('reads each line with its local time and the time now, so a morning "I fell asleep at 2am" is a report, not a goodnight', async () => {
+    const p = provider('{"leaving": false, "confidence": 0.9, "activity": null}');
+    const r = await createLlmClosingClassifier(p).classify(
+      {
+        name: 'Morgan',
+        now: 'Thu 09:23',
+        lines: [
+          { from: 'yuki', text: 'morning. did you finally sleep?', at: '06:00' },
+          { from: 'person', text: 'I fell asleep at 2am', at: '09:23' },
+        ],
+      },
+      new AbortController().signal,
+    );
+    expect(r).toEqual(ok({ leaving: false, confidence: 0.9, activity: null, inMinutes: null }));
+    const user = p.seen[0]?.req.messages.at(-1)?.content;
+    expect(user).toContain('It is now Thu 09:23.');
+    expect(user).toContain(
+      '[06:00] Yuki: morning. did you finally sleep?\n[09:23] Morgan: I fell asleep at 2am',
+    );
+    const sys = p.seen[0]?.req.messages[0]?.content;
+    expect(sys).toContain('"I fell asleep at 2am"');
+    expect(sys).toContain('"I am in bed now"');
+    expect(sys).toContain('"relaxing first, then back to work"');
+    expect(sys).toContain('When unsure, they are not leaving');
+  });
+
   it('an answer that is not the verdict is an error, never a guess', async () => {
     const r = await createLlmClosingClassifier(provider('{"commitment": false}')).classify(
       { name: 'Morgan', lines: [{ from: 'person', text: 'hi' }] },

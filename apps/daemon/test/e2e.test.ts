@@ -415,6 +415,12 @@ describe('end to end with FakeLlm', () => {
     expect(chats[1]).toContain('Morgan is leaving the conversation now.');
     expect(chats[1]).toContain('shower and GTA');
     expect(chats[1]).not.toContain('On your mind today');
+    // The classifier reads the local time now and each line's time.
+    const closingAsk = JSON.stringify(
+      s.fake.requests.find((r) => r.model === 'fake/utility')?.request.messages,
+    );
+    expect(closingAsk).toMatch(/It is now \w{3} \d{2}:\d{2}\./);
+    expect(closingAsk).toMatch(/\[\d{2}:\d{2}\] Morgan: yeah kinda, brewing coffee in an hour/);
     const threads = s.daemon.db
       .prepare<[], { content: string; valid_until: string | null }>(
         "SELECT content, valid_until FROM memories WHERE kind = 'thread' ORDER BY content",

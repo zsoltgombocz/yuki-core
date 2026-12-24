@@ -1,4 +1,6 @@
 import {
+  formatHhMm,
+  formatWeekdayTime,
   toError,
   type ChannelId,
   type Clock,
@@ -126,6 +128,8 @@ export type TurnRunnerDeps = {
     classifier: ClosingClassifier;
     minConfidence: number;
     timeoutMs: number;
+    /** The zone for the line times and the time now the classifier reads; absent: no times. */
+    timezone?: string;
     /**
      * The person is leaving to do something ("shower and GTA"), or said what they will do at a
      * stated time ("coffee in an hour"): keep it as a thread, with the clock time code computed.
@@ -247,10 +251,13 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     const person = turn.person;
     if (!cfg || !person)
       return { verdict: { leaving: false }, trace: { status: 'off', leaving: false } };
+    const tz = cfg.timezone;
     const lines = deps.messages.listChannel(turn.lane, audience, { limit: 6 }).map((m) => ({
       from: m.role === 'yuki' ? ('yuki' as const) : ('person' as const),
       text: m.text,
+      ...(tz !== undefined ? { at: formatHhMm(new Date(m.ts), tz) } : {}),
     }));
+    const now = tz !== undefined ? formatWeekdayTime(deps.clock.now(), tz) : undefined;
     const ctrl = new AbortController();
     const onAbort = () => {
       ctrl.abort();
@@ -265,7 +272,10 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     });
     try {
       const r = await Promise.race([
-        cfg.classifier.classify({ name: person.name, lines }, ctrl.signal),
+        cfg.classifier.classify(
+          { name: person.name, lines, ...(now !== undefined ? { now } : {}) },
+          ctrl.signal,
+        ),
         timeout,
       ]);
       const latencyMs = deps.clock.nowMs() - started;

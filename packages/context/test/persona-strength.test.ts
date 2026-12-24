@@ -387,6 +387,9 @@ describe('closings (classifier verdict)', () => {
     expect(text).toContain('Morgan is leaving the conversation now.');
     expect(text).toContain('<data source="message" kind="closing">\nshower and GTA\n</data>');
     expect(text).toContain('Reply short and warm, and open no new topic');
+    // Answering, not sending them off: "go get some rest" to someone who just woke up.
+    expect(text).toContain('do not send them off or tell them to rest, sleep or get going');
+    expect(text).not.toContain('Let them go');
     expect(text).not.toContain(NO_SELF_CLOSING);
     expect(text.indexOf('open no new topic')).toBeLessThan(text.indexOf('megyek lezuhanyozni'));
   });
@@ -419,5 +422,40 @@ describe('closings (classifier verdict)', () => {
       ),
     );
     expect(proactive).not.toContain(NO_SELF_CLOSING);
+  });
+});
+
+describe('her own lines hours apart in History', () => {
+  const assistants = (ctx: ReturnType<typeof build>) =>
+    ctx.messages.flatMap((m) =>
+      m.role === 'assistant' && typeof m.content === 'string' ? [m.content] : [],
+    );
+  it('a late-night reply and a morning opener stay two messages with a gap note between them', () => {
+    const s = setup();
+    yukiSays(s, DM_Z, 'good night, sleepyhead', 'playful');
+    s.clock.advance(5 * 3_600_000);
+    yukiSays(s, DM_Z, 'morning. awake yet?', 'playful');
+    s.clock.advance(3 * 3_600_000);
+    const ctx = build(s, dm(s, 'I fell asleep at 2am'));
+    const said = assistants(ctx);
+    expect(said.some((t) => t.includes('good night') && t.includes('morning'))).toBe(false);
+    const all = ctx.messages.map((m) => (typeof m.content === 'string' ? m.content : ''));
+    const night = all.findIndex((t) => t.includes('good night, sleepyhead'));
+    const gap = all.findIndex((t) => t.startsWith('[no reply in between; your next message'));
+    const morning = all.findIndex((t) => t.includes('morning. awake yet?'));
+    expect(night).toBeGreaterThan(-1);
+    expect(gap).toBeGreaterThan(night);
+    expect(morning).toBeGreaterThan(gap);
+    expect(all[gap]).toContain('3 h');
+  });
+
+  it('two of her lines a minute apart still read as one message', () => {
+    const s = setup();
+    yukiSays(s, DM_Z, 'first line', 'playful');
+    yukiSays(s, DM_Z, 'second line', 'playful');
+    const ctx = build(s, dm(s, 'hey'));
+    expect(assistants(ctx).some((t) => t.includes('first line\nsecond line'))).toBe(true);
+    const all = ctx.messages.map((m) => (typeof m.content === 'string' ? m.content : ''));
+    expect(all.some((t) => t.startsWith('[no reply in between'))).toBe(false);
   });
 });

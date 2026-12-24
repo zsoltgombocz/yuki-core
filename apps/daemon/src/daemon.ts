@@ -1026,6 +1026,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
             classifier: createLlmClosingClassifier(llm, { name: selfName }),
             minConfidence: config.context.closing.min_confidence,
             timeoutMs: config.context.closing.timeout_ms,
+            timezone: config.timezone,
             // A closing with an activity ("shower and GTA"), or an activity with a stated time
             // ("coffee in an hour"), becomes a short-lived thread with clock times from code.
             recordActivity: ({

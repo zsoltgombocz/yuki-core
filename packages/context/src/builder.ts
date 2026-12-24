@@ -1164,8 +1164,16 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         if (t !== '') system.push({ type: 'text', text: t });
       }
       const messages: LlmMessage[] = [{ role: 'system', content: system }];
+      let prevMsg: MessageRecord | undefined;
       for (const u of history) {
         if (u.kind !== 'msg') continue;
+        // Two of her own lines hours apart (a late reply, then a morning opener) would
+        // merge into one message and read as said in one breath: mark the gap between them.
+        if (prevMsg?.role === 'yuki' && u.m.role === 'yuki') {
+          const gap = ownGapNote(prevMsg.ts, u.m.ts, tz, now);
+          if (gap !== undefined) pushMerged(messages, { role: 'user', content: gap });
+        }
+        prevMsg = u.m;
         const text = renderMsg(u.m);
         pushMerged(
           messages,
@@ -1345,6 +1353,24 @@ export function agoText(iso: string, now: Date, tz: string): string {
   const h = Math.floor(min / 60);
   const rest = min % 60;
   return `${String(h)} h${rest > 0 ? ` ${String(rest)} min` : ''} ago`;
+}
+
+/** Her own lines this far apart get a gap note between them in History. */
+const OWN_GAP_MS = 60 * 60_000;
+
+/**
+ * The note between two of her own consecutive History lines written at least
+ * {@link OWN_GAP_MS} apart, or undefined when they are closer.
+ */
+export function ownGapNote(
+  prevIso: string,
+  nextIso: string,
+  tz: string,
+  now: Date,
+): string | undefined {
+  const ms = Date.parse(nextIso) - Date.parse(prevIso);
+  if (!(ms >= OWN_GAP_MS)) return undefined;
+  return `[no reply in between; your next message was written later, at ${formatHhMm(new Date(nextIso), tz)}, ${agoText(nextIso, now, tz)}]`;
 }
 
 function renderHistory(

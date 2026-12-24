@@ -4,6 +4,11 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- She no longer sends someone off who is not leaving. The closing classifier now reads each line with its local time and the time now, and its rules say that telling when you slept or woke up ("I fell asleep at 2am" in the morning), being in bed or relaxing while still chatting, a thanks, or something that starts only later is not leaving; when unsure, the person stays. A real closing turn still gets a short, warm reply with no new topic, but she answers what they said instead of telling them to rest or get going.
+- Two of her own messages hours apart (a late-night reply, then a morning opener she wrote first) no longer merge into one message in the conversation history: a note between them says no reply came in between and when the later one was written.
+
 ## [0.24.0] - 2026-12-24
 
 ### Added

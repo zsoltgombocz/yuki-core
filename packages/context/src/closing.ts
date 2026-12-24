@@ -27,7 +27,7 @@ export function closingInstruction(name: string, activity?: string): string {
     activity !== undefined && activity.trim() !== ''
       ? `What they are going to do: ${dataBlock('message', { kind: 'closing' }, activity.trim())}.`
       : '',
-    'Reply short and warm, and open no new topic: no news, nothing you found or want to share, no new question. Let them go.',
+    'Reply short and warm, and open no new topic: no news, nothing you found or want to share, no new question. Answer what they said; do not send them off or tell them to rest, sleep or get going.',
   ]
     .filter((s) => s !== '')
     .join(' ');
