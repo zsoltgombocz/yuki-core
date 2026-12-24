@@ -158,6 +158,16 @@ describe('speech parts', () => {
     expect(speechParts('👑', 300)).toEqual([]);
   });
 
+  it('a stage direction between asterisks is not read aloud', () => {
+    expect(
+      speechParts(
+        "you're really pushing it. *voice drops, sounding quiet and hollow* it's kind of funny, isn't it?",
+        300,
+      ),
+    ).toEqual(["you're really pushing it.", "it's kind of funny, isn't it?"]);
+    expect(speechParts('*sighs*', 300)).toEqual([]);
+  });
+
   it('a long sentence is cut at a comma or a space within the limit', () => {
     const parts = speechParts(
       'this is a rather long sentence, with a comma in the middle and more words after it',

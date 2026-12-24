@@ -232,10 +232,13 @@ export function createSpeechTranscriber(deps: SpeechTranscriberDeps): SpeechTran
 /**
  * Split a reply into parts for speech, at sentence ends where it can: the first part is spoken
  * while the next is made. Parts are at most `maxChars` long (a long sentence is cut at a comma
- * or a space). Expression codes and emoji are not read aloud.
+ * or a space). Expression codes, emoji and stage directions between asterisks are not read
+ * aloud.
  */
 export function speechParts(text: string, maxChars: number): string[] {
   const clean = text
+    // Stage directions between asterisks (*voice drops, quiet*) are read, not spoken.
+    .replace(/\*[^*\n]{1,200}\*/g, ' ')
     .replace(/\p{Extended_Pictographic}(‍\p{Extended_Pictographic}|️)*/gu, '')
     .replace(/[~☆★♪♡]+/g, '')
     .replace(/\s+/g, ' ')

@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.25.5] - 2026-12-24
+
+### Fixed
+
+- Her voice no longer reads stage directions aloud: text between asterisks (`*voice drops, quiet and hollow*`) is left out of the spoken pieces; the written reply keeps it.
+
 ## [0.25.4] - 2026-12-24
 
 ### Changed
@@ -827,7 +833,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.4...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.5...HEAD
+[0.25.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.4...v0.25.5
 [0.25.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.3...v0.25.4
 [0.25.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.1...v0.25.2
