@@ -8,6 +8,7 @@ import {
   mindTimeline,
 } from './mind-queries.js';
 import { listProductions, productionDetail } from './production-queries.js';
+import { contentDetail, listContent } from './content-queries.js';
 import { loadFormats } from '@yuki/persona';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readLivePersona } from './persona-files.js';
@@ -38,6 +39,7 @@ import {
   type ClosedPromiseItem,
   type Status,
   costsQuerySchema,
+  contentQuerySchema,
   emptyQuerySchema,
   exportQuerySchema,
   runExportQuerySchema,
@@ -839,6 +841,16 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         deps.clock,
         formats?.ok === true ? (formats.value?.target_mix ?? null) : null,
       );
+    },
+    listContent: (_req, _res, url) => {
+      const q = parseQuery(url, contentQuerySchema);
+      return listContent(deps.query.db, deps.clock, q);
+    },
+    getContent: (_req, _res, url, params) => {
+      parseQuery(url, emptyQuerySchema);
+      const d = contentDetail(deps.query.db, deps.clock, params.id ?? '');
+      if (!d) throw new HttpError(404, 'not_found', 'no such content item');
+      return d;
     },
     getProduction: (_req, _res, url, params) => {
       parseQuery(url, emptyQuerySchema);

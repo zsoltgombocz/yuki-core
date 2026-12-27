@@ -13,8 +13,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createFakeClock } from '@yuki/kernel';
-import { openDatabase } from '@yuki/memory';
+import { createFakeClock, createIdGenerator, unwrap } from '@yuki/kernel';
+import { PUBLIC, createContentRepository, createTaint, migrate, openDatabase } from '@yuki/memory';
 import { adminResultSchema, personaHistorySchema } from '@yuki/observability';
 import { describe, expect, it } from 'vitest';
 import {
@@ -26,6 +26,7 @@ import {
   type VoicelabSystem,
 } from '../src/admin.js';
 import { readReleases } from '../src/releases.js';
+import { applyContentAction } from '../src/content.js';
 import type { Releases } from '@yuki/observability';
 
 const root = resolve(import.meta.dirname, '../../..');
@@ -48,6 +49,7 @@ function world(
     mindRevert?: AdminSystem['mindRevert'];
     productionNew?: AdminSystem['productionNew'];
     doctor?: AdminSystem['doctor'];
+    content?: AdminSystem['content'];
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'yukictl-admin-'));
@@ -80,6 +82,7 @@ function world(
     ...(opts.mindRevert ? { mindRevert: opts.mindRevert } : {}),
     ...(opts.productionNew ? { productionNew: opts.productionNew } : {}),
     ...(opts.doctor ? { doctor: opts.doctor } : {}),
+    ...(opts.content ? { content: opts.content } : {}),
     ...(opts.promise ? { promise: opts.promise } : {}),
     ...(opts.memoryRevert ? { memoryRevert: opts.memoryRevert } : {}),
   };
@@ -1147,5 +1150,99 @@ describe('memory reverts from the web', () => {
     await crashed.run();
     expect(none.result(n)).toMatchObject({ status: 'refused', code: 'not_supported' });
     expect(crashed.result(c)).toMatchObject({ status: 'failed', code: 'memory_failed' });
+  });
+});
+
+describe('content actions from the web', () => {
+  it('runs the content command with the params; strict params, codes mapped, a note for changes', async () => {
+    const clock = createFakeClock('2026-12-15T10:00:00Z');
+    const db = openDatabase(':memory:');
+    unwrap(migrate(db, { clock }));
+    const ids = createIdGenerator({ clock });
+    const repo = createContentRepository(db, { clock, ids });
+    const config = { output_guard: { ngram: true, window_days: 30, repetition_threshold: 0.8 } };
+    const calls: string[] = [];
+    const w = world({
+      content: (action, params) => {
+        calls.push(action);
+        return applyContentAction(db, config as never, clock, action, params);
+      },
+    });
+    const made = w.insert('content_new', {
+      kind: 'post',
+      platforms: ['x'],
+      title: 'Low tide',
+      pitch: 'Why low tide is a small miracle',
+    });
+    await w.run();
+    expect(w.result(made)).toMatchObject({ status: 'applied', code: 'ok' });
+    const item = repo.list(PUBLIC)[0];
+    expect(item).toMatchObject({ status: 'drafting', origin: 'owner' });
+    const id = item?.id ?? '';
+    const v = unwrap(
+      repo.addVersion(id, { posts: [{ text: 'Low tide!' }] }, PUBLIC, createTaint(PUBLIC)),
+    ).version;
+    unwrap(
+      repo.move(id, 'review', { actor: 'system', reason: 'checked' }, PUBLIC, createTaint(PUBLIC)),
+    );
+    const noNote = w.insert('content_decide', { id, decision: 'changes', note: '   ' });
+    const wrongHash = w.insert('content_approve', { id, versionId: v.id, hash: 'a'.repeat(64) });
+    const badHash = w.insert('content_approve', { id, versionId: v.id, hash: 'nothex' });
+    const unknown = w.insert('content_decide', { id: 'NOPE', decision: 'reject' });
+    const tooEarly = w.insert('content_publish', {
+      id,
+      approvalId: 'A1',
+      platform: 'x',
+      url: 'https://x.com/yuki/status/1',
+    });
+    await w.run();
+    expect(w.result(noNote)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.result(wrongHash)).toMatchObject({ status: 'refused', code: 'stale' });
+    expect(w.result(badHash)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.result(unknown)).toMatchObject({ status: 'refused', code: 'unknown_content' });
+    expect(w.result(tooEarly)).toMatchObject({ status: 'refused', code: 'not_allowed' });
+    const ok = w.insert('content_approve', { id, versionId: v.id, hash: v.hash });
+    await w.run();
+    expect(w.result(ok)).toMatchObject({ status: 'applied', code: 'ok' });
+    const approval = db
+      .prepare<[string], { id: string }>('SELECT id FROM content_approvals WHERE node_id = ?')
+      .get(id)?.id;
+    const badHost = w.insert('content_publish', {
+      id,
+      approvalId: approval,
+      platform: 'x',
+      url: 'https://www.x.com/yuki/status/1',
+    });
+    const pub = w.insert('content_publish', {
+      id,
+      approvalId: approval,
+      platform: 'x',
+      url: 'https://x.com/yuki/status/1',
+    });
+    await w.run();
+    expect(w.result(badHost)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.result(pub)).toMatchObject({ status: 'applied', code: 'ok' });
+    const again = w.insert('content_publish', {
+      id,
+      approvalId: approval,
+      platform: 'x',
+      url: 'https://x.com/yuki/status/1',
+    });
+    await w.run();
+    expect(w.result(again)).toMatchObject({
+      status: 'applied',
+      message: expect.stringContaining('already recorded'),
+    });
+    expect(repo.get(id, PUBLIC)?.status).toBe('published');
+    // Refused before the command runs: bad params never reach it.
+    expect(calls.filter((c) => c === 'approve')).toHaveLength(2);
+    expect(w.restarts()).toBe(0);
+  });
+
+  it('is not supported where the content command cannot run', async () => {
+    const w = world();
+    const a = w.insert('content_decide', { id: 'C1', decision: 'accept' });
+    await w.run();
+    expect(w.result(a)).toMatchObject({ status: 'refused', code: 'not_supported' });
   });
 });
