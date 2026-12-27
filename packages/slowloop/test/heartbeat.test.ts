@@ -656,6 +656,39 @@ describe('promise steps and the abort signal', () => {
     expect(h.marked).toEqual(['P1']);
   });
 
+  it('a commitment step works on the mind node itself: its id, its compartment, the tool that finishes it', async () => {
+    const h = harness({ reply: '{"today": "made the list"}' });
+    expect(
+      await h.hb.job({
+        kind: 'commitment',
+        commitment: {
+          id: 'C9',
+          what: 'a list of ten sci-fi books',
+          due: 'in 23 h (13:00)',
+          audience: privateTo('discord:1'),
+          person: { id: 'discord:1', name: 'Morgan' },
+        },
+      }),
+    ).toBe('commitment_step');
+    const run = h.runs[0];
+    expect(run?.instruction).toContain(
+      'Your promise to Morgan (id C9): "a list of ten sci-fi books", due in 23 h (13:00).',
+    );
+    expect(run?.instruction).toContain('commitment_fulfil with id C9');
+    expect(run?.instruction).toContain('ask_owner and blocks C9');
+    expect(run?.commitmentId).toBe('C9');
+    expect(run?.audience).toEqual(privateTo('discord:1'));
+    expect(run?.excludeTools).toEqual(['today_log', 'send_message', 'notes_write']);
+    // A commitment new in the mind has no promise row to mark; a mirrored one has.
+    expect(h.marked).toEqual([]);
+    await h.hb.job({
+      kind: 'commitment',
+      commitment: { id: 'P2', what: 'x', audience: PUBLIC, legacyPromiseId: 'P2' },
+    });
+    expect(h.marked).toEqual(['P2']);
+    expect(h.runs[1]?.excludeTools).toEqual(['today_log', 'send_message']);
+  });
+
   it('passes the abort signal to the run', async () => {
     const h = harness({ reply: '{"today": "x"}' });
     const ac = new AbortController();

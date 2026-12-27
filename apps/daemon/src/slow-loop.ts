@@ -73,6 +73,7 @@ import {
   createCognitiveLoop,
   createMindStep,
   createTurnDigest,
+  relativeTime,
   type ActExecutor,
   type CognitiveLoop,
   type DigestMaterial,
@@ -1059,23 +1060,50 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     };
     executors.commitment_step = (a, s) => {
       if (a.kind !== 'commitment_step') return fail('wrong_kind');
+      // Any commitment of her mind: written by a conversation, its digest, or mirrored from an older promise.
       const node = loopMind.get(a.nodeId, s.audience);
-      // A commitment mirrored from an old promise keeps its row id in the legacy ref.
+      if (node?.type !== 'commitment') return fail('unknown_node');
+      if (!['open', 'in_progress', 'waiting'].includes(node.status)) return fail('not_open');
+      // The run reads and writes as the commitment's own compartment.
+      const audience = node.visibility;
       const legacy =
-        node?.legacyRef?.startsWith('memories:') === true ? node.legacyRef.slice(9) : undefined;
-      const p = openPromises().find((x) => x.id === legacy || x.id === a.nodeId);
-      if (!p) return fail('no_promise');
+        node.legacyRef?.startsWith('memories:') === true ? node.legacyRef.slice(9) : undefined;
+      const person =
+        node.personId !== null
+          ? { id: node.personId, name: deps.nameOf(node.personId) }
+          : undefined;
       const ok = submitReported(s, {
-        key: `promise:${p.id}`,
-        kind: 'promise_step',
+        key: `commitment:${node.id}`,
+        kind: 'commitment_step',
         class: 'deadline',
         describe: {
-          text: `a step on your promise "${p.content.slice(0, 120)}"`,
-          visibility: p.person ? privateTo(p.person.id) : PUBLIC,
+          text: `working on your promise "${node.title.slice(0, 120)}"`,
+          visibility: audience,
         },
-        audience: p.person ? privateTo(p.person.id) : PUBLIC,
-        nodeId: a.nodeId,
-        run: () => heartbeat.job({ kind: 'promise', promise: p, commitmentId: a.nodeId }),
+        audience,
+        nodeId: node.id,
+        run: async () => {
+          if (node.status === 'open') {
+            const t = loopMind.transition(
+              node.id,
+              'in_progress',
+              { reason: 'a background step works on it' },
+              createTaint(audience),
+            );
+            if (!t.ok) log.warn({ code: t.error.code, node: node.id }, 'commitment not moved on');
+          }
+          return heartbeat.job({
+            kind: 'commitment',
+            commitment: {
+              id: node.id,
+              what: (node.body || node.title).slice(0, 1000),
+              ...(node.dueAt ? { due: relativeTime(node.dueAt, clock.nowMs(), tz) } : {}),
+              audience,
+              ...(person ? { person } : {}),
+              ...(legacy !== undefined ? { legacyPromiseId: legacy } : {}),
+            },
+          });
+        },
       });
       return ok ? Promise.resolve({ ok: true, code: 'queued' }) : fail('already_queued');
     };

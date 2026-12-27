@@ -544,11 +544,27 @@ describe('end to end with FakeLlm', () => {
     const LIST_TITLE = 'Ten sci-fi books for the holidays';
     const LIST_BODY = '1. Solaris 2. Dune 3. Hyperion 4. Blindsight 5. Ubik';
     const steps: string[] = [];
+    const background: string[] = [];
     const s = setup({
       slowLoop: true,
       utility: (req, model) => {
-        if (model !== 'fake/utility') return undefined;
         const text = JSON.stringify(req.messages);
+        // The background step on the promise: it makes the list and finishes it with the tool.
+        if (model === 'fake/background') {
+          const id = /commitment_fulfil with id ([A-Za-z0-9_-]+)/.exec(text)?.[1];
+          if (id === undefined) return undefined;
+          if (req.messages.some((m) => m.role === 'tool')) return '{"today": "made the book list"}';
+          background.push(id);
+          return {
+            toolCalls: [
+              {
+                name: 'commitment_fulfil',
+                arguments: JSON.stringify({ id, title: LIST_TITLE, body: LIST_BODY }),
+              },
+            ],
+          };
+        }
+        if (model !== 'fake/utility') return undefined;
         if (text.includes('Read a conversation between'))
           return text.includes('sci-fi books')
             ? JSON.stringify({
@@ -558,15 +574,24 @@ describe('end to end with FakeLlm', () => {
             : JSON.stringify({ situations: [], commitments: [] });
         if (text.includes('deciding part of')) {
           steps.push(text);
+          // A new promise she can do herself: work on it now.
+          const fresh = text.includes('new_commitment')
+            ? /node: ([A-Za-z0-9_-]+)/.exec(text)?.[1]
+            : undefined;
           // Finished work waiting for the owner, not yet handed over: deliver it.
           const work = /\[([A-Za-z0-9_-]+)\] deliverable\/(?:ready|offered)/.exec(text);
           return JSON.stringify(
-            work
+            fresh !== undefined
               ? {
-                  thought: 'the list is done',
-                  actions: [{ kind: 'deliver', personId: OWNER, nodeIds: [work[1]] }],
+                  thought: 'I can make that list now',
+                  actions: [{ kind: 'commitment_step', nodeId: fresh }],
                 }
-              : { thought: 'nothing now', actions: [{ kind: 'rest' }] },
+              : work
+                ? {
+                    thought: 'the list is done',
+                    actions: [{ kind: 'deliver', personId: OWNER, nodeIds: [work[1]] }],
+                  }
+                : { thought: 'nothing now', actions: [{ kind: 'rest' }] },
           );
         }
         return undefined;
@@ -596,8 +621,19 @@ describe('end to end with FakeLlm', () => {
     expect(promised).toMatchObject({ type: 'commitment', visibility: owner });
     if (!promised) throw new Error('no commitment');
 
-    // 2. A background step finishes the work (its promise step stood in by the store's fulfil).
-    unwrap(mind.fulfil(promised.id, { title: LIST_TITLE, body: LIST_BODY }, createTaint(owner)));
+    // 2. The loop works on it at once (not at its due time tomorrow): a background step on the
+    //    commitment itself, which finishes it with commitment_fulfil and the list.
+    await s.settleUntil(() =>
+      commitments().some((c) => c.id === promised.id && c.status === 'fulfilled'),
+    );
+    expect(background).toContain(promised.id);
+    expect(commitments().find((c) => c.id === promised.id)?.status).toBe('fulfilled');
+    const stepped = s.daemon.db
+      .prepare<[], { n: number }>(
+        `SELECT count(*) AS n FROM mind_steps WHERE actions_json LIKE '%commitment_step%'`,
+      )
+      .get();
+    expect(stepped?.n).toBeGreaterThan(0);
 
     // 3. The next step after a conversation delivers it: the outreach carries the work itself.
     s.discord.emit(s.discord.dm('ok thanks'));
@@ -650,6 +686,133 @@ describe('end to end with FakeLlm', () => {
     expect(pub).toContain('what are you up to');
     for (const secret of ['Solaris', 'sci-fi books', LIST_TITLE, promised.id])
       expect(pub).not.toContain(secret);
+    await s.daemon.stop();
+  });
+
+  it('one mind, asking the owner: a background step asks, the loop sends the question, the answer in the DM answers it and the promise resumes to done', async () => {
+    const background: ('ask' | 'fulfil')[] = [];
+    const s = setup({
+      slowLoop: true,
+      utility: (req, model) => {
+        const text = JSON.stringify(req.messages);
+        if (model === 'fake/background') {
+          const id = /commitment_fulfil with id ([A-Za-z0-9_-]+)/.exec(text)?.[1];
+          if (id === undefined) return undefined;
+          if (req.messages.some((m) => m.role === 'tool')) return '{"today": "worked on the fox"}';
+          // The first go needs the owner's choice; the go after the answer finishes it.
+          if (background.length === 0) {
+            background.push('ask');
+            return {
+              toolCalls: [
+                {
+                  name: 'ask_owner',
+                  arguments: JSON.stringify({
+                    question: 'Which colour should the fox be?',
+                    why: 'to draw the poster',
+                    blocks: id,
+                  }),
+                },
+              ],
+            };
+          }
+          background.push('fulfil');
+          return {
+            toolCalls: [
+              {
+                name: 'commitment_fulfil',
+                arguments: JSON.stringify({
+                  id,
+                  title: 'Fox poster',
+                  body: 'an orange fox, poster',
+                }),
+              },
+            ],
+          };
+        }
+        if (model !== 'fake/utility') return undefined;
+        if (text.includes('Read a conversation between')) {
+          const ask = /\[([A-Za-z0-9_-]+)\] Which colour should the fox be/.exec(text)?.[1];
+          if (ask !== undefined && text.includes('orange please'))
+            return JSON.stringify({
+              situations: [],
+              commitments: [],
+              answers: [{ id: ask, answer: 'orange' }],
+            });
+          return JSON.stringify({
+            situations: [],
+            commitments: text.includes('fox poster') ? [{ what: 'draw a fox poster' }] : [],
+          });
+        }
+        if (text.includes('deciding part of')) {
+          const node = /node: ([A-Za-z0-9_-]+)/.exec(text)?.[1];
+          // A question waiting to go out (new, or turned down while they were talking): ask it.
+          const pending = /\[([A-Za-z0-9_-]+)\] ask\/pending/.exec(text)?.[1];
+          const act =
+            pending !== undefined && (text.includes('new_ask') || text.includes('rejected_action'))
+              ? { kind: 'ask_owner', askId: pending }
+              : node !== undefined && (text.includes('new_commitment') || text.includes('resumed'))
+                ? { kind: 'commitment_step', nodeId: node }
+                : undefined;
+          return JSON.stringify({ thought: 'x', actions: [act ?? { kind: 'rest' }] });
+        }
+        return undefined;
+      },
+    });
+    s.fake.enqueueFor(
+      'fake/chat',
+      'sure, a fox poster coming up!',
+      'quick question: which colour should the fox be?',
+      'orange it is!',
+    );
+    await s.daemon.start();
+    const mind = createMindStore(s.daemon.db, {
+      clock: s.clock,
+      ids: createIdGenerator({ clock: s.clock }),
+    });
+    const owner = privateTo(OWNER);
+    const now = () => mind.personNow(OWNER, owner, s.clock.nowMs());
+    const fox = () => now().commitments.find((c) => c.title.includes('fox poster'));
+
+    s.discord.emit(s.discord.dm('can you draw me a fox poster?'));
+    await s.settle(4000);
+    await s.settle(4 * 60_000);
+    // The background step asked: the promise waits on the question.
+    await s.settleUntil(() => fox()?.status === 'waiting');
+    expect(background).toEqual(['ask']);
+    const ask = now().asks.find((a) => a.title.includes('Which colour'));
+    expect(ask).toMatchObject({
+      status: expect.stringMatching(/pending|asked/),
+      visibility: owner,
+    });
+    // The loop sends it (once the conversation is no longer active) and marks it asked.
+    const asked = () =>
+      s.discord.sent.some((m) => m.content === 'quick question: which colour should the fox be?');
+    for (let i = 0; i < 8 && !asked(); i++) await s.settle(5 * 60_000);
+    expect(asked()).toBe(true);
+    const outreach = s.daemon.db
+      .prepare<[], { meta_json: string }>(
+        "SELECT meta_json FROM events WHERE kind = 'proactive_request'",
+      )
+      .all()
+      .map((r) => JSON.parse(r.meta_json) as { outreach?: { kind: string; ask?: unknown } });
+    expect(outreach.find((m) => m.outreach?.kind === 'ask')?.outreach?.ask).toMatchObject({
+      id: ask?.id,
+      question: 'Which colour should the fox be?',
+    });
+    expect(mind.get(ask?.id ?? '', owner)?.status).toBe('asked');
+
+    // The owner answers in the DM: after the pause the digest maps it to the question.
+    s.discord.emit(s.discord.dm('orange please'));
+    await s.settle(4000);
+    await s.settle(4 * 60_000);
+    expect(mind.get(ask?.id ?? '', owner)).toMatchObject({
+      status: 'answered',
+      data: { answer: 'orange' },
+    });
+    // The promise opened again, the loop worked on it at once, and it is done.
+    await s.settleUntil(() => fox()?.status === 'fulfilled');
+    expect(background).toEqual(['ask', 'fulfil']);
+    expect(now().deliverables.map((d) => d.title)).toContain('Fox poster');
     await s.daemon.stop();
   });
 

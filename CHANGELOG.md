@@ -51,6 +51,11 @@ Contract **2.35.0** (additions only).
 
 - `persona/stage.yaml` and the stage profile (`GET /api/v1/talk/stage-profile`) accept any expression name the avatar model carries (letters, digits, space, dot, dash, underscore; up to 64), a list of up to 16 clips per background behavior for the page to pick from, and the gestures `cheer` and `tease`.
 
+- **Promises get done in the background.** A step on a promise works on the promise in her mind itself, whether it came from a conversation, its digest or an older promise: one background run with the promise, who it is for and when it is due, the background tools (web, notes, content, pictures when set up), in the promise's own compartment, budget-guarded and recorded like any background run. A new promise (her own `promise_add`, or one the digest found) and a promise that an answer opened again get a stimulus at once, so the work starts early instead of at the due time.
+- `commitment_fulfil` (`id`, `title`, `body`): she finishes promised work with the result itself; it is kept as finished work linked to the promise, which becomes fulfilled, and her loop hands it over. In chat only the owner's own turn may use it (the work then counts as given in that reply). `commitment_update` marks a promise in progress or waiting. `promise_done` with a `result` (and `title`) does the same as `commitment_fulfil`; without one it closes as before.
+- Asking the owner end to end: a question that blocks a promise makes the promise wait; a new question wakes the loop, which sends it; the owner's answer in the DM is matched to the question by the turn digest (or given with the admin action `ask_answer`), and a promise no other open question blocks opens again and is worked on at once.
+- A step on a promise that is already done (or dropped) is turned down with the reason `not_open`.
+
 ### Changed
 
 - A new persona epoch archives only her own inner life (questions, opinions, projects, habits, sparks, notes, results); what concerns people and copies of old entries stay.

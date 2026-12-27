@@ -152,6 +152,19 @@ export interface CognitiveLoop {
    * result after the step that started it), so endless work chains stop too.
    */
   enqueue(s: Stimulus, depth?: number): void;
+  /**
+   * Something in her mind wants her soon: a new promise, a promise an answer opened
+   * again, a new question for the owner. One stimulus for it, due now (coalesced per
+   * node), so work she can do starts early instead of at its due time.
+   */
+  attend(n: {
+    nodeId: string;
+    why: 'new_commitment' | 'resumed' | 'new_ask';
+    audience: Visibility;
+    personId?: PersonId;
+    /** A short title for the step (shown only to the step, in the node's compartment). */
+    title?: string;
+  }): void;
   /** A percept from the bus: recorded in the mind; a conversation's pause starts its digest timer. */
   perceive(p: Percept): void;
   /** Her side of a conversation moved (a reply went out): the pause counts from now. */
@@ -652,6 +665,12 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         situations: r.value.situations.length,
         commitments: r.value.commitments.length,
       });
+      // A promise new in this conversation, or one an answer here opened again: work on it soon.
+      for (const c of r.value.commitments)
+        if (!c.merged)
+          attend({ nodeId: c.id, why: 'new_commitment', audience, personId: d.personId });
+      for (const id of r.value.resumed ?? [])
+        attend({ nodeId: id, why: 'resumed', audience, personId: d.personId });
       for (const sit of r.value.situations)
         add({
           key: `deadline:${sit.id}`,
@@ -677,8 +696,26 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
           ? {
               situations: r.value.situations.map((x) => x.id),
               commitments: r.value.commitments.map((x) => x.id),
+              ...(r.value.answered ? { answered: r.value.answered } : {}),
             }
           : { digest: 'failed' }),
+      },
+    });
+  };
+
+  const attend: CognitiveLoop['attend'] = (n) => {
+    add({
+      key: `attend:${n.nodeId}`,
+      kind: 'deadline',
+      priority: 1,
+      dueAt: iso(clock.nowMs()),
+      audience: n.audience,
+      nodeId: n.nodeId,
+      ...(n.personId !== undefined ? { personId: n.personId } : {}),
+      payload: {
+        nodeId: n.nodeId,
+        why: n.why,
+        ...(n.title !== undefined ? { summary: n.title.slice(0, 160) } : {}),
       },
     });
   };
@@ -715,6 +752,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     enqueue: (s, depth) => {
       add(s, depth);
     },
+    attend,
     perceive(p) {
       try {
         deps.perceive?.(p);

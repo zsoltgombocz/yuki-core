@@ -15,6 +15,7 @@ export type LoopMind = Pick<
   | 'commit'
   | 'createNode'
   | 'transition'
+  | 'answer'
 >;
 
 /** Whether a node is finished work not yet handed over. */

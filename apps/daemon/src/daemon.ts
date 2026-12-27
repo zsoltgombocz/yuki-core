@@ -106,6 +106,7 @@ import {
   listOpenPromises,
   listClosedPromises,
   type MindLoop,
+  type CognitiveLoop,
   type Segmenter,
 } from '@yuki/slowloop';
 import {
@@ -503,7 +504,21 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   };
   // The habits live in the slow loop, built after the tools: the tool reaches them through this.
   const habitsRef: { current?: HabitPort } = {};
+  // The one loop is built after the tools: a new promise or question reaches it through this.
+  const attendRef: { current?: CognitiveLoop['attend'] } = {};
   const tools = createBuiltinTools({
+    commitments: mindV2,
+    // A promise made in a conversation: the loop works on it soon, not only at its due time.
+    onCommitted: (c) => {
+      const node = mindV2.byLegacyRef(`memories:${c.id}`, c.visibility);
+      attendRef.current?.({
+        nodeId: node?.id ?? c.id,
+        why: 'new_commitment',
+        audience: c.visibility,
+        personId: c.personId,
+        ...(node ? { title: node.title } : {}),
+      });
+    },
     ...(config.content.enabled
       ? {
           content: {
@@ -591,8 +606,25 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   });
   // Capabilities (with the mind store): tools grouped in modules, each introduced to her once;
   // every tool outcome feeds her experience (counts, degraded, gaps, asks).
+  // A new question for the owner (her own, or a gap that keeps blocking a promise) wakes the loop.
+  const capMindBase = createCapabilityMindAdapter(mindV2);
+  const capMind: typeof capMindBase = {
+    ...capMindBase,
+    ask: (input, taint) => {
+      const r = capMindBase.ask(input, taint);
+      const label = taint.current();
+      if (r.ok && !r.value.existing && label.ok)
+        attendRef.current?.({
+          nodeId: r.value.id,
+          why: 'new_ask',
+          audience: label.value,
+          personId: input.personId,
+        });
+      return r;
+    },
+  };
   const caps = createCapabilityRegistry({
-    mind: createCapabilityMindAdapter(mindV2),
+    mind: capMind,
     state: createCapabilityStateStore(db, { clock }),
     clock,
     logger: log('capabilities'),
@@ -600,7 +632,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   });
   for (const m of createBuiltinModules({
     tools,
-    mind: createCapabilityMindAdapter(mindV2),
+    mind: capMind,
     ownerId: config.owner.person_id,
   }))
     caps.install(m);
@@ -1547,6 +1579,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   sparkRef.current = slowLoop.spark;
   busyRef.current = () => slowLoop.busy();
   if (slowLoop.habits) habitsRef.current = slowLoop.habits;
+  const cognitive = slowLoop.loop;
+  if (cognitive)
+    attendRef.current = (n) => {
+      cognitive.attend(n);
+    };
 
   // Every sense's percepts meet here: the mind records them and the loop hears conversations pause.
   const percepts = createPerceptBus((e) => {

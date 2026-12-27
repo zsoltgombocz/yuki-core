@@ -133,6 +133,22 @@ function stubMind(clock: { now(): Date }) {
       });
       return ok({ id: n.id });
     },
+    answer: (askId, text) => {
+      const n = nodes.find((x) => x.id === askId);
+      if (n?.type !== 'ask') return { ok: false, error: { code: 'not_found', message: askId } };
+      n.status = 'answered';
+      n.data = { ...n.data, answer: text };
+      // Promises waiting on it (data.blockedBy in this stub) open again.
+      const resumed = nodes
+        .filter(
+          (c) => c.type === 'commitment' && c.status === 'waiting' && c.data.blockedBy === askId,
+        )
+        .map((c) => {
+          c.status = 'open';
+          return c.id;
+        });
+      return ok({ resumed });
+    },
   };
   return { mind, nodes, node, delivered };
 }
@@ -548,6 +564,94 @@ describe('replays', () => {
       title: 'send the recipe',
       personId: OWNER,
       dueAt: '2026-12-11T14:03:00.000Z',
+    });
+  });
+});
+
+describe('commitments start early', () => {
+  it('a promise from the digest gets a stimulus of its own at once; a done one is not worked on again', async () => {
+    const w = setup({
+      digestReply: JSON.stringify({
+        situations: [],
+        commitments: [{ what: 'a list of ten sci-fi books', due_in_minutes: 1440 }],
+      }),
+      script: (s) =>
+        s.key.startsWith('attend:') && s.nodeId !== undefined
+          ? { actions: [{ kind: 'commitment_step', nodeId: s.nodeId }] }
+          : {},
+      executors: {
+        commitment_step: (a) => {
+          executedSteps.push(a);
+          return Promise.resolve({ ok: true, code: 'queued' });
+        },
+      },
+    });
+    const executedSteps: MindAction[] = [];
+    w.loop.start();
+    w.loop.noteActivity({ lane: 'discord:dm:1', personId: OWNER, audience: privateTo(OWNER) });
+    await w.clock.advanceAsync(3 * 60_000);
+    const c = w.m.nodes.find((n) => n.type === 'commitment');
+    expect(c).toMatchObject({ status: 'open', dueAt: '2026-12-12T13:03:00.000Z' });
+    // Not at its due time tomorrow: now, in the promise's own compartment.
+    expect(w.seen.find((s) => s.key === `attend:${c?.id ?? ''}`)).toMatchObject({
+      kind: 'deadline',
+      priority: 1,
+      audience: privateTo(OWNER),
+      payload: { why: 'new_commitment' },
+    });
+    expect(executedSteps).toEqual([{ kind: 'commitment_step', nodeId: c?.id }]);
+    // Done: a step on it is turned down.
+    if (c) c.status = 'fulfilled';
+    w.loop.attend({ nodeId: c?.id ?? '', why: 'resumed', audience: privateTo(OWNER) });
+    await w.clock.advanceAsync(0);
+    expect(executedSteps).toHaveLength(1);
+    expect(
+      w.steps().filter((x) => x.stimulus.key === `attend:${c?.id ?? ''}`)[1]?.actions[0],
+    ).toMatchObject({ outcome: 'rejected', code: 'not_open' });
+  });
+
+  it("the owner's answer in a conversation answers her waiting question and the promise it blocked starts again", async () => {
+    const w = setup({
+      digestReply: JSON.stringify({
+        situations: [],
+        commitments: [],
+        answers: [
+          { id: 'a1', answer: 'orange' },
+          { id: 'made-up', answer: 'x' },
+        ],
+      }),
+    });
+    w.m.node({
+      id: 'c1',
+      type: 'commitment',
+      title: 'draw the fox',
+      status: 'waiting',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+      data: { blockedBy: 'a1' },
+    });
+    w.m.node({
+      id: 'a1',
+      type: 'ask',
+      title: 'which colour should the fox be?',
+      status: 'asked',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.loop.start();
+    w.loop.noteActivity({ lane: 'discord:dm:1', personId: OWNER, audience: privateTo(OWNER) });
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(w.m.nodes.find((n) => n.id === 'a1')).toMatchObject({
+      status: 'answered',
+      data: { answer: 'orange' },
+    });
+    expect(w.m.nodes.find((n) => n.id === 'c1')?.status).toBe('open');
+    // The digest saw the question; the resumed promise got its stimulus.
+    const prompt = JSON.stringify(w.llm.lastRequest());
+    expect(prompt).toContain('which colour should the fox be?');
+    expect(w.seen.map((s) => s.key)).toContain('attend:c1');
+    expect(w.seen.find((s) => s.kind === 'turn_digest')?.payload).toMatchObject({
+      answered: ['a1'],
     });
   });
 });

@@ -404,7 +404,24 @@ export function groundedTodayLine(
 export type HeartbeatJob =
   | { kind: 'outreach' }
   | { kind: 'promise'; promise: OpenPromise; commitmentId?: string }
+  | { kind: 'commitment'; commitment: CommitmentWork }
   | { kind: 'habit'; habit: MindNode };
+
+/** A commitment of her mind to work on in one background run. */
+export type CommitmentWork = {
+  /** The commitment node's id (also the tool id she finishes it with). */
+  id: string;
+  /** What she promised, in her words. */
+  what: string;
+  /** Its due time, already put in words by code ("in 5 h (18:00)"), if any. */
+  due?: string;
+  /** The commitment's own label: the run reads and writes as that compartment. */
+  audience: Audience;
+  /** Who it is for. */
+  person?: { id: PersonId; name: string };
+  /** The older promise row it mirrors, if any (its heartbeat time is kept). */
+  legacyPromiseId?: string;
+};
 
 /** One planned background run of a job. */
 type ExecPlan = {
@@ -713,6 +730,34 @@ export function createHeartbeat(deps: HeartbeatDeps): {
           group: 'promise',
           outreach: false,
           label: 'promise_step',
+        });
+      }
+      if (spec.kind === 'commitment') {
+        const c = spec.commitment;
+        if (c.legacyPromiseId !== undefined) deps.markPromiseHeartbeat(c.legacyPromiseId);
+        const who = c.person?.name ?? 'them';
+        return execute({
+          ...base,
+          kind: 'commitment',
+          commitmentId: c.id,
+          audience: c.audience,
+          ...(c.person ? { person: c.person } : {}),
+          task: [
+            `Your promise to ${who} (id ${c.id}): "${c.what}"${c.due !== undefined ? `, due ${c.due}` : ''}.`,
+            'Do the work now with your tools (look things up, read, write, draw what is asked).',
+            `When it is done, call commitment_fulfil with id ${c.id}, a short title and in body the finished result itself (the list, the text, the answer): that is exactly what ${who} gets, handed over by you later.`,
+            `If you need something only the owner can give or decide, ask with ask_owner and blocks ${c.id}. If it waits on ${who} or someone else, call commitment_update with id ${c.id}, status waiting and what it waits on. If you started but need another go, commitment_update status in_progress.`,
+            ...(c.audience.kind === 'private'
+              ? [
+                  'This run is private to them: keep what you find in the result, not in public notes.',
+                ]
+              : []),
+          ].join(' '),
+          people: [],
+          mode: 'commitment',
+          group: 'promise',
+          outreach: false,
+          label: 'commitment_step',
         });
       }
       const habit = spec.habit;

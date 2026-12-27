@@ -11,6 +11,7 @@ export type GateCode =
   | 'already_delivered'
   | 'already_asked'
   | 'closed'
+  | 'not_open'
   | 'outreach_disabled'
   | 'quiet_hours'
   | 'activity_running'
@@ -154,6 +155,12 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
       if (!n) return { ok: false, code: 'unknown_node', detail: action.nodeId };
       const types = NODE_TYPES[action.kind] ?? [];
       if (!types.includes(n.type)) return { ok: false, code: 'wrong_type', detail: n.id };
+      // Work on a promise that is done (or gone) is not started again.
+      if (
+        action.kind === 'commitment_step' &&
+        !['open', 'in_progress', 'waiting'].includes(n.status)
+      )
+        return { ok: false, code: 'not_open', detail: n.id };
       if (ctx.budgetStopped()) return { ok: false, code: 'budget', retryAtMs: ctx.nowMs + HOUR };
       return { ok: true, action };
     }
