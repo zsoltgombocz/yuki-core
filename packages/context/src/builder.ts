@@ -19,6 +19,7 @@ import {
   isStalePromise,
   pageFor,
   type PromiseState,
+  type SharePoolRepository,
 } from '@yuki/memory';
 import type { ImagePart, LlmMessage, TextPart } from '@yuki/llm';
 import type {
@@ -192,6 +193,13 @@ export interface ContextBuilder {
   build(req: ContextRequest): Result<BuiltContext, ContextError>;
 }
 
+/** How long a kept promise stays in the person layer, so she knows it is done. */
+export const DONE_PROMISE_SHOWN_MS = 72 * 3_600_000;
+/** The most kept promises the person layer shows. */
+const DONE_PROMISES_SHOWN = 5;
+/** The most share pool items the person layer shows. */
+export const SHARE_ITEMS_SHOWN = 3;
+
 /** Dependencies of {@link createContextBuilder}. */
 export type ContextBuilderDeps = {
   config: Pick<Config, 'timezone' | 'owner' | 'context'>;
@@ -246,6 +254,13 @@ export type ContextBuilderDeps = {
     states: (ids: readonly string[]) => ReadonlyMap<string, PromiseState>;
     staleDays: number;
   };
+  /**
+   * The share pool: what she kept for a person and has not told them yet.
+   * Shown in the person layer (at most {@link SHARE_ITEMS_SHOWN}), each item
+   * only when the context's audience may see it, its label joined like any
+   * other item.
+   */
+  sharePool?: Pick<SharePoolRepository, 'pendingFor'>;
   /**
    * Her inner life in the inner state (only when given; the daemon gives it
    * when `mind.inner_state` is on): her latest thought of today, when newer than
@@ -537,6 +552,8 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
 
       // ---- Layer 3: Person ---------------------------------------------------
       let personText = '';
+      /** Share pool items shown in the person layer (their labels join the taint). */
+      const personShared: { id: string; visibility: Visibility }[] = [];
       const openThreadTitles: string[] = [];
       if (speaker) {
         const items = deps.memories.list(req.audience, {
@@ -553,8 +570,18 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         );
         const byKind = (k: MemoryRecord['kind'], openOnly = false) =>
           fresh.filter((m) => m.kind === k && (!openOnly || m.status === 'open'));
+        // Promises kept in the last days: she knows the work is finished.
+        const keptLately = byKind('promise')
+          .filter(
+            (m) =>
+              m.status === 'done' &&
+              now.getTime() - Date.parse(m.updatedAt) <= DONE_PROMISE_SHOWN_MS,
+          )
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .slice(0, DONE_PROMISES_SHOWN);
         const sections: [string, MemoryRecord[]][] = [
           ['Open promises (you made these)', byKind('promise', true)],
+          ['Promises you kept lately (done)', keptLately],
           ['What is going on', byKind('thread')],
           ['You are curious about', byKind('curiosity', true)],
           ['Known facts', byKind('person_fact')],
@@ -593,6 +620,9 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           const line = memoryLine(m);
           return notes.length === 0 ? line : `${line} [${notes.join('; ')}]`;
         };
+        /** A kept promise with when it was done, e.g. `[done 06:00 today]`. */
+        const keptLine = (m: MemoryRecord): string =>
+          `- [${m.id}] ${memoryDay(m)}: ${m.title ? `${m.title}: ` : ''}${m.content} [done ${hhmm(m.updatedAt)} ${relativeDay(m.updatedAt, now, tz)}]`;
         /** A thread with its activity's end: running now, or ended (worth asking how it went). */
         const threadLine = (m: MemoryRecord): string => {
           const line = memoryLine(m);
@@ -617,11 +647,13 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           if (list.length === 0) continue;
           const lines = fit(
             list.map((m) =>
-              m.kind === 'promise'
-                ? promiseLine(m)
-                : m.kind === 'thread'
-                  ? threadLine(m)
-                  : memoryLine(m),
+              m.kind === 'promise' && m.status === 'done'
+                ? keptLine(m)
+                : m.kind === 'promise'
+                  ? promiseLine(m)
+                  : m.kind === 'thread'
+                    ? threadLine(m)
+                    : memoryLine(m),
             ),
             remaining - est.estimate(title),
           );
@@ -629,6 +661,20 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           remaining -= est.estimate(title) + lines.reduce((s, l) => s + est.estimate(l) + 1, 0);
           bodyParts.push(`${title}:`, ...lines);
           included.push(...list.slice(0, lines.length));
+        }
+        // What she kept for them and has not told yet (share pool), only what
+        // this audience may see; each shown item's label joins the context.
+        const kept = (deps.sharePool?.pendingFor(speaker.id, 50) ?? [])
+          .filter((i) => canSee(i.visibility, req.audience))
+          .slice(0, SHARE_ITEMS_SHOWN);
+        if (kept.length > 0) {
+          const lines = fit(
+            kept.map((i) => `- kept for them, not told yet: ${i.item.slice(0, 300)}`),
+            remaining,
+          );
+          remaining -= lines.reduce((s, l) => s + est.estimate(l) + 1, 0);
+          bodyParts.push(...lines);
+          for (const i of kept.slice(0, lines.length)) personShared.push(i);
         }
         personText = `## About ${speaker.name}\n${dataBlock('memory', { kind: 'person' }, bodyParts.join('\n'))}`;
       }
@@ -1132,6 +1178,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
       // ---- Taint: join everything that made it in ----------------------------
       const labels: Visibility[] = [
         ...included.map((m) => m.visibility),
+        ...personShared.map((i) => i.visibility),
         ...today.map((t) => t.visibility),
         ...recall.flatMap((r) =>
           r.kind === 'memory' ? [r.memory.visibility] : r.context.map((m) => m.visibility),
@@ -1208,7 +1255,10 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         {
           layer: 'person',
           tokens: personTokens,
-          items: included.map((m) => ({ id: m.id, kind: m.kind })),
+          items: [
+            ...included.map((m) => ({ id: m.id, kind: m.kind })),
+            ...personShared.map((i) => ({ id: i.id, kind: 'share_item' })),
+          ],
         },
         {
           layer: 'today',

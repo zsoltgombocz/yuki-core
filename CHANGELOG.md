@@ -8,6 +8,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 - `notes_list` lists her notes: the files and folders in her notes folder (relative paths, folders end in `/`, sorted, at most 200 entries), the whole folder or one folder inside it, confined to the notes folder like the other notes tools (symbolic links are left out). It is offered wherever `notes_read` is, research runs included, and the "connect two notes" habit points her to it.
 
+### Changed
+
+- She knows her finished work in chat: the person layer also shows the promises to that person she kept in the last 72 hours, with when (`[done 06:00 today]`), and up to three things she kept for them in the share pool and has not told yet ("kept for them, not told yet: …"). Both are read through the audience of the conversation, and what is shown joins the conversation's label like any other item, so another person's promise or a private item never reaches the wrong place.
+
 ### Fixed
 
 - A public reply can no longer repeat her private thoughts or the title and text of a private mind node (a question, opinion or note kept for one person): the output guard now compares public outputs against them too, as it did for private memories and messages.
