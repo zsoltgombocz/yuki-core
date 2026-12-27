@@ -93,12 +93,16 @@ export function createToolRegistry(deps: {
       }, tool.timeoutMs);
     });
     try {
-      const run = tool.execute(parsed.data, { ...ctx, signal: ac.signal }).catch((e: unknown) =>
-        err({
-          ...toolError('tool_failed', `${tool.name} failed unexpectedly`),
-          internal: e instanceof Error ? e.message : String(e),
-        }),
-      );
+      // Started inside a promise so a tool that throws synchronously (before
+      // returning its promise) fails like one that rejects, not the whole run.
+      const run = Promise.resolve()
+        .then(() => tool.execute(parsed.data, { ...ctx, signal: ac.signal }))
+        .catch((e: unknown) =>
+          err({
+            ...toolError('tool_failed', `${tool.name} failed unexpectedly`),
+            internal: e instanceof Error ? e.message : String(e),
+          }),
+        );
       return { result: await Promise.race([run, timeout]), args: parsed.data };
     } finally {
       if (timer !== undefined) ctx.clock.clearTimeout(timer);

@@ -104,4 +104,29 @@ describe('tool registry', () => {
     await s.clock.advanceAsync(1000);
     expect((await p).code).toBe('timeout');
   });
+
+  it('turns a tool that throws synchronously into a tool_failed result', async () => {
+    const s = setup();
+    const rows: unknown[] = [];
+    const registry = createToolRegistry({
+      tools: [
+        defineTool({
+          name: 'sync_throw',
+          description: 'x',
+          schema: z.object({}),
+          timeoutMs: 1000,
+          resultCap: 100,
+          execute: () => {
+            throw new Error('EISDIR: illegal operation on a directory');
+          },
+        }),
+      ],
+      toolCalls: { record: (r) => (rows.push(r), 'id') },
+    });
+    const out = await registry.call('sync_throw', '{}', s.ctx(PUBLIC));
+    expect(out.ok).toBe(false);
+    expect(out.code).toBe('tool_failed');
+    expect(JSON.parse(out.content).error.code).toBe('tool_failed');
+    expect(rows).toHaveLength(1);
+  });
 });
