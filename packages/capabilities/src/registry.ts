@@ -16,6 +16,14 @@ import { errorText } from './error-text.js';
 /** A gap seen this many times while it blocks a commitment becomes a question to the owner. */
 export const GAP_ASK_AFTER = 2;
 
+/** What a made-up tool name is recorded as (capability `tool:unknown`). */
+export const UNKNOWN_TOOL = 'unknown';
+
+/** A stable short hash of a made-up tool name, for the internal logs only. */
+export function unknownToolHash(name: string): string {
+  return createHash('sha256').update(name).digest('hex').slice(0, 12);
+}
+
 /**
  * Codes that mean "I cannot do this here" rather than "it went wrong this
  * time": a tool that does not exist or is not offered, or a request the tool's
@@ -198,7 +206,9 @@ export function createCapabilityRegistry(deps: CapabilityRegistryDeps): Capabili
     const name =
       capabilityId !== undefined
         ? (modules.get(capabilityId)?.manifest.name ?? capabilityId)
-        : outcome.tool;
+        : outcome.tool === UNKNOWN_TOOL
+          ? 'a tool I do not have'
+          : outcome.tool;
     const a = deps.mind.ask(
       {
         personId: deps.ownerId,
@@ -255,7 +265,16 @@ export function createCapabilityRegistry(deps: CapabilityRegistryDeps): Capabili
       return id !== undefined ? modules.get(id)?.manifest : undefined;
     },
     status: statusOf,
-    onOutcome(outcome, ctx) {
+    onOutcome(raw, ctx) {
+      // A tool name the model made up is its own text: it never becomes a node
+      // (capability and gap nodes are public). Only names from the registry are kept.
+      const real = raw.known || toolOwner.has(raw.tool);
+      if (!real)
+        deps.logger.info(
+          { run_id: ctx.runId, tool_hash: unknownToolHash(raw.tool) },
+          'call of an unknown tool',
+        );
+      const outcome: ToolOutcome = real ? raw : { ...raw, tool: UNKNOWN_TOOL };
       const capabilityId = toolOwner.get(outcome.tool);
       deps.mind.recordOutcome(
         {

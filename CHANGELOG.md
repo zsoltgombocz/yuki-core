@@ -71,6 +71,7 @@ Contract **2.35.0** (additions only).
 - A self-initiated message can no longer carry one person's private matters to someone else: the loop may write first to a person only from a moment that is public or already shared with them; the request names only things that person may see (written by code, never the loop's own words) and carries the stricter of both labels.
 - Stimuli waiting for the loop merge only when they carry the same label, so the details of one person's private moment never ride along in another compartment's step. A stimulus is removed only after it was handled: one in progress when the process stopped runs again after the restart.
 - `forget` reaches her mind: nodes about the person who asks (the conversations she kept as episodes, finished work, situations, promises, questions, facts) go with their events, links, people, references, vectors and index entries; her thoughts and loop steps that named them are replaced by `[forgotten]`; the old entry a node mirrored goes too. State blocks that named a forgotten node are handed out redacted in the monitor and the analysis export.
+- A tool name the model made up is no longer written into her (public) abilities and gaps: such calls count as `tool:unknown`; the logs keep only a short hash of the name. Outcomes of real tools keep their names.
 
 ## [0.26.2] - 2026-12-27
 
