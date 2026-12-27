@@ -115,6 +115,7 @@ import {
   type LiveEvent,
 } from './mind2-contracts.js';
 import {
+  allowedMoves,
   audienceOf,
   laneTitle,
   listItem,
@@ -1064,7 +1065,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         },
         limit + 1,
         offset,
-      ).map(listItem);
+      ).map((n) => ({ ...listItem(n), allowed: allowedMoves(n.type, n.status) }));
       const page = rows.slice(0, limit);
       return {
         items: page,

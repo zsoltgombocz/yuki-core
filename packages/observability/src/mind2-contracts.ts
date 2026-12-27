@@ -48,6 +48,10 @@ export const mindNodeItemSchema = z
     people: z.array(z.strictObject({ personId: z.string(), role: z.string() })),
     createdAt: iso,
     updatedAt: iso,
+    allowed: z.array(z.string()).optional().meta({
+      description:
+        "The statuses `mind_transition` may move it to now, from its type's move table (`/mind/nodes`; empty: none).",
+    }),
     visibility: visibilitySchema,
   })
   .meta({ title: 'MindNodeItem' });

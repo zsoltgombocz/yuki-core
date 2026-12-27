@@ -774,4 +774,34 @@ describe('what the admin web reads besides the node ids', () => {
       GAP3: false,
     });
   });
+
+  it('nodes name the moves the owner may make on them', async () => {
+    const s = await start();
+    seedMind(s);
+    const body = (await (
+      await s.get('/api/v1/mind/nodes?type=commitment,curiosity,capability')
+    ).json()) as z.infer<typeof mindNodeListSchema>;
+    const v = contractValidator().compile(published('mind-node-list'));
+    expect(v(body)).toBe(true);
+    const allowed = Object.fromEntries(body.items.map((n) => [n.id, n.allowed]));
+    expect(allowed.C1).toEqual(['closed']);
+    expect(allowed.C2).toEqual([
+      'in_progress',
+      'waiting',
+      'fulfilled',
+      'delivered',
+      'dropped',
+      'merged',
+    ]);
+    expect(allowed.CUR1).toEqual([
+      'researching',
+      'parked',
+      'needs_owner',
+      'needs_person',
+      'answered',
+      'dropped',
+    ]);
+    // A status outside its type's table (as written by an older store) allows no move.
+    expect(allowed.CAP2).toEqual([]);
+  });
 });

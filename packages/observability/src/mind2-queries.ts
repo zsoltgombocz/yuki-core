@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { LaneNamer } from '@yuki/context';
 import type { Visibility } from '@yuki/events';
 import {
+  MIND_LIFECYCLES,
   MIND_NODE_TYPES,
   PUBLIC,
   canSee,
@@ -246,6 +247,11 @@ export function readMindNodes(
   );
   return rows.map((r) => nodeItemOf(r, people.get(r.id)));
 }
+
+/** The statuses a node may move to now, from its type's move table (none without one). */
+export const allowedMoves = (type: MindNodeType, status: string): string[] => [
+  ...(MIND_LIFECYCLES[type]?.moves[status] ?? []),
+];
 
 /** Strip the payload of a node read for a list (the monitor list shows no bodies). */
 export const listItem = (
