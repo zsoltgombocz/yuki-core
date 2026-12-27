@@ -8,6 +8,11 @@ Contract **2.34.0** (additions only).
 
 ### Added
 
+- **Content hub.** Her posts, threads and replies for X and the video items of productions live in one place, as content items of her mind (migration 0028). She drafts from public material only (the item, the public mind nodes it comes from, `formats.yaml`, `mode-social.md`; never her memories or conversations, no tools), each version is checked (filter profile `social_x`, the private-text guard, at most 280 characters per post) and revised by her up to `content.max_self_revisions`, then it waits for the owner. The owner approves exactly the version shown (bound to its SHA-256 hash; refused when the text repeats private words or a post is too long), posts it by hand and records the URL (https on x.com or twitter.com; recording it again returns the first). Any change after approval revokes it. Nothing is published by her; no tool of hers can approve, withdraw or publish.
+- `GET /api/v1/content` and `GET /api/v1/content/{id}`, and the admin actions `content_new`, `content_decide`, `content_approve`, `content_edit`, `content_publish` (run as `yukictl content apply … --json`, params on stdin). `yukictl content` lists the hub.
+- Tools `content_list`, `content_propose` and `content_draft`. In chat they answer only the owner in the owner's own DM; an owner request there goes straight to drafting and stays private to the owner until approved. On her own, an idea needs a public moment and a project or curiosity it comes from.
+- On the owner's own turns in the owner's DM the inner state names the content hub (counts and up to three items, new ones first); an item stops being new once a delivered reply to the owner carried it. Outreach gains the kind `content`: the owner only, each waiting item named once.
+- Config `content`: `enabled`, `ideas_per_day` (3), `max_waiting` (5: no new drafting while that many wait for review), `max_usd_per_item` (0.5: the item fails beyond it), `max_self_revisions` (2), `check_minutes` (10). Filter profile `social_x`.
 - Contract schemas for the content hub: `content-list` and `content-detail` (her posts, threads, replies and video items with every version, its checks and hash, the approvals and the history) and the admin actions `content_new`, `content_decide`, `content_approve`, `content_edit` and `content_publish` with their result codes (`unknown_content`, `not_allowed`, `content_failed`; `stale` when the approved hash or the base version is no longer current). Mind nodes may now be of type `content`.
 - One State block for every reply: what she promised and its state (a finished piece of work is shown with its content until it is given), work not yet handed over, questions she is waiting on, what is going on with the person ("going on now", "upcoming", "already happened"), what happened since they last talked, her own focus, results and failures, and what she can do in this conversation (the rest she hands to her background self). Code reconciles it first: replaced and finished lines are hidden, the same promise shows once, each deadline has one time, and every time is written relative with the local clock ("due in 2 h 53 min (21:49 today)"), never as a raw date. Every item is checked against who will read it. It replaces Today, the separate promise and thread lists, "You and …" and "About you lately"; `context.state_block: false` switches back.
 - Reply budgets around the State: about 12k tokens (20k at most), a byte-stable cached core, at least 5k tokens of verbatim conversation (the previous session's last 20 messages when it is under 36 hours old), her impression of the person in 500 tokens, and recall only when the turn or the reading of it asks for memory.
@@ -18,6 +23,12 @@ Contract **2.34.0** (additions only).
 ### Changed
 
 - The example configurations use the Haiku-class model for replies and her own first messages (its mood comes inline, so no separate mood call delays the delivery), with Gemma 4 31B as the fallback.
+
+### Changed
+
+- The thought tick and a project step propose a `content_idea` (from a public project or curiosity; a post, a thread, or a short video of a project) instead of a video idea. Existing open video ideas and every production became content items; `GET /api/v1/mind/ideas` and the listing of `GET /api/v1/productions` still work and are marked deprecated.
+- Mind node types and edge kinds are checked by the code instead of the database (the tables were rebuilt without the lists; every row kept). A mind undo refuses events of content items, and a new persona epoch leaves content items alone.
+- Admin content actions never restart the daemon.
 
 ## [0.26.1] - 2026-12-25
 
