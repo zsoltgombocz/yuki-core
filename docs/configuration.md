@@ -110,21 +110,21 @@ A public channel requires `output_guard.ngram: true`.
 
 ## `tools`
 
-| Key                       | Default                           | Meaning                                                        |
-| ------------------------- | --------------------------------- | -------------------------------------------------------------- |
-| `web_search.provider`     | `tavily`                          | `tavily`, `brave` or `none`; without a key `web_search` is off |
-| `web_search.api_key_env`  | `WEB_SEARCH_API_KEY`              | env var with the key                                           |
-| `web_fetch.render`        | `auto`                            | browser tier for JavaScript pages: `auto`, `always`, `never`   |
-| `web_fetch.max_pdf_pages` | `60`                              | pages of a PDF read                                            |
-| `browser.*`               |                                   | socket, page timeout, size cap, restart interval               |
-| `shell.*`                 |                                   | socket, command timeout, output cap                            |
-| `image.enabled`           | `false`                           | `image_generate` (costs money per picture, budget-guarded)     |
-| `image.model`             | `google/gemini-2.5-flash-image`   | the image-capable model; `image.role` is its budget role       |
-| `download.max_bytes`      | `25000000`                        | largest file `download` saves into the workspace `media/`      |
-| `download.allowed_mime`   | pictures, video, audio, PDF, text | types `download` accepts                                       |
-| `media.images_per_day`    | `30`                              | pictures `image_generate` may make in any 24 hours             |
-| `media.downloads_per_day` | `100`                             | files `download` may save in any 24 hours                      |
-| `media.max_folder_mb`     | `500`                             | size limit of the workspace `media/` folder                    |
+| Key                       | Default                           | Meaning                                                                                                                                    |
+| ------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `web_search.provider`     | `tavily`                          | `tavily`, `brave` or `none`; without a key `web_search` is off                                                                             |
+| `web_search.api_key_env`  | `WEB_SEARCH_API_KEY`              | env var with the key                                                                                                                       |
+| `web_fetch.render`        | `auto`                            | browser tier for JavaScript pages: `auto`, `always`, `never`                                                                               |
+| `web_fetch.max_pdf_pages` | `60`                              | pages of a PDF read                                                                                                                        |
+| `browser.*`               |                                   | socket, page timeout, size cap, restart interval                                                                                           |
+| `shell.*`                 |                                   | socket, command timeout, output cap                                                                                                        |
+| `image.enabled`           | `false`                           | `image_generate` (costs money per picture, budget-guarded); also needs the provider key (`llm.api_key_env`), else drawing shows as missing |
+| `image.model`             | `google/gemini-2.5-flash-image`   | the image-capable model; `image.role` is its budget role                                                                                   |
+| `download.max_bytes`      | `25000000`                        | largest file `download` saves into the workspace `media/`                                                                                  |
+| `download.allowed_mime`   | pictures, video, audio, PDF, text | types `download` accepts                                                                                                                   |
+| `media.images_per_day`    | `30`                              | pictures `image_generate` may make in any 24 hours                                                                                         |
+| `media.downloads_per_day` | `100`                             | files `download` may save in any 24 hours                                                                                                  |
+| `media.max_folder_mb`     | `500`                             | size limit of the workspace `media/` folder                                                                                                |
 
 ## The loop (`loop`)
 
