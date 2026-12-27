@@ -10,6 +10,10 @@ Contract **2.34.0** (additions only).
 
 - Contract schemas for the content hub: `content-list` and `content-detail` (her posts, threads, replies and video items with every version, its checks and hash, the approvals and the history) and the admin actions `content_new`, `content_decide`, `content_approve`, `content_edit` and `content_publish` with their result codes (`unknown_content`, `not_allowed`, `content_failed`; `stale` when the approved hash or the base version is no longer current). Mind nodes may now be of type `content`.
 
+### Fixed
+
+- A tool that fails at once (before it starts its work, for example reading a folder as a note) no longer ends the whole reply or background run: it is a `tool_failed` result she sees and can recover from, like any other tool failure.
+
 ## [0.26.1] - 2026-12-25
 
 ### Fixed
