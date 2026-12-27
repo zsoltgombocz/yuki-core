@@ -20,39 +20,15 @@ import {
   type TaintError,
 } from './visibility.js';
 import { z } from 'zod';
-
-/**
- * Node types of the mind graph. The database does not restrict them (no CHECK):
- * this list and {@link mindNodeTypeSchema} are the only place they are decided,
- * so a new type needs no table rebuild. `content`: an item of her content hub.
- */
-export const MIND_NODE_TYPES = [
-  'curiosity',
-  'opinion',
-  'project',
-  'habit',
-  'spark',
-  'note',
-  'content',
-] as const;
-/** A node type. */
-export type MindNodeType = (typeof MIND_NODE_TYPES)[number];
-/** Validates a node type before it is written. */
-export const mindNodeTypeSchema = z.enum(MIND_NODE_TYPES);
-
-/** Edge kinds of the mind graph (validated in code, like the node types). */
-export const MIND_EDGE_KINDS = [
-  'spawned_from',
-  'related_to',
-  'revised_by',
-  'triggered_by',
-  'answered_by',
-  'about_person',
-] as const;
-/** An edge kind. */
-export type MindEdgeKind = (typeof MIND_EDGE_KINDS)[number];
-/** Validates an edge kind before it is written. */
-export const mindEdgeKindSchema = z.enum(MIND_EDGE_KINDS);
+import {
+  mindEdgeKindSchema,
+  mindNodeTypeSchema,
+  phaseOf,
+  type MindEdgeKind,
+  type MindNodePerson,
+  type MindNodeType,
+  type MindPhase,
+} from './mind-v2.js';
 
 /** Where a node came from. */
 export type MindOrigin =
@@ -75,6 +51,27 @@ export type MindNode = {
   createdAt: string;
   updatedAt: string;
   lastTouchedAt: string;
+  /*
+   * The fields below are always filled by the store. They are optional only so
+   * nodes built by hand (tests, stubs) stay valid.
+   */
+  /** Where it stands across types (derived from the status). */
+  phase?: MindPhase;
+  /** When it is due (commitments, asks). */
+  dueAt?: string | null;
+  /** When it ends (situations). */
+  endsAt?: string | null;
+  /** When it was handed over (deliverables, commitments). */
+  deliveredAt?: string | null;
+  /** Stored activation (0–1) at `activatedAt`; it decays with the type's half-life. */
+  activation?: number;
+  activatedAt?: string | null;
+  /** The person or conversation episode it comes from. */
+  groundId?: string | null;
+  /** The old store row it was migrated or mirrored from (`memories:<id>`). */
+  legacyRef?: string | null;
+  /** The people it is about, owed to, from, or meant for. */
+  people?: MindNodePerson[];
 };
 
 /** One edge, as read through an audience. */
@@ -118,6 +115,12 @@ export type NewMindNode = {
   runId?: string;
   /** A major change for the timeline (a new opinion, a project started): what happened, briefly. */
   timeline?: string;
+  dueAt?: string;
+  endsAt?: string;
+  groundId?: string;
+  /** Starting activation (0–1); default 0. */
+  activation?: number;
+  people?: readonly MindNodePerson[];
 };
 
 /** A change to a node; the event keeps the previous values. */
@@ -187,7 +190,11 @@ export interface MindRepository {
       limit?: number;
     },
   ): MindNode[];
-  /** Link two nodes (idempotent: an existing link is used once more). */
+  /**
+   * Link two nodes (idempotent: an existing link is used once more). The edge
+   * carries the join of both ends and the run's label; when they share nobody
+   * no edge is made and the returned id is empty.
+   */
   link(
     fromId: string,
     toId: string,
@@ -259,6 +266,14 @@ type NodeRow = {
   created_at: string;
   updated_at: string;
   last_touched_at: string;
+  phase?: MindPhase;
+  due_at?: string | null;
+  ends_at?: string | null;
+  delivered_at?: string | null;
+  activation?: number;
+  activated_at?: string | null;
+  ground_id?: string | null;
+  legacy_ref?: string | null;
 };
 
 type EdgeRow = {
@@ -301,7 +316,51 @@ const toNode = (r: NodeRow): MindNode => ({
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   lastTouchedAt: r.last_touched_at,
+  phase: r.phase ?? phaseOf(r.type, r.status),
+  dueAt: r.due_at ?? null,
+  endsAt: r.ends_at ?? null,
+  deliveredAt: r.delivered_at ?? null,
+  activation: r.activation ?? 0,
+  activatedAt: r.activated_at ?? null,
+  groundId: r.ground_id ?? null,
+  legacyRef: r.legacy_ref ?? null,
+  people: [],
 });
+
+const peopleTables = new WeakSet<Db>();
+/** Whether the people table exists yet (a database migrated part of the way has none). */
+function hasPeopleTable(db: Db): boolean {
+  if (peopleTables.has(db)) return true;
+  const found = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mind_node_people'")
+    .get();
+  if (found !== undefined) peopleTables.add(db);
+  return found !== undefined;
+}
+
+/** Fill in the people of nodes read from the table (one query). */
+export function attachPeople(db: Db, nodes: MindNode[]): MindNode[] {
+  if (nodes.length === 0 || !hasPeopleTable(db)) return nodes;
+  const rows = db
+    .prepare<string[], { node_id: string; person_id: string; role: MindNodePerson['role'] }>(
+      `SELECT node_id, person_id, role FROM mind_node_people WHERE node_id IN (${nodes.map(() => '?').join(',')})
+       ORDER BY rowid`,
+    )
+    .all(...nodes.map((n) => n.id));
+  const by = new Map<string, MindNodePerson[]>();
+  for (const r of rows) {
+    const l = by.get(r.node_id) ?? [];
+    l.push({ personId: r.person_id, role: r.role });
+    by.set(r.node_id, l);
+  }
+  for (const n of nodes) n.people = by.get(n.id) ?? [];
+  return nodes;
+}
+
+/** Map a raw `mind_nodes` row (for the store's own queries). */
+export function mindNodeFromRow(r: unknown): MindNode {
+  return toNode(r as NodeRow);
+}
 
 const toEdge = (r: EdgeRow): MindEdge => ({
   id: r.id,
@@ -341,6 +400,13 @@ export function createMindRepository(
     'INSERT INTO mind_events (ts, ts_ms, node_id, type, data_json, run_id, visibility_json) VALUES (?, ?, ?, ?, ?, ?, ?)',
   );
   const rowOf = db.prepare<[string], NodeRow>('SELECT * FROM mind_nodes WHERE id = ?');
+  const addPerson = {
+    run: (nodeId: string, personId: string, role: string, at: string): void => {
+      db.prepare(
+        'INSERT OR IGNORE INTO mind_node_people (node_id, person_id, role, created_at) VALUES (?, ?, ?, ?)',
+      ).run(nodeId, personId, role, at);
+    },
+  };
   const edgeRow = db.prepare<[string, string, string], EdgeRow>(
     'SELECT * FROM mind_edges WHERE from_id = ? AND to_id = ? AND kind = ?',
   );
@@ -358,8 +424,9 @@ export function createMindRepository(
       db.transaction(() => {
         db.prepare(
           `INSERT INTO mind_nodes (id, type, title, body, status, score, data_json, visibility_json, origin,
-             person_id, run_id, created_at, updated_at, last_touched_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             person_id, run_id, created_at, updated_at, last_touched_at, phase, due_at, ends_at, ground_id,
+             activation, activated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
           input.type,
@@ -375,7 +442,14 @@ export function createMindRepository(
           t.iso,
           t.iso,
           t.iso,
+          phaseOf(input.type, input.status),
+          input.dueAt ?? null,
+          input.endsAt ?? null,
+          input.groundId ?? null,
+          Math.min(1, Math.max(0, input.activation ?? 0)),
+          input.activation !== undefined ? t.iso : null,
         );
+        for (const p of input.people ?? []) addPerson.run(id, p.personId, p.role, t.iso);
         event.run(
           t.iso,
           t.ms,
@@ -432,7 +506,7 @@ export function createMindRepository(
       db.transaction(() => {
         db.prepare(
           `UPDATE mind_nodes SET title = ?, body = ?, status = ?, score = ?, data_json = ?, visibility_json = ?,
-             updated_at = ?, last_touched_at = ? WHERE id = ?`,
+             updated_at = ?, last_touched_at = ?, phase = ? WHERE id = ?`,
         ).run(
           next.title,
           next.body,
@@ -442,6 +516,7 @@ export function createMindRepository(
           vis,
           t.iso,
           t.iso,
+          phaseOf(before.type, next.status),
           id,
         );
         if (keys.length > 0)
@@ -463,7 +538,7 @@ export function createMindRepository(
       })();
       const after = rowOf.get(id);
       if (!after) return err({ code: 'not_found', message: `node ${id} vanished` });
-      return ok(toNode(after));
+      return ok(attachPeople(db, [toNode(after)])[0] ?? toNode(after));
     },
 
     logEvent(id, type, data, runId) {
@@ -491,7 +566,7 @@ export function createMindRepository(
       const row = rowOf.get(id);
       if (!row) return undefined;
       const n = toNode(row);
-      return canSee(n.visibility, audience) ? n : undefined;
+      return canSee(n.visibility, audience) ? attachPeople(db, [n])[0] : undefined;
     },
 
     list(audience, filter = {}) {
@@ -520,12 +595,13 @@ export function createMindRepository(
             ? 'created_at ASC'
             : 'score DESC, last_touched_at DESC';
       params.push(filter.limit ?? 200);
-      return db
+      const nodes = db
         .prepare<(string | number)[], NodeRow>(
           `SELECT * FROM mind_nodes WHERE ${where.join(' AND ')} ORDER BY ${order}, rowid LIMIT ?`,
         )
         .all(...params)
         .map(toNode);
+      return attachPeople(db, nodes);
     },
 
     link(fromId, toId, kind, taint, runId) {
@@ -539,15 +615,18 @@ export function createMindRepository(
         );
         return { id: existing.id };
       }
-      // An edge is as strict as its stricter end and the run.
+      // An edge is as strict as its stricter end and the run. Ends (or a run)
+      // that share nobody make no edge: it could only widen one of them.
       const ends = [rowOf.get(fromId), rowOf.get(toId)]
         .filter((r): r is NodeRow => r !== undefined)
         .map((r) => toNode(r).visibility);
-      let label: Visibility = { kind: 'public' };
       const run = taint.current();
-      for (const l of [...ends, ...(run.ok ? [run.value] : [])]) {
+      if (!run.ok) return { id: '' };
+      let label: Visibility = { kind: 'public' };
+      for (const l of [...ends, run.value]) {
         const j = joinTaint(label, l);
-        if (j.ok) label = j.value;
+        if (!j.ok) return { id: '' };
+        label = j.value;
       }
       const id = deps.ids();
       const vis = JSON.stringify(label);
@@ -741,11 +820,9 @@ export function createMindRepository(
           const n = (byLabel.get(r.visibility_json) ?? 0) + 1;
           byLabel.set(r.visibility_json, n);
           if (n <= max) continue;
-          db.prepare('UPDATE mind_nodes SET status = ?, updated_at = ? WHERE id = ?').run(
-            status,
-            t.iso,
-            r.id,
-          );
+          db.prepare(
+            'UPDATE mind_nodes SET status = ?, phase = ?, updated_at = ? WHERE id = ?',
+          ).run(status, phaseOf(type, status), t.iso, r.id);
           event.run(
             t.iso,
             t.ms,
