@@ -516,6 +516,13 @@ export const configSchema = z
         /** Inner state block before the final user turn; never trimmed. */
         inner_state: z.boolean().default(true),
         /**
+         * One State block from her mind (what she promised and finished, what is going on,
+         * what happened since the last talk, her own work and abilities) replaces the older
+         * separate layers (Today, the promise and thread lists, "You and …", "About you lately").
+         * Applies when the mind can be read; `false` switches back to the older layers.
+         */
+        state_block: z.boolean().default(true),
+        /**
          * Closing classifier: a utility-model call per DM message, started with the
          * turn, decides whether the person is leaving. Below `min_confidence`, after `timeout_ms`
          * or on an error the turn counts as not leaving.

@@ -52,6 +52,7 @@ export const CONTEXT_CONFIG: Pick<Config, 'timezone' | 'owner' | 'context'> = {
     history_max_turns: 60,
     merge_private_lanes: { enabled: true, window_hours: 6 },
     inner_state: true,
+    state_block: true,
     closing: { enabled: true, min_confidence: 0.7, timeout_ms: 2500, activity_thread_days: 1 },
     style_examples: { mode: 'dynamic', count: 4 },
     kind_weights: {
@@ -132,6 +133,10 @@ export function setup(
     busy?: () => { text: string; visibility: Visibility; sinceMs: number } | undefined;
     /** Her content hub, as the daemon passes it. */
     content?: ContextBuilderDeps['content'];
+    /** Her mind for the State block (the State path). */
+    mindState?: ContextBuilderDeps['mindState'];
+    /** Attachments of stored messages (image captions in History). */
+    attachments?: ContextBuilderDeps['attachments'];
   } = {},
 ) {
   const clock = createFakeClock('2026-09-01T00:00:00Z');
@@ -189,6 +194,8 @@ export function setup(
     ...(opts.moodTags !== undefined ? { moodTags: opts.moodTags } : {}),
     ...(opts.busy ? { busy: opts.busy } : {}),
     ...(opts.content ? { content: opts.content } : {}),
+    ...(opts.mindState ? { mindState: opts.mindState } : {}),
+    ...(opts.attachments ? { attachments: opts.attachments } : {}),
     ...(opts.modes ? { modes: opts.modes } : {}),
     ...(opts.presence ? { presence: opts.presence } : {}),
     toolInstructions: '## Tools\n\nUse tools when they help.',

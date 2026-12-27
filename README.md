@@ -78,12 +78,12 @@ Yuki-core is one long-running Node.js service with two sandboxed helpers. It run
 
 **Model roles.**
 
-| Role         | Default model             | Fallback  |
-| ------------ | ------------------------- | --------- |
-| `chat`       | Gemma 4 31B, tuned        | Haiku 5.5 |
-| `background` | Haiku-class               |           |
-| `utility`    | the cheapest              |           |
-| `vision`     | a cheap model with images |           |
+| Role         | Default model             | Fallback    |
+| ------------ | ------------------------- | ----------- |
+| `chat`       | Haiku 5.5 (inline mood)   | Gemma 4 31B |
+| `background` | Haiku-class               |             |
+| `utility`    | the cheapest              |             |
+| `vision`     | a cheap model with images |             |
 
 Every call is recorded with tokens, cost and latency. A daily budget guard warns at a soft limit. At the hard limit it downgrades, pauses the slow loop, or stops, as configured.
 
