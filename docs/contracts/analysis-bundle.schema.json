@@ -196,6 +196,13 @@
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                   },
+                  "allowed": {
+                    "description": "The statuses `mind_transition` may move it to now, from its type's move table (`/mind/nodes`; empty: none).",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "visibility": {
                     "oneOf": [
                       {
@@ -489,6 +496,13 @@
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                   },
+                  "allowed": {
+                    "description": "The statuses `mind_transition` may move it to now, from its type's move table (`/mind/nodes`; empty: none).",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "visibility": {
                     "oneOf": [
                       {
@@ -700,6 +714,44 @@
                   "null"
                 ]
               },
+              "nodeType": {
+                "description": "The node type; null when the audience may not see it or it is gone.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "curiosity",
+                      "opinion",
+                      "project",
+                      "habit",
+                      "spark",
+                      "note",
+                      "content",
+                      "commitment",
+                      "deliverable",
+                      "situation",
+                      "fact",
+                      "impression",
+                      "ask",
+                      "result",
+                      "capability",
+                      "gap",
+                      "episode",
+                      "person"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "nodeTitle": {
+                "description": "The node title; null when the audience may not see it or it is gone.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "personId": {
                 "type": [
                   "string",
@@ -738,6 +790,44 @@
                         },
                         "score": {
                           "type": "number"
+                        },
+                        "type": {
+                          "description": "The node type; null when the audience may not see it or it is gone.",
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "curiosity",
+                                "opinion",
+                                "project",
+                                "habit",
+                                "spark",
+                                "note",
+                                "content",
+                                "commitment",
+                                "deliverable",
+                                "situation",
+                                "fact",
+                                "impression",
+                                "ask",
+                                "result",
+                                "capability",
+                                "gap",
+                                "episode",
+                                "person"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "title": {
+                          "description": "The node title; null when the audience may not see it or it is gone.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -757,6 +847,44 @@
                         },
                         "score": {
                           "type": "number"
+                        },
+                        "type": {
+                          "description": "The node type; null when the audience may not see it or it is gone.",
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "curiosity",
+                                "opinion",
+                                "project",
+                                "habit",
+                                "spark",
+                                "note",
+                                "content",
+                                "commitment",
+                                "deliverable",
+                                "situation",
+                                "fact",
+                                "impression",
+                                "ask",
+                                "result",
+                                "capability",
+                                "gap",
+                                "episode",
+                                "person"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "title": {
+                          "description": "The node title; null when the audience may not see it or it is gone.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -807,6 +935,60 @@
                     "string",
                     "null"
                   ]
+                },
+                "nodes": {
+                  "description": "The nodes the action names (`nodeId`, `nodeIds`, `askId`) with their type and title.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "curiosity",
+                              "opinion",
+                              "project",
+                              "habit",
+                              "spark",
+                              "note",
+                              "content",
+                              "commitment",
+                              "deliverable",
+                              "situation",
+                              "fact",
+                              "impression",
+                              "ask",
+                              "result",
+                              "capability",
+                              "gap",
+                              "episode",
+                              "person"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "title": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "type",
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
@@ -962,6 +1144,44 @@
                     "number",
                     "null"
                   ]
+                },
+                "type": {
+                  "description": "The node type; null when the audience may not see it or it is gone.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "curiosity",
+                        "opinion",
+                        "project",
+                        "habit",
+                        "spark",
+                        "note",
+                        "content",
+                        "commitment",
+                        "deliverable",
+                        "situation",
+                        "fact",
+                        "impression",
+                        "ask",
+                        "result",
+                        "capability",
+                        "gap",
+                        "episode",
+                        "person"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "description": "The node title; null when the audience may not see it or it is gone.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -983,6 +1203,44 @@
                 "score": {
                   "type": [
                     "number",
+                    "null"
+                  ]
+                },
+                "type": {
+                  "description": "The node type; null when the audience may not see it or it is gone.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "curiosity",
+                        "opinion",
+                        "project",
+                        "habit",
+                        "spark",
+                        "note",
+                        "content",
+                        "commitment",
+                        "deliverable",
+                        "situation",
+                        "fact",
+                        "impression",
+                        "ask",
+                        "result",
+                        "capability",
+                        "gap",
+                        "episode",
+                        "person"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "description": "The node title; null when the audience may not see it or it is gone.",
+                  "type": [
+                    "string",
                     "null"
                   ]
                 }
@@ -1499,6 +1757,10 @@
                   }
                 ]
               },
+              "needsDecision": {
+                "description": "Waits for the owner: she asked for it or lacks it (requested, missing), raised it, or it blocks an open node; false once the owner decided and nothing moved since.",
+                "type": "boolean"
+              },
               "visibility": {
                 "oneOf": [
                   {
@@ -1588,6 +1850,10 @@
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "needsDecision": {
+                "description": "Waits for the owner: she asked for it or lacks it (requested, missing), raised it, or it blocks an open node; false once the owner decided and nothing moved since.",
+                "type": "boolean"
               },
               "visibility": {
                 "oneOf": [

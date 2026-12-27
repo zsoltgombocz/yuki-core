@@ -361,7 +361,7 @@ describe('monitor endpoints', () => {
     const state = bodies.get('/api/v1/mind/state') as z.infer<typeof mindStateSchema>;
     expect(state.items.map((i) => i.runId).sort()).toEqual(['R1', 'R2']);
     expect(state.items.find((i) => i.runId === 'R1')?.items).toEqual([
-      { id: 'CUR1', section: null, score: 0.7 },
+      { id: 'CUR1', section: null, score: 0.7, type: 'curiosity', title: 'how do tide pools form' },
     ]);
     const steps = bodies.get('/api/v1/mind/steps') as z.infer<typeof mindStepPageSchema>;
     expect(steps.items).toHaveLength(2);
@@ -370,6 +370,7 @@ describe('monitor endpoints', () => {
       accepted: false,
       reason: 'off_menu',
       outcome: null,
+      nodes: [],
     });
     expect(steps.items[0]?.actions[0]?.outcome).toBe('rested');
     const rejected = (await (await s.get('/api/v1/mind/steps?rejected=true')).json()) as z.infer<
@@ -546,5 +547,302 @@ describe('mind admin actions', () => {
     expect(applyMindAdminAction(ports, 'mind_explode', {})).toMatchObject({
       code: 'unknown_action',
     });
+  });
+});
+
+describe('what the admin web reads besides the node ids', () => {
+  const published = (name: string): object =>
+    JSON.parse(
+      readFileSync(join(REPO, 'docs', 'contracts', `${name}.schema.json`), 'utf8'),
+    ) as object;
+
+  it('the status says whether her initiative is paused and whether she is quiet', async () => {
+    const s = await start();
+    const body = (await (await s.get('/api/v1/status')).json()) as {
+      initiative?: { paused: boolean; until: string | null; quiet: boolean };
+    };
+    expect(body.initiative).toEqual({ paused: true, until: null, quiet: false });
+    const v = contractValidator().compile(published('status'));
+    expect(v(body), contractValidator().errorsText(v.errors)).toBe(true);
+  });
+
+  it('puts the type and title next to node ids in State and steps, only where the audience may see them', async () => {
+    const traces = {
+      read: (runId: string) =>
+        runId === 'R1'
+          ? ({
+              ...stateTrace('R1', PUBLIC, ['CUR1', 'C2']),
+              lane: 'discord:ch:300',
+              state: {
+                text: 'Me: tide pools',
+                tokens: 5,
+                items: [
+                  { id: 'CUR1', section: 'me', score: 0.7 },
+                  { id: 'C2', section: 'me', score: 0.6 },
+                ],
+                leftOut: [{ id: 'ARC1', score: 0.1 }],
+              },
+            } as unknown as RunTrace)
+          : fakeTraces.read(runId),
+    };
+    const s = await start({ mindApi: providers, traces });
+    seedMind(s);
+    node(s.db, {
+      id: 'ARC1',
+      type: 'curiosity',
+      title: 'old archived question',
+      status: 'archived',
+      phase: 'closed',
+      vis: pub,
+    });
+    createMindStepLog(s.db, { clock: s.clock }).record({
+      stimulus: { key: 'node:C1', kind: 'node_changed', priority: 1, nodeId: 'C1' },
+      workingSet: {
+        items: [
+          { id: 'CUR1', score: 0.8 },
+          { id: 'C2', score: 0.7 },
+          { id: 'ARC1', score: 0.2 },
+        ],
+        leftOut: [{ id: 'GONE', score: 0.1 }],
+      },
+      actions: [
+        { action: { kind: 'deliver', personId: TAYLOR, nodeIds: ['CUR1', 'C2'] }, accepted: false },
+        { action: { kind: 'ask_owner', askId: 'ASK1' }, accepted: false },
+      ],
+      visibility: PUBLIC,
+    });
+    const check = (name: string, body: unknown): void => {
+      const ajv = contractValidator();
+      const v = ajv.compile(published(name));
+      expect(v(body), ajv.errorsText(v.errors)).toBe(true);
+    };
+
+    // The owner sees every title, closed and archived nodes included.
+    const owner = (await (await s.get('/api/v1/mind/steps')).json()) as z.infer<
+      typeof mindStepPageSchema
+    >;
+    check('mind-step-page', owner);
+    const top = owner.items[0];
+    expect(top?.stimulus).toMatchObject({
+      nodeType: 'commitment',
+      nodeTitle: 'send the album review',
+    });
+    expect(top?.workingSet?.items).toEqual([
+      { id: 'CUR1', score: 0.8, type: 'curiosity', title: 'how do tide pools form' },
+      { id: 'C2', score: 0.7, type: 'commitment', title: `find the spare key photo ${CANARY}` },
+      { id: 'ARC1', score: 0.2, type: 'curiosity', title: 'old archived question' },
+    ]);
+    expect(top?.workingSet?.leftOut).toEqual([{ id: 'GONE', score: 0.1, type: null, title: null }]);
+    expect(top?.actions[1]?.nodes).toEqual([
+      { id: 'ASK1', type: 'ask', title: 'may I draw on the web?' },
+    ]);
+
+    // The public sees the step (it is public) but no private title.
+    const pubRes = await s.get('/api/v1/mind/steps?audience=public');
+    const pubText = await pubRes.text();
+    expect(pubText).not.toContain(CANARY);
+    expect(pubText).not.toContain('send the album review');
+    const pubSteps = JSON.parse(pubText) as z.infer<typeof mindStepPageSchema>;
+    check('mind-step-page', pubSteps);
+    const ps = pubSteps.items[0];
+    expect(ps?.stimulus).toMatchObject({ nodeId: 'C1', nodeType: null, nodeTitle: null });
+    expect(ps?.workingSet?.items.map((w) => w.title)).toEqual([
+      'how do tide pools form',
+      null,
+      'old archived question',
+    ]);
+    expect(ps?.actions[0]?.nodes).toEqual([
+      { id: 'CUR1', type: 'curiosity', title: 'how do tide pools form' },
+      { id: 'C2', type: null, title: null },
+    ]);
+    expect(ps?.actions[1]?.nodes).toEqual([{ id: 'ASK1', type: null, title: null }]);
+
+    const stateText = await (await s.get('/api/v1/mind/state?audience=public')).text();
+    expect(stateText).not.toContain(CANARY);
+    const state = JSON.parse(stateText) as z.infer<typeof mindStateSchema>;
+    check('mind-state', state);
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0]?.items).toEqual([
+      { id: 'CUR1', section: 'me', score: 0.7, type: 'curiosity', title: 'how do tide pools form' },
+      { id: 'C2', section: 'me', score: 0.6, type: null, title: null },
+    ]);
+    expect(state.items[0]?.leftOut).toEqual([
+      { id: 'ARC1', score: 0.1, type: 'curiosity', title: 'old archived question' },
+    ]);
+    const ownerState = (await (await s.get('/api/v1/mind/state')).json()) as z.infer<
+      typeof mindStateSchema
+    >;
+    expect(ownerState.items.find((i) => i.runId === 'R1')?.items[1]?.title).toBe(
+      `find the spare key photo ${CANARY}`,
+    );
+  });
+
+  it('active conversations carry their last messages, each through the audience', async () => {
+    const s = await start();
+    const put = (id: string, ts: string, role: string, text: string, vis: string): void => {
+      s.db
+        .prepare(
+          `INSERT INTO messages (id, session_id, ts, role, person_id, channel, text, visibility_json)
+           VALUES (?, 's1', ?, ?, ?, 'discord:ch:300', ?, ?)`,
+        )
+        .run(id, ts, role, role === 'user' ? OWNER : null, text, vis);
+    };
+    put('M90', '2026-12-12T11:50:00.000Z', 'user', `a private aside ${CANARY}`, priv);
+    put('M91', '2026-12-12T11:55:00.000Z', 'yuki', 'x'.repeat(300), pub);
+    const ownerRes = (await (await s.get('/api/v1/conversations?active=true')).json()) as z.infer<
+      typeof conversationsSchema
+    >;
+    const v = contractValidator().compile(published('conversations'));
+    expect(v(ownerRes)).toBe(true);
+    expect(ownerRes.items).toHaveLength(1);
+    const recent = ownerRes.items[0]?.recent ?? [];
+    expect(recent.map((m) => m.text.slice(0, 16))).toEqual([
+      'when does the al',
+      'friday!',
+      'a private aside ',
+      'x'.repeat(16),
+    ]);
+    expect(recent[3]?.text).toHaveLength(200);
+    expect(recent[2]).toMatchObject({ role: 'user', personId: OWNER });
+
+    const pubText = await (await s.get('/api/v1/conversations?active=true&audience=public')).text();
+    expect(pubText).not.toContain(CANARY);
+    const pubRes = JSON.parse(pubText) as z.infer<typeof conversationsSchema>;
+    expect(pubRes.items[0]?.recent?.map((m) => m.text.slice(0, 7))).toEqual([
+      'when do',
+      'friday!',
+      'xxxxxxx',
+    ]);
+
+    const two = (await (
+      await s.get('/api/v1/conversations?active=true&messages=2')
+    ).json()) as z.infer<typeof conversationsSchema>;
+    expect(two.items[0]?.recent).toHaveLength(2);
+    const none = (await (await s.get('/api/v1/conversations?messages=0')).json()) as z.infer<
+      typeof conversationsSchema
+    >;
+    expect(none.items.every((c) => c.recent === undefined)).toBe(true);
+  });
+
+  it('capabilities and gaps say whether they wait for the owner', async () => {
+    const s = await start();
+    seedMind(s);
+    node(s.db, { id: 'GAP2', type: 'gap', title: 'calendar', status: 'observed', vis: pub });
+    node(s.db, { id: 'GAP3', type: 'gap', title: 'maps', status: 'observed', vis: pub });
+    node(s.db, { id: 'CAP3', type: 'capability', title: 'voice', status: 'missing', vis: pub });
+    // GAP2 blocks the owner's private open promise C2.
+    s.db
+      .prepare(
+        `INSERT INTO mind_edges (id, from_id, to_id, kind, uses, visibility_json, created_at, last_used_at)
+         VALUES ('EDGE_GAP2', 'C2', 'GAP2', 'blocked_by', 0, ?, '2026-12-12T08:00:00.000Z', '2026-12-12T08:00:00.000Z')`,
+      )
+      .run(priv);
+    // The owner already declined CAP3.
+    event(
+      s.db,
+      'CAP3',
+      '2026-12-12T09:00:00.000Z',
+      { status: 'missing', actor: 'owner', decision: 'decline' },
+      pub,
+    );
+    const read = async (q = ''): Promise<z.infer<typeof mindCapabilitiesSchema>> => {
+      const body = (await (await s.get(`/api/v1/mind/capabilities${q}`)).json()) as z.infer<
+        typeof mindCapabilitiesSchema
+      >;
+      const v = contractValidator().compile(published('mind-capabilities'));
+      expect(v(body)).toBe(true);
+      return body;
+    };
+    const flags = (
+      b: z.infer<typeof mindCapabilitiesSchema>,
+    ): Record<string, boolean | undefined> =>
+      Object.fromEntries([...b.items, ...b.gaps].map((x) => [x.id, x.needsDecision]));
+    expect(flags(await read())).toEqual({
+      CAP1: false,
+      CAP2: true,
+      CAP3: false,
+      GAP1: true,
+      GAP2: true,
+      GAP3: false,
+    });
+    // The public does not learn that a private promise is blocked.
+    expect(flags(await read('?audience=public'))).toEqual({
+      CAP1: false,
+      CAP2: true,
+      CAP3: false,
+      GAP2: false,
+      GAP3: false,
+    });
+  });
+
+  it('nodes name the moves the owner may make on them', async () => {
+    const s = await start();
+    seedMind(s);
+    const body = (await (
+      await s.get('/api/v1/mind/nodes?type=commitment,curiosity,capability')
+    ).json()) as z.infer<typeof mindNodeListSchema>;
+    const v = contractValidator().compile(published('mind-node-list'));
+    expect(v(body)).toBe(true);
+    const allowed = Object.fromEntries(body.items.map((n) => [n.id, n.allowed]));
+    expect(allowed.C1).toEqual(['closed']);
+    expect(allowed.C2).toEqual([
+      'in_progress',
+      'waiting',
+      'fulfilled',
+      'delivered',
+      'dropped',
+      'merged',
+    ]);
+    expect(allowed.CUR1).toEqual([
+      'researching',
+      'parked',
+      'needs_owner',
+      'needs_person',
+      'answered',
+      'dropped',
+    ]);
+    // A status outside its type's table (as written by an older store) allows no move.
+    expect(allowed.CAP2).toEqual([]);
+  });
+
+  it('an audience without a colon is a stored person or a talk session, read as its person', async () => {
+    const s = await start({ mindApi: providers, traces: fakeTraces });
+    seedMind(s);
+    const session = (id: string, person: string): void => {
+      s.db
+        .prepare(
+          `INSERT INTO talk_sessions (id, token_hash, person_id, person_name, created_at, last_seen_at)
+           VALUES (?, ?, ?, 'someone', '2026-12-12T08:00:00.000Z', '2026-12-12T08:00:00.000Z')`,
+        )
+        .run(id, `hash-${id}`, person);
+    };
+    session('tsOwner01', OWNER);
+    session('tsTaylor01', TAYLOR);
+    s.db
+      .prepare(
+        "INSERT INTO persons (id, display_name, created_at) VALUES ('localfriend', 'Friend', '2026-12-12T08:00:00.000Z')",
+      )
+      .run();
+    const nodes = async (audience: string): Promise<{ status: number; text: string }> => {
+      const res = await s.get(`/api/v1/mind/nodes?audience=${audience}`);
+      return { status: res.status, text: await res.text() };
+    };
+    // A session sees what a DM with its person may show: Taylor's none of the owner's.
+    const taylor = await nodes('tsTaylor01');
+    expect(taylor.status).toBe(200);
+    expect(taylor.text).not.toContain(CANARY);
+    expect(JSON.parse(taylor.text)).toEqual(JSON.parse((await nodes(TAYLOR)).text));
+    const owner = await nodes('tsOwner01');
+    expect(owner.status).toBe(200);
+    expect(owner.text).toContain(CANARY);
+    // A stored person id without a colon reads as that person.
+    const friend = await nodes('localfriend');
+    expect(friend.status).toBe(200);
+    expect(friend.text).not.toContain(CANARY);
+    // An id that names nobody is refused rather than read as the owner.
+    expect((await nodes('nosuchid')).status).toBe(400);
+    expect((await s.get('/api/v1/mind/steps?audience=nosuchid')).status).toBe(400);
+    const steps = await (await s.get('/api/v1/mind/steps?audience=tsTaylor01')).text();
+    expect(steps).not.toContain(CANARY);
   });
 });

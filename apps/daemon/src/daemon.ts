@@ -1789,6 +1789,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       },
       logStore: logStore !== undefined,
       traces: traces !== undefined,
+      // A pause has no end of its own yet: it lasts until resumed.
+      initiative: { paused: slowLoop.paused(), until: null, quiet: o.mode === 'quiet' },
       persona: {
         name: selfName,
         epoch: ((e) => (e ? { id: e.id, startedAt: e.startedAt } : null))(personaEpochs.active()),

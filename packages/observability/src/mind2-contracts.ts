@@ -14,14 +14,17 @@ const iso = z.iso.datetime({ offset: true });
 const personId = z.string().regex(/^[A-Za-z0-9_:.-]{1,100}$/);
 const nodeId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
-/** `audience` query: `public`, or a PersonId for what a DM with that person may show. */
+/**
+ * `audience` query: `public`, a PersonId for what a DM with that person may show, or an id
+ * without a colon: a person's id as stored, or a talk session id (read as the session's person).
+ */
 export const audienceQuery = z
   .string()
-  .regex(/^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60})$/)
+  .regex(/^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60}|[A-Za-z0-9_.-]{1,100})$/)
   .optional()
   .meta({
     description:
-      'Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). Absent: the owner, everything.',
+      "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). An id without a colon is a person id as stored or a talk session id, read as that session's person; an unknown one is refused (400). Absent: the owner, everything.",
   });
 
 const limitQuery = z.coerce.number().int().min(1).max(1000).optional();
@@ -48,6 +51,10 @@ export const mindNodeItemSchema = z
     people: z.array(z.strictObject({ personId: z.string(), role: z.string() })),
     createdAt: iso,
     updatedAt: iso,
+    allowed: z.array(z.string()).optional().meta({
+      description:
+        "The statuses `mind_transition` may move it to now, from its type's move table (`/mind/nodes`; empty: none).",
+    }),
     visibility: visibilitySchema,
   })
   .meta({ title: 'MindNodeItem' });
@@ -71,6 +78,33 @@ export const mindNodeListSchema = z
   .strictObject({ items: z.array(mindNodeItemSchema), nextCursor: z.string().nullable() })
   .meta({ title: 'MindNodeList' });
 
+// ── node references ──
+
+/**
+ * The type and title next to a node id, resolved through the request's audience: both null
+ * when the audience may not see the node or it no longer exists (closed and archived nodes
+ * keep theirs).
+ */
+const refFields = {
+  type: z
+    .enum(MIND_NODE_TYPES)
+    .nullable()
+    .optional()
+    .meta({ description: 'The node type; null when the audience may not see it or it is gone.' }),
+  title: z
+    .string()
+    .nullable()
+    .optional()
+    .meta({ description: 'The node title; null when the audience may not see it or it is gone.' }),
+};
+
+/** A node id with its type and title (both null when not visible to the audience or gone). */
+export const nodeRefSchema = z.strictObject({
+  id: z.string(),
+  type: z.enum(MIND_NODE_TYPES).nullable(),
+  title: z.string().nullable(),
+});
+
 // ── State ──
 
 /** One item the State block showed, with its rank score and section. */
@@ -78,6 +112,7 @@ export const stateItemSchema = z.strictObject({
   id: z.string(),
   section: z.string().nullable().meta({ description: 'with_you | since | me | abilities.' }),
   score: z.number().nullable(),
+  ...refFields,
 });
 
 /** One State block as it was sent with a run. */
@@ -92,7 +127,9 @@ export const stateBlockRecordSchema = z
     tokens: z.number().int(),
     text: z.string().meta({ description: 'The State block as the model saw it.' }),
     items: z.array(stateItemSchema),
-    leftOut: z.array(z.strictObject({ id: z.string(), score: z.number().nullable() })),
+    leftOut: z.array(
+      z.strictObject({ id: z.string(), score: z.number().nullable(), ...refFields }),
+    ),
     visibility: visibilitySchema,
   })
   .meta({ title: 'StateBlockRecord' });
@@ -124,6 +161,10 @@ export const stepActionSchema = z.strictObject({
   accepted: z.boolean(),
   reason: z.string().nullable().meta({ description: 'Why the code refused it (a code).' }),
   outcome: z.string().nullable().meta({ description: 'What happened when it ran (a code).' }),
+  nodes: z.array(nodeRefSchema).optional().meta({
+    description:
+      'The nodes the action names (`nodeId`, `nodeIds`, `askId`) with their type and title.',
+  }),
 });
 
 /** One step of the loop: stimulus → working set → actions → accepted or rejected. */
@@ -137,13 +178,15 @@ export const mindStepSchema = z
       priority: z.number().int(),
       dueAt: iso.nullable(),
       nodeId: z.string().nullable(),
+      nodeType: refFields.type,
+      nodeTitle: refFields.title,
       personId: z.string().nullable(),
     }),
     thought: z.string().nullable(),
     workingSet: z
       .strictObject({
-        items: z.array(z.strictObject({ id: z.string(), score: z.number() })),
-        leftOut: z.array(z.strictObject({ id: z.string(), score: z.number() })),
+        items: z.array(z.strictObject({ id: z.string(), score: z.number(), ...refFields })),
+        leftOut: z.array(z.strictObject({ id: z.string(), score: z.number(), ...refFields })),
       })
       .nullable(),
     actions: z.array(stepActionSchema),
@@ -219,6 +262,10 @@ export const capabilityItemSchema = z.strictObject({
   failCount: z.number().int(),
   lastError: z.string().nullable().meta({ description: 'An error code, never tool output.' }),
   lastUsedAt: iso.nullable(),
+  needsDecision: z.boolean().optional().meta({
+    description:
+      'Waits for the owner: she asked for it or lacks it (requested, missing), raised it, or it blocks an open node; false once the owner decided and nothing moved since.',
+  }),
   visibility: visibilitySchema,
 });
 
@@ -231,6 +278,10 @@ export const gapItemSchema = z.strictObject({
   count: z.number().int(),
   firstAt: iso,
   lastAt: iso,
+  needsDecision: z.boolean().optional().meta({
+    description:
+      'Waits for the owner: she asked for it or lacks it (requested, missing), raised it, or it blocks an open node; false once the owner decided and nothing moved since.',
+  }),
   visibility: visibilitySchema,
 });
 
@@ -294,6 +345,20 @@ export const conversationItemSchema = z.strictObject({
   messages24h: z.number().int(),
   lastRunId: z.string().nullable(),
   lastMood: z.string().nullable(),
+  recent: z
+    .array(
+      z.strictObject({
+        at: iso,
+        role: z.enum(['user', 'yuki']),
+        personId: z.string().nullable(),
+        text: z.string().meta({ description: 'The message text, at most 200 characters.' }),
+      }),
+    )
+    .optional()
+    .meta({
+      description:
+        'The last messages (`messages` of the query, default 5), oldest first, each one only when the audience may see it.',
+    }),
   visibility: visibilitySchema,
 });
 
@@ -305,6 +370,13 @@ export const conversationsQuerySchema = z.strictObject({
     .meta({ description: '`true`: only conversations with a message in the last 15 minutes.' }),
   audience: audienceQuery,
   limit: limitQuery,
+  messages: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(20)
+    .optional()
+    .meta({ description: 'How many of the last messages each item carries (default 5, 0: none).' }),
 });
 
 /** `GET /conversations`, the most recent first. */
@@ -488,6 +560,7 @@ export type MindNodeList = z.infer<typeof mindNodeListSchema>;
 export type StateBlockRecord = z.infer<typeof stateBlockRecordSchema>;
 export type MindState = z.infer<typeof mindStateSchema>;
 export type MindStep = z.infer<typeof mindStepSchema>;
+export type NodeRef = z.infer<typeof nodeRefSchema>;
 export type MindStepPage = z.infer<typeof mindStepPageSchema>;
 export type StimulusItem = z.infer<typeof stimulusItemSchema>;
 export type MindStimuli = z.infer<typeof mindStimuliSchema>;

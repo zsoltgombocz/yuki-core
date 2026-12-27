@@ -515,6 +515,7 @@ describe('filters', () => {
     phase: 'sleeping',
     rejected: 'yes',
     active: 'yes',
+    messages: '21',
     resume: '1-2',
     anonymize: 'yes',
     hours: '0',
