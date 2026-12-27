@@ -785,11 +785,16 @@ export const talkStreamEventSchema = z
   .discriminatedUnion('type', [
     z.strictObject({ type: z.literal('message'), message: talkMessageSchema }),
     z.strictObject({ type: z.literal('stage'), event: stageEventSchema }),
+    z.strictObject({
+      type: z.literal('delta'),
+      id: z.string().meta({ description: 'The reply being written (the id its `message` gets).' }),
+      text: z.string().meta({ description: 'The next checked clause.' }),
+    }),
   ])
   .meta({
     title: 'TalkStreamEvent',
     description:
-      'SSE `event: message` carries `message`, `event: stage` carries a stage signal `{seq, at, signal}`.',
+      'SSE `event: message` carries `message`, `event: stage` carries a stage signal `{seq, at, signal}`, `event: delta` a checked clause of a reply still being written (since 2.35.0; the whole reply follows as a `message` with the same id, which replaces the pieces).',
   });
 
 const stageLookSchema = z.strictObject({

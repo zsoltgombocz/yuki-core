@@ -49,6 +49,8 @@ const sourcePolicySchema = z.strictObject({
   guard_profile: z.enum(['standard', 'per_clause']).optional(),
   /** `lean`: a smaller context for a fast spoken answer. */
   context_profile: z.enum(['full', 'lean']).optional(),
+  /** Stream the reply as it is written, checked clause by clause (default: on for `web_talk` and `voice`). */
+  stream: z.boolean().optional(),
 });
 /** An attention mode. */
 export type Mode = (typeof MODES)[number];

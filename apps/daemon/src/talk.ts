@@ -36,7 +36,10 @@ export type TalkImage = { mime: string; bytes: Uint8Array };
 
 /** What a watcher of the talk page receives. */
 export type TalkStreamEvent =
-  { type: 'message'; message: TalkMessage } | { type: 'stage'; event: StageEvent };
+  | { type: 'message'; message: TalkMessage }
+  | { type: 'stage'; event: StageEvent }
+  /** A checked piece of a reply being written; the whole reply follows as a `message` with the same id. */
+  | { type: 'delta'; id: string; text: string };
 
 /** Why a message from the page was not taken. */
 export type TalkSendError = {
@@ -75,6 +78,11 @@ export interface TalkFront {
   subscribe(personId: string, listener: (e: TalkStreamEvent) => void): () => void;
   /** The text sink of `web:talk:` lanes: a reply goes to that lane's watchers and stage. */
   sink(): TextSink;
+  /**
+   * A checked piece of a reply still being written (`id`: the run id), to the
+   * lane's watchers only; the whole reply follows through {@link TalkFront.sink}.
+   */
+  delta(lane: string, id: string, text: string): void;
 }
 
 /** Dependencies of {@link createTalkFront}. */
@@ -293,6 +301,10 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
         if (s?.size === 0) listeners.delete(lane);
         stop();
       };
+    },
+    delta(lane, id, text) {
+      if (!lane.startsWith(TALK_LANE_PREFIX) || lane === TALK_LANE_PREFIX) return;
+      broadcast(lane, { type: 'delta', id, text });
     },
     sink() {
       return {

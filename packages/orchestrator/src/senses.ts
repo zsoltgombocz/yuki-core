@@ -1,7 +1,7 @@
 import type { AppError, PERCEPT_SOURCES, Result } from '@yuki/kernel';
 import type { Modality, Percept } from '@yuki/memory';
 import type { ReplyDelta } from '@yuki/agent';
-import type { FrontSource, YukiEvent } from '@yuki/events';
+import type { FrontSource, Visibility, YukiEvent } from '@yuki/events';
 
 export type { LatencyClass, Modality, Percept } from '@yuki/memory';
 
@@ -29,23 +29,48 @@ export interface SenseAdapter {
   stop(): Promise<void>;
 }
 
-/** What an act adapter delivered: the platform message id and the text actually said. */
-export type ActDelivered = { messageId: string; deliveredText: string };
+/**
+ * What an act adapter delivered: the platform message id (empty when the
+ * platform has none), the text actually said, and whether the platform queued
+ * it for later (then it is stored once it is out, not by the caller).
+ */
+export type ActDelivered = { messageId: string; deliveredText: string; queued?: boolean };
+
+/** How to store a reply once it is out: the session, the label of the stored message, the events it answers. */
+export type ActRecord = {
+  sessionId: string;
+  eventIds: string[];
+  /** Read when the reply is handed over, so a label made stricter during the run counts. */
+  label: () => Visibility;
+};
+
+/** One output for an act adapter. Exactly one of `text` and `stream` is given. */
+export type ActSend = {
+  lane: string;
+  /** The run that wrote it. */
+  runId: string;
+  /**
+   * Who will see it. A public output passes the output guard before it leaves:
+   * a whole text once, a stream clause by clause (everything said so far).
+   */
+  audience: Visibility;
+  text?: string;
+  stream?: ReplyStream;
+  refs?: Percept['refs'];
+  /** The event it answers, for a platform that shows replies to a message. */
+  replyToEventId?: string;
+  record?: ActRecord;
+};
 
 /**
  * An act: sends her output somewhere (a Discord message, the talk page's
- * voice). Exactly one of `text` and `stream` is given; a streaming target
- * speaks clause by clause, a text target collects the stream first.
+ * voice). A streaming target passes it on clause by clause, a text target
+ * collects the stream first.
  */
 export interface ActAdapter {
-  /** The target it serves: the lane prefix (`discord`, `talk`) or a sink name. */
+  /** The target it serves: the lane prefix (`discord`, `web`) or a sink name. */
   target: string;
-  send(a: {
-    lane: string;
-    text?: string;
-    stream?: ReplyStream;
-    refs?: Percept['refs'];
-  }): Promise<Result<ActDelivered, AppError>>;
+  send(a: ActSend): Promise<Result<ActDelivered, AppError>>;
 }
 
 /** Where every sense's percepts meet. */

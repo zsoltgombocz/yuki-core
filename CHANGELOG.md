@@ -45,6 +45,8 @@ Contract **2.35.0** (additions only).
 - Where things stand with a person, where she stands herself, what changed since a time, and what matters most right now (weighing how recently something was on her mind, how close it is to the conversation, how urgent it is, and whether it comes from a person or a conversation rather than only from reading) are read from the mind for one audience at a time; private items never reach another audience, and a link between items whose audiences share nobody is refused.
 - Mind node types and edge kinds in the contract schemas follow the full list. The run trace can record the State block a run was given (`state`, and a `state` context layer).
 
+- **Streamed replies on the talk page.** Her reply reaches the page clause by clause while it is written (`event: delta` on the talk stream, then the whole reply as a `message` with the same id). Before a clause leaves, code checks it: the run's label must still fit the audience, the front's content filter must pass it, and a public audience also gets the output guard over everything said so far. A clause that fails ends the reply there; what was said is what is stored. Discord still gets whole messages. `orchestrator.sources.<sense>.stream` turns it on or off per sense (on for the talk page and voice).
+
 ### Changed
 
 - A new persona epoch archives only her own inner life (questions, opinions, projects, habits, sparks, notes, results); what concerns people and copies of old entries stay.

@@ -19,7 +19,14 @@ import {
   type ContextBuilder,
   type TurnInput,
 } from '@yuki/context';
-import { RATIONALE_INSTRUCTION, type Agent, type ClosingClassifier } from '@yuki/agent';
+import {
+  RATIONALE_INSTRUCTION,
+  createDeltaChannel,
+  type Agent,
+  type AgentResult,
+  type ClosingClassifier,
+  type ReplyDelta,
+} from '@yuki/agent';
 import type { CallOrigin, LlmMessage } from '@yuki/llm';
 import {
   canSee,
@@ -33,7 +40,13 @@ import {
   type SessionRepository,
 } from '@yuki/memory';
 import { replySimilarity, type Delivered, type TextSink, type YukiOutput } from '@yuki/outputs';
-import type { Turn, TurnOutcome, TurnRunner } from '@yuki/orchestrator';
+import {
+  gateClauses,
+  type ReplyChannel,
+  type Turn,
+  type TurnOutcome,
+  type TurnRunner,
+} from '@yuki/orchestrator';
 import type { Perception } from '@yuki/perception';
 import type { ExpressionStage } from './expressions.js';
 import type { ContentFilter } from '@yuki/outputs';
@@ -452,6 +465,176 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     return true;
   };
 
+  /**
+   * A streamed reply: the agent's deltas go through a clause gate (the run's
+   * label must still fit the audience, and the content filter of the front must
+   * pass each clause) into the lane's reply channel, whose act adapter checks
+   * public output with the output guard clause by clause before anything leaves.
+   * What was said is stored as the reply; an interrupt keeps only that part.
+   * A spoken reply cannot be taken back, so the repetition check and the
+   * filter's rewrite do not run here: a clause that fails ends the reply.
+   */
+  const streamTurn = async (x: {
+    turn: Turn;
+    channel: ReplyChannel;
+    audience: Turn['visibility'];
+    taint: ReturnType<typeof createTaint>;
+    sessionId: string;
+    run: (stream: {
+      onDelta: (d: ReplyDelta) => void;
+      onRunStarted: (id: string) => void;
+    }) => Promise<AgentResult>;
+    onRun: (runId: string) => void;
+    inner: BuiltContext['inner'];
+    stalePromiseIds: readonly string[];
+    signal: AbortSignal;
+  }): Promise<TurnOutcome> => {
+    const { turn, audience, taint } = x;
+    const front = frontOf(turn.source);
+    const deltas = createDeltaChannel();
+    let stopped: string | undefined;
+    /** The run id, once known (the deltas start before the run returns). */
+    let runId = '';
+    const gated = gateClauses(
+      deltas.deltas,
+      async (_said, clause) => {
+        // A newer message took over before anything was said: say nothing.
+        if (x.signal.aborted && turn.delivering !== true)
+          return { ok: false, reason: 'superseded' };
+        const label = taint.current();
+        if (!label.ok || !canSee(label.value, audience)) return { ok: false, reason: 'taint' };
+        if (deps.contentFilter) {
+          const f = await deps.contentFilter.check(clause, front);
+          if (!f.ok && f.action !== 'log') {
+            notify({
+              type: 'content_filter',
+              runId,
+              lane: turn.lane,
+              front,
+              layer: f.hits[0]?.layer ?? 'blocklist',
+              rule: f.hits[0]?.category ?? 'blocked',
+              action: 'held',
+            });
+            return { ok: false, reason: 'content_filter' };
+          }
+        }
+        // From the first clause out, a newer message no longer supersedes this turn.
+        turn.delivering = true;
+        return { ok: true };
+      },
+      (reason) => {
+        stopped = reason;
+      },
+    );
+    const lastEvent = turn.events.at(-1);
+    const replyTo =
+      turn.kind === 'message' && lastEvent
+        ? (turn.events.findLast((e) => e.addressed) ?? lastEvent).id
+        : undefined;
+    const labelNow = (): Turn['visibility'] => {
+      const l = taint.current();
+      const j = l.ok ? joinTaint(audience, l.value) : undefined;
+      return j?.ok === true ? j.value : audience;
+    };
+    /** Started once the run has its id (before any model call); deltas wait in the channel. */
+    let delivery: ReturnType<ReplyChannel['deliver']> | undefined;
+    const startDelivery = (id: string): void => {
+      if (delivery) return;
+      runId = id;
+      delivery = x.channel.deliver(gated, {
+        runId: id,
+        audience,
+        ...(replyTo !== undefined ? { replyToEventId: replyTo } : {}),
+        record: { sessionId: x.sessionId, eventIds: turn.eventIds, label: labelNow },
+      });
+    };
+    let result: AgentResult;
+    try {
+      result = await x.run({
+        onDelta: (d) => {
+          deltas.push(d);
+        },
+        onRunStarted: startDelivery,
+      });
+    } finally {
+      deltas.close();
+    }
+    x.onRun(result.runId);
+    if (!delivery && result.runId !== '') startDelivery(result.runId);
+    const sent = delivery
+      ? await delivery
+      : ({ ok: false, error: { code: 'not_started', message: 'the run did not start' } } as const);
+    const at = deps.clock.now().toISOString();
+    const said = sent.ok ? sent.value.deliveredText : '';
+    if (!sent.ok || said.trim() === '') {
+      const reason = stopped ?? (sent.ok ? (result.error ?? result.outcome) : sent.error.code);
+      trace(result.runId, {
+        delivery: {
+          status: stopped !== undefined || !sent.ok ? 'held' : 'not_sent',
+          ...(result.reply ? { text: result.reply.text } : {}),
+          reason,
+          at,
+        },
+      });
+      if (stopped === 'superseded' || x.signal.aborted) return { status: 'aborted' };
+      if (stopped !== undefined || (!sent.ok && sent.error.code !== 'empty')) {
+        notify({ type: 'reply_held', runId: result.runId, lane: turn.lane, reason });
+        return { status: 'no_reply' };
+      }
+      if (result.outcome === 'replied' || result.outcome === 'no_reply')
+        return { status: 'no_reply' };
+      notify({ type: 'run_failed', lane: turn.lane, error: result.error ?? result.outcome });
+      return { status: 'failed', error: result.error ?? result.outcome };
+    }
+    if (stopped !== undefined)
+      notify({ type: 'reply_held', runId: result.runId, lane: turn.lane, reason: stopped });
+    trace(result.runId, {
+      guard: { decision: audience.kind === 'public' ? 'passed' : 'not_public' },
+      delivery: {
+        status: sent.value.queued === true ? 'queued' : 'delivered',
+        text: said,
+        ...(sent.value.interrupted || stopped !== undefined
+          ? { reason: stopped ?? 'interrupted' }
+          : {}),
+        ...(sent.value.messageId !== '' ? { platformMessageIds: [sent.value.messageId] } : {}),
+        at,
+      },
+    });
+    if (sent.value.queued !== true) {
+      const out: YukiOutput = {
+        runId: result.runId,
+        channel: turn.lane,
+        audience,
+        text: said,
+        ...(result.reply?.mood !== undefined ? { mood: result.reply.mood } : {}),
+        record: { sessionId: x.sessionId, label: labelNow(), eventIds: turn.eventIds },
+      };
+      const messageId = recordDelivered(out, {
+        platformMessageIds: sent.value.messageId !== '' ? [sent.value.messageId] : [],
+      });
+      if (messageId !== undefined) turn.delivered = { messageId, text: said };
+    }
+    if (result.outcome === 'replied' && x.stalePromiseIds.length > 0)
+      deps.markPromisesAsked?.(x.stalePromiseIds);
+    if (result.afterDelivery)
+      result.afterDelivery().catch((e: unknown) => {
+        deps.logger.warn({ err: toError(e), run_id: result.runId }, 'promise check failed');
+      });
+    if (x.inner !== undefined && result.runId !== '')
+      deps.noteInner?.({
+        runId: result.runId,
+        lane: turn.lane,
+        visibility: labelNow(),
+        reply: said,
+        inner: x.inner,
+      });
+    return {
+      status: 'replied',
+      ...(turn.delivered ? { messageId: turn.delivered.messageId } : {}),
+      deliveredText: said,
+    };
+  };
+
   const turnInput = async (
     turn: Turn,
     audience: Turn['visibility'],
@@ -626,8 +809,10 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           purpose: string,
           messages: LlmMessage[],
           rebuild: (limit: number) => LlmMessage[] = rebuildContext,
+          stream?: { onDelta: (d: ReplyDelta) => void; onRunStarted: (id: string) => void },
         ) =>
           deps.agent.run({
+            ...(stream ?? {}),
             kind: turn.kind === 'proactive' ? 'proactive' : 'chat',
             role: 'chat',
             origin,
@@ -658,6 +843,33 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
                 : {}),
               ...(person ? { subject: person } : {}),
             },
+            signal,
+          });
+        // A lane whose sense streams (the talk page, voice): the reply goes out as it is written.
+        const replyChannel = turn.policy?.stream === true ? turn.reply : undefined;
+        if (replyChannel)
+          return await streamTurn({
+            turn,
+            channel: replyChannel,
+            audience,
+            taint,
+            sessionId: session.id,
+            run: (stream) =>
+              runAgent(
+                turn.kind === 'message' ? 'reply' : turn.kind,
+                messages0,
+                rebuildContext,
+                stream,
+              ),
+            onRun: (runId) => {
+              trace(runId, {
+                turn: turnTrace,
+                context: contextTrace,
+                ...(closing ? { closing: closing.trace } : {}),
+              });
+            },
+            inner: built.value.inner,
+            stalePromiseIds: built.value.included.stalePromiseIds,
             signal,
           });
         let result = await runAgent(turn.kind === 'message' ? 'reply' : turn.kind, messages0);

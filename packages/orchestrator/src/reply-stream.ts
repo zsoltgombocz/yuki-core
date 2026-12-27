@@ -1,5 +1,5 @@
 import { err, ok, type AppError, type Result } from '@yuki/kernel';
-import type { ActAdapter, ActDelivered, ReplyDelta, ReplyStream } from './senses.js';
+import type { ActAdapter, ActDelivered, ActSend, ReplyDelta, ReplyStream } from './senses.js';
 
 /** A whole reply as a stream: the fallback for a runner that does not stream. */
 export async function* textStream(text: string, mood?: string): ReplyStream {
@@ -64,7 +64,7 @@ export async function* interruptible(stream: ReplyStream, signal: AbortSignal): 
 
 /**
  * The act adapter of a lane: by its prefix (`discord:dm:…` → `discord`,
- * `talk:…` → `talk`), else none.
+ * `web:talk:…` → `web`), else none.
  */
 export function actFor(
   acts: ReadonlyMap<string, ActAdapter> | undefined,
@@ -74,6 +74,9 @@ export function actFor(
   return acts?.get(target);
 }
 
+/** Who a reply is for and how to store it: everything of {@link ActSend} but the lane and the text. */
+export type ReplyMeta = Omit<ActSend, 'lane' | 'text' | 'stream'>;
+
 /** What the orchestrator hands a runner to deliver a turn's reply. */
 export interface ReplyChannel {
   /**
@@ -81,9 +84,12 @@ export interface ReplyChannel {
    * adapter speaks as it comes, a text adapter gets the collected text. The
    * lane's interrupt stops it; the result holds the text actually delivered.
    */
-  deliver(stream: ReplyStream): Promise<Result<ActDelivered & { interrupted: boolean }, AppError>>;
+  deliver(
+    stream: ReplyStream,
+    meta: ReplyMeta,
+  ): Promise<Result<ActDelivered & { interrupted: boolean }, AppError>>;
   /** The non-streaming fallback: one whole text. */
-  deliverText(text: string, mood?: string): ReturnType<ReplyChannel['deliver']>;
+  deliverText(text: string, meta: ReplyMeta, mood?: string): ReturnType<ReplyChannel['deliver']>;
 }
 
 /** A reply channel for one lane and one turn. `signal` is the lane's interrupt. */
@@ -92,7 +98,7 @@ export function createReplyChannel(
   lane: string,
   signal: AbortSignal,
 ): ReplyChannel {
-  const deliver: ReplyChannel['deliver'] = async (stream) => {
+  const deliver: ReplyChannel['deliver'] = async (stream, meta) => {
     if (!act) return err({ code: 'no_act_adapter', message: `no act adapter for ${lane}` });
     // Count what passes through: the delivered text is never more than what went out.
     let passed = '';
@@ -104,13 +110,104 @@ export function createReplyChannel(
         yield d;
       }
     }
-    const r = await act.send({ lane, stream: counted() });
+    const r = await act.send({ ...meta, lane, stream: counted() });
     if (!r.ok) return r;
     const said = r.value.deliveredText.length <= passed.length ? r.value.deliveredText : passed;
-    return ok({ messageId: r.value.messageId, deliveredText: said, interrupted });
+    return ok({ ...r.value, deliveredText: said, interrupted });
   };
   return {
     deliver,
-    deliverText: (text, mood) => deliver(textStream(text, mood)),
+    deliverText: (text, meta, mood) => deliver(textStream(text, mood), meta),
   };
+}
+
+/** Why a clause gate stopped a stream. */
+export type ClauseVerdict = { ok: true } | { ok: false; reason: string };
+
+/**
+ * A clause check: `said` is everything that passed so far plus this clause (a
+ * word-sequence guard must see across clause ends), `clause` the new piece.
+ */
+export type ClauseCheck = (said: string, clause: string) => Promise<ClauseVerdict>;
+
+/** A clause ends at a sentence mark or a line break. */
+const CLAUSE_END = /[.!?…;:](?:["')\]]*)\s|\n/;
+/** A clause longer than this is checked at its last space anyway, so a long run-on still streams. */
+const CLAUSE_MAX = 240;
+
+/**
+ * Gate a reply stream clause by clause: text is held until a whole clause is
+ * there, the clause is checked, and only a passing clause goes on. A failing
+ * check ends the stream with an `interrupt` (nothing of that clause or after it
+ * leaves) and reports why through `onStop`. Moods pass at once.
+ *
+ * An `interrupt` coming from the writer means it started over (a reply a check
+ * inside the run rejected): what is held and not yet out is dropped, what is out
+ * stays said, and the new text follows. An `end`, or the source running out,
+ * flushes the last clause through the check.
+ */
+export async function* gateClauses(
+  stream: ReplyStream,
+  check: ClauseCheck,
+  onStop?: (reason: string) => void,
+): ReplyStream {
+  let said = '';
+  let held = '';
+  /** Check and pass one clause; false when the gate closed. */
+  const pass = async (clause: string): Promise<boolean> => {
+    if (clause === '') return true;
+    const v = await check(said + clause, clause);
+    if (!v.ok) {
+      onStop?.(v.reason);
+      return false;
+    }
+    said += clause;
+    return true;
+  };
+  /** The next whole clause in `held`, cut off it, or undefined. */
+  const nextClause = (): string | undefined => {
+    const m = CLAUSE_END.exec(held);
+    let cut = m ? m.index + m[0].length : -1;
+    if (cut < 0 && held.length > CLAUSE_MAX) {
+      const space = held.lastIndexOf(' ');
+      cut = space > 0 ? space + 1 : held.length;
+    }
+    if (cut < 0) return undefined;
+    const clause = held.slice(0, cut);
+    held = held.slice(cut);
+    return clause;
+  };
+  for await (const d of stream) {
+    if (d.type === 'mood') {
+      yield d;
+      continue;
+    }
+    if (d.type === 'control') {
+      if (d.value === 'interrupt') {
+        held = '';
+        continue;
+      }
+      if (!(await pass(held))) {
+        yield { type: 'control', value: 'interrupt' };
+        return;
+      }
+      if (held !== '') yield { type: 'text', text: held };
+      yield d;
+      return;
+    }
+    held += d.text;
+    for (let clause = nextClause(); clause !== undefined; clause = nextClause()) {
+      if (!(await pass(clause))) {
+        yield { type: 'control', value: 'interrupt' };
+        return;
+      }
+      yield { type: 'text', text: clause };
+    }
+  }
+  if (!(await pass(held))) {
+    yield { type: 'control', value: 'interrupt' };
+    return;
+  }
+  if (held !== '') yield { type: 'text', text: held };
+  yield { type: 'control', value: 'end' };
 }

@@ -4,6 +4,7 @@ import { privateTo } from '@yuki/memory';
 import {
   collectReply,
   createPerceptBus,
+  gateClauses,
   policyFor,
   textStream,
   type ActAdapter,
@@ -35,6 +36,13 @@ describe('per-source policies', () => {
       contextProfile: 'lean',
     });
     expect(policyFor(oc, 'discord_dm').aggregationWindowMs).toBe(4000);
+    // The talk page and voice stream their replies; Discord gets a whole message.
+    expect(policyFor(oc, 'web_talk').stream).toBe(true);
+    expect(policyFor(oc, 'voice').stream).toBe(true);
+    expect(policyFor(oc, 'discord_dm').stream).toBe(false);
+    expect(policyFor({ ...oc, sources: { web_talk: { stream: false } } }, 'web_talk').stream).toBe(
+      false,
+    );
     expect(
       policyFor({ ...oc, sources: { web_talk: { aggregation_window_ms: 0 } } }, 'web_talk')
         .aggregationWindowMs,
@@ -136,6 +144,8 @@ describe('the percept bus', () => {
   });
 });
 
+const meta = { runId: 'r1', audience: privateTo(OWNER.id) };
+
 describe('streaming replies', () => {
   const streamingAct = (): ActAdapter & { got: ReplyDelta[] } => {
     const got: ReplyDelta[] = [];
@@ -161,7 +171,7 @@ describe('streaming replies', () => {
     await w.advance(300);
     const turn = w.started[0]?.turn;
     expect(turn?.reply).toBeDefined();
-    const r = await turn?.reply?.deliverText('hello there', 'happy');
+    const r = await turn?.reply?.deliverText('hello there', meta, 'happy');
     expect(r).toEqual({
       ok: true,
       value: { messageId: 'm1', deliveredText: 'hello there', interrupted: false },
@@ -189,7 +199,7 @@ describe('streaming replies', () => {
       await gate;
       yield { type: 'text', text: 'Second clause.' };
     }
-    const pending = turn?.reply?.deliver(reply());
+    const pending = turn?.reply?.deliver(reply(), meta);
     await w.advance(0);
     expect(orch.interrupt(talkLane)).toBe(true);
     release();
@@ -209,5 +219,99 @@ describe('streaming replies', () => {
       yield { type: 'text', text: 'b' };
     }
     expect(await collectReply(s())).toEqual({ text: 'a', interrupted: true });
+  });
+
+  it('the act adapter gets who the reply is for', async () => {
+    const seen: unknown[] = [];
+    const act: ActAdapter = {
+      target: 'talk',
+      send(a) {
+        seen.push({ lane: a.lane, runId: a.runId, audience: a.audience });
+        return Promise.resolve(ok({ messageId: '', deliveredText: '' }));
+      },
+    };
+    const w = world({ acts: [act] });
+    await webTalk(w, 'szia');
+    await w.advance(300);
+    await w.started[0]?.turn.reply?.deliverText('x', meta);
+    expect(seen).toEqual([{ lane: talkLane, runId: 'r1', audience: privateTo(OWNER.id) }]);
+  });
+});
+
+describe('clause gate', () => {
+  async function* from(...ds: ReplyDelta[]): AsyncIterable<ReplyDelta> {
+    for (const d of ds) yield await Promise.resolve(d);
+  }
+  const read = async (s: AsyncIterable<ReplyDelta>): Promise<ReplyDelta[]> => {
+    const out: ReplyDelta[] = [];
+    for await (const d of s) out.push(d);
+    return out;
+  };
+
+  it('passes whole clauses after their check; the check sees everything said so far', async () => {
+    const said: string[] = [];
+    const out = await read(
+      gateClauses(
+        from(
+          { type: 'mood', mood: 'happy', intensity: 1 },
+          { type: 'text', text: 'Hello th' },
+          { type: 'text', text: 'ere. How are' },
+          { type: 'text', text: ' you?' },
+          { type: 'control', value: 'end' },
+        ),
+        (all) => {
+          said.push(all);
+          return Promise.resolve({ ok: true });
+        },
+      ),
+    );
+    expect(out).toEqual([
+      { type: 'mood', mood: 'happy', intensity: 1 },
+      { type: 'text', text: 'Hello there. ' },
+      { type: 'text', text: 'How are you?' },
+      { type: 'control', value: 'end' },
+    ]);
+    expect(said).toEqual(['Hello there. ', 'Hello there. How are you?']);
+  });
+
+  it('a failing clause never leaves: the stream ends with an interrupt and the reason', async () => {
+    const stops: string[] = [];
+    const out = await read(
+      gateClauses(
+        from(
+          { type: 'text', text: 'Fine. The secret word is ' },
+          { type: 'text', text: 'canary. More.' },
+          { type: 'control', value: 'end' },
+        ),
+        (_all, clause) =>
+          Promise.resolve(
+            clause.includes('canary') ? { ok: false, reason: 'guard' } : { ok: true },
+          ),
+        (r) => stops.push(r),
+      ),
+    );
+    expect(out).toEqual([
+      { type: 'text', text: 'Fine. ' },
+      { type: 'control', value: 'interrupt' },
+    ]);
+    expect(stops).toEqual(['guard']);
+  });
+
+  it('a writer that starts over drops what is held; what is out stays said', async () => {
+    const out = await read(
+      gateClauses(
+        from(
+          { type: 'text', text: 'One. half a cla' },
+          { type: 'control', value: 'interrupt' },
+          { type: 'text', text: 'Two.' },
+        ),
+        () => Promise.resolve({ ok: true }),
+      ),
+    );
+    expect(out).toEqual([
+      { type: 'text', text: 'One. ' },
+      { type: 'text', text: 'Two.' },
+      { type: 'control', value: 'end' },
+    ]);
   });
 });

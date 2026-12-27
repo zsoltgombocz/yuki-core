@@ -124,6 +124,8 @@ export type AgentRunInput = {
    * back to a plain call. The final reply in the result is authoritative.
    */
   onDelta?: (delta: ReplyDelta) => void;
+  /** The run was recorded: its id, before any model call (a streamed reply is tagged with it). */
+  onRunStarted?: (runId: string) => void;
 };
 
 /** The agent loop. */
@@ -168,6 +170,11 @@ export function createAgent(deps: AgentDeps): Agent {
         ...(person !== undefined ? { person } : {}),
         taint: startTaint.ok ? startTaint.value : { kind: 'public' },
       });
+      try {
+        input.onRunStarted?.(runId);
+      } catch (e) {
+        deps.logger.warn({ run_id: runId, err: toError(e) }, 'run start listener failed');
+      }
       const ac = new AbortController();
       let timedOut = false;
       const timer = deps.clock.setTimeout(() => {

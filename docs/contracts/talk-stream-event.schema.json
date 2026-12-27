@@ -345,8 +345,31 @@
         "event"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "delta"
+        },
+        "id": {
+          "type": "string",
+          "description": "The reply being written (the id its `message` gets)."
+        },
+        "text": {
+          "type": "string",
+          "description": "The next checked clause."
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "text"
+      ],
+      "additionalProperties": false
     }
   ],
   "title": "TalkStreamEvent",
-  "description": "SSE `event: message` carries `message`, `event: stage` carries a stage signal `{seq, at, signal}`."
+  "description": "SSE `event: message` carries `message`, `event: stage` carries a stage signal `{seq, at, signal}`, `event: delta` a checked clause of a reply still being written (since 2.35.0; the whole reply follows as a `message` with the same id, which replaces the pieces)."
 }

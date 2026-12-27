@@ -144,6 +144,7 @@ import {
 import {
   createOrchestrator,
   createPerceptBus,
+  type ActAdapter,
   type Turn,
   inQuietHours,
   namesHer,
@@ -198,6 +199,7 @@ import { createDeliveryRecorder, createTurnRunner } from './runner.js';
 import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
 import { createTalkFront, routeSink, type TalkFront } from './talk.js';
+import { createTalkAct, createTextAct } from './acts.js';
 import {
   createBuiltinModules,
   createCapabilityMindAdapter,
@@ -1001,6 +1003,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     },
   });
   const sink = createGuardedSink(outbox, { guard, notify });
+  // Act adapters per front: Discord gets whole messages, the talk page a checked stream.
+  const acts: ActAdapter[] = [
+    createTextAct('discord', sink),
+    ...(talk ? [createTalkAct({ talk, sink, guard })] : []),
+  ];
 
   const perception = createPerception({ config, llm, attachments, logger: log('perception') });
   /** The runner asks the orchestrator for the mode; both are created here. */
@@ -1591,6 +1598,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         loop.noteActivity({ lane: turn.lane, personId: turn.person.id, audience: turn.visibility });
     },
     runner,
+    acts,
     slowLoop,
     clock,
     ids,

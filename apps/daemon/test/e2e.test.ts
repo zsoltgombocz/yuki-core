@@ -1052,6 +1052,13 @@ describe('the talk page', () => {
       ['person', 'hi, who are you?'],
       ['yuki', 'oh, someone new'],
     ]);
+    // The reply streamed: checked clauses first, then the whole reply under the same id.
+    const deltas = seen.flatMap((e) => (e.type === 'delta' ? [e] : []));
+    expect(deltas.map((d) => d.text).join('')).toBe('oh, someone new');
+    expect(new Set(deltas.map((d) => d.id))).toEqual(new Set([messages[1]?.id]));
+    expect(seen.findIndex((e) => e.type === 'delta')).toBeLessThan(
+      seen.findIndex((e) => e.type === 'message' && e.message.role === 'yuki'),
+    );
     const states = seen.flatMap((e) =>
       e.type === 'stage' && e.event.signal.t === 'state' ? [e.event.signal.state] : [],
     );
@@ -1344,6 +1351,38 @@ describe('the talk page', () => {
     });
     await s.clock.advanceAsync(61_000);
     expect(api.send(session, 'later again').ok).toBe(true);
+    await s.daemon.stop();
+  });
+
+  it('a streamed talk reply stops at a clause the content filter catches: only what passed is said and stored', async () => {
+    const persona = mkdtempSync(join(tmpdir(), 'yuki-persona-'));
+    cpSync(join(REPO, 'persona'), persona, { recursive: true });
+    writeFileSync(join(persona, 'blocklist.yaml'), 'profanity:\n  - blorf*\n');
+    const s = setup({ talk: true, discordLogin: [TAYLOR_DISCORD], personaDir: persona });
+    s.fake.enqueueFor('fake/chat', 'Sounds fun. What a blorfing mess though.');
+    await s.daemon.start();
+    const api = s.daemon.talkApi;
+    const talk = s.daemon.talk;
+    if (!api || !talk) throw new Error('talk page off');
+    const { session } = await login(s, 'access-of-taylor');
+    const seen: ApiTalkEvent[] = [];
+    const stop = api.subscribe(session.personId, (e) => seen.push(e));
+    expect(api.send(session, 'guess what').ok).toBe(true);
+    await s.settle(4000);
+    const deltas = seen.flatMap((e) => (e.type === 'delta' ? [e.text] : []));
+    expect(deltas).toEqual(['Sounds fun. ']);
+    const said = seen.flatMap((e) =>
+      e.type === 'message' && e.message.role === 'yuki' ? [e.message.text] : [],
+    );
+    expect(said).toEqual(['Sounds fun.']);
+    expect(JSON.stringify(seen)).not.toContain('blorf');
+    const stored = s.daemon.db
+      .prepare<[string], { text: string }>(
+        "SELECT text FROM messages WHERE channel = ? AND role = 'yuki'",
+      )
+      .all(talk.laneOf(session.personId));
+    expect(stored.map((r) => r.text)).toEqual(['Sounds fun.']);
+    stop();
     await s.daemon.stop();
   });
 
