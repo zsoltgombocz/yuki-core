@@ -90,6 +90,16 @@ describe('capability registry: install and introduction', () => {
     );
     expect(s.stub.intros.length).toBe(s.registry.list().length);
   });
+
+  it('a module installed as missing becomes available once it is set up (same version)', () => {
+    const s = setup();
+    s.registry.install(mod('drawing', '1', [tool('draw')], { status: 'missing' }));
+    expect(s.registry.status('drawing')).toBe('missing');
+    const next = s.make();
+    next.install(mod('drawing', '1', [tool('draw')]));
+    expect(next.status('drawing')).toBe('available');
+    expect(s.stub.nodes.get('drawing')?.status).toBe('available');
+  });
 });
 
 describe('capability registry: lanes', () => {

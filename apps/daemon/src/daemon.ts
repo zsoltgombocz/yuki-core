@@ -140,6 +140,7 @@ import {
   createToolRegistry,
   createWebFetcher,
   noSearch,
+  type WebDownloader,
   type WebSearchProvider,
 } from '@yuki/agent';
 import {
@@ -194,6 +195,7 @@ import {
 } from '@yuki/activity-log';
 import { createAdminResultsReader } from './admin-results.js';
 import { createDaemonMindApi, initiativeStatus } from './api-mind.js';
+import { createMediaTools } from './media-tools.js';
 import { startFeedbackRecorder } from './feedback.js';
 import { startSparkDetector } from './sparks.js';
 import { createDaemonContentFilter } from './content-filter.js';
@@ -255,6 +257,8 @@ export type DaemonOptions = {
   backend?: ModelBackend;
   gateway?: DiscordGateway;
   search?: WebSearchProvider;
+  /** The `download` tool's fetcher (default: the real one, with the `web_fetch` address rules). */
+  downloader?: WebDownloader;
   notify?: (n: DaemonNotice) => void;
   /** The process logger's tee; the daemon stores every line in the log store. */
   logTee?: LogTee;
@@ -632,10 +636,21 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     logger: log('capabilities'),
     ownerId: config.owner.person_id,
   });
+  // Drawing and downloading into her media folder (drawing only when tools.image is configured).
+  const mediaTools = createMediaTools(config, {
+    db,
+    clock,
+    ids,
+    llm,
+    llmKeySet: secrets.llmApiKey !== undefined && secrets.llmApiKey !== '',
+    ...(opts.downloader ? { downloader: opts.downloader } : {}),
+    logger: log('media'),
+  });
   for (const m of createBuiltinModules({
     tools,
     mind: capMind,
     ownerId: config.owner.person_id,
+    ...mediaTools,
   }))
     caps.install(m);
   const registry = createToolRegistry({

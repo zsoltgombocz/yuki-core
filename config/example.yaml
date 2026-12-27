@@ -892,7 +892,9 @@ tools:
     max_output_bytes: 200000
   # image_generate: pictures from an image-capable model, saved in the workspace media folder.
   image:
-    # Off by default: every picture costs money (through the daily budget guard).
+    # Off by default: every picture costs money (through the daily budget guard). Turned on,
+    # it also needs the LLM provider's key (llm.api_key_env); without it drawing stays
+    # "missing" in her abilities. Same provider as the chat models (OpenRouter).
     enabled: false
     # An OpenRouter model that answers with images (about $0.04 a picture when written).
     model: google/gemini-2.5-flash-image

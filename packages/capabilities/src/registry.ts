@@ -120,13 +120,14 @@ export function createCapabilityRegistry(deps: CapabilityRegistryDeps): Capabili
     const hash = hashOf(m);
     const prev = deps.state.get(m.id);
     if (prev?.manifestHash === hash && prev.nodeId !== null) return;
-    // A new version starts available; the same version keeps what the mind holds.
+    // A new version starts available; the same version keeps what the mind holds,
+    // except that a module once missing and now set up becomes available.
+    const kept =
+      prev?.version === m.version
+        ? (asStatus(deps.mind.capabilityStatus(m.id)) ?? prev.status)
+        : 'available';
     const status: CapabilityStatus =
-      m.status === 'missing'
-        ? 'missing'
-        : prev?.version === m.version
-          ? (asStatus(deps.mind.capabilityStatus(m.id)) ?? prev.status)
-          : 'available';
+      m.status === 'missing' ? 'missing' : kept === 'missing' ? 'available' : kept;
     const put = deps.mind.putCapability(nodeInput(m, status), bookkeeping());
     if (!put.ok) {
       // Not recorded: the next start tries again.

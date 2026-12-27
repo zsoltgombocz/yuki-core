@@ -1,4 +1,5 @@
-import { cpSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createCapabilityMindAdapter } from '@yuki/capabilities';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -128,6 +129,8 @@ function setup(
     legacyContext?: boolean;
     /** Answers of the utility model consulted before the default ones (digest, steps). */
     utility?: FakeResponder;
+    /** Drawing on (`tools.image` with the model `fake/image`). */
+    image?: boolean;
   } = {},
 ) {
   const base = unwrap(loadConfig(join(REPO, 'config', 'dev.yaml'), { env: {} })).config;
@@ -177,6 +180,14 @@ function setup(
       ...(opts.personaDir !== undefined ? { persona_dir: opts.personaDir } : {}),
     },
     debug: { ...base.debug, rationale: opts.rationale ?? false },
+    ...(opts.image === true
+      ? {
+          tools: {
+            ...base.tools,
+            image: { ...base.tools.image, enabled: true, model: 'fake/image' },
+          },
+        }
+      : {}),
     ...(opts.legacyContext === true ? { context: { ...base.context, state_block: false } } : {}),
     expressions: { ...base.expressions, enabled: opts.expressions ?? false },
     ...(opts.talk === true
@@ -1330,6 +1341,117 @@ describe('run traces end to end', () => {
       status: 'delivered',
       reason: 'delivered late by the outbox',
     });
+    await s.daemon.stop();
+  });
+});
+
+describe('drawing and downloading in the daemon', () => {
+  const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  const capabilityStatus = (s: ReturnType<typeof setup>, id: string) =>
+    createCapabilityMindAdapter(
+      createMindStore(s.daemon.db, { clock: s.clock, ids: createIdGenerator({ clock: s.clock }) }),
+    ).capabilityStatus(id);
+
+  it('without tools.image drawing is missing; the media folder and download are there', async () => {
+    const s = setup();
+    await s.daemon.start();
+    expect(capabilityStatus(s, 'image')).toBe('missing');
+    expect(existsSync(join(s.config.paths.workspace_dir, 'media'))).toBe(true);
+    const content = s.daemon.db
+      .prepare<[], { tools: string }>(
+        "SELECT json_extract(data_json, '$.tools') AS tools FROM mind_nodes WHERE type = 'capability' AND json_extract(data_json, '$.capabilityId') = 'content'",
+      )
+      .get();
+    expect(content?.tools).toContain('download');
+    await s.daemon.stop();
+  });
+
+  it('a background run draws a picture: cost recorded, file saved under her label', async () => {
+    let drew = 0;
+    const s = setup({
+      slowLoop: true,
+      image: true,
+      utility: (req, model) => {
+        const text = JSON.stringify(req.messages);
+        if (model === 'fake/background' && text.includes('Make an image of your own')) {
+          if (req.messages.some((m) => m.role === 'tool')) return '{"today": "drew a fox"}';
+          drew++;
+          return {
+            toolCalls: [
+              {
+                name: 'image_generate',
+                arguments: JSON.stringify({ prompt: 'a fox asleep in the snow' }),
+              },
+            ],
+          };
+        }
+        if (model === 'fake/utility' && text.includes('deciding part of'))
+          return JSON.stringify(
+            drew === 0
+              ? { thought: 'I want to draw', actions: [{ kind: 'draw', brief: 'a sleepy fox' }] }
+              : { thought: 'done', actions: [{ kind: 'rest' }] },
+          );
+        return undefined;
+      },
+    });
+    s.fake.enqueueFor('fake/image', {
+      content: '',
+      costUsd: 0.039,
+      images: [{ mime: 'image/png', dataBase64: PNG.toString('base64') }],
+    });
+    await s.daemon.start();
+    expect(capabilityStatus(s, 'image')).toBe('available');
+    const media = () =>
+      s.daemon.db
+        .prepare<[], { path: string; source: string; visibility_json: string }>(
+          'SELECT path, source, visibility_json FROM workspace_media',
+        )
+        .all();
+    for (let i = 0; i < 30 && media().length === 0; i++) await s.settle(10 * 60_000);
+    expect(drew).toBe(1);
+    const row = s.daemon.db
+      .prepare<[], { model: string; purpose: string; cost: number }>(
+        "SELECT model, purpose, cost_usd AS cost FROM llm_calls WHERE purpose = 'image_generate'",
+      )
+      .get();
+    expect(row).toEqual({ model: 'fake/image', purpose: 'image_generate', cost: 0.039 });
+    const [saved] = media();
+    expect(saved?.source).toBe('generated');
+    expect(readFileSync(join(s.config.paths.workspace_dir, saved?.path ?? 'missing'))).toEqual(PNG);
+    await s.daemon.stop();
+  });
+
+  it("someone else's turn in a channel cannot make a picture: refused before any model call", async () => {
+    const s = setup({ image: true });
+    s.fake.enqueueFor(
+      'fake/chat',
+      {
+        toolCalls: [{ name: 'image_generate', arguments: JSON.stringify({ prompt: 'a fox' }) }],
+      },
+      'I can only draw when the owner asks.',
+    );
+    await s.daemon.start();
+    s.discord.emit(
+      s.discord.dm('@Yuki draw me a fox', {
+        isDm: false,
+        channelId: PUBLIC_CH,
+        mentionsBot: true,
+        author: { id: TAYLOR_DISCORD, displayName: 'Taylor', bot: false },
+      }),
+    );
+    await s.settle(4000);
+    await s.settle(4000);
+    expect(s.fake.requests.filter((r) => r.model === 'fake/image')).toEqual([]);
+    expect(
+      s.daemon.db.prepare<[], { n: number }>('SELECT count(*) AS n FROM workspace_media').get()?.n,
+    ).toBe(0);
+    const call = s.daemon.db
+      .prepare<[], { ok: number; result_summary: string | null }>(
+        "SELECT ok, result_summary FROM tool_calls WHERE tool = 'image_generate'",
+      )
+      .get();
+    expect(call?.ok).toBe(0);
+    expect(call?.result_summary ?? '').toContain('not_allowed');
     await s.daemon.stop();
   });
 });
