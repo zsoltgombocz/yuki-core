@@ -44,6 +44,16 @@ Contract **2.35.0** (additions only).
 
 - A tool that fails at once (before it starts its work, for example reading a folder as a note) no longer ends the whole reply or background run: it is a `tool_failed` result she sees and can recover from, like any other tool failure.
 - `notes_read` on a folder answers `is_directory` with what is in the folder, instead of failing unexpectedly.
+- Her mind now holds everything that has a lifecycle, not only her own questions and ideas: what she promised someone (commitments), finished work waiting to be handed over, situations in people's lives with their times, facts about people and her picture of each person, questions she wants to ask, research results, her abilities with how they have been going, what she lacks, episodes of what she heard, and one anchor per person. Each kind moves only along its own allowed steps (a commitment goes open → in progress → waiting → fulfilled → delivered → closed, or dropped or merged).
+- Existing promises (with their due times and waiting state), threads (with their end times), facts about people, curiosities, notes, her notes about herself, person pages and unshared share items are copied into the mind once, one for one, with the same id, text and visibility; the old entries stay where they are. Until the old tools are retired, every new or changed entry in the old stores is copied into the mind as well, and forgetting an entry removes its copy with all its history.
+- Recording a commitment that is already known (also when it is said in other words, also when the work is done but not handed over yet) does not create a second one; fulfilling a commitment records the finished work, links it, and closes what was waiting on it; handing it over is recorded with the message. A question that is still pending is not asked twice. The same tool failure twice in seven days marks the ability as degraded; its last error is built from the error code only, never from what the tool returned.
+- Where things stand with a person, where she stands herself, what changed since a time, and what matters most right now (weighing how recently something was on her mind, how close it is to the conversation, how urgent it is, and whether it comes from a person or a conversation rather than only from reading) are read from the mind for one audience at a time; private items never reach another audience, and a link between items whose audiences share nobody is refused.
+- Mind node types and edge kinds in the contract schemas follow the full list. The run trace can record the State block a run was given (`state`, and a `state` context layer).
+
+### Changed
+
+- The output guard also compares public replies with private mind nodes and private thoughts.
+- A new persona epoch archives only her own inner life (questions, opinions, projects, habits, sparks, notes, results); what concerns people and copies of old entries stay.
 
 ### Changed
 

@@ -317,7 +317,11 @@ export type WorkingSet = {
   label: Visibility;
 };
 
-/** Where things stand with one person, as one audience may see it. */
+/**
+ * Where things stand with one person, as one audience may see it. Superseded
+ * and merged nodes are left out, also a live node that another node in the
+ * set supersedes (a `supersedes` edge).
+ */
 export type PersonNow = {
   commitments: MindNode[];
   deliverables: MindNode[];
@@ -325,6 +329,8 @@ export type PersonNow = {
   asks: MindNode[];
   facts: MindNode[];
   impression: MindNode | null;
+  /** Edges among these nodes (visible to the audience), for display. */
+  edges: { fromId: string; toId: string; kind: MindEdgeKind }[];
   /** The join of the items' labels: what a run must taint with when it reads them. */
   label: Visibility;
 };
@@ -348,6 +354,8 @@ export type MindEventView = {
   title: string;
   type: string;
   summary: string;
+  /** The event's label, to re-check against an audience like a node's. */
+  visibility: Visibility;
 };
 
 /** Errors of the mind store's lifecycle calls. */
@@ -431,6 +439,32 @@ export interface MindStore extends MindRepository {
     nowMs: number,
   ): WorkingSet;
 
+  /**
+   * Create or update one capability (keyed by `capabilityId`): its name, what it
+   * is for, version, tools and status. Bookkeeping only (names and codes, no
+   * content), so it is normally written with a public taint.
+   */
+  putCapability(
+    c: {
+      capabilityId: string;
+      name: string;
+      purpose: string;
+      status: 'available' | 'degraded' | 'missing';
+      version: string;
+      tools: string[];
+    },
+    taint: Taint,
+  ): Result<{ id: string; created: boolean }, MindStoreError>;
+  /**
+   * The introduction of a new or changed capability: an episode (data.kind
+   * `introduction`) linked `derived_from` the capability, once per capability
+   * and version. `selfNow().introductions` shows it until it is moved to `seen`
+   * (`transition(id, 'seen', …)`).
+   */
+  introduce(
+    i: { capabilityId: string; text: string; version: string },
+    taint: Taint,
+  ): Result<{ id: string; existing: boolean }, MindStoreError>;
   /** A node mirrored from or linked to an old store row (`memories:<id>`, `share_pool:<id>`), if `audience` may see it. */
   byLegacyRef(ref: string, audience: Audience): MindNode | undefined;
   /** Set or clear a node's due time (a write: the label joins the run's taint). */

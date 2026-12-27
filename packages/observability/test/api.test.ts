@@ -54,16 +54,33 @@ describe('mind', () => {
       people: { id: string; name: string }[];
       lastEventId: number;
     };
-    expect(now.nodes.map((n) => n.id).sort()).toEqual(['N1', 'N2']);
-    expect(now.edges).toMatchObject([{ from: 'N2', to: 'N1' }]);
-    expect(now.people).toHaveLength(1);
-    expect(now.lastEventId).toBe(4);
+    // Besides her own nodes, the mind holds the old rows copied into it (memories
+    // keep their ids) and one anchor per person.
+    expect(now.nodes.map((n) => n.id).sort()).toEqual([
+      'MEM1',
+      'MEM4',
+      'MEM5',
+      'MEM6',
+      'N1',
+      'N2',
+      'person:discord:360000000000000001',
+      'person:discord:360000000000000002',
+    ]);
+    expect(now.edges.filter((e) => !e.to.startsWith('person:'))).toMatchObject([
+      { from: 'N2', to: 'N1' },
+    ]);
+    // Both people now have nodes (their anchors); the copied memories have their created events.
+    expect(now.people.map((p) => p.name)).toEqual(['Morgan', 'Taylor']);
+    expect(now.lastEventId).toBe(8);
     // Before the research run N1 was open and itchy; N2 did not exist yet.
     const then = (await (
       await s.get('/api/v1/mind/graph?to=2026-12-12T09:15:00.000Z')
     ).json()) as typeof now;
-    expect(then.nodes).toMatchObject([{ id: 'N1', status: 'open', score: 0.7 }]);
-    expect(then.edges).toEqual([]);
+    // Her own nodes (the copied memories and the anchors were there already).
+    expect(then.nodes.filter((n) => /^N\d$/.test(n.id))).toMatchObject([
+      { id: 'N1', status: 'open', score: 0.7 },
+    ]);
+    expect(then.edges.filter((e) => !e.to.startsWith('person:'))).toEqual([]);
     const ev = (await (await s.get('/api/v1/mind/events?after=1&limit=2')).json()) as {
       items: { id: number; type: string; thought?: { text: string } }[];
       nextAfter: number | null;
@@ -148,7 +165,8 @@ describe('people', () => {
         lastDmAt: '2026-12-12T10:05:02.000Z',
         lastHeardAt: '2026-12-12T10:04:59.000Z',
         counts: { openThreads: 1, openPromises: 1, curiosities: 1, facts: 1 },
-        mindNodes: 1,
+        // N2, the four memories copied into her mind, and the person's anchor.
+        mindNodes: 6,
         liveNodes: { curiosity: 1 },
       },
       {
@@ -159,7 +177,8 @@ describe('people', () => {
         lastDmAt: null,
         lastHeardAt: null,
         counts: { openThreads: 0, openPromises: 0, curiosities: 0, facts: 0 },
-        mindNodes: 0,
+        // The person's anchor.
+        mindNodes: 1,
         liveNodes: {},
       },
     ]);
@@ -181,8 +200,18 @@ describe('people', () => {
     ]);
     expect(d.curiosities.map((m) => m.id)).toEqual(['MEM6']);
     expect(d.facts.map((m) => m.id)).toEqual(['MEM1']);
-    expect(d.mindNodes).toMatchObject([
-      { id: 'N2', visibility: { kind: 'private', audience: [OWNER] } },
+    expect(d.mindNodes[0]).toMatchObject({
+      id: 'N2',
+      visibility: { kind: 'private', audience: [OWNER] },
+    });
+    // The memories copied into her mind keep their ids; the anchor comes last.
+    expect(d.mindNodes.map((n) => n.id)).toEqual([
+      'N2',
+      'MEM6',
+      'MEM5',
+      'MEM4',
+      'MEM1',
+      `person:${OWNER}`,
     ]);
     expect(d.runs.map((r) => r.runId)).toEqual(['R3', 'R2', 'R1']);
     expect(d.runs[0]?.personName).toBe('Morgan');
@@ -214,7 +243,8 @@ describe('global search', () => {
       messages: [],
       promises: ['MEM5'],
       runs: [],
-      mindNodes: ['N2'],
+      // The fact and the promise also live in her mind now (same ids).
+      mindNodes: ['N2', 'MEM5', 'MEM1'],
     });
     expect(body.memories[0]).toMatchObject({
       kind: 'person_fact',
