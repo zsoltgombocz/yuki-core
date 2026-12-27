@@ -112,94 +112,36 @@ describe('outreach: disabled', () => {
 });
 
 describe('quiet hours (00:00–06:00)', () => {
-  it('defers self requests to 06:00 and merges several for one person into one turn', async () => {
-    const w = world({ start: local('01:00') });
+  // The orchestrator keeps no timer for a self-initiated request any more: it is turned
+  // down with its rule and when it could go, and the mind's loop decides again then.
+  it('turns self requests down with the quiet-hours end and reports them to the caller', async () => {
+    const rejected: { eventId: string; rule: string; retryAtMs: number }[] = [];
+    const w = world({ start: local('01:00'), onSelfInitiatedRejected: (r) => rejected.push(r) });
     const a = await w.proactive({ person: OWNER.id, reason: 'comet news', origin: 'self' });
-    await w.advance(3600_000);
-    const b = await w.proactive({ person: OWNER.id, reason: 'song idea', origin: 'self' });
-    const c = await w.proactive({ person: TAYLOR.id, reason: 'for taylor', origin: 'self' });
-    expect(w.decisions().map((d) => d.outcome)).toEqual(['deferred', 'deferred', 'deferred']);
-    expect(w.decisions()[0]?.retryAt).toBe(local('06:00'));
-    expect(w.started).toHaveLength(0);
-    await w.until(local('05:59'));
-    expect(w.started).toHaveLength(0);
-    await w.until(local('06:00'));
-    expect(w.started).toHaveLength(2);
-    const owner = w.started.find((r) => r.turn.person?.id === OWNER.id)?.turn;
-    expect(owner).toMatchObject({
-      kind: 'proactive',
-      eventIds: [a.id, b.id],
-      proactive: { reasons: ['comet news', 'song idea'] },
-    });
-    expect(w.started.find((r) => r.turn.person?.id === TAYLOR.id)?.turn.eventIds).toEqual([c.id]);
-    expect(w.status(a.id)).toBe('dispatched'); // never dropped
-  });
-
-  it('becomes an open curiosity when the person and Yuki talked in the meantime', async () => {
-    const w = world({ start: local('01:00'), runMs: 2000 });
-    const e = await w.proactive({ person: OWNER.id, reason: 'ask about the gig', origin: 'self' });
-    await w.until(local('05:30'));
-    await w.dm(OWNER, 'korán keltem');
-    await w.advance(10_000); // Yuki answers (replies are not affected by quiet hours)
-    await w.until(local('06:00'));
-    expect(w.started.map((r) => r.turn.kind)).toEqual(['message']);
-    expect(w.status(e.id)).toBe('done');
-    expect(w.decisions().at(-1)).toMatchObject({ rule: 'became_curiosity', outcome: 'curiosity' });
-    const cur = w.memories.list(privateTo(OWNER.id), { kinds: ['curiosity'] });
-    expect(cur).toMatchObject([
-      {
-        content: 'ask about the gig',
-        personId: OWNER.id,
-        status: 'open',
-        visibility: privateTo(OWNER.id),
-      },
+    expect(w.decisions()).toMatchObject([
+      { eventId: a.id, rule: 'quiet_hours', outcome: 'rejected', retryAt: local('06:00') },
     ]);
+    expect(rejected).toEqual([
+      expect.objectContaining({
+        eventId: a.id,
+        rule: 'quiet_hours',
+        retryAtMs: Date.parse(local('06:00')),
+      }),
+    ]);
+    expect(w.status(a.id)).toBe('dropped');
+    await w.until(local('06:30'));
+    expect(w.started).toHaveLength(0);
   });
 
-  it('a deferred request blocked by the 60-minute rule is re-scheduled, not dropped', async () => {
-    const w = world({ start: local('01:00'), runMs: 1000 });
-    const e = await w.proactive({ person: OWNER.id, reason: 'deferred one', origin: 'self' });
-    // a requested reminder does not count toward the gap; a self message at 05:30 would.
-    // Simulate: the previous self-initiated message went out at 23:30 yesterday → irrelevant; set one at 05:20 via state.
-    w.jobs.saveState('orchestrator', {
-      mode: 'private',
-      lastSelf: { [OWNER.id]: Date.parse(local('05:20')) },
-      approvals: {},
-    });
-    const w2 = world({ db: w.db, store: w.store, start: local('05:40'), runMs: 1000 });
-    await w2.bus.replay();
-    await w2.advance(0);
-    await w2.until(local('06:00'));
-    expect(w2.decisions().at(-1)).toMatchObject({
-      eventId: e.id,
-      rule: 'min_gap',
-      outcome: 'rescheduled',
-      retryAt: local('06:20'),
-    });
-    expect(w2.started).toHaveLength(0);
-    await w2.until(local('06:20'));
-    expect(w2.started[0]?.turn).toMatchObject({ kind: 'proactive', eventIds: [e.id] });
-  });
-
-  it('a deferred request blocked by the 15-minute rule is re-scheduled, not dropped', async () => {
-    const w = world({ start: local('01:00') });
-    const e = await w.proactive({ person: OWNER.id, reason: 'deferred', origin: 'self' });
-    await w.until(local('05:55'));
-    // the owner writes, but the turn ends without a reply: lane activity, no conversation
+  it('a conversation that started before a self message goes out stops it at send', async () => {
+    const rejected: { rule: string; retryAtMs: number }[] = [];
+    const w = world({ start: local('14:00'), onSelfInitiatedRejected: (r) => rejected.push(r) });
+    // A running DM turn holds the lane; the self message waits behind it.
     await w.dm(OWNER, 'hmm');
     await w.advance(4000);
-    w.started[0]?.finish({ status: 'no_reply' });
-    await w.until(local('06:00'));
-    const d = w.decisions().at(-1);
-    expect(d).toMatchObject({
-      eventId: e.id,
-      rule: 'conversation_active',
-      outcome: 'rescheduled',
-      retryAt: local('06:10'),
-    });
-    expect(w.status(e.id)).toBe('dispatched');
-    await w.until(local('06:10'));
-    expect(w.started[1]?.turn).toMatchObject({ kind: 'proactive', eventIds: [e.id] });
+    const e = await w.proactive({ person: OWNER.id, reason: 'idea', origin: 'self' });
+    expect(w.decisions().at(-1)).toMatchObject({ eventId: e.id, rule: 'conversation_active' });
+    expect(rejected[0]?.rule).toBe('conversation_active');
   });
 });
 
@@ -359,20 +301,25 @@ describe('heartbeat initiative requests', () => {
 });
 
 describe('self-initiated requests during an activity', () => {
-  it('waits until the activity they told her about ends, then goes out', async () => {
+  it('is turned down until the activity they told her about ends', async () => {
     const end = Date.parse(local('16:30'));
+    const rejected: { rule: string; retryAtMs: number }[] = [];
     const w = world({
       start: local('14:00'),
       runMs: 1000,
       activityUntil: (person, nowMs) => (person === OWNER.id && nowMs < end ? end : undefined),
+      onSelfInitiatedRejected: (r) => rejected.push(r),
     });
     const e = await w.proactive({ person: OWNER.id, reason: 'how is the movie', origin: 'self' });
     expect(w.decisions()).toMatchObject([
-      { eventId: e.id, rule: 'activity_running', outcome: 'deferred' },
+      { eventId: e.id, rule: 'activity_running', outcome: 'rejected' },
     ]);
-    await w.advance(2 * 3600_000);
-    expect(w.decisions()).toHaveLength(1);
-    await w.advance(31 * 60_000);
-    expect(w.decisions().at(-1)).toMatchObject({ rule: 'approved' });
+    expect(rejected).toEqual([
+      expect.objectContaining({ rule: 'activity_running', retryAtMs: end }),
+    ]);
+    await w.advance(3 * 3600_000);
+    expect(w.started).toHaveLength(0);
+    const again = await w.proactive({ person: OWNER.id, reason: 'how was it', origin: 'self' });
+    expect(w.decisions().at(-1)).toMatchObject({ eventId: again.id, rule: 'approved' });
   });
 });

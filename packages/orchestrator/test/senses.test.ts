@@ -1,0 +1,213 @@
+import { describe, expect, it } from 'vitest';
+import { ok } from '@yuki/kernel';
+import { privateTo } from '@yuki/memory';
+import {
+  collectReply,
+  createPerceptBus,
+  policyFor,
+  textStream,
+  type ActAdapter,
+  type Percept,
+  type ReplyDelta,
+  type SenseAdapter,
+} from '../src/index.js';
+import { OWNER, dmLane, world } from './harness.js';
+
+const talkLane = `talk:${OWNER.id}`;
+const webTalk = (w: ReturnType<typeof world>, text: string) =>
+  w.publish({
+    kind: 'message',
+    source: 'web_chat',
+    channel: talkLane,
+    person: OWNER,
+    text,
+    addressed: true,
+    visibility: privateTo(OWNER.id),
+  });
+
+describe('per-source policies', () => {
+  it('built-ins: web talk 300 ms, voice 0 ms with a per-clause guard, Discord the global window', () => {
+    const oc = { aggregation_window_ms: 4000, sources: {} };
+    expect(policyFor(oc, 'web_talk').aggregationWindowMs).toBe(300);
+    expect(policyFor(oc, 'voice')).toMatchObject({
+      aggregationWindowMs: 0,
+      guardProfile: 'per_clause',
+      contextProfile: 'lean',
+    });
+    expect(policyFor(oc, 'discord_dm').aggregationWindowMs).toBe(4000);
+    expect(
+      policyFor({ ...oc, sources: { web_talk: { aggregation_window_ms: 0 } } }, 'web_talk')
+        .aggregationWindowMs,
+    ).toBe(0);
+  });
+
+  it('a talk-page message starts its turn after 300 ms, a Discord DM after the 4 s window', async () => {
+    const w = world();
+    await webTalk(w, 'szia');
+    await w.advance(299);
+    expect(w.started).toHaveLength(0);
+    await w.advance(1);
+    expect(w.started[0]?.turn).toMatchObject({
+      lane: talkLane,
+      policy: { aggregationWindowMs: 300 },
+    });
+
+    await w.dm(OWNER, 'hello');
+    await w.advance(3999);
+    expect(w.started).toHaveLength(1);
+    await w.advance(1);
+    expect(w.started[1]?.turn.lane).toBe(dmLane(OWNER));
+  });
+
+  it('turns over the sense rate are kept as context only', async () => {
+    const w = world({ sources: { web_talk: { rate_per_minute: 1 } }, runMs: 10 });
+    await webTalk(w, 'one');
+    await w.advance(400);
+    await webTalk(w, 'two');
+    await w.advance(400);
+    expect(w.started.map((r) => r.turn.respond)).toEqual([true, false]);
+    expect(w.notices.some((n) => n.type === 'rate_limited')).toBe(true);
+  });
+});
+
+describe('the percept bus', () => {
+  it('every message and presence change reaches the bus normalized', async () => {
+    const seen: Percept[] = [];
+    const bus = createPerceptBus();
+    bus.subscribe((p) => seen.push(p));
+    const w = world({ percepts: bus });
+    await webTalk(w, 'szia');
+    await w.publish({
+      kind: 'presence',
+      source: 'discord_voice',
+      channel: 'discord:voice:1',
+      person: OWNER,
+      addressed: false,
+      visibility: privateTo(OWNER.id),
+      meta: { action: 'voice_join' },
+    });
+    expect(seen).toMatchObject([
+      {
+        source: 'web_talk',
+        lane: talkLane,
+        personId: OWNER.id,
+        identity: 'session',
+        modality: 'text',
+        text: 'szia',
+        audience: privateTo(OWNER.id),
+      },
+      { source: 'voice', modality: 'presence', text: 'voice_join', identity: 'platform' },
+    ]);
+  });
+
+  it('a sense adapter plugs in and emits into the same bus; a failing subscriber stops nobody', async () => {
+    const errors: unknown[] = [];
+    const bus = createPerceptBus((e) => errors.push(e));
+    const seen: string[] = [];
+    bus.subscribe(() => {
+      throw new Error('boom');
+    });
+    bus.subscribe((p) => seen.push(p.text));
+    const sense: SenseAdapter = {
+      source: 'twitch_chat',
+      start: (emit) => {
+        emit({
+          id: 'x',
+          source: 'twitch_chat',
+          lane: 'twitch:chan',
+          personId: null,
+          identity: 'platform',
+          modality: 'text',
+          latencyClass: 'conversational',
+          final: true,
+          text: 'hi chat',
+          refs: [],
+          audience: { kind: 'public' },
+          at: '2026-12-11T10:00:00.000Z',
+        });
+        return Promise.resolve();
+      },
+      stop: () => Promise.resolve(),
+    };
+    await bus.attach(sense);
+    expect(seen).toEqual(['hi chat']);
+    expect(errors).toHaveLength(1);
+    expect(bus.senses()).toEqual(['twitch_chat']);
+  });
+});
+
+describe('streaming replies', () => {
+  const streamingAct = (): ActAdapter & { got: ReplyDelta[] } => {
+    const got: ReplyDelta[] = [];
+    return {
+      target: 'talk',
+      got,
+      async send(a) {
+        let said = '';
+        for await (const d of a.stream ?? textStream(a.text ?? '')) {
+          got.push(d);
+          if (d.type === 'text') said += d.text;
+        }
+        return ok({ messageId: 'm1', deliveredText: said });
+      },
+    };
+  };
+
+  it('a turn in a lane with an act adapter gets a reply channel; the fallback sends one text', async () => {
+    const act = streamingAct();
+    const finished: { messageId?: string; deliveredText?: string }[] = [];
+    const w = world({ acts: [act], onTurnFinished: (_t, o) => finished.push(o) });
+    await webTalk(w, 'szia');
+    await w.advance(300);
+    const turn = w.started[0]?.turn;
+    expect(turn?.reply).toBeDefined();
+    const r = await turn?.reply?.deliverText('hello there', 'happy');
+    expect(r).toEqual({
+      ok: true,
+      value: { messageId: 'm1', deliveredText: 'hello there', interrupted: false },
+    });
+    if (turn) turn.delivered = { messageId: 'm1', text: 'hello there' };
+    w.started[0]?.finish({ status: 'replied' });
+    await w.advance(0);
+    expect(finished[0]).toMatchObject({ messageId: 'm1', deliveredText: 'hello there' });
+    expect(act.got[0]).toEqual({ type: 'mood', mood: 'happy', intensity: 1 });
+  });
+
+  it('interrupt(lane) cuts the stream: only the delivered part counts as said', async () => {
+    const act = streamingAct();
+    const w = world({ acts: [act] });
+    await webTalk(w, 'szia');
+    await w.advance(300);
+    const turn = w.started[0]?.turn;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const orch = w.orchestrator;
+    async function* reply(): AsyncIterable<ReplyDelta> {
+      yield { type: 'text', text: 'First clause. ' };
+      await gate;
+      yield { type: 'text', text: 'Second clause.' };
+    }
+    const pending = turn?.reply?.deliver(reply());
+    await w.advance(0);
+    expect(orch.interrupt(talkLane)).toBe(true);
+    release();
+    const r = await pending;
+    expect(r).toEqual({
+      ok: true,
+      value: { messageId: 'm1', deliveredText: 'First clause. ', interrupted: true },
+    });
+    expect(act.got.at(-1)).toEqual({ type: 'control', value: 'interrupt' });
+    expect(orch.interrupt('talk:nobody')).toBe(false);
+  });
+
+  it('collectReply stops at an interrupt delta', async () => {
+    async function* s(): AsyncIterable<ReplyDelta> {
+      yield { type: 'text', text: 'a' };
+      yield { type: 'control', value: 'interrupt' };
+      yield { type: 'text', text: 'b' };
+    }
+    expect(await collectReply(s())).toEqual({ text: 'a', interrupted: true });
+  });
+});

@@ -67,6 +67,12 @@ export function world(
     proactive?: Partial<Config['discord']['channels'][number]['proactive']>;
     /** Stored messages a group room is rebuilt from (restart simulation). */
     roomHistory?: OrchestratorDeps['roomHistory'];
+    /** Per-sense policies. */
+    sources?: Config['orchestrator']['sources'];
+    percepts?: OrchestratorDeps['percepts'];
+    acts?: OrchestratorDeps['acts'];
+    onSelfInitiatedRejected?: OrchestratorDeps['onSelfInitiatedRejected'];
+    onTurnFinished?: OrchestratorDeps['onTurnFinished'];
   } = {},
 ) {
   const clock = createFakeClock(opts.start ?? '2026-12-11T09:00:00.000Z');
@@ -129,6 +135,7 @@ export function world(
       },
       orchestrator: {
         aggregation_window_ms: 4000,
+        sources: opts.sources ?? {},
         typing_hold_ms: 10_000,
         typing_max_ms: 20_000,
         burst_max_ms: 60_000,
@@ -161,6 +168,12 @@ export function world(
     dmLaneFor: (id) => dmLane({ id }),
     ...(opts.activityUntil ? { activityUntil: opts.activityUntil } : {}),
     ...(opts.roomHistory ? { roomHistory: opts.roomHistory } : {}),
+    ...(opts.percepts ? { percepts: opts.percepts } : {}),
+    ...(opts.acts ? { acts: opts.acts } : {}),
+    ...(opts.onSelfInitiatedRejected
+      ? { onSelfInitiatedRejected: opts.onSelfInitiatedRejected }
+      : {}),
+    ...(opts.onTurnFinished ? { onTurnFinished: opts.onTurnFinished } : {}),
     reply: (channel, text) => replies.push({ channel, text }),
     notify: (n) => notices.push(n),
     repliesStopped: () => opts.repliesStopped === true,

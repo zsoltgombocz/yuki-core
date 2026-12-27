@@ -1,4 +1,6 @@
 import type { ChannelId, Config, EventId, PersonId } from '@yuki/kernel';
+import type { ReplyChannel } from './reply-stream.js';
+import type { SourcePolicy } from './source-policy.js';
 import type {
   Attachment,
   FrontSource,
@@ -63,6 +65,16 @@ export type Turn = {
   delivering?: boolean;
   /** Set by the orchestrator when it aborts the turn for a newer message of the same person. */
   superseded?: boolean;
+  /** The policy of the sense the turn came from (guard and context profile for the runner). */
+  policy?: SourcePolicy;
+  /**
+   * Streaming delivery through the lane's act adapter, when one is registered:
+   * the runner hands it a reply stream (or a whole text as the fallback). The
+   * lane's interrupt cuts it off; only the delivered text counts as said.
+   */
+  reply?: ReplyChannel;
+  /** Set by the runner once the reply is out: the stored message id and the text said. */
+  delivered?: { messageId: string; text: string };
   /** A group channel's room turn: why it started, who is in the room. */
   room?: {
     trigger: 'mention' | 'question' | 'topic' | 'lull' | 'silence' | 'continuation';
@@ -82,6 +94,10 @@ export type Turn = {
 export type TurnOutcome = {
   status: 'replied' | 'no_reply' | 'context_only' | 'failed' | 'aborted';
   error?: string;
+  /** The delivered message (from the runner, or the turn's `delivered`). */
+  messageId?: string;
+  /** The text actually said (an interrupted reply holds only its delivered part). */
+  deliveredText?: string;
 };
 
 /** Runs a turn: context → agent → outputs. Implemented by the daemon. */

@@ -1056,7 +1056,9 @@ describe('the talk page', () => {
     const states = seen.flatMap((e) =>
       e.type === 'stage' && e.event.signal.t === 'state' ? [e.event.signal.state] : [],
     );
-    expect(states).toEqual(['idle', 'listening', 'thinking', 'speaking']);
+    // The talk page gathers a turn for 300 ms only: the reply is out early enough that her
+    // avatar also settles back within the 4 s waited here.
+    expect(states).toEqual(['idle', 'listening', 'thinking', 'speaking', 'settling', 'idle']);
     // Stored like a DM from them: private to them, in their own lane.
     const lane = talk.laneOf(session.personId);
     const rows = s.daemon.db

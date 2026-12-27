@@ -267,6 +267,11 @@ orchestrator:
   typing_max_ms: 20000
   # A burst of messages spans at most this long from its first message.
   burst_max_ms: 60000
+  # Per-sense policies over the built-in ones (web talk 300 ms, voice 0 ms with a per-clause guard
+  # and a lean context). Keys: discord_text, discord_dm, web_talk, voice, twitch_chat, vision, timer,
+  # tool; each may set aggregation_window_ms, rate_per_minute, guard_profile (standard | per_clause),
+  # context_profile (full | lean).
+  sources: {}
   # A new message from the same person aborts their running turn if no reply went out yet, and the
   # messages are answered together (one reply to a burst).
   supersede: true
@@ -610,6 +615,32 @@ slowloop:
     restore_test:
       # When the restore test runs.
       cron: '10 5 1 * *'
+
+# The one cognitive loop: each stimulus (a conversation that paused, a finished job, a deadline, a
+# wake she set herself, a rejected action) gets one decision step; code checks every action's gates.
+loop:
+  # Off: no decision steps (the maintenance jobs still run).
+  enabled: true
+  # A wake she sets herself is clamped to this range (minutes): the shortest...
+  wake_min_minutes: 10
+  # ...and the longest.
+  wake_max_minutes: 90
+  # With nothing else waiting she wakes after this long.
+  idle_wake_minutes: 60
+  # Rejected actions that may follow one another before the chain stops (logged).
+  chain_depth_max: 3
+  # Most stimuli kept waiting (the least urgent goes first, logged).
+  queue_max: 200
+  # Minutes of quiet after a conversation before it is digested (situations, commitments).
+  turn_digest_after_minutes: 3
+  # A situation without a known end is assumed to last this long (marked estimated).
+  situation_default_hours: 2
+  # Nodes of her mind one step sees.
+  working_set_k: 24
+  # The owner's say per action kind (deliver, reach_out, ask_owner, research, commitment_step,
+  # project_step, content_step, habit, draw, write, rest, wake_at): mode normal | slow | muted,
+  # min_gap_minutes for slow. Example: { reach_out: { mode: slow, min_gap_minutes: 240 } }
+  kinds: {}
 
 # The mind loop: her own open questions (with an itch that rises and fades), short
 # thoughts between conversations, and research when a question itches enough.

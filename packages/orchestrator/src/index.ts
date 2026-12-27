@@ -21,3 +21,6 @@ export type {
   OrchestratorStatus,
 } from './orchestrator.js';
 export * from './room.js';
+export * from './senses.js';
+export * from './source-policy.js';
+export * from './reply-stream.js';

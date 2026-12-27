@@ -14,7 +14,14 @@ import {
   type TimerHandle,
   dmAllowed,
 } from '@yuki/kernel';
-import type { Disposition, EventBus, EventStatus, PersonRef, YukiEvent } from '@yuki/events';
+import type {
+  Disposition,
+  EventBus,
+  EventStatus,
+  OutreachMeta,
+  PersonRef,
+  YukiEvent,
+} from '@yuki/events';
 import {
   gate,
   lullDue,
@@ -28,12 +35,7 @@ import {
   type RoomState,
   type RoomTrigger,
 } from './room.js';
-import {
-  createTaint,
-  effectiveOutreach,
-  type MemoryRepository,
-  type PersonRepository,
-} from '@yuki/memory';
+import { effectiveOutreach, type MemoryRepository, type PersonRepository } from '@yuki/memory';
 import {
   isCommandText,
   parseCommandText,
@@ -41,6 +43,9 @@ import {
   type OwnerCommand,
 } from './commands.js';
 import { decideSelfInitiated, type ProactiveRule } from './proactive.js';
+import { actFor, createReplyChannel } from './reply-stream.js';
+import { perceptOf, perceptSourceOf, type ActAdapter, type PerceptBus } from './senses.js';
+import { policyFor, type SourcePolicy } from './source-policy.js';
 import { inQuietHours, nextQuietEnd, parseQuietHours } from './quiet-hours.js';
 import {
   basePriority,
@@ -64,7 +69,7 @@ export type OrchestratorNotice =
       eventId: EventId;
       origin: 'self' | 'requested';
       rule: ProactiveRule;
-      outcome: 'approved' | 'deferred' | 'rescheduled' | 'rejected' | 'curiosity';
+      outcome: 'approved' | 'rejected';
       /** A heartbeat initiative: the activity log shows marked → request → decision. */
       initiative?: boolean;
       detail?: string;
@@ -75,6 +80,14 @@ export type OrchestratorNotice =
   | { type: 'owner_command'; command: string; via: 'discord' | 'cli'; ok: boolean }
   | { type: 'forgotten'; via: 'discord' | 'cli'; ids: string[] }
   | { type: 'turn_failed'; lane: ChannelId; error: string }
+  | {
+      /** More turns from one person in one sense than its rate allows: kept as context only. */
+      type: 'rate_limited';
+      lane: ChannelId;
+      source: string;
+      eventIds: EventId[];
+    }
+  | { type: 'interrupted'; lane: ChannelId; turn: string }
   | { type: 'lane_closed'; lane: ChannelId }
   | {
       /** A group channel: what started (or did not start) a room turn. Never the message text. */
@@ -139,6 +152,25 @@ export type OrchestratorDeps = {
   notify: (n: OrchestratorNotice) => void;
   /** Budget `on_exceeded: stop` is in effect. */
   repliesStopped?: () => boolean;
+  /** Every perception (message, presence, reaction) goes here too, normalized: the mind's input. */
+  percepts?: Pick<PerceptBus, 'emit'>;
+  /** Act adapters by lane prefix: a turn in a lane with one gets a streaming reply channel. */
+  acts?: readonly ActAdapter[];
+  /**
+   * A self-initiated message the gates turned down (quiet hours, a running activity, an
+   * active conversation, the minimum gap, quiet mode, an opted-out person). The orchestrator
+   * keeps no timer for it: the caller (the mind's loop) hears why and when it could go.
+   */
+  onSelfInitiatedRejected?: (r: {
+    eventId: EventId;
+    person: PersonId;
+    rule: ProactiveRule;
+    /** When it could go; Infinity: not by waiting. */
+    retryAtMs: number;
+    outreach: readonly OutreachMeta[];
+  }) => void;
+  /** A turn finished (after its events were settled): delivered message, outcome. */
+  onTurnFinished?: (turn: Turn, outcome: TurnOutcome) => void;
   /** Slow-loop control and reports for owner commands. */
   slowLoop?: { pause(): void; resume(): void; paused(): boolean };
   budgetReport?: () => string;
@@ -176,6 +208,12 @@ export interface Orchestrator {
    */
   typing(lane: ChannelId, person: PersonId): void;
   /**
+   * Barge-in: cut off the reply being delivered in a lane (the person started
+   * speaking). Only the part already delivered counts as said. False when no
+   * reply is running there.
+   */
+  interrupt(lane: ChannelId): boolean;
+  /**
    * Channel proactivity (every 15 minutes): for each channel that allows it,
    * a silent channel may get a message with its probability, and her
    * unanswered last message one follow-up. Code checks quiet hours, mode,
@@ -209,6 +247,8 @@ type Lane = {
   queue: Turn[];
   running: Turn | undefined;
   abort: AbortController | undefined;
+  /** Interrupts the running turn's reply channel (barge-in); the run itself goes on. */
+  replyAbort: AbortController | undefined;
   /** Turns started in this lane (for enrichment "moved on"). */
   started: number;
   lastUserMs: number | undefined;
@@ -218,6 +258,8 @@ type Lane = {
 
 type Aggregation = {
   events: Extract<YukiEvent, { kind: 'message' }>[];
+  /** The policy of the sense of its first message. */
+  policy: SourcePolicy;
   timer: TimerHandle;
   /** When the first message arrived (clock ms). */
   startMs: number;
@@ -225,14 +267,6 @@ type Aggregation = {
   lastMs: number;
   /** When the timer fires (clock ms). */
   dueMs: number;
-};
-
-type PendingProactive = {
-  event: Extract<YukiEvent, { kind: 'proactive_request' }>;
-  /** Deferred by quiet hours at least once: rule 3/4 rejections re-schedule it. */
-  deferred: boolean;
-  /** The deferral was logged. */
-  deferralLogged: boolean;
 };
 
 const MAX_ENRICHMENT_LAG = 3;
@@ -306,8 +340,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     }
   };
   const namesFor = (cfg: RoomConfig): string[] => [...(deps.names ?? []), ...cfg.aliases];
-  const pending = new Map<PersonId, PendingProactive[]>();
-  const pendingTimers = new Map<PersonId, TimerHandle>();
+  const actMap = new Map((deps.acts ?? []).map((a) => [a.target, a] as const));
+  /** Answered turns per person and sense in the last minute (the sense's rate). */
+  const recentTurns = new Map<string, number[]>();
   const expiryTimers = new Set<TimerHandle>();
   const turnOfEvent = new Map<EventId, { lane: ChannelId; seq: number; tsMs: number }>();
   const apologies = new Set<string>();
@@ -331,6 +366,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         queue: [],
         running: undefined,
         abort: undefined,
+        replyAbort: undefined,
         started: 0,
         lastUserMs: undefined,
         lastYukiMs: undefined,
@@ -380,7 +416,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         return { status: 'done' };
       }
       case 'reaction':
-      case 'presence':
+      case 'presence': {
+        const p = perceptOf(event);
+        if (p) deps.percepts?.emit(p);
+        return { status: 'done' };
+      }
       case 'system':
       case 'expression_chosen':
         return { status: 'done' };
@@ -404,6 +444,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       deps.reply(event.channel, text);
       return { status: 'done', reason: 'owner_command' };
     }
+    const percept = perceptOf(event);
+    if (percept) deps.percepts?.emit(percept);
+    const policy = policyFor(oc, perceptSourceOf(event.source));
     const tsMs = Date.parse(event.ts);
     const l = lane(event.channel);
     l.lastUserMs = Math.max(l.lastUserMs ?? 0, tsMs);
@@ -434,17 +477,18 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       agg.events.push(event);
       agg.lastMs = clock.nowMs();
       // A new message restarts the window, but never shortens a typing hold.
-      armAggregation(key, agg, Math.max(agg.dueMs, clock.nowMs() + oc.aggregation_window_ms));
+      armAggregation(key, agg, Math.max(agg.dueMs, clock.nowMs() + policy.aggregationWindowMs));
     } else {
       const nowMs = clock.nowMs();
       const fresh: Aggregation = {
         events: [event],
+        policy,
         startMs: nowMs,
         lastMs: nowMs,
-        dueMs: nowMs + oc.aggregation_window_ms,
+        dueMs: nowMs + policy.aggregationWindowMs,
         timer: clock.setTimeout(() => {
           closeAggregation(key);
-        }, oc.aggregation_window_ms),
+        }, policy.aggregationWindowMs),
       };
       aggregations.set(key, fresh);
     }
@@ -579,8 +623,33 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       basePriority: basePriority(first.source, addressed),
       // v1: unaddressed public messages are stored as context only.
       respond: first.source === 'discord_dm' || first.source === 'web_chat' || addressed,
+      policy: agg.policy,
     };
+    if (turn.respond && overRate(turn, agg.policy)) {
+      turn.respond = false;
+      deps.notify({
+        type: 'rate_limited',
+        lane: turn.lane,
+        source: perceptSourceOf(first.source),
+        eventIds: turn.eventIds,
+      });
+    }
     enqueue(turn);
+  };
+
+  /** One more answered turn of this person in this sense would exceed its rate per minute. */
+  const overRate = (turn: Turn, policy: SourcePolicy): boolean => {
+    if (policy.ratePerMinute === null || !turn.person) return false;
+    const key = `${turn.source}\u0000${turn.person.id}`;
+    const nowMs = clock.nowMs();
+    const recent = (recentTurns.get(key) ?? []).filter((t) => nowMs - t < 60_000);
+    if (recent.length >= policy.ratePerMinute) {
+      recentTurns.set(key, recent);
+      return true;
+    }
+    recent.push(nowMs);
+    recentTurns.set(key, recent);
+    return false;
   };
 
   /**
@@ -726,12 +795,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       enqueueProactive(m.person, [event], 'requested');
       return { status: 'deferred' };
     }
-    const tsMs = Date.parse(event.ts);
-    const list = pending.get(m.person) ?? [];
-    // A request created during quiet hours (also when replayed after a restart) counts as deferred.
-    list.push({ event, deferred: inQuietHours(quiet, new Date(tsMs), tz), deferralLogged: false });
-    pending.set(m.person, list);
-    evaluatePerson(m.person);
+    evaluateSelf(event);
     return { status: 'deferred' };
   };
 
@@ -759,108 +823,44 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     deps.notify(n);
   };
 
-  const schedulePerson = (person: PersonId, atMs: number): void => {
-    const old = pendingTimers.get(person);
-    if (old !== undefined) clock.clearTimeout(old);
-    pendingTimers.set(
-      person,
-      clock.setTimeout(
-        () => {
-          pendingTimers.delete(person);
-          evaluatePerson(person);
-        },
-        Math.max(0, atMs - clock.nowMs()),
-      ),
-    );
-  };
-
-  /** Evaluate all pending self-initiated requests for one person. */
-  const evaluatePerson = (person: PersonId): void => {
-    const list = pending.get(person);
-    if (!list || list.length === 0 || stopped) return;
+  /**
+   * The gates of a self-initiated request, checked once: it goes now or it is
+   * turned down with the rule and when it could go. Nothing waits on a timer
+   * here; the caller hears the rejection and decides again later.
+   */
+  const evaluateSelf = (event: Extract<YukiEvent, { kind: 'proactive_request' }>): void => {
+    const person = event.meta.person;
+    const reject = (rule: ProactiveRule, detail: string, retryAtMs: number): void => {
+      decision(event, rule, 'rejected', detail, retryAtMs);
+      settle([event.id], 'dropped', rule);
+      deps.onSelfInitiatedRejected?.({
+        eventId: event.id,
+        person,
+        rule,
+        retryAtMs,
+        outreach: event.meta.outreach ? [event.meta.outreach] : [],
+      });
+    };
+    if (stopped) return;
     const now = clock.now();
     const nowMs = now.getTime();
-    const dm = deps.dmLaneFor(person);
-    const act = activityOf(dm);
-
-    // Opted out of self-initiated messages: dropped at once, never deferred.
-    if (effectiveOutreach(deps.persons.get(person)?.settings, person, owner) === 'disabled') {
-      pending.delete(person);
-      for (const p of list) {
-        decision(
-          p.event,
-          'outreach_disabled',
-          'rejected',
-          'person does not want self-initiated messages',
-        );
-        settle([p.event.id], 'dropped', 'outreach_disabled');
-      }
+    const settings = deps.persons.get(person)?.settings;
+    const outreach = effectiveOutreach(settings, person, owner);
+    if (outreach === 'disabled') {
+      reject('outreach_disabled', 'person does not want self-initiated messages', Infinity);
       return;
     }
-
     if (inQuietHours(quiet, now, tz)) {
-      const end = nextQuietEnd(quiet, now, tz).getTime();
-      for (const p of list) {
-        if (!p.deferralLogged) decision(p.event, 'quiet_hours', 'deferred', 'quiet hours', end);
-        p.deferred = true;
-        p.deferralLogged = true;
-      }
-      schedulePerson(person, end);
+      reject('quiet_hours', 'quiet hours', nextQuietEnd(quiet, now, tz).getTime());
       return;
     }
-
-    // They are in the middle of something they told her about: wait until it ends, like quiet hours.
+    // They are in the middle of something they told her about: it waits until it ends.
     const busyUntil = deps.activityUntil?.(person, nowMs);
     if (busyUntil !== undefined && busyUntil > nowMs) {
-      for (const p of list) {
-        if (!p.deferralLogged)
-          decision(
-            p.event,
-            'activity_running',
-            'deferred',
-            'they are doing something until then',
-            busyUntil,
-          );
-        p.deferred = true;
-        p.deferralLogged = true;
-      }
-      schedulePerson(person, busyUntil);
+      reject('activity_running', 'they are doing something until then', busyUntil);
       return;
     }
-
-    // Deferred requests after a conversation in the meantime become a curiosity (rule 1).
-    const keep: PendingProactive[] = [];
-    for (const p of list) {
-      const since = Date.parse(p.event.ts);
-      const talked =
-        act.user !== undefined && act.yuki !== undefined && act.user > since && act.yuki > since;
-      if (p.deferred && talked) {
-        const w = deps.memories.write(
-          {
-            kind: 'curiosity',
-            personId: person,
-            content: p.event.meta.reason,
-            sourceRefs: [{ type: 'event', id: p.event.id }],
-          },
-          createTaint(p.event.visibility),
-        );
-        decision(
-          p.event,
-          'became_curiosity',
-          'curiosity',
-          w.ok ? `curiosity ${w.value.id}` : w.error.message,
-        );
-        settle([p.event.id], 'done', 'became_curiosity');
-      } else {
-        keep.push(p);
-      }
-    }
-    if (keep.length === 0) {
-      pending.delete(person);
-      return;
-    }
-
-    const settings = deps.persons.get(person)?.settings;
+    const act = activityOf(deps.dmLaneFor(person));
     const day = today();
     const approvals = persistent.approvals[person];
     const lastActivity =
@@ -875,49 +875,25 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       quietMode: mode === 'quiet',
       lastLaneActivityMs: lastActivity,
       lastSelfMs: persistent.lastSelf[person],
-      outreach: effectiveOutreach(settings, person, owner),
+      outreach,
       approvalsToday: approvals?.day === day ? approvals.count : 0,
       conversationActiveMs: oc.conversation_active_minutes * 60_000,
       minGapMs: oc.proactive_min_gap_minutes * 60_000,
       quietEndMs: nextQuietEnd(quiet, now, tz).getTime(),
       nextDayMs: startOfNextLocalDay(now, tz).getTime(),
     });
-
     if (d.decision === 'approve') {
-      pending.delete(person);
-      for (const p of keep) decision(p.event, 'approved', 'approved');
+      decision(event, 'approved', 'approved');
       persistent.lastSelf[person] = nowMs;
       persistent.approvals[person] = {
         day,
         count: (approvals?.day === day ? approvals.count : 0) + 1,
       };
       save();
-      enqueueProactive(
-        person,
-        keep.map((p) => p.event),
-        'self',
-      );
+      enqueueProactive(person, [event], 'self');
       return;
     }
-    if (d.decision === 'defer') return; // not reached: quiet hours handled above
-
-    const reschedulable = d.rule === 'conversation_active' || d.rule === 'min_gap';
-    const retained: PendingProactive[] = [];
-    for (const p of keep) {
-      if (p.deferred && reschedulable) {
-        decision(p.event, d.rule, 'rescheduled', d.detail, d.retryAtMs);
-        retained.push(p);
-      } else {
-        decision(p.event, d.rule, 'rejected', d.detail);
-        settle([p.event.id], 'dropped', d.rule);
-      }
-    }
-    if (retained.length > 0) {
-      pending.set(person, retained);
-      schedulePerson(person, d.retryAtMs);
-    } else {
-      pending.delete(person);
-    }
+    reject(d.rule, d.decision === 'defer' ? 'quiet hours' : d.detail, d.retryAtMs);
   };
 
   const enqueueProactive = (
@@ -1081,9 +1057,41 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         turn.budgetApology = true;
       }
     }
+    // A self-initiated message is checked once more at send: a conversation may have started.
+    if (turn.kind === 'proactive' && turn.proactive?.origin === 'self' && turn.person) {
+      const act = activityOf(l.id);
+      const nowMs = clock.nowMs();
+      const activeMs = oc.conversation_active_minutes * 60_000;
+      if (act.user !== undefined && nowMs - act.user < activeMs) {
+        for (const e of turn.events)
+          if (e.kind === 'proactive_request') {
+            decision(
+              e,
+              'conversation_active',
+              'rejected',
+              'a conversation started',
+              act.user + activeMs,
+            );
+            deps.onSelfInitiatedRejected?.({
+              eventId: e.id,
+              person: turn.person.id,
+              rule: 'conversation_active',
+              retryAtMs: act.user + activeMs,
+              outreach: e.meta.outreach ? [e.meta.outreach] : [],
+            });
+          }
+        settle(turn.eventIds, 'dropped', 'conversation_active');
+        pump();
+        return;
+      }
+    }
     const ac = new AbortController();
+    const replyAbort = new AbortController();
+    const act = actFor(actMap, l.id);
+    if (act) turn.reply = createReplyChannel(act, l.id, replyAbort.signal);
     l.running = turn;
     l.abort = ac;
+    l.replyAbort = replyAbort;
     l.lastTouchMs = clock.nowMs();
     logger.info(
       {
@@ -1106,9 +1114,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       });
   };
 
-  const finishTurn = (l: Lane, turn: Turn, outcome: TurnOutcome): void => {
+  const finishTurn = (l: Lane, turn: Turn, result: TurnOutcome): void => {
+    const outcome: TurnOutcome =
+      turn.delivered && result.messageId === undefined
+        ? { ...result, messageId: turn.delivered.messageId, deliveredText: turn.delivered.text }
+        : result;
     l.running = undefined;
     l.abort = undefined;
+    l.replyAbort = undefined;
     l.lastTouchMs = clock.nowMs();
     if (turn.superseded === true && outcome.status !== 'replied') {
       // Back to the head of the lane; the newer messages join it when their aggregation closes.
@@ -1139,6 +1152,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       settle(turn.eventIds, 'done', outcome.status);
     }
     logger.info({ lane: l.id, turn: turn.id, outcome: outcome.status }, 'turn finished');
+    try {
+      deps.onTurnFinished?.(turn, outcome);
+    } catch (e) {
+      logger.warn({ err: toError(e), lane: l.id }, 'turn finished hook failed');
+    }
     pump();
   };
 
@@ -1162,7 +1180,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       lanes: ls,
       queued: ls.reduce((n, l) => n + l.queued, 0),
       running: ls.filter((l) => l.state === 'running').length,
-      pendingProactive: [...pending.values()].reduce((n, l) => n + l.length, 0),
+      // Self-initiated requests never wait here any more: the mind's loop holds them.
+      pendingProactive: 0,
       expiredToday: expired.day === today() ? expired.count : 0,
     };
   };
@@ -1232,14 +1251,20 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       for (const a of aggregations.values()) clock.clearTimeout(a.timer);
       for (const t of lullTimers.values()) clock.clearTimeout(t);
       lullTimers.clear();
-      for (const t of pendingTimers.values()) clock.clearTimeout(t);
       for (const t of expiryTimers) clock.clearTimeout(t);
       aggregations.clear();
-      pendingTimers.clear();
       expiryTimers.clear();
       for (const l of lanes.values()) l.abort?.abort(new Error('shutdown'));
     },
     command: runCommand,
+    interrupt(laneId) {
+      const l = lanes.get(laneId);
+      if (!l?.running || !l.replyAbort || l.replyAbort.signal.aborted) return false;
+      l.replyAbort.abort(new Error('interrupted'));
+      deps.notify({ type: 'interrupted', lane: laneId, turn: l.running.id });
+      logger.info({ lane: laneId, turn: l.running.id }, 'reply interrupted');
+      return true;
+    },
     status,
     mode: () => mode,
     typing,

@@ -10,6 +10,46 @@ export type ModelRole = (typeof MODEL_ROLES)[number];
 
 /** Attention modes. */
 export const MODES = ['private', 'stream', 'quiet'] as const;
+
+/** The senses a percept can come from (today's fronts and the ones still to come). */
+export const PERCEPT_SOURCES = [
+  'discord_text',
+  'discord_dm',
+  'web_talk',
+  'voice',
+  'twitch_chat',
+  'vision',
+  'timer',
+  'tool',
+] as const;
+
+/** What the loop may decide to do (the owner can mute or slow each kind). */
+export const MIND_ACTION_KINDS = [
+  'deliver',
+  'reach_out',
+  'ask_owner',
+  'research',
+  'commitment_step',
+  'project_step',
+  'content_step',
+  'habit',
+  'draw',
+  'write',
+  'rest',
+  'wake_at',
+] as const;
+
+/** Per-sense handling: how long a burst is gathered, how fast it may come, guard and context. */
+const sourcePolicySchema = z.strictObject({
+  /** Messages of one person in one lane within this window become one turn (default: the global window). */
+  aggregation_window_ms: z.number().int().min(0).max(60_000).optional(),
+  /** Turns per person per minute that get an answer; more are kept as context only (unset: no limit). */
+  rate_per_minute: z.number().int().positive().nullable().optional(),
+  /** `per_clause`: the output guard checks a streamed reply clause by clause (voice). */
+  guard_profile: z.enum(['standard', 'per_clause']).optional(),
+  /** `lean`: a smaller context for a fast spoken answer. */
+  context_profile: z.enum(['full', 'lean']).optional(),
+});
 /** An attention mode. */
 export type Mode = (typeof MODES)[number];
 
@@ -410,6 +450,11 @@ export const configSchema = z
 
     orchestrator: z.strictObject({
       aggregation_window_ms: z.number().int().min(0).default(4000),
+      /**
+       * Per-sense policies over the built-in ones (web talk gathers 300 ms, voice 0 ms with a
+       * per-clause guard and a lean context; Discord keeps the global window).
+       */
+      sources: z.partialRecord(z.enum(PERCEPT_SOURCES), sourcePolicySchema).default({}),
       /** A typing signal from the same person keeps the aggregation open this long (Discord sends one about every 10 s). */
       typing_hold_ms: z.number().int().min(0).default(10_000),
       /** Typing never keeps an aggregation open longer than this, counted from its latest message. */
@@ -846,6 +891,44 @@ export const configSchema = z
     }),
 
     /** The mind loop: her own curiosities, short thoughts between conversations, research. */
+    /**
+     * The one cognitive loop: stimuli (a conversation that paused, a finished job, a
+     * deadline, a wake she set herself) each get one decision step; code checks the gates.
+     */
+    loop: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        /** A wake she sets herself is clamped to this range (minutes). */
+        wake_min_minutes: z.number().int().positive().default(10),
+        wake_max_minutes: z.number().int().positive().default(90),
+        /** With nothing else waiting, she wakes after this many minutes. */
+        idle_wake_minutes: z.number().int().positive().default(60),
+        /** How many rejected actions may follow one another before the chain stops (logged). */
+        chain_depth_max: z.number().int().min(1).max(10).default(3),
+        /** Most stimuli kept waiting; the lowest priority, latest due go first (logged). */
+        queue_max: z.number().int().positive().default(200),
+        /** Minutes of quiet after a conversation before it is digested. */
+        turn_digest_after_minutes: z.number().positive().default(3),
+        /** A situation without a known end is assumed to last this long (marked estimated). */
+        situation_default_hours: z.number().positive().default(2),
+        /** Nodes of her mind one step sees. */
+        working_set_k: z.number().int().positive().max(100).default(24),
+        /**
+         * The owner's say per action kind: `muted` never runs, `slow` waits at least
+         * `min_gap_minutes` between two. A setting, not a cap in code.
+         */
+        kinds: z
+          .partialRecord(
+            z.enum(MIND_ACTION_KINDS),
+            z.strictObject({
+              mode: z.enum(['normal', 'slow', 'muted']).default('normal'),
+              min_gap_minutes: z.number().int().min(0).default(0),
+            }),
+          )
+          .default({}),
+      })
+      .prefault({}),
+
     mind: z
       .strictObject({
         enabled: z.boolean().default(true),
