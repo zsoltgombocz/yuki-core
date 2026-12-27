@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { ok } from '@yuki/kernel';
 import { PUBLIC, createTaint, privateTo } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
+import { NOTES_LIST_MAX } from '../src/index.js';
 import { TAYLOR, PISTA, MORGAN, setup } from './helpers.js';
 
 describe('remember', () => {
@@ -328,6 +329,48 @@ describe('notes (path confinement)', () => {
     symlinkSync(join(s.notesDir, '..'), join(s.notesDir, 'link'));
     const r = await s.call('notes_read', { path: 'link/secret.txt' }, s.ctx(PUBLIC));
     expect(JSON.parse(r.content).error.code).toBe('bad_path');
+  });
+
+  it('lists notes and folders, sorted and relative, optionally one folder', async () => {
+    const s = setup();
+    mkdirSync(join(s.notesDir, 'topics', 'deep'), { recursive: true });
+    writeFileSync(join(s.notesDir, 'topics', 'space.md'), 'x');
+    writeFileSync(join(s.notesDir, 'topics', 'deep', 'b.md'), 'x');
+    writeFileSync(join(s.notesDir, 'a.md'), 'x');
+    const all = await s.call('notes_list', {}, s.ctx(PUBLIC));
+    expect(all.ok).toBe(true);
+    expect(all.content).toContain('a.md\ntopics/\ntopics/deep/\ntopics/deep/b.md\ntopics/space.md');
+    const one = await s.call('notes_list', { path: 'topics/deep/' }, s.ctx(PUBLIC));
+    expect(one.content).toContain('topics/deep/b.md');
+    expect(one.content).not.toContain('a.md\n');
+    expect(one.content).not.toContain('space.md');
+    const file = await s.call('notes_list', { path: 'a.md' }, s.ctx(PUBLIC));
+    expect(JSON.parse(file.content).error.code).toBe('not_a_folder');
+    const bad = await s.call('notes_list', { path: '../' }, s.ctx(PUBLIC));
+    expect(JSON.parse(bad.content).error.code).toBe('bad_path');
+  });
+
+  it('caps a long listing and leaves out symlinks', async () => {
+    const s = setup();
+    mkdirSync(s.notesDir, { recursive: true });
+    for (let i = 0; i < NOTES_LIST_MAX + 5; i++)
+      writeFileSync(join(s.notesDir, `n${String(i).padStart(4, '0')}.md`), 'x');
+    symlinkSync(join(s.notesDir, '..'), join(s.notesDir, 'zlink'));
+    const r = await s.call('notes_list', {}, s.ctx(PUBLIC));
+    expect(r.content).toContain('… and 5 more');
+    expect(r.content).not.toContain('zlink');
+  });
+
+  it('notes_read on a folder answers is_directory with what is in it', async () => {
+    const s = setup();
+    mkdirSync(join(s.notesDir, 'topics'), { recursive: true });
+    writeFileSync(join(s.notesDir, 'topics', 'space.md'), 'x');
+    const r = await s.call('notes_read', { path: 'topics' }, s.ctx(PUBLIC));
+    expect(r.ok).toBe(false);
+    expect(JSON.parse(r.content).error).toMatchObject({
+      code: 'is_directory',
+      details: { entries: ['topics/space.md'], more: 0 },
+    });
   });
 
   it('refuses writes from private runs', async () => {

@@ -4,10 +4,15 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- `notes_list` lists her notes: the files and folders in her notes folder (relative paths, folders end in `/`, sorted, at most 200 entries), the whole folder or one folder inside it, confined to the notes folder like the other notes tools (symbolic links are left out). It is offered wherever `notes_read` is, research runs included, and the "connect two notes" habit points her to it.
+
 ### Fixed
 
 - A public reply can no longer repeat her private thoughts or the title and text of a private mind node (a question, opinion or note kept for one person): the output guard now compares public outputs against them too, as it did for private memories and messages.
 - A tool that fails at once (before it starts its work, for example reading a folder as a note) no longer ends the whole reply or background run: it is a `tool_failed` result she sees and can recover from, like any other tool failure.
+- `notes_read` on a folder answers `is_directory` with what is in the folder, instead of failing unexpectedly.
 
 ## [0.26.1] - 2026-12-25
 
