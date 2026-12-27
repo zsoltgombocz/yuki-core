@@ -1,0 +1,602 @@
+import {
+  createFakeClock,
+  createIdGenerator,
+  createNullLogger,
+  ok,
+  type Config,
+} from '@yuki/kernel';
+import { canSee, privateTo, PUBLIC, type Audience, type MindNode } from '@yuki/memory';
+import { describe, expect, it } from 'vitest';
+import {
+  createCognitiveLoop,
+  createMindStep,
+  createTurnDigest,
+  type ActExecutor,
+  type LoopMind,
+  type LoopNotice,
+  type MindAction,
+  type MindStep,
+  type QueuedStimulus,
+  type StepDecision,
+} from '../src/index.js';
+import { scriptedLlm } from './loop-llm.js';
+
+const OWNER = 'discord:1000000000000000001';
+const TAYLOR = 'discord:222222222222222222';
+const START = '2026-12-11T13:00:00.000Z'; // 14:00 local
+
+const loopConfig = (over: Partial<Config['loop']> = {}): Config['loop'] => ({
+  enabled: true,
+  wake_min_minutes: 10,
+  wake_max_minutes: 90,
+  idle_wake_minutes: 60,
+  chain_depth_max: 3,
+  queue_max: 200,
+  turn_digest_after_minutes: 3,
+  situation_default_hours: 2,
+  working_set_k: 24,
+  kinds: {},
+  ...over,
+});
+
+/** A minimal in-memory mind behind the store's interface (tests only). */
+function stubMind(clock: { now(): Date }) {
+  const nodes: MindNode[] = [];
+  const delivered: { ids: string[]; messageId: string }[] = [];
+  let seq = 0;
+  const node = (n: Partial<MindNode> & Pick<MindNode, 'type' | 'title' | 'status'>): MindNode => {
+    const at = clock.now().toISOString();
+    const full: MindNode = {
+      id: n.id ?? `n${String(++seq)}`,
+      body: '',
+      score: null,
+      data: {},
+      visibility: PUBLIC,
+      origin: 'conversation',
+      personId: null,
+      runId: null,
+      createdAt: at,
+      updatedAt: at,
+      lastTouchedAt: at,
+      ...n,
+    };
+    nodes.push(full);
+    return full;
+  };
+  const visible = (a: Audience) => nodes.filter((n) => canSee(n.visibility, a));
+  const mind: LoopMind = {
+    get: (id, a) => visible(a).find((n) => n.id === id),
+    workingSet: (_f, a) => ({
+      items: visible(a).map((n) => ({ node: n, score: 1, why: [] })),
+      leftOut: [],
+      label: a,
+    }),
+    personNow: (p, a) => {
+      const mine = visible(a).filter((n) => n.personId === p);
+      return {
+        commitments: mine.filter((n) => n.type === 'commitment'),
+        deliverables: mine.filter((n) => n.type === 'deliverable'),
+        situations: mine.filter((n) => n.type === 'situation'),
+        asks: mine.filter((n) => n.type === 'ask'),
+        facts: [],
+        impression: null,
+        label: a,
+      };
+    },
+    selfNow: (a) => ({
+      focus: [],
+      results: [],
+      gaps: [],
+      capabilities: [],
+      introductions: [],
+      label: a,
+    }),
+    markDelivered: (ids, messageId) => {
+      delivered.push({ ids, messageId });
+      for (const n of nodes)
+        if (ids.includes(n.id)) {
+          n.status = 'delivered';
+          n.deliveredAt = clock.now().toISOString();
+        }
+      return ok(undefined);
+    },
+    commit: (input, taint) => {
+      const label = taint.current();
+      const n = node({
+        type: 'commitment',
+        title: input.what,
+        status: 'open',
+        personId: input.personId,
+        visibility: label.ok ? label.value : privateTo(input.personId),
+        ...(input.dueAt !== undefined ? { dueAt: input.dueAt } : {}),
+      });
+      return ok({ id: n.id, merged: false });
+    },
+    createNode: (input, taint) => {
+      const label = taint.current();
+      const n = node({
+        type: input.type,
+        title: input.title,
+        status: input.status,
+        personId: input.personId ?? null,
+        visibility: label.ok ? label.value : PUBLIC,
+        data: input.data ?? {},
+        ...(input.endsAt !== undefined ? { endsAt: input.endsAt } : {}),
+      });
+      return ok({ id: n.id });
+    },
+  };
+  return { mind, nodes, node, delivered };
+}
+
+function setup(
+  opts: {
+    config?: Partial<Config['loop']>;
+    storage?: Map<string, unknown>;
+    script?: (s: QueuedStimulus, call: number) => Partial<StepDecision> | 'fail';
+    quietUntil?: (nowMs: number) => number | undefined;
+    executors?: Partial<Record<MindAction['kind'], ActExecutor>>;
+    start?: string;
+    mind?: ReturnType<typeof stubMind>;
+    clock?: ReturnType<typeof createFakeClock>;
+    digestReply?: string;
+  } = {},
+) {
+  const clock = opts.clock ?? createFakeClock(opts.start ?? START);
+  const ids = createIdGenerator({ clock });
+  const m = opts.mind ?? stubMind(clock);
+  const storage = opts.storage ?? new Map<string, unknown>();
+  const notices: LoopNotice[] = [];
+  const seen: QueuedStimulus[] = [];
+  const executed: MindAction[] = [];
+  let calls = 0;
+  const step: MindStep = (s) => {
+    seen.push(s);
+    const out = opts.script?.(s, calls++) ?? { actions: [{ kind: 'rest' }] };
+    if (out === 'fail')
+      return Promise.resolve({ ok: false, error: { code: 'server', message: 'down' } });
+    return Promise.resolve(ok({ actions: [], workingSet: [], deadlines: [], ...out }));
+  };
+  const exec: ActExecutor = (a) => {
+    executed.push(a);
+    return Promise.resolve({ ok: true, code: 'queued', eventId: `ev${String(executed.length)}` });
+  };
+  const llm = scriptedLlm();
+  if (opts.digestReply !== undefined) llm.enqueue(opts.digestReply);
+  const loop = createCognitiveLoop({
+    config: loopConfig(opts.config),
+    ownerId: OWNER,
+    mind: m.mind,
+    step,
+    digest: createTurnDigest({
+      llm: llm.provider,
+      mind: m.mind,
+      clock,
+      defaultHours: 2,
+      material: (_lane, _since) => ({
+        text: 'Morgan: baking banana bread now, about an hour and a half',
+        audience: privateTo(OWNER),
+        personId: OWNER,
+      }),
+    }),
+    storage: {
+      get: (name) => (storage.has(name) ? { state: storage.get(name) } : undefined),
+      saveState: (name, state) => storage.set(name, JSON.parse(JSON.stringify(state)) as unknown),
+    },
+    gates: {
+      quietUntil: opts.quietUntil ?? (() => undefined),
+      conversationUntil: () => undefined,
+      outreachAllowed: () => true,
+      budgetStopped: () => false,
+    },
+    executors: opts.executors ?? {
+      deliver: exec,
+      reach_out: exec,
+      ask_owner: exec,
+      research: exec,
+      habit: exec,
+    },
+    clock,
+    ids,
+    logger: createNullLogger(),
+    notify: (n) => notices.push(n),
+  });
+  const steps = () => notices.filter((n) => n.type === 'mind_step');
+  const queued = () => loop.status().queue;
+  return { clock, loop, m, storage, notices, seen, executed, steps, queued, llm };
+}
+
+const stim = (
+  key: string,
+  kind: QueuedStimulus['kind'],
+  priority: QueuedStimulus['priority'],
+  extra: Partial<QueuedStimulus> = {},
+) => ({
+  key,
+  kind,
+  priority,
+  dueAt: START,
+  audience: privateTo(OWNER),
+  payload: {},
+  ...extra,
+});
+
+describe('the stimulus queue', () => {
+  it('coalesces by key: one step, the earliest due time and the highest priority win', async () => {
+    const w = setup();
+    w.loop.enqueue(
+      stim('job:1', 'job_result', 3, { dueAt: '2026-12-11T13:10:00.000Z', payload: { a: 1 } }),
+    );
+    w.loop.enqueue(
+      stim('job:1', 'job_result', 1, { dueAt: '2026-12-11T13:05:00.000Z', payload: { b: 2 } }),
+    );
+    expect(w.queued()).toHaveLength(1);
+    expect(w.queued()[0]).toMatchObject({ priority: 1, count: 2, payload: { a: 1, b: 2 } });
+    w.loop.start();
+    await w.clock.advanceAsync(5 * 60_000);
+    expect(w.seen.map((s) => s.key)).toEqual(['job:1']);
+  });
+
+  it('runs P0 before P2, then by due time', async () => {
+    const w = setup();
+    w.loop.enqueue(stim('late', 'wake', 3));
+    w.loop.enqueue(stim('job', 'job_result', 2));
+    w.loop.enqueue(stim('owner', 'owner', 0));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner', 'job', 'late']);
+  });
+
+  it('survives a restart: what waited is loaded and runs when due', async () => {
+    const storage = new Map<string, unknown>();
+    const a = setup({ storage });
+    a.loop.enqueue(stim('deadline:x', 'deadline', 1, { dueAt: '2026-12-11T15:00:00.000Z' }));
+    a.loop.stop();
+    const b = setup({ storage, start: '2026-12-11T14:00:00.000Z' });
+    expect(b.queued().map((q) => q.key)).toContain('deadline:x');
+    b.loop.start();
+    await b.clock.advanceAsync(3600_000);
+    expect(b.seen.map((s) => s.key)).toContain('deadline:x');
+  });
+
+  it('is event-pumped: nothing runs without a due stimulus, and an idle wake is kept', async () => {
+    const w = setup();
+    w.loop.start();
+    expect(w.queued()).toMatchObject([
+      { key: 'wake', kind: 'wake', dueAt: '2026-12-11T14:00:00.000Z' },
+    ]);
+    await w.clock.advanceAsync(59 * 60_000);
+    expect(w.seen).toHaveLength(0);
+    await w.clock.advanceAsync(60_000);
+    expect(w.seen.map((s) => s.kind)).toEqual(['wake']);
+  });
+});
+
+describe('actions and gates', () => {
+  it('a rejected action comes back as a rejected_action stimulus with its reason', async () => {
+    const w = setup({
+      script: (_s, call) => (call === 0 ? { actions: [{ kind: 'research', nodeId: 'nope' }] } : {}),
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.seen.map((s) => s.kind)).toEqual(['wake', 'rejected_action']);
+    expect(w.seen[1]).toMatchObject({
+      depth: 1,
+      payload: { reason: 'unknown_node', detail: 'nope', action: { kind: 'research' } },
+    });
+    expect(w.steps()[0]).toMatchObject({
+      actions: [{ kind: 'research', outcome: 'rejected', code: 'unknown_node' }],
+    });
+  });
+
+  it('nothing is dropped silently: invalid actions, missing executors, failed steps, the chain limit', async () => {
+    const w = setup({
+      executors: {},
+      script: (s, call) =>
+        call === 0
+          ? { actions: [{ kind: 'fly_away' }, { kind: 'write', brief: 'a poem' }] }
+          : s.kind === 'job_result'
+            ? 'fail'
+            : { actions: [{ kind: 'write', brief: 'again' }] },
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.steps()[0]).toMatchObject({
+      actions: [
+        { kind: 'fly_away', outcome: 'rejected', code: 'invalid_action' },
+        { kind: 'write', outcome: 'rejected', code: 'no_executor' },
+      ],
+    });
+    // The write keeps failing: the chain stops at depth 3 and says so.
+    expect(w.steps().some((s) => s.outcome === 'chain_stopped' && s.code === 'chain_limit')).toBe(
+      true,
+    );
+    // A failed step is queued again, not lost.
+    w.loop.enqueue(stim('job:9', 'job_result', 2));
+    await w.clock.advanceAsync(0);
+    expect(w.steps().at(-1)).toMatchObject({ outcome: 'step_failed', code: 'server' });
+    expect(w.queued().find((q) => q.key === 'job:9')).toMatchObject({ payload: { failures: 1 } });
+  });
+
+  it('wake_at is clamped to 10–90 minutes and replaces the idle wake', async () => {
+    const w = setup({
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'wake_at', minutes: 600, why: 'later' }] } : {},
+    });
+    w.loop.enqueue(stim('job', 'job_result', 2));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.steps()[0]).toMatchObject({
+      actions: [{ kind: 'wake_at', outcome: 'accepted', code: 'wake_clamped' }],
+    });
+    expect(w.queued().filter((q) => q.kind === 'wake')).toMatchObject([
+      { dueAt: '2026-12-11T14:00:00.000Z' }, // the idle wake at 60 min coalesced with the 90 min one
+    ]);
+    const v = setup({
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'wake_at', minutes: 1, why: 'soon' }] } : {},
+    });
+    v.loop.enqueue(stim('job', 'job_result', 2));
+    v.loop.start();
+    await v.clock.advanceAsync(0);
+    expect(v.queued().find((q) => q.kind === 'wake')?.dueAt).toBe('2026-12-11T13:10:00.000Z');
+  });
+
+  it('quiet hours delay an outreach: rejected with the quiet-hours end, decided again then', async () => {
+    const end = Date.parse('2026-12-11T14:30:00.000Z');
+    const w = setup({
+      quietUntil: (now) => (now < end ? end : undefined),
+      script: (s) =>
+        s.kind === 'wake' || s.kind === 'rejected_action'
+          ? { actions: [{ kind: 'reach_out', personId: OWNER, reason: 'miss you' }] }
+          : {},
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toHaveLength(0);
+    expect(w.queued().find((q) => q.kind === 'rejected_action')).toMatchObject({
+      dueAt: '2026-12-11T14:30:00.000Z',
+      payload: { reason: 'quiet_hours' },
+    });
+    await w.clock.advanceAsync(90 * 60_000);
+    expect(w.executed).toEqual([{ kind: 'reach_out', personId: OWNER, reason: 'miss you' }]);
+  });
+
+  it('the owner can mute a kind: a setting, not a code cap', async () => {
+    const w = setup({
+      config: { kinds: { research: { mode: 'muted', min_gap_minutes: 0 } } },
+      script: (_s, call) => (call === 0 ? { actions: [{ kind: 'research', nodeId: 'c1' }] } : {}),
+    });
+    w.m.node({ id: 'c1', type: 'curiosity', title: 'comets', status: 'open' });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toHaveLength(0);
+    expect(w.seen[1]?.payload).toMatchObject({ reason: 'muted_by_owner' });
+  });
+
+  it('ask_owner: a pending ask goes, an ask already asked is not sent again', async () => {
+    const w = setup({
+      script: (_s, call) =>
+        call === 0
+          ? {
+              actions: [
+                { kind: 'ask_owner', askId: 'a1' },
+                { kind: 'ask_owner', askId: 'a2' },
+              ],
+            }
+          : {},
+    });
+    w.m.node({
+      id: 'a1',
+      type: 'ask',
+      title: 'which camera?',
+      status: 'pending',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.m.node({
+      id: 'a2',
+      type: 'ask',
+      title: 'old',
+      status: 'asked',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toEqual([{ kind: 'ask_owner', askId: 'a1' }]);
+    expect(w.steps()[0]?.actions[1]).toMatchObject({ outcome: 'rejected', code: 'already_asked' });
+  });
+});
+
+describe('replays', () => {
+  it('X list: finished, undelivered work for the owner makes the next reach-out a delivery carrying it', async () => {
+    const w = setup({
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'reach_out', personId: OWNER, reason: 'check in' }] } : {},
+    });
+    w.m.node({
+      id: 'c1',
+      type: 'commitment',
+      title: 'find the X list',
+      status: 'fulfilled',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.m.node({
+      id: 'd1',
+      type: 'deliverable',
+      title: 'the X list',
+      status: 'ready',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toEqual([{ kind: 'deliver', personId: OWNER, nodeIds: ['d1'] }]);
+    expect(w.steps()[0]?.actions[0]).toMatchObject({
+      outcome: 'accepted',
+      code: 'deliver_preferred',
+    });
+    // On send the deliverable is marked delivered in the mind.
+    w.loop.turnFinished({ eventIds: ['ev1'], status: 'replied', messageId: 'msg-7' });
+    expect(w.m.delivered).toEqual([{ ids: ['d1'], messageId: 'msg-7' }]);
+    expect(w.m.nodes.find((n) => n.id === 'd1')?.deliveredAt).toBeDefined();
+  });
+
+  it('banana bread: the digest writes a situation with its end; a reach-out waits for it, then a follow-up stimulus', async () => {
+    const w = setup({
+      digestReply: JSON.stringify({
+        situations: [{ title: 'baking banana bread', ends_in_minutes: 90 }],
+        commitments: [],
+      }),
+      script: (s) =>
+        s.kind === 'turn_digest' || s.kind === 'deadline' || s.kind === 'rejected_action'
+          ? { actions: [{ kind: 'reach_out', personId: OWNER, reason: 'how did it turn out?' }] }
+          : {},
+    });
+    w.loop.start();
+    w.loop.perceive({
+      id: 'p1',
+      source: 'discord_dm',
+      lane: 'discord:dm:1',
+      personId: OWNER,
+      identity: 'platform',
+      modality: 'text',
+      latencyClass: 'conversational',
+      final: true,
+      text: 'baking banana bread now',
+      refs: [],
+      audience: privateTo(OWNER),
+      at: START,
+    });
+    await w.clock.advanceAsync(3 * 60_000);
+    const sit = w.m.nodes.find((n) => n.type === 'situation');
+    expect(sit).toMatchObject({
+      title: 'baking banana bread',
+      status: 'ongoing',
+      visibility: privateTo(OWNER),
+      data: { estimated: false },
+    });
+    const ends = '2026-12-11T14:33:00.000Z';
+    expect(sit?.endsAt).toBe(ends);
+    // The digest stimulus ran: the reach-out was turned down until the bread is done.
+    expect(w.executed).toHaveLength(0);
+    expect(w.steps()[0]).toMatchObject({
+      stimulus: { kind: 'turn_digest' },
+      actions: [{ kind: 'reach_out', outcome: 'rejected', code: 'activity_running' }],
+    });
+    expect(w.queued().map((q) => [q.kind, q.dueAt])).toEqual(
+      expect.arrayContaining([
+        ['deadline', ends],
+        ['rejected_action', ends],
+      ]),
+    );
+    // Once it has ended (the situation is over), the follow-up goes.
+    if (sit) sit.status = 'ended';
+    await w.clock.advanceAsync(90 * 60_000);
+    expect(w.executed[0]).toEqual({
+      kind: 'reach_out',
+      personId: OWNER,
+      reason: 'how did it turn out?',
+    });
+  });
+
+  it('a situation without a known end gets the default horizon, flagged estimated', async () => {
+    const w = setup({
+      digestReply: JSON.stringify({
+        situations: [{ title: 'at the dentist', ends_in_minutes: null }],
+        commitments: [{ what: 'send the recipe', due_in_minutes: 60 }],
+      }),
+    });
+    w.loop.start();
+    w.loop.noteActivity({ lane: 'discord:dm:1', personId: OWNER, audience: privateTo(OWNER) });
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(w.m.nodes.find((n) => n.type === 'situation')).toMatchObject({
+      endsAt: '2026-12-11T15:03:00.000Z',
+      data: { estimated: true },
+    });
+    expect(w.m.nodes.find((n) => n.type === 'commitment')).toMatchObject({
+      title: 'send the recipe',
+      personId: OWNER,
+      dueAt: '2026-12-11T14:03:00.000Z',
+    });
+  });
+});
+
+describe('visibility', () => {
+  it('a private deliverable is never acted on in a public compartment, nor handed to someone else', async () => {
+    const w = setup({
+      script: (s, call) =>
+        call === 0
+          ? { actions: [{ kind: 'deliver', personId: OWNER, nodeIds: ['d1'] }] }
+          : call === 1
+            ? { actions: [{ kind: 'deliver', personId: TAYLOR, nodeIds: ['d1'] }] }
+            : s.kind === 'rejected_action'
+              ? { actions: [{ kind: 'rest' }] }
+              : {},
+    });
+    w.m.node({
+      id: 'd1',
+      type: 'deliverable',
+      title: 'private finding',
+      status: 'ready',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.loop.enqueue(stim('wake:public', 'wake', 3, { audience: PUBLIC }));
+    w.loop.enqueue(stim('wake:owner', 'wake', 3, { dueAt: '2026-12-11T13:01:00.000Z' }));
+    w.loop.start();
+    await w.clock.advanceAsync(60_000);
+    expect(w.executed).toHaveLength(0);
+    const codes = w.steps().flatMap((s) => s.actions.map((a) => a.code));
+    expect(codes.slice(0, 1)).toEqual(['unknown_node']);
+    expect(codes).toContain('unknown_node');
+    // The rejection stays in the public compartment and names no content.
+    const rej = w.seen.find((s) => s.kind === 'rejected_action' && s.audience.kind === 'public');
+    expect(JSON.stringify(rej?.payload)).not.toContain('private finding');
+  });
+
+  it('the step reads the working set through the stimulus compartment only', async () => {
+    const clock = createFakeClock(START);
+    const m = stubMind(clock);
+    m.node({ id: 'pub', type: 'curiosity', title: 'comets', status: 'open' });
+    m.node({
+      id: 'priv',
+      type: 'deliverable',
+      title: 'secret list',
+      status: 'ready',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    const llm = scriptedLlm();
+    llm.enqueue(JSON.stringify({ thought: 'hm', actions: [{ kind: 'rest' }] }));
+    const step = createMindStep({
+      llm: llm.provider,
+      mind: m.mind,
+      k: 10,
+      timezone: 'Europe/Budapest',
+      nameOf: (id) => id,
+    });
+    const r = await step(
+      {
+        ...stim('w', 'wake', 3, { audience: PUBLIC }),
+        id: 's1',
+        count: 1,
+        depth: 0,
+        enqueuedAt: START,
+      },
+      clock.nowMs(),
+    );
+    expect(r.ok && r.value.workingSet.map((x) => x.id)).toEqual(['pub']);
+    const sent = JSON.stringify(llm.lastRequest());
+    expect(sent).toContain('comets');
+    expect(sent).not.toContain('secret list');
+  });
+});

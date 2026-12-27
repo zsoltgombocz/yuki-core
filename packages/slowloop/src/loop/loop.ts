@@ -1,0 +1,695 @@
+import type { Visibility } from '@yuki/events';
+import {
+  toError,
+  type Clock,
+  type Config,
+  type IdGenerator,
+  type Logger,
+  type PersonId,
+  type TimerHandle,
+} from '@yuki/kernel';
+import { createTaint, privateTo, type Percept } from '@yuki/memory';
+import { z } from 'zod';
+import {
+  actionNodeIds,
+  mindActionSchema,
+  type MindAction,
+  type MindActionKind,
+} from './actions.js';
+import type { TurnDigest } from './digest.js';
+import { gateAction, type GateContext } from './gates.js';
+import { ongoingUntil, type LoopMind } from './mind-port.js';
+import { createStimulusQueue, type StimulusStorage } from './queue.js';
+import type { MindStep } from './step.js';
+import type { QueuedStimulus, Stimulus } from './types.js';
+
+/** What an executor did with an accepted action. */
+export type ActOutcome =
+  | {
+      ok: true;
+      /** Short code for the logs (`queued`, `sent`). */
+      code: string;
+      /**
+       * The event id of an outgoing message request (deliver, reach_out, ask_owner):
+       * its fate at send comes back through {@link CognitiveLoop.turnFinished} or
+       * {@link CognitiveLoop.rejectedAtSend}.
+       */
+      eventId?: string;
+    }
+  | { ok: false; code: string };
+
+/** Runs one accepted action (the daemon wires them to the runner, the outreach, the jobs). */
+export type ActExecutor = (action: MindAction, stimulus: QueuedStimulus) => Promise<ActOutcome>;
+
+/** One action of a step, as logged: ids and codes only. */
+export type StepActionLog = {
+  kind: string;
+  nodeIds: string[];
+  personId?: string;
+  outcome: 'accepted' | 'rejected';
+  code: string;
+};
+
+/** One step, as logged and kept for the monitor: stimulus → actions → accepted/rejected. */
+export type StepLog = {
+  at: string;
+  stimulus: {
+    id: string;
+    key: string;
+    kind: string;
+    priority: number;
+    depth: number;
+    count: number;
+  };
+  outcome: 'decided' | 'step_failed' | 'chain_stopped';
+  code?: string;
+  workingSet: { id: string; score: number }[];
+  actions: StepActionLog[];
+};
+
+/** Activity log notices of the loop (codes and ids only). */
+export type LoopNotice =
+  | ({ type: 'mind_step' } & StepLog)
+  | { type: 'mind_stimulus_evicted'; key: string; kind: string }
+  | { type: 'mind_stimulus_invalid' }
+  | { type: 'mind_digest'; lane: string; situations: number; commitments: number; code?: string };
+
+/** Dependencies of {@link createCognitiveLoop}. */
+export type CognitiveLoopDeps = {
+  config: Config['loop'];
+  ownerId: PersonId;
+  mind: LoopMind;
+  step: MindStep;
+  /** The turn digest (absent: conversations are not digested). */
+  digest?: TurnDigest;
+  /** Mind percepts are recorded here (the store's `perceive`), if given. */
+  perceive?: (p: Percept) => void;
+  /** Where the queue and the loop's own state are kept (the `jobs` table). */
+  storage: StimulusStorage;
+  /** The courtesy and safety readings the gates need. */
+  gates: Pick<
+    GateContext,
+    'quietUntil' | 'conversationUntil' | 'outreachAllowed' | 'budgetStopped'
+  > & {
+    /** A time-bound activity known outside the mind (old activity threads); the mind's situations count too. */
+    busyUntil?: GateContext['busyUntil'];
+  };
+  executors: Partial<Record<MindActionKind, ActExecutor>>;
+  clock: Clock;
+  ids: IdGenerator;
+  logger: Logger;
+  notify: (n: LoopNotice) => void;
+};
+
+/** The loop as the daemon, the monitor and the tests use it. */
+export interface CognitiveLoop {
+  /** Load and start: arms the timer for the earliest waiting stimulus (and a wake). */
+  start(): void;
+  stop(): void;
+  /** Add a stimulus; the loop runs it when due. */
+  enqueue(s: Stimulus): void;
+  /** A percept from the bus: recorded in the mind; a conversation's pause starts its digest timer. */
+  perceive(p: Percept): void;
+  /** Her side of a conversation moved (a reply went out): the pause counts from now. */
+  noteActivity(a: { lane: string; personId: PersonId; audience: Visibility }): void;
+  /** A turn finished; a delivery it carried is marked delivered in the mind. */
+  turnFinished(t: { eventIds: readonly string[]; status: string; messageId?: string }): void;
+  /** An outgoing message the orchestrator turned down at send: it comes back as a rejected action. */
+  rejectedAtSend(r: { eventId: string; rule: string; retryAtMs: number }): void;
+  /** Run every due stimulus now (tests, and the timer). */
+  pump(): Promise<void>;
+  /** Waiting stimuli and the next wake (for the monitor). */
+  status(): { queue: QueuedStimulus[]; nextDueAt: string | null; running: boolean };
+  /** The latest steps, newest last. */
+  steps(): StepLog[];
+}
+
+const STATE_JOB = 'mind_loop';
+const STEPS_KEEP = 200;
+const MINUTE = 60_000;
+
+const stateSchema = z.object({
+  lastAccepted: z.record(z.string(), z.number()).default({}),
+  /** Outgoing message requests by event id: the action and the step's compartment and depth. */
+  outbound: z
+    .record(
+      z.string(),
+      z.object({
+        action: z.unknown(),
+        audience: z.unknown(),
+        depth: z.number().int().nonnegative(),
+      }),
+    )
+    .default({}),
+  /** Conversations waiting for their digest: lane → when it last moved and since when. */
+  digests: z
+    .record(
+      z.string(),
+      z.object({
+        personId: z.string(),
+        audience: z.unknown(),
+        sinceMs: z.number(),
+        lastMs: z.number(),
+      }),
+    )
+    .default({}),
+});
+type LoopState = z.infer<typeof stateSchema>;
+
+const visibilitySchema = z.union([
+  z.object({ kind: z.literal('public') }),
+  z.object({ kind: z.literal('private'), audience: z.array(z.string()).min(1) }),
+]);
+const asVisibility = (v: unknown): Visibility | undefined => {
+  const p = visibilitySchema.safeParse(v);
+  return p.success ? p.data : undefined;
+};
+
+/**
+ * The one cognitive loop. Every stimulus (a conversation digested, a job
+ * done, a deadline, a wake she set herself, a rejected action) gets one
+ * {@link MindStep}; code validates and gates each action it returns, runs the
+ * accepted ones and sends every rejected one back as a `rejected_action`
+ * stimulus with its reason, so nothing is dropped silently. Rejections chain
+ * at most `chain_depth_max` deep; coalescing by key keeps storms to one step.
+ * There is no cron: the timer is armed for the earliest due stimulus, and a
+ * wake (`wake_at`, clamped, or the idle default) keeps her looking.
+ */
+export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
+  const { config: cfg, clock, logger } = deps;
+  const queue = createStimulusQueue({
+    storage: deps.storage,
+    clock,
+    ids: deps.ids,
+    max: cfg.queue_max,
+    onInvalid: () => {
+      logger.warn('a stored stimulus no longer validates: left out');
+      deps.notify({ type: 'mind_stimulus_invalid' });
+    },
+  });
+  const loaded = stateSchema.safeParse(deps.storage.get(STATE_JOB)?.state ?? {});
+  const state: LoopState = loaded.success
+    ? loaded.data
+    : { lastAccepted: {}, outbound: {}, digests: {} };
+  const save = (): void => {
+    deps.storage.saveState(STATE_JOB, state);
+  };
+  const steps: StepLog[] = [];
+  let timer: TimerHandle | undefined;
+  const digestTimers = new Map<string, TimerHandle>();
+  let running = false;
+  let stopped = true;
+  const isStopped = (): boolean => stopped;
+  const iso = (ms: number): string => new Date(ms).toISOString();
+  const ownerAudience = privateTo(deps.ownerId);
+
+  const add = (s: Stimulus, depth = 0): void => {
+    const r = queue.enqueue(s, depth);
+    if (r.evicted) {
+      logger.warn(
+        { key: r.evicted.key, kind: r.evicted.kind, priority: r.evicted.priority },
+        'stimulus queue full: the least urgent stimulus was let go',
+      );
+      deps.notify({ type: 'mind_stimulus_evicted', key: r.evicted.key, kind: r.evicted.kind });
+    }
+    logger.debug({ key: s.key, kind: s.kind, coalesced: r.coalesced }, 'stimulus queued');
+    arm();
+  };
+
+  /** Arm the one timer for the earliest due stimulus. */
+  const arm = (): void => {
+    if (stopped) return;
+    if (timer !== undefined) clock.clearTimeout(timer);
+    timer = undefined;
+    const next = queue.nextDueMs();
+    if (next === undefined) return;
+    timer = clock.setTimeout(
+      () => {
+        timer = undefined;
+        void pump();
+      },
+      Math.max(0, next - clock.nowMs()),
+    );
+  };
+
+  /** Keep a wake waiting: with nothing due within the idle time, she wakes then. */
+  const ensureWake = (): void => {
+    const nowMs = clock.nowMs();
+    const idle = cfg.idle_wake_minutes * MINUTE;
+    const next = queue.nextDueMs();
+    if (next !== undefined && next - nowMs <= idle) return;
+    add({
+      key: 'wake',
+      kind: 'wake',
+      priority: 3,
+      dueAt: iso(nowMs + idle),
+      audience: ownerAudience,
+      payload: { why: 'idle' },
+    });
+  };
+
+  const busyUntil = (person: PersonId, nowMs: number): number | undefined => {
+    let end = deps.gates.busyUntil?.(person, nowMs);
+    for (const n of deps.mind.personNow(person, privateTo(person), nowMs).situations) {
+      const e = ongoingUntil(n, nowMs);
+      if (e !== undefined && (end === undefined || e > end)) end = e;
+    }
+    return end;
+  };
+
+  const reject = (
+    action: MindAction | { kind: string },
+    s: QueuedStimulus,
+    code: string,
+    retryAtMs: number | undefined,
+    detail?: string,
+  ): void => {
+    const target =
+      'personId' in action && typeof action.personId === 'string'
+        ? action.personId
+        : 'nodeId' in action && typeof action.nodeId === 'string'
+          ? action.nodeId
+          : 'askId' in action && typeof action.askId === 'string'
+            ? action.askId
+            : 'none';
+    const nowMs = clock.nowMs();
+    const due =
+      retryAtMs !== undefined && Number.isFinite(retryAtMs) ? Math.max(nowMs, retryAtMs) : nowMs;
+    add(
+      {
+        key: `rejected:${action.kind}:${target}`,
+        kind: 'rejected_action',
+        priority: 2,
+        dueAt: iso(due),
+        audience: s.audience,
+        ...('personId' in action && typeof action.personId === 'string'
+          ? { personId: action.personId }
+          : {}),
+        ...('nodeId' in action && typeof action.nodeId === 'string'
+          ? { nodeId: action.nodeId }
+          : {}),
+        payload: {
+          action,
+          reason: code,
+          ...(detail !== undefined ? { detail } : {}),
+          ...(retryAtMs !== undefined && Number.isFinite(retryAtMs)
+            ? { retryAt: iso(retryAtMs) }
+            : {}),
+        },
+      },
+      s.depth + 1,
+    );
+  };
+
+  const record = (log: StepLog): void => {
+    steps.push(log);
+    if (steps.length > STEPS_KEEP) steps.splice(0, steps.length - STEPS_KEEP);
+    logger.info(
+      {
+        stimulus: log.stimulus,
+        outcome: log.outcome,
+        ...(log.code !== undefined ? { code: log.code } : {}),
+        actions: log.actions,
+        working_set: log.workingSet.length,
+      },
+      'mind step',
+    );
+    deps.notify({ type: 'mind_step', ...log });
+  };
+
+  const handle = async (s: QueuedStimulus): Promise<void> => {
+    const nowMs = clock.nowMs();
+    const base = {
+      at: iso(nowMs),
+      stimulus: {
+        id: s.id,
+        key: s.key,
+        kind: s.kind,
+        priority: s.priority,
+        depth: s.depth,
+        count: s.count,
+      },
+    };
+    if (s.depth > cfg.chain_depth_max) {
+      record({
+        ...base,
+        outcome: 'chain_stopped',
+        code: 'chain_limit',
+        workingSet: [],
+        actions: [],
+      });
+      return;
+    }
+    const decided = await deps.step(s, nowMs);
+    if (!decided.ok) {
+      // Not dropped: it comes back later (a spent budget waits an hour), at most three times.
+      const failures = (typeof s.payload.failures === 'number' ? s.payload.failures : 0) + 1;
+      record({
+        ...base,
+        outcome: 'step_failed',
+        code: decided.error.code,
+        workingSet: [],
+        actions: [],
+      });
+      if (failures <= 3)
+        add(
+          {
+            key: s.key,
+            kind: s.kind,
+            priority: s.priority,
+            dueAt: iso(nowMs + (decided.error.code === 'budget_exceeded' ? 60 : 10) * MINUTE),
+            audience: s.audience,
+            ...(s.nodeId !== undefined ? { nodeId: s.nodeId } : {}),
+            ...(s.personId !== undefined ? { personId: s.personId } : {}),
+            payload: { ...s.payload, failures },
+          },
+          s.depth,
+        );
+      return;
+    }
+    const d = decided.value;
+    const actions: StepActionLog[] = [];
+    const gateCtx: GateContext = {
+      nowMs,
+      audience: s.audience,
+      mind: deps.mind,
+      ownerId: deps.ownerId,
+      quietUntil: deps.gates.quietUntil,
+      busyUntil,
+      conversationUntil: deps.gates.conversationUntil,
+      outreachAllowed: deps.gates.outreachAllowed,
+      budgetStopped: deps.gates.budgetStopped,
+      kinds: cfg.kinds,
+      lastAccepted: (k) => state.lastAccepted[k],
+      wake: { minMinutes: cfg.wake_min_minutes, maxMinutes: cfg.wake_max_minutes },
+    };
+    for (const raw of d.actions) {
+      const parsed = mindActionSchema.safeParse(raw);
+      if (!parsed.success) {
+        const kind =
+          typeof raw === 'object' && raw !== null && 'kind' in raw && typeof raw.kind === 'string'
+            ? raw.kind.slice(0, 40)
+            : 'unknown';
+        actions.push({ kind, nodeIds: [], outcome: 'rejected', code: 'invalid_action' });
+        reject({ kind }, s, 'invalid_action', undefined);
+        continue;
+      }
+      const verdict = gateAction(parsed.data as MindAction, gateCtx);
+      if (!verdict.ok) {
+        const a = parsed.data as MindAction;
+        actions.push({
+          kind: a.kind,
+          nodeIds: actionNodeIds(a),
+          ...('personId' in a ? { personId: a.personId } : {}),
+          outcome: 'rejected',
+          code: verdict.code,
+        });
+        reject(a, s, verdict.code, verdict.retryAtMs, verdict.detail);
+        continue;
+      }
+      const a = verdict.action;
+      const entry = (outcome: 'accepted' | 'rejected', code: string): StepActionLog => ({
+        kind: a.kind,
+        nodeIds: actionNodeIds(a),
+        ...('personId' in a ? { personId: a.personId } : {}),
+        outcome,
+        code,
+      });
+      if (a.kind === 'rest') {
+        actions.push(entry('accepted', 'rest'));
+        continue;
+      }
+      if (a.kind === 'wake_at') {
+        add({
+          key: 'wake',
+          kind: 'wake',
+          priority: 3,
+          dueAt: iso(nowMs + a.minutes * MINUTE),
+          audience: s.audience,
+          payload: { why: a.why },
+        });
+        state.lastAccepted[a.kind] = nowMs;
+        actions.push(entry('accepted', verdict.note ?? 'wake_set'));
+        continue;
+      }
+      const exec = deps.executors[a.kind];
+      if (!exec) {
+        actions.push(entry('rejected', 'no_executor'));
+        reject(a, s, 'no_executor', undefined);
+        continue;
+      }
+      let out: ActOutcome;
+      try {
+        out = await exec(a, s);
+      } catch (e) {
+        logger.warn({ err: toError(e), kind: a.kind }, 'executor threw');
+        out = { ok: false, code: 'threw' };
+      }
+      if (!out.ok) {
+        actions.push(entry('rejected', `failed:${out.code}`));
+        reject(a, s, 'failed', undefined, out.code);
+        continue;
+      }
+      state.lastAccepted[a.kind] = nowMs;
+      if (out.eventId !== undefined)
+        state.outbound[out.eventId] = { action: a, audience: s.audience, depth: s.depth };
+      actions.push(entry('accepted', verdict.note ?? out.code));
+    }
+    // Deadlines it saw become stimuli of their own (a due time, the end of a situation).
+    for (const dl of d.deadlines)
+      if (dl.atMs - nowMs <= 24 * 60 * MINUTE)
+        add({
+          key: `deadline:${dl.nodeId}`,
+          kind: 'deadline',
+          priority: 1,
+          dueAt: iso(dl.atMs),
+          audience: dl.audience,
+          nodeId: dl.nodeId,
+          ...(dl.personId !== undefined ? { personId: dl.personId } : {}),
+          payload: { nodeId: dl.nodeId },
+        });
+    save();
+    record({ ...base, outcome: 'decided', workingSet: d.workingSet, actions });
+  };
+
+  const pump = async (): Promise<void> => {
+    if (running || stopped) return;
+    running = true;
+    try {
+      for (;;) {
+        const s = queue.takeDue(clock.nowMs());
+        if (!s) break;
+        try {
+          await handle(s);
+        } catch (e) {
+          logger.error({ err: toError(e), key: s.key }, 'mind step crashed');
+        }
+        // stop() may come while a step runs.
+        if (isStopped()) break;
+      }
+      ensureWake();
+    } finally {
+      running = false;
+      arm();
+    }
+  };
+
+  // ------------------------------------------------------------ digests
+
+  const armDigest = (lane: string): void => {
+    const d = state.digests[lane];
+    if (!d || stopped || !deps.digest) return;
+    const old = digestTimers.get(lane);
+    if (old !== undefined) clock.clearTimeout(old);
+    const due = d.lastMs + cfg.turn_digest_after_minutes * MINUTE;
+    digestTimers.set(
+      lane,
+      clock.setTimeout(
+        () => {
+          digestTimers.delete(lane);
+          void runDigest(lane);
+        },
+        Math.max(0, due - clock.nowMs()),
+      ),
+    );
+  };
+
+  const runDigest = async (lane: string): Promise<void> => {
+    const d = state.digests[lane];
+    const digest = deps.digest;
+    if (!d || !digest) return;
+    Reflect.deleteProperty(state.digests, lane);
+    save();
+    const audience = asVisibility(d.audience) ?? privateTo(d.personId);
+    const r = await digest(lane, d.sinceMs);
+    if (!r.ok) {
+      logger.warn({ lane, code: r.error.code }, 'turn digest failed');
+      deps.notify({ type: 'mind_digest', lane, situations: 0, commitments: 0, code: r.error.code });
+    } else {
+      deps.notify({
+        type: 'mind_digest',
+        lane,
+        situations: r.value.situations.length,
+        commitments: r.value.commitments.length,
+      });
+      for (const sit of r.value.situations)
+        add({
+          key: `deadline:${sit.id}`,
+          kind: 'deadline',
+          priority: 1,
+          dueAt: sit.endsAt,
+          audience,
+          nodeId: sit.id,
+          personId: d.personId,
+          payload: { nodeId: sit.id, situationEnded: true, estimated: sit.estimated },
+        });
+    }
+    add({
+      key: `digest:${lane}`,
+      kind: 'turn_digest',
+      priority: 1,
+      dueAt: iso(clock.nowMs()),
+      audience,
+      personId: d.personId,
+      payload: {
+        lane,
+        ...(r.ok
+          ? {
+              situations: r.value.situations.map((x) => x.id),
+              commitments: r.value.commitments.map((x) => x.id),
+            }
+          : { digest: 'failed' }),
+      },
+    });
+  };
+
+  const noteActivity: CognitiveLoop['noteActivity'] = ({ lane, personId, audience }) => {
+    const nowMs = clock.nowMs();
+    const d = state.digests[lane];
+    state.digests[lane] = {
+      personId,
+      audience,
+      sinceMs: d?.sinceMs ?? nowMs - 60 * MINUTE,
+      lastMs: nowMs,
+    };
+    save();
+    armDigest(lane);
+  };
+
+  return {
+    start() {
+      // Off: nothing runs (stimuli still queue and wait for the next start).
+      if (!stopped || !cfg.enabled) return;
+      stopped = false;
+      for (const lane of Object.keys(state.digests)) armDigest(lane);
+      ensureWake();
+      arm();
+    },
+    stop() {
+      stopped = true;
+      if (timer !== undefined) clock.clearTimeout(timer);
+      timer = undefined;
+      for (const t of digestTimers.values()) clock.clearTimeout(t);
+      digestTimers.clear();
+    },
+    enqueue: (s) => {
+      add(s);
+    },
+    perceive(p) {
+      try {
+        deps.perceive?.(p);
+      } catch (e) {
+        logger.warn({ err: toError(e) }, 'percept not recorded in the mind');
+      }
+      if (p.personId === null || p.lane === null) return;
+      if (p.modality === 'presence') {
+        add({
+          key: `presence:${p.personId}`,
+          kind: 'presence',
+          priority: 2,
+          dueAt: p.at,
+          audience: p.audience,
+          personId: p.personId,
+          payload: { change: p.text.slice(0, 40), source: p.source },
+        });
+        return;
+      }
+      if ((p.modality === 'text' || p.modality === 'speech') && p.final)
+        noteActivity({ lane: p.lane, personId: p.personId, audience: p.audience });
+    },
+    noteActivity,
+    turnFinished({ eventIds, status, messageId }) {
+      for (const id of eventIds) {
+        const o = state.outbound[id];
+        if (!o) continue;
+        Reflect.deleteProperty(state.outbound, id);
+        const a = mindActionSchema.safeParse(o.action);
+        if (status === 'replied' && a.success && a.data.kind === 'deliver') {
+          const w = deps.mind.markDelivered(
+            a.data.nodeIds,
+            messageId ?? id,
+            createTaint(privateTo(a.data.personId)),
+          );
+          if (!w.ok) logger.warn({ code: w.error.code, event_id: id }, 'delivery not marked');
+          else logger.info({ nodes: a.data.nodeIds, event_id: id }, 'delivered');
+        } else if (status !== 'replied' && a.success) {
+          const audience = asVisibility(o.audience) ?? ownerAudience;
+          reject(
+            a.data,
+            {
+              id,
+              key: `outbound:${id}`,
+              kind: 'rejected_action',
+              priority: 2,
+              dueAt: iso(clock.nowMs()),
+              audience,
+              payload: {},
+              count: 1,
+              depth: o.depth,
+              enqueuedAt: iso(clock.nowMs()),
+            },
+            `not_sent:${status}`,
+            undefined,
+          );
+        }
+      }
+      save();
+    },
+    rejectedAtSend({ eventId, rule, retryAtMs }) {
+      const o = state.outbound[eventId];
+      if (!o) return;
+      Reflect.deleteProperty(state.outbound, eventId);
+      save();
+      const a = mindActionSchema.safeParse(o.action);
+      if (!a.success) return;
+      const audience = asVisibility(o.audience) ?? ownerAudience;
+      reject(
+        a.data,
+        {
+          id: eventId,
+          key: `outbound:${eventId}`,
+          kind: 'rejected_action',
+          priority: 2,
+          dueAt: iso(clock.nowMs()),
+          audience,
+          payload: {},
+          count: 1,
+          depth: o.depth,
+          enqueuedAt: iso(clock.nowMs()),
+        },
+        rule,
+        retryAtMs,
+      );
+    },
+    pump,
+    status() {
+      const next = queue.nextDueMs();
+      return {
+        queue: queue.list(),
+        nextDueAt: next === undefined ? null : iso(next),
+        running,
+      };
+    },
+    steps: () => [...steps],
+  };
+}

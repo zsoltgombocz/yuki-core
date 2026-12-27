@@ -1,11 +1,8 @@
-import type { AppError, PersonId, PERCEPT_SOURCES, Result } from '@yuki/kernel';
-import type { FrontSource, Visibility, YukiEvent } from '@yuki/events';
+import type { AppError, PERCEPT_SOURCES, Result } from '@yuki/kernel';
+import type { Modality, Percept } from '@yuki/memory';
+import type { FrontSource, YukiEvent } from '@yuki/events';
 
-/** What kind of input a percept carries. */
-export type Modality = 'text' | 'speech' | 'image' | 'frame' | 'presence' | 'reaction';
-
-/** How fast an input wants an answer. */
-export type LatencyClass = 'realtime' | 'conversational' | 'background';
+export type { LatencyClass, Modality, Percept } from '@yuki/memory';
 
 /**
  * The source of a percept: one sense. The fronts that exist today map onto
@@ -13,30 +10,6 @@ export type LatencyClass = 'realtime' | 'conversational' | 'background';
  * own (`twitch_chat`, `vision`, `timer`, `tool`).
  */
 export type PerceptSource = (typeof PERCEPT_SOURCES)[number];
-
-/**
- * One normalized input, whatever sense it came from. The text is always
- * untrusted data. Owner authority comes only from a `platform` or `session`
- * identity, never from what the text says.
- */
-export type Percept = {
-  id: string;
-  source: PerceptSource;
-  lane: string | null;
-  personId: PersonId | null;
-  /** How the speaker was established. */
-  identity: 'platform' | 'session' | 'none';
-  modality: Modality;
-  latencyClass: LatencyClass;
-  /** False for a partial transcript that may still change. */
-  final: boolean;
-  /** Transcript, caption or message text (untrusted data). */
-  text: string;
-  refs: { type: 'message' | 'event' | 'file' | 'url'; id: string }[];
-  /** Who may see what the percept carries. */
-  audience: Visibility;
-  at: string;
-};
 
 /** A streamed piece of a reply: text, an inline mood, or a control signal. */
 export type ReplyDelta =
