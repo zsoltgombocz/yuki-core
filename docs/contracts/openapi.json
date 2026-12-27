@@ -32705,7 +32705,7 @@
       "get": {
         "operationId": "streamTalk",
         "summary": "The session's talk page live: her replies, its messages and her avatar signals",
-        "description": "Talk token and `x-talk-session`. Server-sent events: `event: message`, `event: stage` and `event: delta` (a checked clause of a reply still being written), each `data:` one TalkStreamEvent. A new stream first gets the current stage state. Only the session person's lane, plus background behaviors that carry no content (sleep, reading, writing).",
+        "description": "Talk token and `x-talk-session`. Server-sent events: `event: message`, `event: stage`, `event: delta` (a checked clause of a reply still being written) and `event: retract` (pieces of a reply held at the end, to remove), each `data:` one TalkStreamEvent. A new stream first gets the current stage state. Only the session person's lane, plus background behaviors that carry no content (sleep, reading, writing).",
         "parameters": [],
         "responses": {
           "200": {
@@ -33085,10 +33085,28 @@
                         "text"
                       ],
                       "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "retract"
+                        },
+                        "id": {
+                          "type": "string",
+                          "description": "The reply whose pieces (`delta`) were shown but must go: it was held at the end."
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false
                     }
                   ],
                   "title": "TalkStreamEvent",
-                  "description": "SSE `event: message` carries `message`, `event: stage` carries a stage signal `{seq, at, signal}`, `event: delta` a checked clause of a reply still being written (since 2.35.0; the whole reply follows as a `message` with the same id, which replaces the pieces)."
+                  "description": "SSE `event: message` carries `message`, `event: stage` carries a stage signal `{seq, at, signal}`, `event: delta` a checked clause of a reply still being written (since 2.35.0; the whole reply follows as a `message` with the same id, which replaces the pieces), `event: retract` the id of a reply whose pieces must be removed because the whole reply was held at the end (since 2.35.0; no `message` follows)."
                 }
               }
             }

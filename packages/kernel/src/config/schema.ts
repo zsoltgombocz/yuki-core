@@ -470,7 +470,7 @@ export const configSchema = z
       quiet_hours: z
         .strictObject({ start: hhmm, end: hhmm })
         .default({ start: '00:00', end: '06:00' }),
-      proactive_min_gap_minutes: z.number().int().min(0).default(60),
+      proactive_min_gap_minutes: z.number().int().min(0).default(180),
       max_concurrent_lanes: z.number().int().positive().default(3),
       default_mode: z.enum(MODES).default('private'),
       ttl_seconds: z
@@ -515,6 +515,11 @@ export const configSchema = z
             window_hours: z.number().positive().max(168).default(6),
           })
           .prefault({}),
+        /**
+         * The comprehension step (a quick reading of a private message against the State)
+         * may take at most this long; past it the reply is written without it.
+         */
+        comprehension_timeout_ms: z.number().int().min(100).max(10_000).default(1800),
         /** Inner state block before the final user turn; never trimmed. */
         inner_state: z.boolean().default(true),
         /**
@@ -908,12 +913,12 @@ export const configSchema = z
       .strictObject({
         enabled: z.boolean().default(true),
         /** A wake she sets herself is clamped to this range (minutes). */
-        wake_min_minutes: z.number().int().positive().default(10),
+        wake_min_minutes: z.number().int().positive().default(20),
         wake_max_minutes: z.number().int().positive().default(90),
         /** With nothing else waiting, she wakes after this many minutes. */
         idle_wake_minutes: z.number().int().positive().default(60),
         /** How many rejected actions may follow one another before the chain stops (logged). */
-        chain_depth_max: z.number().int().min(1).max(10).default(3),
+        chain_depth_max: z.number().int().min(1).max(10).default(2),
         /** Most stimuli kept waiting; the lowest priority, latest due go first (logged). */
         queue_max: z.number().int().positive().default(200),
         /** Minutes of quiet after a conversation before it is digested. */
@@ -922,6 +927,34 @@ export const configSchema = z
         situation_default_hours: z.number().positive().default(2),
         /** Nodes of her mind one step sees. */
         working_set_k: z.number().int().positive().max(100).default(24),
+        /**
+         * A rejected action without a time it may run again (a failed executor, an unknown
+         * action, a message not sent) comes back to her no sooner than this many minutes.
+         */
+        reject_backoff_minutes: z
+          .number()
+          .int()
+          .min(1)
+          .max(24 * 60)
+          .default(20),
+        /**
+         * During quiet hours only urgent deadlines (P0/P1) and the owner's stimuli run; the
+         * rest, idle wakes included, waits for the end of quiet hours.
+         */
+        night_slowdown: z.boolean().default(true),
+        /** Days the step log (`mind_steps`) is kept. */
+        steps_keep_days: z.number().int().positive().max(3650).default(30),
+        /**
+         * Retention of episodes (pointers to conversation moments): public ones go after
+         * `public_keep_days`; private ones after `private_keep_days` (0: kept). An episode
+         * another node is grounded on always stays.
+         */
+        episodes: z
+          .strictObject({
+            public_keep_days: z.number().int().positive().max(3650).default(14),
+            private_keep_days: z.number().int().min(0).max(3650).default(0),
+          })
+          .prefault({}),
         /**
          * The owner's say per action kind: `muted` never runs, `slow` waits at least
          * `min_gap_minutes` between two. A setting, not a cap in code.

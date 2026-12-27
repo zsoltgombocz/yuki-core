@@ -1,8 +1,16 @@
 import { dataBlock } from '@yuki/context';
 import type { Visibility } from '@yuki/events';
 import { completeStructured, type LlmProvider } from '@yuki/llm';
-import { err, ok, type AppError, type Clock, type PersonId, type Result } from '@yuki/kernel';
-import { createTaint } from '@yuki/memory';
+import {
+  err,
+  ok,
+  type AppError,
+  type Clock,
+  type Logger,
+  type PersonId,
+  type Result,
+} from '@yuki/kernel';
+import { createTaint, sameMeaning } from '@yuki/memory';
 import { z } from 'zod';
 import type { LoopMind } from './mind-port.js';
 
@@ -14,17 +22,31 @@ export type DigestResult = {
   answered?: string[];
   /** Commitments those answers opened again. */
   resumed?: string[];
+  /** There was nothing new to read (no step needs to follow). */
+  empty?: true;
+  /** The last message read: the next digest of the lane starts after it. */
+  cursor?: { lastId: string; lastMs: number };
 };
 
-/** A conversation to digest: its text (oldest first) and who may see it. */
-export type DigestMaterial = { text: string; audience: Visibility; personId: PersonId };
+/**
+ * A conversation to digest: its text (oldest first), who may see it, and its
+ * last message (id and time): times said in it count from that message.
+ */
+export type DigestMaterial = {
+  text: string;
+  audience: Visibility;
+  personId: PersonId;
+  lastId?: string;
+  lastMs?: number;
+};
 
-/** Digest one paused conversation. */
+/** Digest one paused conversation: the messages since `sinceMs`, after message `afterId`. */
 export type TurnDigest = (
   lane: string,
   sinceMs: number,
   who: { personId: PersonId; audience: Visibility },
   signal?: AbortSignal,
+  afterId?: string,
 ) => Promise<Result<DigestResult, AppError>>;
 
 const MINUTE = 60_000;
@@ -37,7 +59,7 @@ export const digestSchema = z.object({
     .array(
       z.object({
         title: z.string().min(1).max(200),
-        /** Minutes from now until it ends, if it was said or is clear; null: not known. */
+        /** Minutes from the last message until it ends, if it was said or is clear; null: not known. */
         ends_in_minutes: z.number().nullable().optional(),
       }),
     )
@@ -60,7 +82,7 @@ export const digestSchema = z.object({
 /** Dependencies of {@link createTurnDigest}. */
 export type TurnDigestDeps = {
   llm: LlmProvider;
-  mind: Pick<LoopMind, 'commit' | 'createNode' | 'personNow' | 'answer'>;
+  mind: Pick<LoopMind, 'commit' | 'createNode' | 'personNow' | 'answer' | 'setEndsAt'>;
   clock: Clock;
   /** A situation without a known end lasts this long (marked estimated). */
   defaultHours: number;
@@ -69,8 +91,11 @@ export type TurnDigestDeps = {
     lane: string,
     sinceMs: number,
     who: { personId: PersonId; audience: Visibility },
+    afterId?: string,
   ) => DigestMaterial | undefined;
   selfName?: string;
+  /** Writes that fail are logged here (codes and ids only). */
+  logger?: Logger;
 };
 
 /**
@@ -81,9 +106,13 @@ export type TurnDigestDeps = {
  */
 export function createTurnDigest(deps: TurnDigestDeps): TurnDigest {
   const self = deps.selfName ?? 'Yuki';
-  return async (lane, sinceMs, who, signal) => {
-    const m = deps.material(lane, sinceMs, who);
-    if (!m || m.text.trim() === '') return ok({ situations: [], commitments: [] });
+  return async (lane, sinceMs, who, signal, afterId) => {
+    const m = deps.material(lane, sinceMs, who, afterId);
+    if (!m || m.text.trim() === '') return ok({ situations: [], commitments: [], empty: true });
+    const cursor =
+      m.lastId !== undefined && m.lastMs !== undefined
+        ? { lastId: m.lastId, lastMs: m.lastMs }
+        : undefined;
     // Her questions to this person that wait for an answer: the conversation may hold it.
     const waiting = deps.mind
       .personNow(m.personId, m.audience, deps.clock.nowMs())
@@ -96,8 +125,8 @@ export function createTurnDigest(deps: TurnDigestDeps): TurnDigest {
             role: 'system',
             content: [
               `Read a conversation between ${self} and a person. List only what is clearly there:`,
-              `- situations: something going on in the person's life now or soon (cooking, an exam, a trip), with ends_in_minutes from now when it was said or is obvious, else null;`,
-              `- commitments: what ${self} herself said she would do for them (not what they will do), with due_in_minutes when a time was said, else null.`,
+              `- situations: something going on in the person's life now or soon (cooking, an exam, a trip), with ends_in_minutes counted from the last message when it was said or is obvious, else null;`,
+              `- commitments: what ${self} herself said she would do for them (not what they will do), with due_in_minutes counted from the last message when a time was said, else null.`,
               ...(waiting.length > 0
                 ? [
                     `- answers: for each of ${self}'s questions listed in <data> that the person clearly answered here, {"id": its id, "answer": the answer in short}.`,
@@ -132,15 +161,43 @@ export function createTurnDigest(deps: TurnDigestDeps): TurnDigest {
     );
     if (!r.ok) return err({ code: r.error.code, message: r.error.message });
     const nowMs = deps.clock.nowMs();
+    // Times said in the conversation count from its last message, not from when it is digested.
+    const anchorMs = m.lastMs !== undefined && m.lastMs <= nowMs ? m.lastMs : nowMs;
     const taint = createTaint(m.audience);
     const ahead = (min: number): string =>
       new Date(
-        nowMs + Math.min(MAX_AHEAD_MIN, Math.max(1, Math.round(min))) * MINUTE,
+        anchorMs + Math.min(MAX_AHEAD_MIN, Math.max(1, Math.round(min))) * MINUTE,
       ).toISOString();
-    const out: DigestResult = { situations: [], commitments: [] };
+    const out: DigestResult = { situations: [], commitments: [], ...(cursor ? { cursor } : {}) };
+    const failed = (what: string, code: string): void => {
+      deps.logger?.warn({ lane, what, code }, 'turn digest write failed');
+    };
+    // Situations already known for the person: one said again is updated, not written twice.
+    const live = deps.mind
+      .personNow(m.personId, m.audience, nowMs)
+      .situations.filter(
+        (n) => n.status === 'ongoing' || n.status === 'upcoming' || n.phase === 'active',
+      );
     for (const s of r.value.situations) {
       const known = typeof s.ends_in_minutes === 'number' && s.ends_in_minutes > 0;
       const endsAt = known ? ahead(s.ends_in_minutes ?? 0) : ahead(deps.defaultHours * 60);
+      const same = live.find((n) => sameMeaning(n.title, s.title));
+      if (same) {
+        // A new end only when one was said; an estimate never replaces what is known.
+        if (known && same.endsAt !== endsAt) {
+          const u = deps.mind.setEndsAt(same.id, endsAt, taint, {
+            reason: 'said again in a conversation',
+          });
+          if (!u.ok) failed('situation_update', u.error.code);
+        }
+        if (!out.situations.some((x) => x.id === same.id))
+          out.situations.push({
+            id: same.id,
+            endsAt: known ? endsAt : (same.endsAt ?? endsAt),
+            estimated: known ? false : same.data.estimated === true,
+          });
+        continue;
+      }
       const w = deps.mind.createNode(
         {
           type: 'situation',
@@ -154,7 +211,28 @@ export function createTurnDigest(deps: TurnDigestDeps): TurnDigest {
         },
         taint,
       );
-      if (w.ok) out.situations.push({ id: w.value.id, endsAt, estimated: !known });
+      if (!w.ok) {
+        failed('situation', w.error.code);
+        continue;
+      }
+      out.situations.push({ id: w.value.id, endsAt, estimated: !known });
+      live.push({
+        id: w.value.id,
+        type: 'situation',
+        title: s.title,
+        body: '',
+        status: 'ongoing',
+        score: null,
+        data: { estimated: !known },
+        visibility: m.audience,
+        origin: 'conversation',
+        personId: m.personId,
+        runId: null,
+        createdAt: new Date(nowMs).toISOString(),
+        updatedAt: new Date(nowMs).toISOString(),
+        lastTouchedAt: new Date(nowMs).toISOString(),
+        endsAt,
+      });
     }
     for (const c of r.value.commitments) {
       const due = typeof c.due_in_minutes === 'number' && c.due_in_minutes > 0;
@@ -167,13 +245,17 @@ export function createTurnDigest(deps: TurnDigestDeps): TurnDigest {
         taint,
       );
       if (w.ok) out.commitments.push(w.value);
+      else failed('commitment', w.error.code);
     }
     // Only questions offered here can be answered (an id the model made up is ignored).
     const known = new Set(waiting.map((a) => a.id));
     for (const a of r.value.answers ?? []) {
       if (!known.has(a.id)) continue;
       const w = deps.mind.answer(a.id, a.answer, taint);
-      if (!w.ok) continue;
+      if (!w.ok) {
+        failed('answer', w.error.code);
+        continue;
+      }
       known.delete(a.id);
       (out.answered ??= []).push(a.id);
       if (w.value.resumed.length > 0) (out.resumed ??= []).push(...w.value.resumed);

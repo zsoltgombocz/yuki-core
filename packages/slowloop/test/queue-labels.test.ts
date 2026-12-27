@@ -82,4 +82,38 @@ describe('crash-safe removal', () => {
     expect(queue.list()).toHaveLength(1);
     expect(queue.list()[0]?.payload).toEqual({ n: 2 });
   });
+
+  it('a deferred stimulus waits again in place: done after it changes nothing, a restart keeps one copy', () => {
+    const storage = new Map<string, unknown>();
+    const { queue } = make(storage);
+    queue.enqueue(wake(privateTo(OWNER), { n: 1 }));
+    const taken = queue.takeDue(Date.parse(START));
+    const later = '2026-12-11T17:00:00.000Z';
+    expect(queue.defer(taken?.id ?? '', later)).toBe(true);
+    queue.done(taken?.id ?? '');
+    expect(queue.list()).toMatchObject([{ id: taken?.id, dueAt: later, payload: { n: 1 } }]);
+    expect(queue.takeDue(Date.parse(START))).toBeUndefined();
+    expect(storage.get(STIMULI_JOB)).toHaveLength(1);
+    expect(make(storage).queue.list()).toMatchObject([{ id: taken?.id, dueAt: later }]);
+    // Only something in flight can be deferred.
+    expect(queue.defer(taken?.id ?? '', START)).toBe(false);
+    expect(queue.defer('nope', START)).toBe(false);
+  });
+
+  it('a deferral joins a twin that arrived while it was in flight, never across labels', () => {
+    const { queue } = make();
+    queue.enqueue(wake(privateTo(OWNER), { n: 1 }));
+    const taken = queue.takeDue(Date.parse(START));
+    queue.enqueue(wake(privateTo(OWNER), { m: 2 }));
+    queue.enqueue(wake(privateTo(TAYLOR), { t: 'taylor' }));
+    expect(queue.defer(taken?.id ?? '', '2026-12-11T17:00:00.000Z', { n: 1, failures: 1 })).toBe(
+      true,
+    );
+    const items = queue.list();
+    expect(items).toHaveLength(2);
+    const mine = items.find((i) => labelKey(i.audience) === labelKey(privateTo(OWNER)));
+    expect(mine).toMatchObject({ count: 2, dueAt: START, payload: { n: 1, failures: 1, m: 2 } });
+    const taylor = items.find((i) => labelKey(i.audience) === labelKey(privateTo(TAYLOR)));
+    expect(taylor?.payload).toEqual({ t: 'taylor' });
+  });
 });

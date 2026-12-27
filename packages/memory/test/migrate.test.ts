@@ -23,7 +23,7 @@ describe('migrations', () => {
     const first = unwrap(migrate(db, { clock }));
     expect(first).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-      27, 28, 29, 30, 31, 32, 40, 50,
+      27, 28, 29, 30, 31, 32, 33, 34, 40, 50,
     ]);
     expect(unwrap(migrate(db, { clock }))).toEqual([]);
     const tables = db
@@ -98,6 +98,45 @@ describe('migrations', () => {
       .prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE name LIKE 'naplo%'")
       .all();
     expect(names).toEqual([]);
+  });
+
+  it('0033 maps every node to its text index row; 0034 sets phases as the code does', () => {
+    const dir = tempDir();
+    const all = readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => f.endsWith('.sql'));
+    for (const f of all.filter((f) => f < '0033'))
+      copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(dir, f));
+    const db = openDatabase(':memory:');
+    unwrap(migrate(db, { clock, dir }));
+    const insert = db.prepare(
+      `INSERT INTO mind_nodes (id, type, title, body, status, score, data_json, visibility_json, origin,
+         person_id, run_id, created_at, updated_at, last_touched_at, phase)
+       VALUES (?, ?, ?, '', ?, NULL, '{}', '{"kind":"public"}', 'reading', NULL, NULL, 't', 't', 't', ?)`,
+    );
+    insert.run('c1', 'curiosity', 'why comets glow', 'answered', 'closed');
+    insert.run('a1', 'ask', 'which camera', 'answered', 'closed');
+    insert.run('e1', 'episode', 'hello there', 'recorded', 'active');
+    insert.run('n1', 'note', 'a note', 'done', 'closed');
+    for (const f of all.filter((f) => f >= '0033'))
+      copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(dir, f));
+    unwrap(migrate(db, { clock, dir }));
+    expect(
+      db
+        .prepare<[], { id: string; phase: string }>('SELECT id, phase FROM mind_nodes ORDER BY id')
+        .all(),
+    ).toEqual([
+      { id: 'a1', phase: 'done' },
+      { id: 'c1', phase: 'done' },
+      { id: 'e1', phase: 'done' },
+      { id: 'n1', phase: 'closed' },
+    ]);
+    const mapped = db
+      .prepare<[], { node_id: string; title: string }>(
+        `SELECT m.node_id, f.title FROM mind_nodes_fts_map m
+         JOIN mind_nodes_fts f ON f.rowid = m.fts_rowid ORDER BY m.node_id`,
+      )
+      .all();
+    expect(mapped.map((r) => r.node_id)).toEqual(['a1', 'c1', 'e1', 'n1']);
+    expect(mapped.find((r) => r.node_id === 'c1')?.title).toBe('why comets glow');
   });
 
   it('turn on WAL and foreign keys', () => {

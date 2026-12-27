@@ -938,13 +938,19 @@ export function readAttention(
       const due = n.dueAt !== null ? Date.parse(n.dueAt) : NaN;
       const overdue = !Number.isNaN(due) && due < nowMs;
       const quiet = nowMs - Date.parse(n.updatedAt) > STALE_COMMITMENT_MS;
-      if (overdue || quiet)
+      // The loop let a step on it go after its retries (the budget, a failing model).
+      const gaveUp = typeof n.data.gaveUpAt === 'string';
+      if (overdue || quiet || gaveUp)
         add({
           id: `stale_commitment:${n.id}`,
           kind: 'stale_commitment',
-          severity: overdue ? 'warn' : 'info',
+          severity: overdue || gaveUp ? 'warn' : 'info',
           title: n.title,
-          detail: overdue ? 'overdue' : 'no progress for 3 days',
+          detail: gaveUp
+            ? 'background work gave up'
+            : overdue
+              ? 'overdue'
+              : 'no progress for 3 days',
           at,
           ref,
           visibility: n.visibility,

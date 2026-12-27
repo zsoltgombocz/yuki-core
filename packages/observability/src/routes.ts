@@ -493,7 +493,7 @@ export const ROUTES = [
     path: '/api/v1/talk/stream',
     summary: "The session's talk page live: her replies, its messages and her avatar signals",
     description:
-      "Talk token and `x-talk-session`. Server-sent events: `event: message`, `event: stage` and `event: delta` (a checked clause of a reply still being written), each `data:` one TalkStreamEvent. A new stream first gets the current stage state. Only the session person's lane, plus background behaviors that carry no content (sleep, reading, writing).",
+      "Talk token and `x-talk-session`. Server-sent events: `event: message`, `event: stage`, `event: delta` (a checked clause of a reply still being written) and `event: retract` (pieces of a reply held at the end, to remove), each `data:` one TalkStreamEvent. A new stream first gets the current stage state. Only the session person's lane, plus background behaviors that carry no content (sleep, reading, writing).",
     query: emptyQuerySchema,
     response: { sse: talkStreamEventSchema },
   },

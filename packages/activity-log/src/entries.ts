@@ -59,6 +59,12 @@ const CATEGORY: Record<string, ActivityLogCategory> = {
   presence_setting: 'decision',
   job_preempted: 'decision',
   mind_tick_cap: 'heartbeat',
+  // The one loop: each step is a decision; a digest writes her memory of a conversation.
+  mind_step: 'decision',
+  mind_digest: 'memory',
+  mind_not_retried: 'decision',
+  mind_stimulus_evicted: 'decision',
+  // mind_gave_up (a stimulus let go after its retries) stays an alert: the owner should know.
   // Everything else (fallback, budget_*, reply_held, output_held, delivery_failed,
   // send_failed, run_failed, turn_failed, reminder_failed, promise_unrecorded,
   // context_reduced, reasoning_forced, …) is an alert.
@@ -148,6 +154,8 @@ const SAFE_KEYS = [
   'trigger',
   'gate',
   'value',
+  'stepsToday',
+  'key',
 ];
 // A key listed twice would print twice: keep SAFE_KEYS unique (checked by a test).
 

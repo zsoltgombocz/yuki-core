@@ -16,6 +16,7 @@ export type LoopMind = Pick<
   | 'createNode'
   | 'transition'
   | 'answer'
+  | 'setEndsAt'
 >;
 
 /** Whether a node is finished work not yet handed over. */

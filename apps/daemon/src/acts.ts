@@ -66,11 +66,13 @@ export function createTextAct(target: string, sink: TextSink): ActAdapter {
 
 /** Dependencies of {@link createTalkAct}. */
 export type TalkActDeps = {
-  talk: Pick<TalkFront, 'delta'>;
+  talk: Pick<TalkFront, 'delta' | 'retract'>;
   /** The guarded sink the whole reply goes through at the end (the page's message, her voice). */
   sink: TextSink;
   /** The output guard; a public stream without one says nothing. */
   guard: OutputGuard | undefined;
+  /** Streamed text the whole-reply sink then refused was taken back from the page (logged). */
+  onRetract?: (r: { lane: string; runId: string; code: string; chars: number }) => void;
 };
 
 /**
@@ -105,7 +107,13 @@ export function createTalkAct(deps: TalkActDeps): ActAdapter {
         } else break;
       }
       // A clause carries the space after it; the stored reply does not.
-      return sendWhole(deps.sink, a, said.trimEnd(), mood);
+      const r = await sendWhole(deps.sink, a, said.trimEnd(), mood);
+      // The whole reply was held (or failed) after pieces of it were shown: the page removes them.
+      if (!r.ok && said.trim() !== '') {
+        deps.talk.retract(a.lane, a.runId);
+        deps.onRetract?.({ lane: a.lane, runId: a.runId, code: r.error.code, chars: said.length });
+      }
+      return r;
     },
   };
 }

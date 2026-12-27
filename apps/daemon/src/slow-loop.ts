@@ -1,3 +1,4 @@
+import { readInitiative } from '@yuki/observability';
 import type { Agent } from '@yuki/agent';
 import type { ContextBuilder } from '@yuki/context';
 import type { EventBus, EventFactory, OutreachMeta, Visibility } from '@yuki/events';
@@ -162,6 +163,7 @@ export type SlowLoopDeps = {
       lane: string,
       sinceMs: number,
       who: { personId: PersonId; audience: Visibility },
+      afterId?: string,
     ) => DigestMaterial | undefined;
     ids: IdGenerator;
     /** The persistent step log (the monitor's `mind_steps`). */
@@ -897,6 +899,8 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       run: () => Promise<string>;
     },
   ): boolean => {
+    // Set once queued: every end (done, failed, expired, lost in a restart) is one job_result.
+    let ended: ((outcome: string, error?: boolean) => void) | undefined;
     const ok = runner.submit({
       key: job.key,
       kind: job.kind,
@@ -909,24 +913,31 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
           outcome = await job.run();
           return outcome;
         } finally {
-          loop?.enqueue(
-            {
-              key: `job:${job.key}`,
-              kind: 'job_result',
-              priority: 2,
-              dueAt: clock.now().toISOString(),
-              audience: job.audience,
-              ...(job.nodeId !== undefined ? { nodeId: job.nodeId } : {}),
-              payload: { job: job.kind, outcome: outcome.slice(0, 200) },
-            },
-            stimulus.depth + 1,
-          );
+          ended?.(outcome, outcome === 'failed');
         }
       },
+      onDrop: () => {
+        ended?.('dropped:expired', true);
+      },
     });
-    if (ok) pump();
+    if (ok) {
+      ended = trackJob(stimulus, job);
+      pump();
+    }
     return ok;
   };
+  /** Keep a step's job in the loop until it ends (its result comes back as a stimulus). */
+  const trackJob = (
+    stimulus: QueuedStimulus,
+    job: { key: string; kind: string; audience: Audience; nodeId?: string },
+  ): ((outcome: string, error?: boolean) => void) =>
+    loop?.trackJob({
+      key: job.key,
+      kind: job.kind,
+      audience: job.audience,
+      ...(job.nodeId !== undefined ? { nodeId: job.nodeId } : {}),
+      depth: stimulus.depth,
+    }) ?? (() => undefined);
 
   /** An outgoing message request (a delivery, a reach-out, a question): the orchestrator's gates decide at send. */
   const publishOutreach = (
@@ -1024,14 +1035,36 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     };
     executors.research = (a, s) => {
       if (a.kind !== 'research' || !mindLoop) return fail('no_mind_loop');
-      const code = mindLoop.startWork({ kind: 'research', nodeId: a.nodeId }, s.audience);
+      // Its end (done, failed, expired) comes back to the loop as a job_result.
+      let ended: ((outcome: string, error?: boolean) => void) | undefined;
+      const code = mindLoop.startWork({ kind: 'research', nodeId: a.nodeId }, s.audience, (o) => {
+        ended?.(o, o !== 'done');
+      });
+      if (code === 'queued' || code === 'started')
+        ended = trackJob(s, {
+          key: `web:${a.nodeId}`,
+          kind: 'research',
+          audience: s.audience,
+          nodeId: a.nodeId,
+        });
       return code === 'queued' || code === 'started'
         ? Promise.resolve({ ok: true, code })
         : fail(code);
     };
     executors.project_step = (a, s) => {
       if (a.kind !== 'project_step' || !mindLoop) return fail('no_mind_loop');
-      const code = mindLoop.startWork({ kind: 'project', nodeId: a.nodeId }, s.audience);
+      // Its end (done, failed, expired) comes back to the loop as a job_result.
+      let ended: ((outcome: string, error?: boolean) => void) | undefined;
+      const code = mindLoop.startWork({ kind: 'project', nodeId: a.nodeId }, s.audience, (o) => {
+        ended?.(o, o !== 'done');
+      });
+      if (code === 'queued' || code === 'started')
+        ended = trackJob(s, {
+          key: `project:${a.nodeId}`,
+          kind: 'project',
+          audience: s.audience,
+          nodeId: a.nodeId,
+        });
       return code === 'queued' || code === 'started'
         ? Promise.resolve({ ok: true, code })
         : fail(code);
@@ -1156,6 +1189,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
             timezone: tz,
             ...(deps.selfName !== undefined ? { selfName: deps.selfName } : {}),
             nameOf: (id) => deps.nameOf(id),
+            wakeRange: { min: config.loop.wake_min_minutes, max: config.loop.wake_max_minutes },
           }),
           digest: createTurnDigest({
             llm: deps.mind.llm,
@@ -1163,6 +1197,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
             clock,
             defaultHours: config.loop.situation_default_hours,
             material: loopDeps.material,
+            logger: log.child({ module: 'digest' }),
             ...(deps.selfName !== undefined ? { selfName: deps.selfName } : {}),
           }),
           ...(loopDeps.perceive ? { perceive: loopDeps.perceive } : {}),
@@ -1184,6 +1219,31 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
                 config.owner.person_id,
               ) !== 'disabled',
             budgetStopped: loopDeps.budgetStopped,
+            quietMode: () => deps.mode() === 'quiet',
+          },
+          dayKey: (ms) => localDayKey(new Date(ms), tz),
+          // `!pause slow` in the owner's DM, or a (timed) pause or quiet from the admin.
+          initiative: (nowMs) => {
+            const st = readInitiative(deps.jobs, nowMs);
+            return {
+              paused: isPaused || st.paused,
+              quiet: st.quiet,
+              untilMs: isPaused ? null : st.untilMs,
+            };
+          },
+          // A deadline let go after its retries: the commitment shows in the owner's attention list.
+          onGiveUp: (g) => {
+            if (g.nodeId === undefined) return;
+            const n = loopMind.get(g.nodeId, g.audience);
+            if (n?.type !== 'commitment') return;
+            const r = deps.mind?.store.updateNode(
+              n.id,
+              { data: { ...n.data, gaveUpAt: clock.now().toISOString(), gaveUpCode: g.code } },
+              g.audience,
+              createTaint(n.visibility),
+              { event: 'gave_up' },
+            );
+            if (r && !r.ok) log.warn({ code: r.error.code, node: n.id }, 'give-up not marked');
           },
           executors,
           ...(loopDeps.recordStep ? { recordStep: loopDeps.recordStep } : {}),
@@ -1204,6 +1264,11 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
           // Expired share pool items go at night.
           const purged = deps.sharePool.purgeExpired();
           if (purged > 0) log.info({ purged }, 'expired share pool items removed');
+          // The daily upkeep of her inner life (itch decay, old thoughts, opinion cascades).
+          if (mindLoop)
+            await mindLoop.maintain().catch((e: unknown) => {
+              log.warn({ err: toError(e) }, 'mind upkeep failed');
+            });
           const out = await nightly.run();
           // The day is closed: the loop gets one stimulus to look back and plan.
           loop?.enqueue({

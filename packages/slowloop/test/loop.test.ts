@@ -36,6 +36,10 @@ const loopConfig = (over: Partial<Config['loop']> = {}): Config['loop'] => ({
   turn_digest_after_minutes: 3,
   situation_default_hours: 2,
   working_set_k: 24,
+  reject_backoff_minutes: 20,
+  night_slowdown: true,
+  steps_keep_days: 30,
+  episodes: { public_keep_days: 14, private_keep_days: 0 },
   kinds: {},
   ...over,
 });
@@ -133,6 +137,12 @@ function stubMind(clock: { now(): Date }) {
       });
       return ok({ id: n.id });
     },
+    setEndsAt: (id, endsAt) => {
+      const n = nodes.find((x) => x.id === id);
+      if (!n) return { ok: false, error: { code: 'not_found', message: id } };
+      n.endsAt = endsAt;
+      return ok(n);
+    },
     answer: (askId, text) => {
       const n = nodes.find((x) => x.id === askId);
       if (n?.type !== 'ask') return { ok: false, error: { code: 'not_found', message: askId } };
@@ -164,6 +174,17 @@ function setup(
     mind?: ReturnType<typeof stubMind>;
     clock?: ReturnType<typeof createFakeClock>;
     digestReply?: string;
+    material?: Parameters<typeof createTurnDigest>[0]['material'];
+    quietMode?: () => boolean;
+    initiative?: (nowMs: number) => { paused: boolean; quiet: boolean; untilMs: number | null };
+    outreachAllowed?: (p: string) => boolean;
+    onGiveUp?: (g: {
+      key: string;
+      kind: string;
+      nodeId?: string;
+      code: string;
+      audience: Audience;
+    }) => void;
   } = {},
 ) {
   const clock = opts.clock ?? createFakeClock(opts.start ?? START);
@@ -198,11 +219,13 @@ function setup(
       mind: m.mind,
       clock,
       defaultHours: 2,
-      material: (_lane, _since) => ({
-        text: 'Morgan: baking banana bread now, about an hour and a half',
-        audience: privateTo(OWNER),
-        personId: OWNER,
-      }),
+      material:
+        opts.material ??
+        ((_lane, _since) => ({
+          text: 'Morgan: baking banana bread now, about an hour and a half',
+          audience: privateTo(OWNER),
+          personId: OWNER,
+        })),
     }),
     storage: {
       get: (name) => (storage.has(name) ? { state: storage.get(name) } : undefined),
@@ -211,9 +234,12 @@ function setup(
     gates: {
       quietUntil: opts.quietUntil ?? (() => undefined),
       conversationUntil: () => undefined,
-      outreachAllowed: () => true,
+      outreachAllowed: opts.outreachAllowed ?? (() => true),
       budgetStopped: () => false,
+      ...(opts.quietMode ? { quietMode: opts.quietMode } : {}),
     },
+    ...(opts.onGiveUp ? { onGiveUp: opts.onGiveUp } : {}),
+    ...(opts.initiative ? { initiative: opts.initiative } : {}),
     recordStep: (st) => recorded.push(st),
     executors: opts.executors ?? {
       deliver: exec,
@@ -306,6 +332,12 @@ describe('actions and gates', () => {
     w.loop.enqueue(stim('wake', 'wake', 3));
     w.loop.start();
     await w.clock.advanceAsync(0);
+    // Without a time it may run again, the rejection waits the backoff (20 min), not a moment.
+    expect(w.seen.map((s) => s.kind)).toEqual(['wake']);
+    expect(w.queued().find((q) => q.kind === 'rejected_action')?.dueAt).toBe(
+      '2026-12-11T13:20:00.000Z',
+    );
+    await w.clock.advanceAsync(20 * 60_000);
     expect(w.seen.map((s) => s.kind)).toEqual(['wake', 'rejected_action']);
     expect(w.seen[1]).toMatchObject({
       depth: 1,
@@ -344,7 +376,8 @@ describe('actions and gates', () => {
         { kind: 'write', outcome: 'rejected', code: 'no_executor' },
       ],
     });
-    // The write keeps failing: the chain stops at depth 3 and says so.
+    // The write keeps failing: the chain stops at depth 3 and says so (each link after the backoff).
+    await w.clock.advanceAsync(100 * 60_000);
     expect(w.steps().some((s) => s.outcome === 'chain_stopped' && s.code === 'chain_limit')).toBe(
       true,
     );
@@ -382,6 +415,8 @@ describe('actions and gates', () => {
   it('quiet hours delay an outreach: rejected with the quiet-hours end, decided again then', async () => {
     const end = Date.parse('2026-12-11T14:30:00.000Z');
     const w = setup({
+      // The gate itself, without the night slowdown (that holds the wake back; tested apart).
+      config: { night_slowdown: false },
       quietUntil: (now) => (now < end ? end : undefined),
       script: (s) =>
         s.kind === 'wake' || s.kind === 'rejected_action'
@@ -408,7 +443,7 @@ describe('actions and gates', () => {
     w.m.node({ id: 'c1', type: 'curiosity', title: 'comets', status: 'open' });
     w.loop.enqueue(stim('wake', 'wake', 3));
     w.loop.start();
-    await w.clock.advanceAsync(0);
+    await w.clock.advanceAsync(20 * 60_000);
     expect(w.executed).toHaveLength(0);
     expect(w.seen[1]?.payload).toMatchObject({ reason: 'muted_by_owner' });
   });
@@ -449,6 +484,199 @@ describe('actions and gates', () => {
     // Once the question went out it is marked asked: it is not sent again.
     w.loop.turnFinished({ eventIds: ['ev1'], status: 'replied', messageId: 'm1' });
     expect(w.m.nodes.find((n) => n.id === 'a1')?.status).toBe('asked');
+  });
+});
+
+describe('backoff, quiet mode and the night', () => {
+  it('a failed executor comes back after the backoff; a message that may never go is not retried', async () => {
+    const w = setup({
+      executors: {
+        research: () => Promise.resolve({ ok: false, code: 'no_web_slot' }),
+        reach_out: (a) => {
+          w.executed.push(a);
+          return Promise.resolve({ ok: true, code: 'requested', eventId: 'ev-r' });
+        },
+      },
+      script: (s, call) =>
+        call === 0
+          ? {
+              actions: [
+                { kind: 'research', nodeId: 'c1' },
+                { kind: 'reach_out', personId: OWNER, reason: 'hi' },
+              ],
+            }
+          : s.kind === 'rejected_action'
+            ? { actions: [{ kind: 'rest' }] }
+            : {},
+    });
+    w.m.node({ id: 'c1', type: 'curiosity', title: 'comets', status: 'open' });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.queued().find((q) => q.key === 'rejected:research:c1')).toMatchObject({
+      dueAt: '2026-12-11T13:20:00.000Z',
+      payload: { reason: 'failed', detail: 'no_web_slot' },
+    });
+    // The orchestrator refuses the message for good (quiet mode at send): not re-queued, logged.
+    w.loop.rejectedAtSend({ eventId: 'ev-r', rule: 'quiet_mode', retryAtMs: Infinity });
+    expect(w.queued().some((q) => q.key.startsWith('rejected:reach_out'))).toBe(false);
+    expect(w.notices).toContainEqual({
+      type: 'mind_not_retried',
+      kind: 'reach_out',
+      reason: 'quiet_mode',
+    });
+    // A rejection at send without any time waits the backoff too.
+    const v = setup({
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'reach_out', personId: OWNER, reason: 'hi' }] } : {},
+    });
+    v.loop.enqueue(stim('wake', 'wake', 3));
+    v.loop.start();
+    await v.clock.advanceAsync(0);
+    v.loop.turnFinished({ eventIds: ['ev1'], status: 'held' });
+    expect(v.queued().find((q) => q.kind === 'rejected_action')?.dueAt).toBe(
+      '2026-12-11T13:20:00.000Z',
+    );
+  });
+
+  it('quiet mode and a person who takes no messages: nothing is requested, nothing retried', async () => {
+    const w = setup({
+      quietMode: () => true,
+      script: (_s, call) =>
+        call === 0
+          ? {
+              actions: [
+                { kind: 'reach_out', personId: OWNER, reason: 'hi' },
+                { kind: 'reach_out', personId: TAYLOR, reason: 'hi' },
+              ],
+            }
+          : {},
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toHaveLength(0);
+    expect(w.steps()[0]?.actions.map((a) => a.code)).toEqual(['quiet_mode', 'quiet_mode']);
+    expect(w.queued().filter((q) => q.kind === 'rejected_action')).toEqual([]);
+    expect(w.notices.filter((n) => n.type === 'mind_not_retried')).toHaveLength(2);
+    const v = setup({
+      outreachAllowed: (p) => p !== TAYLOR,
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'reach_out', personId: TAYLOR, reason: 'hi' }] } : {},
+    });
+    // A public step may reach Taylor (a private one of the owner's may not, see visibility).
+    v.loop.enqueue(stim('wake', 'wake', 3, { audience: PUBLIC }));
+    v.loop.start();
+    await v.clock.advanceAsync(0);
+    expect(v.steps()[0]?.actions.map((a) => a.code)).toEqual(['outreach_disabled']);
+    expect(v.queued().filter((q) => q.kind === 'rejected_action')).toEqual([]);
+  });
+
+  it('at night only urgent deadlines and the owner run; the rest and the idle wake wait for the morning', async () => {
+    const end = Date.parse('2026-12-11T17:00:00.000Z');
+    const w = setup({ quietUntil: (now) => (now < end ? end : undefined) });
+    w.loop.enqueue(stim('job:1', 'job_result', 2));
+    w.loop.enqueue(stim('deadline:c1', 'deadline', 1, { nodeId: 'c1' }));
+    w.loop.enqueue(stim('owner', 'owner', 0));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner', 'deadline:c1']);
+    expect(w.queued().find((q) => q.key === 'job:1')?.dueAt).toBe('2026-12-11T17:00:00.000Z');
+    // The idle wake is not every hour through the night: nothing wakes her before the morning.
+    expect(
+      w.queued().every((q) => Date.parse(q.dueAt) >= Date.parse('2026-12-11T17:00:00.000Z')),
+    ).toBe(true);
+    expect(w.loop.status().today).toMatchObject({ steps: 2, deferred: 1 });
+    await w.clock.advanceAsync(4 * 3_600_000 - 1);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner', 'deadline:c1']);
+    await w.clock.advanceAsync(1);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner', 'deadline:c1', 'job:1']);
+  });
+
+  it('a stimulus held back for the night is stored once, not in flight, and survives a restart as one', async () => {
+    const end = Date.parse('2026-12-11T17:00:00.000Z');
+    const storage = new Map<string, unknown>();
+    const w = setup({ storage, quietUntil: (now) => (now < end ? end : undefined) });
+    w.loop.enqueue(stim('job:1', 'job_result', 2));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.seen).toEqual([]);
+    const stored = (storage.get('mind_stimuli') as { key: string; takenAt?: string }[]).filter(
+      (q) => q.key === 'job:1',
+    );
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.takenAt).toBeUndefined();
+    w.loop.stop();
+    const b = setup({
+      storage,
+      start: '2026-12-11T13:30:00.000Z',
+      quietUntil: (now) => (now < end ? end : undefined),
+    });
+    expect(b.queued().filter((q) => q.key === 'job:1')).toMatchObject([
+      { dueAt: '2026-12-11T17:00:00.000Z' },
+    ]);
+  });
+
+  it('counts the steps of the day (a new day starts at zero) and gives up loudly after the retries', async () => {
+    const gaveUp: { key: string; kind: string; nodeId?: string; code: string }[] = [];
+    const w = setup({
+      script: (s) => (s.key === 'deadline:c1' ? 'fail' : {}),
+      onGiveUp: (g) => gaveUp.push(g),
+    });
+    w.loop.enqueue(stim('deadline:c1', 'deadline', 1, { nodeId: 'c1' }));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.loop.status().today).toMatchObject({ day: '2026-12-11', steps: 1 });
+    expect(w.steps()[0]).toMatchObject({ outcome: 'step_failed', stepsToday: 1 });
+    await w.clock.advanceAsync(40 * 60_000);
+    // Four tries (the first and three retries), then let go with a notice, never silently.
+    expect(w.steps().filter((s) => s.stimulus.key === 'deadline:c1')).toHaveLength(4);
+    expect(w.notices).toContainEqual({
+      type: 'mind_gave_up',
+      key: 'deadline:c1',
+      kind: 'deadline',
+      node: 'c1',
+      code: 'server',
+    });
+    expect(gaveUp).toEqual([
+      {
+        key: 'deadline:c1',
+        kind: 'deadline',
+        nodeId: 'c1',
+        code: 'server',
+        audience: privateTo(OWNER),
+      },
+    ]);
+    expect(w.queued().some((q) => q.key === 'deadline:c1')).toBe(false);
+    await w.clock.advanceAsync(12 * 3_600_000);
+    expect(w.loop.status().today.day).toBe('2026-12-12');
+  });
+
+  it('wake_at later than the wake already set: kept (and said so), or moved when she asks', async () => {
+    const w = setup({
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'wake_at', minutes: 80, why: 'later' }] } : {},
+    });
+    w.loop.start(); // the idle wake at 60 min
+    w.loop.enqueue(stim('job', 'job_result', 2));
+    await w.clock.advanceAsync(0);
+    expect(w.steps()[0]?.actions[0]).toMatchObject({ code: 'wake_kept' });
+    expect(w.queued().find((q) => q.kind === 'wake')?.dueAt).toBe('2026-12-11T14:00:00.000Z');
+    const v = setup({
+      script: (_s, call) =>
+        call === 0
+          ? { actions: [{ kind: 'wake_at', minutes: 80, why: 'later', replace: true }] }
+          : {},
+    });
+    v.loop.start();
+    v.loop.enqueue(stim('job', 'job_result', 2));
+    await v.clock.advanceAsync(0);
+    expect(v.steps()[0]?.actions[0]).toMatchObject({ code: 'wake_moved' });
+    await v.clock.advanceAsync(60 * 60_000);
+    // The sooner wake did not run: it waited for the time she asked for.
+    expect(v.seen.map((s) => s.kind)).toEqual(['job_result']);
+    await v.clock.advanceAsync(20 * 60_000);
+    expect(v.seen.map((s) => s.kind)).toEqual(['job_result', 'wake']);
   });
 });
 
@@ -568,6 +796,228 @@ describe('replays', () => {
   });
 });
 
+describe("the owner's pause and quiet", () => {
+  it('a pause for 60 minutes holds her own steps (not the owner) and they run when it ends', async () => {
+    const until = Date.parse('2026-12-11T14:00:00.000Z');
+    const w = setup({
+      initiative: (now) => ({ paused: now < until, quiet: false, untilMs: until }),
+    });
+    w.loop.enqueue(stim('job:1', 'job_result', 2));
+    w.loop.enqueue(stim('deadline:c1', 'deadline', 1));
+    w.loop.enqueue(stim('owner', 'owner', 0));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner']);
+    await w.clock.advanceAsync(59 * 60_000);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner']);
+    await w.clock.advanceAsync(60_000);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner', 'deadline:c1', 'job:1']);
+  });
+
+  it('quiet: no message of her own is requested, other work goes on', async () => {
+    const w = setup({
+      initiative: () => ({ paused: false, quiet: true, untilMs: null }),
+      script: (_s, call) =>
+        call === 0
+          ? {
+              actions: [
+                { kind: 'reach_out', personId: OWNER, reason: 'hi' },
+                { kind: 'research', nodeId: 'c1' },
+              ],
+            }
+          : {},
+    });
+    w.m.node({ id: 'c1', type: 'curiosity', title: 'comets', status: 'open' });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toEqual([{ kind: 'research', nodeId: 'c1' }]);
+    expect(w.steps()[0]?.actions[0]).toMatchObject({ outcome: 'rejected', code: 'quiet_mode' });
+  });
+});
+
+describe('background jobs report back', () => {
+  it('every end of a tracked job is one job_result: done, an error, or lost in a restart', async () => {
+    const storage = new Map<string, unknown>();
+    const w = setup({ storage });
+    w.loop.start();
+    const done = w.loop.trackJob({
+      key: 'web:c1',
+      kind: 'research',
+      audience: PUBLIC,
+      nodeId: 'c1',
+      depth: 1,
+    });
+    done('done');
+    done('again'); // once only
+    expect(w.queued().filter((q) => q.kind === 'job_result')).toMatchObject([
+      { key: 'job:web:c1', depth: 2, nodeId: 'c1', payload: { job: 'research', outcome: 'done' } },
+    ]);
+    const drop = w.loop.trackJob({ key: 'habit:h1', kind: 'habit', audience: PUBLIC, depth: 0 });
+    drop('dropped:expired', true);
+    expect(w.queued().find((q) => q.key === 'job:habit:h1')?.payload).toEqual({
+      job: 'habit',
+      outcome: 'dropped:expired',
+      error: true,
+    });
+    // A job running when the process stopped: the next start reports it as interrupted.
+    w.loop.trackJob({
+      key: 'commitment:c9',
+      kind: 'commitment_step',
+      audience: privateTo(OWNER),
+      nodeId: 'c9',
+      depth: 0,
+    });
+    w.loop.stop();
+    const v = setup({ storage, start: '2026-12-11T13:30:00.000Z' });
+    v.loop.start();
+    expect(v.queued().find((q) => q.key === 'job:commitment:c9')).toMatchObject({
+      audience: privateTo(OWNER),
+      payload: { job: 'commitment_step', outcome: 'interrupted', error: true },
+    });
+  });
+
+  it('an outgoing request whose fate never comes back is forgotten after a day', async () => {
+    const w = setup({
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'deliver', personId: OWNER, nodeIds: ['d1'] }] } : {},
+    });
+    w.m.node({
+      id: 'd1',
+      type: 'deliverable',
+      title: 'the list',
+      status: 'ready',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toHaveLength(1);
+    // A day later (steps ran meanwhile): a late fate for that event changes nothing.
+    await w.clock.advanceAsync(25 * 3_600_000);
+    w.loop.turnFinished({ eventIds: ['ev1'], status: 'replied', messageId: 'm1' });
+    expect(w.m.delivered).toEqual([]);
+  });
+});
+
+describe('the turn digest', () => {
+  /** A lane's messages: id, time, text. The material starts after the id it is given. */
+  const lane = (msgs: { id: string; ts: string; text: string }[]) => {
+    const calls: { since: number; afterId: string | undefined }[] = [];
+    const material: Parameters<typeof createTurnDigest>[0]['material'] = (
+      _lane,
+      since,
+      _who,
+      afterId,
+    ) => {
+      calls.push({ since, afterId });
+      let rows = msgs.filter((m) => Date.parse(m.ts) >= since);
+      const at = afterId === undefined ? -1 : rows.findIndex((m) => m.id === afterId);
+      if (at >= 0) rows = rows.slice(at + 1);
+      const last = rows.at(-1);
+      if (!last) return undefined;
+      return {
+        text: rows.map((m) => m.text).join('\n'),
+        audience: privateTo(OWNER),
+        personId: OWNER,
+        lastId: last.id,
+        lastMs: Date.parse(last.ts),
+      };
+    };
+    return { msgs, calls, material };
+  };
+  const reply = (situations: unknown[], commitments: unknown[] = []) =>
+    JSON.stringify({ situations, commitments });
+  const dm = { lane: 'discord:dm:1', personId: OWNER, audience: privateTo(OWNER) };
+
+  it('starts after the last message it read: a second pause digests only what is new, nothing new is no step', async () => {
+    const l = lane([{ id: 'm1', ts: START, text: 'Morgan: baking bread, about 90 minutes' }]);
+    const w = setup({ material: l.material });
+    w.llm.enqueue(reply([{ title: 'baking bread', ends_in_minutes: 90 }]));
+    w.loop.start();
+    w.loop.noteActivity(dm);
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(w.llm.requests).toHaveLength(1);
+    // A new message, then another pause: only m2 is read.
+    l.msgs.push({ id: 'm2', ts: '2026-12-11T13:10:00.000Z', text: 'Morgan: exam tomorrow' });
+    await w.clock.advanceAsync(7 * 60_000);
+    w.loop.noteActivity(dm);
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(l.calls.at(-1)).toMatchObject({ afterId: 'm1', since: Date.parse(START) });
+    expect(JSON.stringify(w.llm.lastRequest())).toContain('exam tomorrow');
+    expect(JSON.stringify(w.llm.lastRequest())).not.toContain('baking bread');
+    // A pause with nothing new: no model call, no digest step.
+    const digestSteps = w.seen.filter((s) => s.kind === 'turn_digest').length;
+    w.loop.noteActivity(dm);
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(w.llm.requests).toHaveLength(2);
+    expect(w.seen.filter((s) => s.kind === 'turn_digest')).toHaveLength(digestSteps);
+  });
+
+  it('times count from the last message, not from the digest; a situation said again is updated, not duplicated', async () => {
+    // The last message was 20 minutes before the digest runs.
+    const l = lane([
+      { id: 'm1', ts: '2026-12-11T12:40:00.000Z', text: 'Morgan: baking banana bread, 90 minutes' },
+    ]);
+    const w = setup({ material: l.material });
+    w.llm.enqueue(
+      reply(
+        [{ title: 'baking banana bread', ends_in_minutes: 90 }],
+        [{ what: 'send the recipe', due_in_minutes: 60 }],
+      ),
+    );
+    w.loop.start();
+    w.loop.noteActivity(dm);
+    await w.clock.advanceAsync(3 * 60_000);
+    const sits = () => w.m.nodes.filter((n) => n.type === 'situation');
+    expect(sits()).toHaveLength(1);
+    expect(sits()[0]?.endsAt).toBe('2026-12-11T14:10:00.000Z');
+    expect(w.m.nodes.find((n) => n.type === 'commitment')?.dueAt).toBe('2026-12-11T13:40:00.000Z');
+    // Later the same thing is said with a new end: the one situation moves.
+    l.msgs.push({
+      id: 'm2',
+      ts: '2026-12-11T13:30:00.000Z',
+      text: 'Morgan: the banana bread needs 30 more minutes',
+    });
+    w.llm.enqueue(reply([{ title: 'Baking the banana bread', ends_in_minutes: 30 }]));
+    await w.clock.advanceAsync(27 * 60_000);
+    w.loop.noteActivity(dm);
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(sits()).toHaveLength(1);
+    expect(sits()[0]?.endsAt).toBe('2026-12-11T14:00:00.000Z');
+  });
+
+  it('a failed digest is tried again once later; a spent budget up to three times', async () => {
+    const l = lane([{ id: 'm1', ts: START, text: 'Morgan: at the dentist' }]);
+    const w = setup({ material: l.material });
+    w.llm.enqueue({ error: 'server' });
+    w.llm.enqueue({ error: 'server' });
+    w.loop.start();
+    w.loop.noteActivity(dm);
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(w.notices.filter((n) => n.type === 'mind_digest')).toMatchObject([
+      { code: 'server', retry: true },
+    ]);
+    await w.clock.advanceAsync(10 * 60_000);
+    expect(w.llm.requests).toHaveLength(2);
+    expect(w.notices.filter((n) => n.type === 'mind_digest').at(-1)).toMatchObject({
+      code: 'server',
+      retry: false,
+    });
+    await w.clock.advanceAsync(60 * 60_000);
+    expect(w.llm.requests).toHaveLength(2);
+    const v = setup({ material: l.material });
+    for (let i = 0; i < 3; i++) v.llm.enqueue({ error: 'budget_exceeded' });
+    v.llm.enqueue(reply([{ title: 'at the dentist', ends_in_minutes: 60 }]));
+    v.loop.start();
+    v.loop.noteActivity(dm);
+    await v.clock.advanceAsync(3 * 60_000 + 3 * 60 * 60_000);
+    expect(v.llm.requests).toHaveLength(4);
+    expect(v.m.nodes.filter((n) => n.type === 'situation')).toHaveLength(1);
+  });
+});
+
 describe('commitments start early', () => {
   it('a promise from the digest gets a stimulus of its own at once; a done one is not worked on again', async () => {
     const w = setup({
@@ -679,7 +1129,7 @@ describe('visibility', () => {
     w.loop.enqueue(stim('wake:public', 'wake', 3, { audience: PUBLIC }));
     w.loop.enqueue(stim('wake:owner', 'wake', 3, { dueAt: '2026-12-11T13:01:00.000Z' }));
     w.loop.start();
-    await w.clock.advanceAsync(60_000);
+    await w.clock.advanceAsync(30 * 60_000);
     expect(w.executed).toHaveLength(0);
     const codes = w.steps().flatMap((s) => s.actions.map((a) => a.code));
     expect(codes.slice(0, 1)).toEqual(['unknown_node']);

@@ -254,7 +254,7 @@ llm:
     # Fraction of the limit that triggers an activity log warning and slow-loop throttling.
     soft_ratio: 0.8
     # downgrade | pause_slow_loop | stop.
-    on_exceeded: downgrade
+    on_exceeded: pause_slow_loop
     # The inner life (thought ticks, research, heartbeats) may use at most this share of
     # daily_usd per local day; when it is used up the inner life stops, replies go on.
     inner_life_share: 0.3
@@ -284,7 +284,7 @@ orchestrator:
   # Self-initiated messages are deferred to the end of this window; replies are unaffected.
   quiet_hours: { start: '00:00', end: '06:00' }
   # Minimum minutes between two self-initiated messages to one person.
-  proactive_min_gap_minutes: 60
+  proactive_min_gap_minutes: 180
   # Lanes that may run at the same time.
   max_concurrent_lanes: 3
   # Mode at startup: private | stream | quiet.
@@ -308,6 +308,9 @@ orchestrator:
 
 # Context builder.
 context:
+  # The comprehension step (a quick reading of a private message) may take at most this long
+  # (ms); past it the reply is written without it.
+  comprehension_timeout_ms: 1800
   # Token budgets per layer and role; total caps the whole input (tool schemas count as core).
   budgets_tokens:
     # Replies and proactive messages.
@@ -628,13 +631,13 @@ loop:
   # Off: no decision steps (the maintenance jobs still run).
   enabled: true
   # A wake she sets herself is clamped to this range (minutes): the shortest...
-  wake_min_minutes: 10
+  wake_min_minutes: 20
   # ...and the longest.
   wake_max_minutes: 90
   # With nothing else waiting she wakes after this long.
   idle_wake_minutes: 60
   # Rejected actions that may follow one another before the chain stops (logged).
-  chain_depth_max: 3
+  chain_depth_max: 2
   # Most stimuli kept waiting (the least urgent goes first, logged).
   queue_max: 200
   # Minutes of quiet after a conversation before it is digested (situations, commitments).
@@ -643,6 +646,18 @@ loop:
   situation_default_hours: 2
   # Nodes of her mind one step sees.
   working_set_k: 24
+  # A rejected action without a time it may run again comes back to her after at least this
+  # many minutes (a refusal that waiting cannot change, quiet mode or a person who takes no
+  # messages, is not retried at all: logged).
+  reject_backoff_minutes: 20
+  # During quiet hours only urgent deadlines and the owner's stimuli run; the rest (idle
+  # wakes too) waits for the end of quiet hours.
+  night_slowdown: true
+  # Days the step log (mind_steps) is kept.
+  steps_keep_days: 30
+  # Episodes (pointers to conversation moments): public ones go after public_keep_days,
+  # private ones after private_keep_days (0: kept). One another node is grounded on stays.
+  episodes: { public_keep_days: 14, private_keep_days: 0 }
   # The owner's say per action kind (deliver, reach_out, ask_owner, research, commitment_step,
   # project_step, content_step, habit, draw, write, rest, wake_at): mode normal | slow | muted,
   # min_gap_minutes for slow. Example: { reach_out: { mode: slow, min_gap_minutes: 240 } }

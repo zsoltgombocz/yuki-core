@@ -42,6 +42,16 @@ export interface StimulusQueue {
   takeDue(nowMs: number): QueuedStimulus | undefined;
   /** A stimulus taken by `takeDue` was handled: remove it. */
   done(id: string): void;
+  /**
+   * A stimulus taken by `takeDue` waits again until `dueAt` (the night, a
+   * pause, a retry) instead of being handled: it is no longer in flight, keeps
+   * its id, count and age, and a later {@link StimulusQueue.done} for it changes
+   * nothing. When a stimulus with the same key and label arrived while it was
+   * in flight, the two become one (as {@link StimulusQueue.enqueue} would join
+   * them). `payload` replaces the stored payload (e.g. a failure count).
+   * Returns false when `id` is not in flight.
+   */
+  defer(id: string, dueAt: string, payload?: Record<string, unknown>): boolean;
   /** The earliest due time of anything waiting (epoch ms). */
   nextDueMs(): number | undefined;
   /** Everything waiting (not in flight), in the order it would run. */
@@ -127,6 +137,27 @@ export function createStimulusQueue(deps: {
       if (i < 0) return;
       items.splice(i, 1);
       save();
+    },
+    defer(id, dueAt, payload) {
+      const it = items.find((x) => x.id === id && x.takenAt !== undefined);
+      if (!it) return false;
+      delete it.takenAt;
+      it.dueAt = dueAt;
+      if (payload !== undefined) it.payload = payload;
+      const label = labelKey(it.audience);
+      const twin = waiting().find(
+        (i) => i !== it && i.key === it.key && labelKey(i.audience) === label,
+      );
+      if (twin) {
+        if (Date.parse(it.dueAt) < Date.parse(twin.dueAt)) twin.dueAt = it.dueAt;
+        if (it.priority < twin.priority) twin.priority = it.priority;
+        twin.payload = { ...it.payload, ...twin.payload };
+        twin.depth = Math.min(twin.depth, it.depth);
+        twin.count += it.count;
+        items.splice(items.indexOf(it), 1);
+      }
+      save();
+      return true;
     },
     nextDueMs() {
       let min: number | undefined;

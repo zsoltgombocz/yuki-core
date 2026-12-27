@@ -1,6 +1,13 @@
 import { dataBlock } from '@yuki/context';
 import { visibilitySchema, type Visibility } from '@yuki/events';
-import { localDayKey, type Clock, type Config, type Logger, type PersonId } from '@yuki/kernel';
+import {
+  localDayKey,
+  toError,
+  type Clock,
+  type Config,
+  type Logger,
+  type PersonId,
+} from '@yuki/kernel';
 import { completeStructured, type LlmProvider } from '@yuki/llm';
 import {
   PUBLIC,
@@ -151,14 +158,28 @@ export interface MindLoop {
   recover(): void;
   /** Delete old thoughts (the weekly job). */
   prune(): number;
+  /**
+   * The daily upkeep that used to ride on the thought tick, run by the nightly
+   * job now that the cognitive loop decides instead: on a new local day every
+   * open curiosity's itch decays one day and old thoughts are deleted (once per
+   * day, however often it is called), and opinions that changed a lot get their
+   * cascade. Returns a short label of what it did.
+   */
+  maintain(): Promise<string>;
   /** Something that does not fit the usual (a detector outside the loop found it). */
   spark: Sparks['add'];
   /**
    * Start web work on one node the cognitive loop chose: research on a curiosity
    * or a step of a project, in this hour's web slot, through the runner. Returns
    * a short code: `queued`, or why not (`no_web_slot`, `unknown_node`, `wrong_type`).
+   * When it was queued, `onEnd` hears how it ended: `done`, `failed` or `dropped`
+   * (waited past its time to live), so the result comes back to the loop.
    */
-  startWork(work: { kind: 'research' | 'project'; nodeId: string }, audience: Audience): string;
+  startWork(
+    work: { kind: 'research' | 'project'; nodeId: string },
+    audience: Audience,
+    onEnd?: (outcome: 'done' | 'failed' | 'dropped') => void,
+  ): string;
 }
 
 const stateSchema = z.object({
@@ -419,6 +440,25 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
     // Old thoughts go once a day (node history keeps their events).
     deps.mind.pruneThoughts(deps.clock.nowMs() - cfg.thoughts.keep_days * 86_400_000);
     return { ...s, day, ticks: 0 };
+  };
+
+  /** Cascades of opinions that changed a lot: once a day each, and what they change starts none. */
+  const runCascades = async (): Promise<string> => {
+    let label = '';
+    const queue = readState().cascades;
+    if (queue.length === 0) return label;
+    const day = readState().day;
+    saveState({ ...readState(), cascades: [] });
+    for (const c of queue) {
+      if (readState().cascaded[c.id] === day) continue;
+      const aud = visibilitySchema.safeParse(c.audience);
+      if (!aud.success) continue;
+      const changed = await opinions.cascade(c.id, aud.data, createTaint(aud.data));
+      const st = readState();
+      saveState({ ...st, cascaded: { ...st.cascaded, [c.id]: day } });
+      if (changed > 0) label += `, cascade ${c.id} (${String(changed)})`;
+    }
+    return label;
   };
 
   /**
@@ -1251,21 +1291,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         }
       }
 
-      // Cascades of opinions that changed a lot: once a day each, and what they change starts none.
-      const queue = readState().cascades;
-      if (queue.length > 0) {
-        const day = readState().day;
-        saveState({ ...readState(), cascades: [] });
-        for (const c of queue) {
-          if (readState().cascaded[c.id] === day) continue;
-          const aud = visibilitySchema.safeParse(c.audience);
-          if (!aud.success) continue;
-          const changed = await opinions.cascade(c.id, aud.data, createTaint(aud.data));
-          const st = readState();
-          saveState({ ...st, cascaded: { ...st.cascaded, [c.id]: day } });
-          if (changed > 0) label += `, cascade ${c.id} (${String(changed)})`;
-        }
-      }
+      label += await runCascades();
       // What the tick was shown and what it chose, ids and codes only, so a later look at
       // the logs can tell a pick from a fallback (a pick outside the offer runs the first one).
       const pickedId =
@@ -1316,8 +1342,18 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
     prune() {
       return deps.mind.pruneThoughts(deps.clock.nowMs() - cfg.thoughts.keep_days * 86_400_000);
     },
+    async maintain() {
+      if (!cfg.enabled) return 'disabled';
+      const before = readState();
+      const rolled = rollDay(before);
+      if (rolled !== before) saveState(rolled);
+      const cascades = await runCascades();
+      const label = `${rolled !== before ? 'day rolled over' : 'same day'}${cascades}`;
+      deps.logger.info({ label }, 'mind upkeep');
+      return label;
+    },
     spark: (input) => sparks.add(input),
-    startWork(work, audience) {
+    startWork(work, audience, onEnd) {
       const node = deps.mind.get(work.nodeId, audience);
       if (!node) return 'unknown_node';
       if (node.type !== (work.kind === 'research' ? 'curiosity' : 'project')) return 'wrong_type';
@@ -1332,10 +1368,29 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         work.kind === 'research'
           ? ({ kind: 'research', node } as const)
           : ({ kind: 'project', node } as const);
+      const ended = (outcome: 'done' | 'failed' | 'dropped'): void => {
+        try {
+          onEnd?.(outcome);
+        } catch (e) {
+          deps.logger.warn({ err: toError(e) }, 'web work end not reported');
+        }
+      };
+      const runReported = async (): Promise<void> => {
+        try {
+          await webRun(job, node.visibility, slot);
+        } catch (e) {
+          ended('failed');
+          throw e;
+        }
+        ended('done');
+      };
       if (!deps.scheduler) {
-        void webRun(job, node.visibility, slot);
+        void runReported().catch((e: unknown) => {
+          deps.logger.warn({ err: toError(e) }, 'web work failed');
+        });
         return 'started';
       }
+      let submitted = false;
       const ok = deps.scheduler.submitWeb({
         key: `${work.kind === 'research' ? 'web' : 'project'}:${node.id}`,
         kind: work.kind,
@@ -1346,11 +1401,14 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
               : `your project "${node.title.slice(0, 100)}"`,
           visibility: node.visibility,
         },
-        run: () => webRun(job, node.visibility, slot),
+        run: runReported,
         dropped: () => {
           deps.webSlot.giveBack(slot);
+          // Only a job that was queued and then expired ends here (not one refused at submit).
+          if (submitted) ended('dropped');
         },
       });
+      submitted = ok;
       return ok ? 'queued' : 'already_queued';
     },
   };

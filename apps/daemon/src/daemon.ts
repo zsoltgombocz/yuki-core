@@ -182,6 +182,7 @@ import {
   type TalkApi,
   createMindStepLog,
   type MindStepLog,
+  takeAnswered,
 } from '@yuki/observability';
 import {
   createNaploPublisher,
@@ -1038,7 +1039,21 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   // Act adapters per front: Discord gets whole messages, the talk page a checked stream.
   const acts: ActAdapter[] = [
     createTextAct('discord', sink),
-    ...(talk ? [createTalkAct({ talk, sink, guard })] : []),
+    ...(talk
+      ? [
+          createTalkAct({
+            talk,
+            sink,
+            guard,
+            onRetract: (r) => {
+              log('talk').warn(
+                { lane: r.lane, run_id: r.runId, code: r.code, chars: r.chars },
+                'streamed reply held at the end: taken back from the page',
+              );
+            },
+          }),
+        ]
+      : []),
   ];
 
   const perception = createPerception({ config, llm, attachments, logger: log('perception') });
@@ -1055,7 +1070,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         )
         .map((t) => t.name),
     // With the mind store the replies carry the State block; the comprehension step reads it first.
-    comprehender: { step: createComprehender({ llm }), timezone: config.timezone },
+    comprehender: {
+      step: createComprehender({ llm }),
+      timezone: config.timezone,
+      timeoutMs: config.context.comprehension_timeout_ms,
+    },
     ...(talk && stageHub
       ? {
           // Only a talk lane's own run shows on its page; no other conversation does.
@@ -1533,18 +1552,30 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         lane: string,
         sinceMs: number,
         who: { personId: PersonId; audience: Visibility },
+        afterId?: string,
       ) => {
-        const rows = messages.listChannel(lane, who.audience, {
+        let rows = messages.listChannel(lane, who.audience, {
           since: new Date(sinceMs).toISOString(),
         });
-        if (rows.length === 0) return undefined;
+        // Messages up to the last one an earlier digest read are left out (never digested twice).
+        if (afterId !== undefined) {
+          const at = rows.findIndex((m) => m.id === afterId);
+          if (at >= 0) rows = rows.slice(at + 1);
+        }
+        const last = rows.at(-1);
+        if (!last) return undefined;
         return {
           text: rows
-            .map((m) => `${m.role === 'yuki' ? selfName : nameOf(m.personId)}: ${m.text}`)
+            .map(
+              (m) =>
+                `[${formatHhMm(new Date(m.ts), tz)}] ${m.role === 'yuki' ? selfName : nameOf(m.personId)}: ${m.text}`,
+            )
             .join('\n')
             .slice(-8000),
           audience: who.audience,
           personId: who.personId,
+          lastId: last.id,
+          lastMs: Date.parse(last.ts),
         };
       },
       ids,
@@ -1698,6 +1729,18 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     const logs = logStore?.prune(days) ?? 0;
     const lines = activityLog.prune(days);
     for (const path of runAttachments.pruneExpired()) rmSync(path, { force: true });
+    // The loop's step log and old episodes of her mind (public chatter first; private per config).
+    const nowMs = clock.nowMs();
+    const steps = mindSteps.prune(nowMs - config.loop.steps_keep_days * 86_400_000);
+    const ep = config.loop.episodes;
+    const episodes = mindV2.pruneEpisodes({
+      publicBeforeMs: nowMs - ep.public_keep_days * 86_400_000,
+      ...(ep.private_keep_days > 0
+        ? { privateBeforeMs: nowMs - ep.private_keep_days * 86_400_000 }
+        : {}),
+    });
+    if (steps + episodes > 0)
+      logger.info({ mind_steps: steps, episodes }, 'old mind records deleted');
     if (n + logs + lines > 0) {
       logger.info(
         { trace_days: n, log_events: logs, activity_log_entries: lines },
@@ -1722,6 +1765,33 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       })
     : undefined;
   let adminTimer: ReturnType<typeof clock.setTimeout> | undefined;
+  /**
+   * Answers the owner gave from the admin (`yukictl mind apply ask_answer`) reach the
+   * running loop: each commitment an answer opened again gets its stimulus. Every minute.
+   */
+  let inboxTimer: ReturnType<typeof clock.setTimeout> | undefined;
+  const pollMindInbox = (): void => {
+    try {
+      const loop = slowLoop.loop;
+      if (loop)
+        for (const a of takeAnswered(jobs))
+          for (const id of a.resumed) {
+            const label = mindV2.labelOf(id);
+            const node = label === undefined ? undefined : mindV2.get(id, label);
+            if (!node) continue;
+            loop.attend({
+              nodeId: node.id,
+              why: 'resumed',
+              audience: node.visibility,
+              ...(node.personId !== null ? { personId: node.personId } : {}),
+              title: node.title,
+            });
+          }
+    } catch (e) {
+      logger.warn({ err: toError(e) }, 'admin answers not followed up');
+    }
+    inboxTimer = clock.setTimeout(pollMindInbox, 60_000);
+  };
   const pollAdminResults = (): void => {
     try {
       adminResults?.poll();
@@ -2053,6 +2123,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       stageHub?.start();
       startPruning();
       if (adminResults) pollAdminResults();
+      pollMindInbox();
       // Missed nightly/weekly runs are made up in the background, not before Discord connects.
       if (opts.slowLoop !== false)
         void slowLoop.start().catch((e: unknown) => {
@@ -2120,6 +2191,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       stageHub?.stop();
       if (pruneTimer !== undefined) clock.clearTimeout(pruneTimer);
       if (adminTimer !== undefined) clock.clearTimeout(adminTimer);
+      if (inboxTimer !== undefined) clock.clearTimeout(inboxTimer);
       orch.stop();
       stopFeedback?.();
       stopSparks?.();

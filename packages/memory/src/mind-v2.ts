@@ -481,6 +481,24 @@ export interface MindStore extends MindRepository {
     taint: Taint,
     meta?: MindChangeMeta,
   ): Result<MindNode, MindStoreError>;
+  /**
+   * Delete old episodes (pointers to conversation moments) with their events,
+   * links, people, references and vectors: public ones created before
+   * `publicBeforeMs`, private ones before `privateBeforeMs` (absent: private
+   * episodes are kept). An episode another node is grounded on stays. Returns
+   * how many went.
+   */
+  pruneEpisodes(cut: { publicBeforeMs: number; privateBeforeMs?: number }): number;
+  /**
+   * Set or clear when a node ends (a situation said again with a new end; a write:
+   * the label joins the run's taint).
+   */
+  setEndsAt(
+    id: string,
+    endsAt: string | null,
+    taint: Taint,
+    meta?: MindChangeMeta,
+  ): Result<MindNode, MindStoreError>;
   /** The id of a person's anchor node (created once, public, holding only the person id). */
   ensurePerson(personId: PersonId): string;
   /**
