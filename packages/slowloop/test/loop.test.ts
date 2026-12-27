@@ -572,6 +572,26 @@ describe('backoff, quiet mode and the night', () => {
     expect(v.queued().filter((q) => q.kind === 'rejected_action')).toEqual([]);
   });
 
+  it('a reach-out from a compartment that may not reach the person is refused once, never retried', async () => {
+    const w = setup({
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'reach_out', personId: TAYLOR, reason: 'hi' }] } : {},
+    });
+    // The owner's private compartment may not write to Taylor.
+    w.loop.enqueue(stim('wake', 'wake', 3, { audience: privateTo(OWNER) }));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toHaveLength(0);
+    expect(w.steps()[0]?.actions.map((a) => a.code)).toEqual(['wrong_compartment']);
+    expect(w.queued().filter((q) => q.kind === 'rejected_action')).toEqual([]);
+    expect(w.notices.filter((n) => n.type === 'mind_not_retried')).toEqual([
+      { type: 'mind_not_retried', kind: 'reach_out', reason: 'wrong_compartment' },
+    ]);
+    // Long after any backoff it has not come back.
+    await w.clock.advanceAsync(3 * 60 * 60_000);
+    expect(w.steps().flatMap((s) => s.actions.map((a) => a.code))).toEqual(['wrong_compartment']);
+  });
+
   it('at night only urgent deadlines and the owner run; the rest and the idle wake wait for the morning', async () => {
     const end = Date.parse('2026-12-11T17:00:00.000Z');
     const w = setup({ quietUntil: (now) => (now < end ? end : undefined) });

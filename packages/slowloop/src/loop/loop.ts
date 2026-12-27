@@ -122,7 +122,7 @@ export type LoopNotice =
       /** A failed digest that will be tried again later. */
       retry?: boolean;
     }
-  /** A rejected action that is not tried again (a person who takes no messages, quiet mode). */
+  /** A rejected action that is not tried again (a person who takes no messages, quiet mode, a compartment that may not reach them). */
   | { type: 'mind_not_retried'; kind: string; reason: string }
   /** A stimulus that failed every retry and was let go: the owner should know. */
   | { type: 'mind_gave_up'; key: string; kind: string; node?: string; code: string };
@@ -241,8 +241,17 @@ export interface CognitiveLoop {
 
 const STATE_JOB = 'mind_loop';
 const MINUTE_MS = 60_000;
-/** Refusals that will not change by waiting: the action is not tried again. */
-const NEVER_RETRY: ReadonlySet<string> = new Set(['outreach_disabled', 'quiet_mode']);
+/**
+ * Refusals that will not change by waiting: the action is not tried again. A
+ * reach-out from a compartment that may not reach the person stays refused
+ * (the stimulus keeps its label), so retrying it would only bring the same
+ * refusal back.
+ */
+const NEVER_RETRY: ReadonlySet<string> = new Set([
+  'outreach_disabled',
+  'quiet_mode',
+  'wrong_compartment',
+]);
 /** Kinds that send a message to someone. */
 const OUTBOUND: ReadonlySet<string> = new Set(['deliver', 'reach_out', 'ask_owner']);
 /** Attempts of a failed step before it is given up. */
@@ -441,7 +450,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
             ? action.askId
             : 'none';
     const nowMs = clock.nowMs();
-    // Never again (a person who takes no messages, quiet mode): logged, not re-queued.
+    // Never again (a person who takes no messages, quiet mode, the wrong compartment): logged once, not re-queued.
     if (retryAtMs === Number.POSITIVE_INFINITY || NEVER_RETRY.has(code)) {
       logger.info({ kind: action.kind, reason: code, target }, 'rejected action not retried');
       deps.notify({ type: 'mind_not_retried', kind: action.kind, reason: code });

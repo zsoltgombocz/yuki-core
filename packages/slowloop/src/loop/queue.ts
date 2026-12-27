@@ -86,7 +86,22 @@ export function createStimulusQueue(deps: {
       }
       // One in flight when the process stopped was not finished: it waits again.
       const { takenAt: _taken, ...q } = p.data;
-      items.push(q as QueuedStimulus);
+      const loaded = q as QueuedStimulus;
+      // A twin (same key and label) that arrived while it was in flight joins
+      // it, so the restart does not run the same stimulus twice.
+      const label = labelKey(loaded.audience);
+      const twin = items.find((i) => i.key === loaded.key && labelKey(i.audience) === label);
+      if (twin) {
+        if (Date.parse(loaded.dueAt) < Date.parse(twin.dueAt)) twin.dueAt = loaded.dueAt;
+        if (loaded.priority < twin.priority) twin.priority = loaded.priority;
+        twin.payload = { ...twin.payload, ...loaded.payload };
+        twin.depth = Math.min(twin.depth, loaded.depth);
+        twin.count += loaded.count;
+        if (Date.parse(loaded.enqueuedAt) < Date.parse(twin.enqueuedAt))
+          twin.enqueuedAt = loaded.enqueuedAt;
+        continue;
+      }
+      items.push(loaded);
     }
   const save = (): void => {
     deps.storage.saveState(STIMULI_JOB, items);

@@ -83,6 +83,24 @@ describe('crash-safe removal', () => {
     expect(queue.list()[0]?.payload).toEqual({ n: 2 });
   });
 
+  it('a crash with a stimulus in flight and its twin waiting restarts as one stimulus', () => {
+    const storage = new Map<string, unknown>();
+    const first = make(storage);
+    first.queue.enqueue(wake(privateTo(OWNER), { n: 1, a: true }));
+    first.queue.takeDue(Date.parse(START));
+    first.queue.enqueue(wake(privateTo(OWNER), { n: 2 }));
+    first.queue.enqueue(wake(privateTo(TAYLOR), { n: 3 }));
+    expect(storage.get(STIMULI_JOB)).toHaveLength(3);
+    // The process dies here; the twin joins the one that was in flight, labels stay apart.
+    const second = make(storage);
+    const items = second.queue.list();
+    expect(items).toHaveLength(2);
+    const owner = items.find((i) => labelKey(i.audience) === labelKey(privateTo(OWNER)));
+    expect(owner).toMatchObject({ count: 2, payload: { n: 2, a: true } });
+    const taylor = items.find((i) => labelKey(i.audience) === labelKey(privateTo(TAYLOR)));
+    expect(taylor?.payload).toEqual({ n: 3 });
+  });
+
   it('a deferred stimulus waits again in place: done after it changes nothing, a restart keeps one copy', () => {
     const storage = new Map<string, unknown>();
     const { queue } = make(storage);
