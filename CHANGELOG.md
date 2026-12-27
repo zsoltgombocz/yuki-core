@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-27
+
 ### Added
 
 - `notes_list` lists her notes: the files and folders in her notes folder (relative paths, folders end in `/`, sorted, at most 200 entries), the whole folder or one folder inside it, confined to the notes folder like the other notes tools (symbolic links are left out). It is offered wherever `notes_read` is, research runs included, and the "connect two notes" habit points her to it.
@@ -881,7 +883,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.2...HEAD
+[0.26.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.1...v0.26.2
 [0.26.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.5...v0.26.0
 [0.25.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.4...v0.25.5
