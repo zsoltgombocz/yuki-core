@@ -25,12 +25,14 @@ describe('content tools', () => {
     );
   });
 
-  it('in chat they answer only the owner in the owner DM', async () => {
+  it('in chat they answer only the owner: never someone else, nor a turn without one author', async () => {
     const s = setup();
     const asks = [
       s.dmCtx(TAYLOR),
-      // The owner in a public channel: other people's lines are in that turn.
-      s.ctx(PUBLIC, { turnAuthor: MORGAN }),
+      // Someone else in a public channel.
+      s.ctx(PUBLIC, { turnAuthor: TAYLOR }),
+      // A room turn of several people has no author.
+      s.ctx(PUBLIC),
       // Someone else's turn in a group DM with the owner.
       s.ctx(privateTo(MORGAN.id, TAYLOR.id), { turnAuthor: TAYLOR }),
     ];
@@ -46,6 +48,23 @@ describe('content tools', () => {
       for (const r of [list, propose, draft, view]) expect(r.code).toBe('not_allowed');
     }
     expect(s.content.list(privateTo(MORGAN.id))).toEqual([]);
+  });
+
+  it("the owner's request in a public channel goes straight to drafting, public from the start", async () => {
+    const s = setup();
+    const channel = s.ctx(PUBLIC, { turnAuthor: MORGAN });
+    const p = await s.call(
+      'content_propose',
+      { kind: 'post', title: 'Hello channel', pitch: 'A post the owner asked for in public' },
+      channel,
+    );
+    expect(p.ok).toBe(true);
+    const id = String(parse(p.content).id);
+    expect(parse(p.content).status).toBe('drafting');
+    expect(s.content.get(id, PUBLIC)).toMatchObject({ visibility: PUBLIC });
+    const d = await s.call('content_draft', { id, posts: [{ text: 'Hello, channel!' }] }, channel);
+    expect(parse(d.content)).toMatchObject({ ok: true, version: 1 });
+    expect(s.content.currentVersion(id, PUBLIC)?.visibility).toEqual(PUBLIC);
   });
 
   it("the owner's request in the DM goes straight to drafting, private to the owner, and her draft too", async () => {

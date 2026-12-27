@@ -11,21 +11,21 @@ import {
 import type { BuiltinDeps } from './deps.js';
 
 /**
- * In chat, content tools answer only the owner in the owner's own DM: anywhere
- * else the turn can carry other people's lines, and a request there is not the owner's.
- * Background runs (slow, proactive) are hers.
+ * In chat, content tools answer only the owner: in the owner's own DM, or the
+ * owner's own turn in a public channel (an item asked for there starts
+ * public-labelled). Other people never can, and a group DM or a room turn of
+ * several people has no single author to act for. Background runs (slow,
+ * proactive) are hers.
  */
 export function contentAllowed(ownerId: string, ctx: ToolContext): boolean {
   if (ctx.runKind !== 'chat') return true;
-  return (
-    ctx.turnAuthor?.id === ownerId &&
-    ctx.audience.kind === 'private' &&
-    ctx.audience.audience.length === 1 &&
-    ctx.audience.audience[0] === ownerId
-  );
+  if (ctx.turnAuthor?.id !== ownerId) return false;
+  if (ctx.audience.kind === 'public') return true;
+  return ctx.audience.audience.length === 1 && ctx.audience.audience[0] === ownerId;
 }
 
-const NOT_OWNER = "content is decided with the owner: only in the owner's own DM";
+const NOT_OWNER =
+  'content is decided with the owner: only when the owner asks, in their DM or in a public channel';
 
 const postsSchema = z
   .array(z.strictObject({ text: z.string().trim().min(1).max(4000) }))
@@ -143,7 +143,7 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
     defineTool({
       name: 'content_propose',
       description:
-        'Add an idea to your content hub: a post, thread or reply for X, with a short title and pitch, and the ids of the mind nodes it comes from ("from"). When the owner asks you for a post in chat, call this in the same turn: it goes straight to drafting. On your own it becomes an idea the owner accepts or not (a few a day at most). Nothing is published by you.',
+        'Add an idea to your content hub: a post, thread or reply for X, with a short title and pitch, and the ids of the mind nodes it comes from ("from"). When the owner asks you for a post in chat (their DM or a public channel), call this in the same turn: it goes straight to drafting. On your own it becomes an idea the owner accepts or not (a few a day at most). Nothing is published by you.',
       runKinds: ['chat', 'slow'],
       schema: z.strictObject({
         kind: z.enum(['post', 'thread', 'reply']),

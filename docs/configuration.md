@@ -235,7 +235,7 @@ The content hub: her posts, threads and replies for X (and the video items of pr
 | `max_self_revisions` | `2`     | revisions she makes on her own after failed checks; then the owner sees it with the hits |
 | `check_minutes`      | `10`    | minutes between checks for content work                                                  |
 
-A draft written in the owner's DM is private to the owner until the owner approves it. Drafting reads only the item, the public mind nodes it comes from, `formats.yaml` and `mode-social.md` (when present): never her memories or conversations.
+A draft written in the owner's DM is private to the owner until the owner approves it; one the owner asks for in a public channel is public from the start (nobody else can ask for one). Drafting reads only the item, the public mind nodes it comes from, `formats.yaml` and `mode-social.md` (when present), and may search and read the web (`web_search`, `web_fetch`): never her memories or conversations.
 
 ## `content_filter`
 

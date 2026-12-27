@@ -90,9 +90,9 @@ export const BUILTIN_MANIFESTS: readonly CapabilityManifest[] = [
     name: 'your content hub',
     purpose: 'propose, draft and look at posts for X, and save media for them',
     introduction:
-      'You have a content hub: content_list shows your post ideas and drafts, content_view opens one, content_propose adds an idea (when the owner asks for a post, it goes straight to drafting), content_draft writes a version. download saves a picture, clip or document from the web into your media folder. You never publish: the owner approves and posts. In chat this is done only with the owner in their DM.',
+      'You have a content hub: content_list shows your post ideas and drafts, content_view opens one, content_propose adds an idea (when the owner asks for a post, it goes straight to drafting), content_draft writes a version. download saves a picture, clip or document from the web into your media folder. You never publish: the owner approves and posts. In chat this is done only when the owner asks: in their DM, or in a public channel (then the draft is public from the start). When you draft a post you may look things up on the web.',
     tools: ['content_list', 'content_view', 'content_propose', 'content_draft', 'download'],
-    version: '1',
+    version: '2',
   },
   {
     id: 'image',
