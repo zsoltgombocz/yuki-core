@@ -23,7 +23,7 @@ describe('migrations', () => {
     const first = unwrap(migrate(db, { clock }));
     expect(first).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-      27, 28,
+      27, 28, 29,
     ]);
     expect(unwrap(migrate(db, { clock }))).toEqual([]);
     const tables = db
@@ -238,7 +238,12 @@ describe('migration 0028', () => {
     const nodes = all(db, 'SELECT * FROM mind_nodes ORDER BY id');
     const edges = all(db, 'SELECT * FROM mind_edges ORDER BY id');
     unwrap(migrate(db, { clock }));
-    const kept = all(db, "SELECT * FROM mind_nodes WHERE type <> 'content' ORDER BY id");
+    // Later migrations add columns: compare the columns that existed then.
+    const cols = Object.keys(nodes[0] ?? {}).join(', ');
+    const kept = all(
+      db,
+      `SELECT ${cols} FROM mind_nodes WHERE type NOT IN ('content', 'person') ORDER BY id`,
+    );
     expect(kept).toEqual(nodes);
     expect(all(db, "SELECT * FROM mind_edges WHERE id NOT LIKE 'ce_%' ORDER BY id")).toEqual(edges);
     // The type and kind lists are the code's now: the table takes any text.
