@@ -1,10 +1,10 @@
 {
   "name": "yuki-core",
-  "version": "0.26.2",
+  "version": "0.27.0",
   "releaseRepo": "zsoltgombocz/yuki-core",
   "yukiWeb": {
     "repo": "zsoltgombocz/yuki-web",
-    "version": "0.19.2"
+    "version": "0.20.0"
   },
   "private": true,
   "type": "module",

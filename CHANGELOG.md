@@ -4,6 +4,15 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-28
+
+### Upgrade notes
+
+- **Back up first:** `sudo yukictl backup` (or copy `yuki.db` together with its `-wal` file). At the first start, migrations 0028–0034, 0040 and 0050 run by themselves (under a second): they copy promises, threads, facts, curiosities, notes, person pages, unshared share items and people into the mind; the old rows stay. There is no way back except the backup.
+- No key is required and none was removed: the current config loads as it is. Worth setting (web Settings): `llm.budget.daily_usd` (about 1.5), `llm.budget.inner_life_share` (0.3), `llm.budget.on_exceeded: pause_slow_loop`; the chat model (`llm.roles.chat`, e.g. the Haiku-class model the background uses, with the cheaper model as fallback); `content.enabled` (on by default: up to 3 ideas a day, $0.5 per item); `tools.image.enabled` (off by default; drawing needs it) and `tools.media` limits; `orchestrator.proactive_min_gap_minutes` (default now 180); `loop.*` (night slowdown, episode retention).
+- `yukictl web enable` and `yukictl update` install yuki-web 0.20.0 (new admin: Live, Mind, People, Content, Health, the "needs you" drawer, the AI analysis export).
+- Watch in the first days: steps per day (`/health/activity`), cost by purpose, self-initiated messages per day, `mind_gave_up` / `mind_not_retried` in the activity log, reply speed.
+
 **Yuki 2: one mind, one loop, many senses.** Everything with a lifecycle (promises, finished work, situations in people's lives, facts, questions, her abilities and what she lacks) lives in one mind; one cognitive loop decides what she does about each thing that happens; every reply is written from one State block; and everything she can do is a capability module, introduced to her once. Contract **2.35.0** (additions only: the admin web needs a yuki-web release that accepts 2.35.0). New migrations 0028–0034, 0040 and 0050 run at the first start; the old stores stay where they are.
 
 ### Added
@@ -948,7 +957,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.2...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.2...v0.27.0
 [0.26.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.1...v0.26.2
 [0.26.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.5...v0.26.0
