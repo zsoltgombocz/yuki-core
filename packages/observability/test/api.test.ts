@@ -149,6 +149,7 @@ describe('people', () => {
         lastHeardAt: '2026-12-12T10:04:59.000Z',
         counts: { openThreads: 1, openPromises: 1, curiosities: 1, facts: 1 },
         mindNodes: 1,
+        liveNodes: { curiosity: 1 },
       },
       {
         id: 'discord:360000000000000002',
@@ -159,6 +160,7 @@ describe('people', () => {
         lastHeardAt: null,
         counts: { openThreads: 0, openPromises: 0, curiosities: 0, facts: 0 },
         mindNodes: 0,
+        liveNodes: {},
       },
     ]);
   });
@@ -477,6 +479,15 @@ describe('filters', () => {
     types: 'Bad Types!',
     after: 'x',
     before: 'yesterday',
+    audience: 'nobody at all',
+    type: 'Bad!',
+    phase: 'sleeping',
+    rejected: 'yes',
+    active: 'yes',
+    resume: '1-2',
+    anonymize: 'yes',
+    hours: '0',
+    days: '99',
   };
 
   it('every endpoint validates every filter it takes', async () => {
@@ -820,6 +831,8 @@ describe('contracts (docs/contracts)', () => {
         r.id === 'getMindExport' ||
         r.id === 'getRunExport' ||
         r.id === 'getAnalysis' ||
+        r.id === 'streamLive' ||
+        r.id === 'getAnalysisBundle' ||
         r.path.startsWith('/api/v1/talk/')
       )
         continue;

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/person-detail.schema.json",
-  "x-contract-version": "2.34.0",
+  "x-contract-version": "2.35.0",
   "type": "object",
   "properties": {
     "person": {
@@ -91,6 +91,18 @@
           "minimum": -9007199254740991,
           "maximum": 9007199254740991,
           "description": "Nodes of her mind about them."
+        },
+        "liveNodes": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "description": "Live mind nodes linked to them by type (commitment, deliverable, situation, ask, …); since 2.35.0."
         }
       },
       "required": [
@@ -101,7 +113,8 @@
         "lastDmAt",
         "lastHeardAt",
         "counts",
-        "mindNodes"
+        "mindNodes",
+        "liveNodes"
       ],
       "additionalProperties": false,
       "title": "PersonSummary"

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/mind-export.schema.json",
-  "x-contract-version": "2.34.0",
+  "x-contract-version": "2.35.0",
   "type": "object",
   "properties": {
     "exportVersion": {
@@ -69,7 +69,18 @@
                   "habit",
                   "spark",
                   "note",
-                  "content"
+                  "content",
+                  "commitment",
+                  "deliverable",
+                  "situation",
+                  "fact",
+                  "impression",
+                  "ask",
+                  "result",
+                  "capability",
+                  "gap",
+                  "episode",
+                  "person"
                 ]
               },
               "title": {
@@ -202,7 +213,13 @@
                   "revised_by",
                   "triggered_by",
                   "answered_by",
-                  "about_person"
+                  "about_person",
+                  "fulfils",
+                  "produced",
+                  "supersedes",
+                  "blocked_by",
+                  "concerns",
+                  "derived_from"
                 ]
               },
               "uses": {
@@ -338,7 +355,18 @@
                   "habit",
                   "spark",
                   "note",
-                  "content"
+                  "content",
+                  "commitment",
+                  "deliverable",
+                  "situation",
+                  "fact",
+                  "impression",
+                  "ask",
+                  "result",
+                  "capability",
+                  "gap",
+                  "episode",
+                  "person"
                 ]
               },
               "title": {
@@ -471,7 +499,13 @@
                   "revised_by",
                   "triggered_by",
                   "answered_by",
-                  "about_person"
+                  "about_person",
+                  "fulfils",
+                  "produced",
+                  "supersedes",
+                  "blocked_by",
+                  "concerns",
+                  "derived_from"
                 ]
               },
               "uses": {
@@ -599,7 +633,18 @@
               "habit",
               "spark",
               "note",
-              "content"
+              "content",
+              "commitment",
+              "deliverable",
+              "situation",
+              "fact",
+              "impression",
+              "ask",
+              "result",
+              "capability",
+              "gap",
+              "episode",
+              "person"
             ]
           },
           "title": {
@@ -872,7 +917,13 @@
               "revised_by",
               "triggered_by",
               "answered_by",
-              "about_person"
+              "about_person",
+              "fulfils",
+              "produced",
+              "supersedes",
+              "blocked_by",
+              "concerns",
+              "derived_from"
             ]
           },
           "uses": {

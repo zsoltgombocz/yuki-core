@@ -1,0 +1,907 @@
+import { z } from 'zod';
+import type { LaneNamer } from '@yuki/context';
+import type { Visibility } from '@yuki/events';
+import { PUBLIC, canSee, privateTo, visibilitySql, type Audience, type Db } from '@yuki/memory';
+import type { TraceStore } from '@yuki/memory';
+import type {
+  Attention,
+  AttentionItem,
+  CapabilityItem,
+  ConversationItem,
+  Fronts,
+  GapItem,
+  HealthActivity,
+  MindCapabilities,
+  MindNodeItem,
+  MindStimuli,
+  PersonNowView,
+  StateBlockRecord,
+} from './mind2-contracts.js';
+import type { MindApiProviders, MindNodeLike } from './mind2-providers.js';
+import { label, parse, record } from './mind-rows.js';
+
+/** The audience of an `audience` query value; undefined: the owner (everything). */
+export function audienceOf(value: string | undefined): Audience | undefined {
+  if (value === undefined) return undefined;
+  return value === 'public' ? PUBLIC : privateTo(value);
+}
+
+/** Whether an audience (or the owner, `undefined`) may see an item. */
+export const visibleTo = (v: Visibility, audience: Audience | undefined): boolean =>
+  audience === undefined || canSee(v, audience);
+
+/** A lane as a readable name: "discord #general", "discord DM with Morgan". */
+export const laneTitle = (laneName: LaneNamer, lane: string): string => {
+  const n = laneName(lane);
+  return n.platform === 'internal' ? n.name : `${n.platform} ${n.name}`;
+};
+
+// ── schema probes: the mind store gains columns and tables over time ──
+
+const probes = new WeakMap<Db, Map<string, boolean>>();
+const probe = (db: Db, key: string, check: () => boolean): boolean => {
+  let m = probes.get(db);
+  if (!m) {
+    m = new Map<string, boolean>();
+    probes.set(db, m);
+  }
+  const hit = m.get(key);
+  if (hit !== undefined) return hit;
+  const v = check();
+  m.set(key, v);
+  return v;
+};
+
+/** Whether a table exists. */
+export const hasTable = (db: Db, table: string): boolean =>
+  probe(
+    db,
+    `t:${table}`,
+    () =>
+      db
+        .prepare<[string], { n: number }>(
+          "SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?",
+        )
+        .get(table)?.n === 1,
+  );
+
+/** Whether a table has a column. */
+export const hasColumn = (db: Db, table: string, column: string): boolean =>
+  probe(db, `c:${table}.${column}`, () =>
+    (db.pragma(`table_info(${table})`) as { name: string }[]).some((c) => c.name === column),
+  );
+
+// ── nodes ──
+
+type NodeRow = {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  status: string;
+  score: number | null;
+  data_json: string;
+  visibility_json: string;
+  person_id: string | null;
+  created_at: string;
+  updated_at: string;
+  phase?: string | null;
+  activation?: number | null;
+  due_at?: string | null;
+  ends_at?: string | null;
+  delivered_at?: string | null;
+  ground_id?: string | null;
+};
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const int = (v: unknown): number => {
+  const n = num(v);
+  return n === null ? 0 : Math.max(0, Math.round(n));
+};
+
+/** The people of nodes, from `mind_node_people` when the store has it. */
+function peopleOf(
+  db: Db,
+  ids: readonly string[],
+): Map<string, { personId: string; role: string }[]> {
+  const out = new Map<string, { personId: string; role: string }[]>();
+  if (ids.length === 0 || !hasTable(db, 'mind_node_people')) return out;
+  const rows = db
+    .prepare<[string], { node_id: string; person_id: string; role: string }>(
+      'SELECT node_id, person_id, role FROM mind_node_people WHERE node_id IN (SELECT value FROM json_each(?)) ORDER BY person_id, role',
+    )
+    .all(JSON.stringify(ids));
+  for (const r of rows) {
+    const list = out.get(r.node_id) ?? [];
+    list.push({ personId: r.person_id, role: r.role });
+    out.set(r.node_id, list);
+  }
+  return out;
+}
+
+/** A row of `mind_nodes` as a monitor item; new columns read when present, else from the payload. */
+export function nodeItemOf(
+  r: NodeRow,
+  people: { personId: string; role: string }[] | undefined,
+): MindNodeItem & { body: string; data: Record<string, unknown> } {
+  const data = parse(record, r.data_json, {});
+  return {
+    id: r.id,
+    type: r.type,
+    title: r.title,
+    status: r.status,
+    phase: r.phase ?? str(data.phase),
+    score: r.score,
+    activation: r.activation ?? num(data.activation),
+    dueAt: r.due_at ?? str(data.dueAt),
+    endsAt: r.ends_at ?? str(data.endsAt),
+    deliveredAt: r.delivered_at ?? str(data.deliveredAt),
+    groundId: r.ground_id ?? str(data.groundId),
+    people: people ?? (r.person_id !== null ? [{ personId: r.person_id, role: 'about' }] : []),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    visibility: label(r.visibility_json),
+    body: r.body,
+    data,
+  };
+}
+
+/** A node of the mind store's own type as a monitor item. */
+export function nodeItemFromLike(n: MindNodeLike): MindNodeItem {
+  return {
+    id: n.id,
+    type: n.type,
+    title: n.title,
+    status: n.status,
+    phase: n.phase ?? null,
+    score: n.score ?? null,
+    activation: n.activation ?? null,
+    dueAt: n.dueAt ?? null,
+    endsAt: n.endsAt ?? null,
+    deliveredAt: n.deliveredAt ?? null,
+    groundId: n.groundId ?? null,
+    people: n.people
+      ? n.people.map((p) => ({ personId: p.personId, role: p.role }))
+      : n.personId !== undefined && n.personId !== null
+        ? [{ personId: n.personId, role: 'about' }]
+        : [],
+    createdAt: n.createdAt,
+    updatedAt: n.updatedAt,
+    visibility: n.visibility,
+  };
+}
+
+/** Filter of {@link listMindNodes}. */
+export type MindNodeFilter = {
+  types?: readonly string[];
+  phase?: string;
+  status?: string;
+  person?: string;
+  audience?: Audience;
+};
+
+/** Read nodes with the new columns when the store has them, every item with its people. */
+export function readMindNodes(
+  db: Db,
+  f: MindNodeFilter,
+  limit: number,
+  offset = 0,
+): (MindNodeItem & { body: string; data: Record<string, unknown> })[] {
+  const where: string[] = [];
+  const params: (string | number)[] = [];
+  if (f.types && f.types.length > 0) {
+    where.push('type IN (SELECT value FROM json_each(?))');
+    params.push(JSON.stringify(f.types));
+  }
+  if (f.status !== undefined) {
+    where.push('status = ?');
+    params.push(f.status);
+  }
+  if (f.phase !== undefined) {
+    if (hasColumn(db, 'mind_nodes', 'phase')) where.push('phase = ?');
+    else where.push("json_extract(data_json, '$.phase') = ?");
+    params.push(f.phase);
+  }
+  if (f.person !== undefined) {
+    const linked = hasTable(db, 'mind_node_people')
+      ? ' OR id IN (SELECT node_id FROM mind_node_people WHERE person_id = ?)'
+      : '';
+    where.push(`(person_id = ?${linked})`);
+    params.push(f.person);
+    if (linked !== '') params.push(f.person);
+  }
+  if (f.audience) {
+    const v = visibilitySql('visibility_json', f.audience);
+    where.push(v.sql);
+    params.push(...v.params);
+  }
+  const rows = db
+    .prepare<(string | number)[], NodeRow>(
+      `SELECT * FROM mind_nodes ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
+       ORDER BY updated_at DESC, id LIMIT ? OFFSET ?`,
+    )
+    .all(...params, limit, offset);
+  const people = peopleOf(
+    db,
+    rows.map((r) => r.id),
+  );
+  return rows.map((r) => nodeItemOf(r, people.get(r.id)));
+}
+
+/** Strip the payload of a node read for a list (the monitor list shows no bodies). */
+export const listItem = (
+  n: MindNodeItem & { body?: string; data?: Record<string, unknown> },
+): MindNodeItem => {
+  const { body: _body, data: _data, ...rest } = n;
+  return rest;
+};
+
+// ── capabilities ──
+
+const stringList = z.array(z.string());
+
+/** Her capabilities and gaps from their mind nodes. */
+export function readCapabilities(db: Db, audience: Audience | undefined): MindCapabilities {
+  const nodes = readMindNodes(
+    db,
+    { types: ['capability', 'gap'], ...(audience ? { audience } : {}) },
+    1000,
+  );
+  const items: CapabilityItem[] = [];
+  const gaps: GapItem[] = [];
+  for (const n of nodes) {
+    const d = n.data;
+    if (n.type === 'capability') {
+      items.push({
+        id: n.id,
+        name: str(d.name) ?? n.title,
+        status: n.status,
+        purpose: str(d.purpose) ?? (n.body !== '' ? n.body : null),
+        introduction: str(d.introduction),
+        tools: stringList.safeParse(d.tools).data ?? [],
+        version: str(d.version),
+        okCount: int(d.okCount ?? d.ok),
+        failCount: int(d.failCount ?? d.fail),
+        lastError: str(d.lastError),
+        lastUsedAt: str(d.lastUsedAt),
+        visibility: n.visibility,
+      });
+    } else {
+      gaps.push({
+        id: n.id,
+        capability: str(d.capability) ?? n.title,
+        detail: str(d.detail) ?? n.body,
+        status: n.status,
+        count: Math.max(1, int(d.count)),
+        firstAt: n.createdAt,
+        lastAt: n.updatedAt,
+        visibility: n.visibility,
+      });
+    }
+  }
+  items.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+  return { items, gaps };
+}
+
+// ── person now ──
+
+const COMMITMENT_DONE = new Set([
+  'delivered',
+  'closed',
+  'dropped',
+  'merged',
+  'acknowledged',
+  'expired',
+]);
+
+/** What is live between her and one person: from the mind store, or from the nodes table. */
+export function readPersonNow(
+  db: Db,
+  providers: MindApiProviders,
+  personId: string,
+  audience: Audience | undefined,
+  nowMs: number,
+): PersonNowView | undefined {
+  const person = db
+    .prepare<[string], { display_name: string }>('SELECT display_name FROM persons WHERE id = ?')
+    .get(personId);
+  if (!person) return undefined;
+  const lastContactAt =
+    db
+      .prepare<[string], { ts: string | null }>(
+        "SELECT max(ts) AS ts FROM messages WHERE person_id = ? AND role = 'user'",
+      )
+      .get(personId)?.ts ?? null;
+  const keep = (n: MindNodeItem): boolean => visibleTo(n.visibility, audience);
+  if (providers.mind) {
+    // The store filters by audience itself; the owner reads it as the person's own DM sees it
+    // and every other compartment through the nodes table below is not needed.
+    const now = providers.mind.personNow(personId, audience ?? privateTo(personId), nowMs);
+    const map = (xs: readonly MindNodeLike[]): MindNodeItem[] =>
+      xs.map(nodeItemFromLike).filter(keep);
+    const impression = now.impression ? nodeItemFromLike(now.impression) : null;
+    return {
+      personId,
+      name: person.display_name,
+      commitments: map(now.commitments),
+      deliverables: map(now.deliverables),
+      situations: map(now.situations),
+      asks: map(now.asks),
+      facts: map(now.facts),
+      impression: impression && keep(impression) ? impression : null,
+      lastContactAt,
+    };
+  }
+  const nodes = readMindNodes(
+    db,
+    {
+      types: ['commitment', 'deliverable', 'situation', 'ask', 'fact', 'impression'],
+      person: personId,
+      ...(audience ? { audience } : {}),
+    },
+    500,
+  );
+  const live = (n: MindNodeItem): boolean =>
+    n.phase !== 'closed' && n.phase !== 'done' && !COMMITMENT_DONE.has(n.status);
+  const of = (type: string): MindNodeItem[] =>
+    nodes.filter((n) => n.type === type && live(n)).map(listItem);
+  const impression = nodes.find((n) => n.type === 'impression');
+  return {
+    personId,
+    name: person.display_name,
+    commitments: of('commitment'),
+    deliverables: of('deliverable'),
+    situations: of('situation'),
+    asks: of('ask'),
+    facts: nodes.filter((n) => n.type === 'fact').map(listItem),
+    impression: impression ? listItem(impression) : null,
+    lastContactAt,
+  };
+}
+
+// ── stimuli and fronts ──
+
+/** The loop's queue as the monitor shows it; empty when the loop is not here. */
+export function readStimuli(
+  providers: MindApiProviders,
+  audience: Audience | undefined,
+): MindStimuli {
+  const q = providers.stimuli;
+  if (!q) return { available: false, pending: [], running: null, nextWake: null };
+  return {
+    available: true,
+    pending: q
+      .pending()
+      .filter((s) => visibleTo(s.audience, audience))
+      .map((s) => ({
+        key: s.key,
+        kind: s.kind,
+        priority: Math.trunc(s.priority),
+        dueAt: s.dueAt,
+        nodeId: s.nodeId ?? null,
+        personId: s.personId ?? null,
+        summary: s.summary ?? null,
+        visibility: s.audience,
+      })),
+    running: q.running() ?? null,
+    nextWake: q.nextWake() ?? null,
+  };
+}
+
+const FRONT_WINDOW_MS = 7 * 86_400_000;
+
+/** The senses: live from the adapters, or the last stored event per source. */
+export function readFronts(db: Db, providers: MindApiProviders, nowMs: number): Fronts {
+  const p = providers.fronts;
+  if (p)
+    return {
+      live: true,
+      items: p.fronts().map((f) => ({
+        source: f.source,
+        name: f.name ?? null,
+        connected: f.connected,
+        lastEventAt: f.lastEventAt ?? null,
+        backlog: f.backlog === undefined ? null : Math.max(0, Math.trunc(f.backlog)),
+        detail: f.detail ?? null,
+      })),
+    };
+  const rows = db
+    .prepare<[number], { source: string; ts: string }>(
+      'SELECT source, max(ts) AS ts FROM events WHERE ts_ms >= ? GROUP BY source ORDER BY source',
+    )
+    .all(nowMs - FRONT_WINDOW_MS);
+  return {
+    live: false,
+    items: rows.map((r) => ({
+      source: r.source,
+      name: null,
+      connected: null,
+      lastEventAt: new Date(r.ts).toISOString(),
+      backlog: null,
+      detail: null,
+    })),
+  };
+}
+
+// ── conversations ──
+
+/** A conversation counts as active with a message in this window. */
+export const ACTIVE_CONVERSATION_MS = 15 * 60_000;
+const DAY_MS = 86_400_000;
+
+const laneKind = (lane: string): ConversationItem['kind'] =>
+  lane.includes(':dm:')
+    ? 'dm'
+    : lane.includes(':ch:')
+      ? 'channel'
+      : lane.startsWith('web:talk:')
+        ? 'talk'
+        : 'other';
+
+/** Conversations (lanes with messages in the last day, or the given lanes), the most recent first. */
+export function readConversations(
+  db: Db,
+  laneName: LaneNamer,
+  q: { active?: boolean; audience?: Audience; limit: number },
+  nowMs: number,
+): ConversationItem[] {
+  const since = new Date(nowMs - DAY_MS).toISOString();
+  const lanes = db
+    .prepare<[string], { channel: string; last: string }>(
+      'SELECT channel, max(ts) AS last FROM messages WHERE ts >= ? GROUP BY channel ORDER BY last DESC',
+    )
+    .all(since);
+  const lastMsg = db.prepare<
+    [string],
+    { role: 'user' | 'yuki'; run_id: string | null; visibility_json: string }
+  >(
+    'SELECT role, run_id, visibility_json FROM messages WHERE channel = ? ORDER BY ts DESC, rowid DESC LIMIT 1',
+  );
+  const lastMood = db.prepare<[string], { mood: string | null; run_id: string | null }>(
+    "SELECT mood, run_id FROM messages WHERE channel = ? AND role = 'yuki' ORDER BY ts DESC, rowid DESC LIMIT 1",
+  );
+  const count = db.prepare<[string, string], { n: number }>(
+    'SELECT count(*) AS n FROM messages WHERE channel = ? AND ts >= ?',
+  );
+  const people = db.prepare<[string, string], { id: string; name: string | null }>(
+    `SELECT DISTINCT m.person_id AS id, p.display_name AS name FROM messages m
+       LEFT JOIN persons p ON p.id = m.person_id
+     WHERE m.channel = ? AND m.ts >= ? AND m.person_id IS NOT NULL ORDER BY m.person_id`,
+  );
+  const out: ConversationItem[] = [];
+  for (const l of lanes) {
+    const last = lastMsg.get(l.channel);
+    if (!last) continue;
+    const visibility = label(last.visibility_json);
+    if (!visibleTo(visibility, q.audience)) continue;
+    const active = nowMs - Date.parse(l.last) <= ACTIVE_CONVERSATION_MS;
+    if (q.active !== undefined && q.active !== active) continue;
+    const mood = lastMood.get(l.channel);
+    out.push({
+      lane: l.channel,
+      laneName: laneTitle(laneName, l.channel),
+      kind: laneKind(l.channel),
+      active,
+      lastMessageAt: new Date(l.last).toISOString(),
+      lastSpeaker: last.role,
+      people: people.all(l.channel, since),
+      messages24h: count.get(l.channel, since)?.n ?? 0,
+      lastRunId: mood?.run_id ?? null,
+      lastMood: mood?.mood ?? null,
+      visibility,
+    });
+    if (out.length >= q.limit) break;
+  }
+  return out;
+}
+
+// ── State ──
+
+/**
+ * The State block as a run trace carries it (`trace.state`): the text, its tokens, the items
+ * with their scores (either `items` or parallel `ids`/`scores`) and what was left out.
+ */
+const traceStateSchema = z.object({
+  text: z.string(),
+  tokens: z.number(),
+  items: z
+    .array(
+      z.object({
+        id: z.string(),
+        section: z.string().optional(),
+        score: z.number().optional(),
+      }),
+    )
+    .optional(),
+  ids: z.array(z.string()).optional(),
+  scores: z.union([z.array(z.number()), z.record(z.string(), z.number())]).optional(),
+  leftOut: z.array(z.object({ id: z.string(), score: z.number().optional() })).optional(),
+  personId: z.string().optional(),
+});
+
+/** The State block of one run trace, if it has one. */
+export function stateOfTrace(
+  trace: unknown,
+  meta: { runId: string; kind: string; lane: string | null; at: string; personId: string | null },
+  laneName: LaneNamer,
+): StateBlockRecord | undefined {
+  if (typeof trace !== 'object' || trace === null || !('state' in trace)) return undefined;
+  const s = traceStateSchema.safeParse(trace.state);
+  if (!s.success) return undefined;
+  const v = s.data;
+  const items =
+    v.items?.map((i) => ({ id: i.id, section: i.section ?? null, score: i.score ?? null })) ??
+    (v.ids ?? []).map((id, i) => {
+      const sc = Array.isArray(v.scores) ? v.scores[i] : v.scores?.[id];
+      return { id, section: null, score: sc ?? null };
+    });
+  const vis = (trace as { visibility?: unknown }).visibility;
+  return {
+    runId: meta.runId,
+    at: meta.at,
+    kind: meta.kind,
+    lane: meta.lane,
+    laneName: meta.lane !== null ? laneTitle(laneName, meta.lane) : null,
+    personId: v.personId ?? meta.personId,
+    tokens: Math.max(0, Math.round(v.tokens)),
+    text: v.text,
+    items,
+    leftOut: (v.leftOut ?? []).map((l) => ({ id: l.id, score: l.score ?? null })),
+    visibility: parse(z.custom<Visibility>(), JSON.stringify(vis ?? null), {
+      kind: 'private',
+      audience: [],
+    }),
+  };
+}
+
+const STATE_SCAN_RUNS = 300;
+const STATE_WINDOW_MS = 7 * DAY_MS;
+
+type RunMetaRow = {
+  id: string;
+  kind: string;
+  lane: string | null;
+  person_id: string | null;
+  started_at: string;
+  taint_json: string;
+};
+
+/** Read the State block of each run that has one, in the given runs. */
+export function statesOfRuns(
+  rows: readonly RunMetaRow[],
+  traces: Pick<TraceStore, 'read'>,
+  laneName: LaneNamer,
+): StateBlockRecord[] {
+  const out: StateBlockRecord[] = [];
+  for (const r of rows) {
+    const t = traces.read(r.id, { kind: 'operator' });
+    if (!t) continue;
+    const s = stateOfTrace(
+      t,
+      { runId: r.id, kind: r.kind, lane: r.lane, at: r.started_at, personId: r.person_id },
+      laneName,
+    );
+    if (s) out.push({ ...s, visibility: t.visibility });
+  }
+  return out;
+}
+
+/** The last State block per lane (and person), newest first. */
+export function readMindState(
+  db: Db,
+  traces: Pick<TraceStore, 'read'> | undefined,
+  laneName: LaneNamer,
+  q: { audience?: Audience; person?: string; lane?: string },
+  nowMs: number,
+): { items: StateBlockRecord[]; available: boolean } {
+  if (!traces) return { items: [], available: false };
+  const where = ['started_at >= ?'];
+  const params: string[] = [new Date(nowMs - STATE_WINDOW_MS).toISOString()];
+  if (q.person !== undefined) {
+    where.push('person_id = ?');
+    params.push(q.person);
+  }
+  if (q.lane !== undefined) {
+    where.push('lane = ?');
+    params.push(q.lane);
+  }
+  const rows = db
+    .prepare<(string | number)[], RunMetaRow>(
+      `SELECT id, kind, lane, person_id, started_at, taint_json FROM runs WHERE ${where.join(' AND ')}
+       ORDER BY started_at DESC, id DESC LIMIT ?`,
+    )
+    .all(...params, STATE_SCAN_RUNS);
+  const seen = new Set<string>();
+  const items: StateBlockRecord[] = [];
+  for (const r of rows) {
+    const key = `${r.lane ?? ''}|${r.person_id ?? ''}`;
+    if (seen.has(key)) continue;
+    const [s] = statesOfRuns([r], traces, laneName);
+    if (!s || !visibleTo(s.visibility, q.audience)) continue;
+    seen.add(key);
+    items.push(s);
+  }
+  return { items, available: true };
+}
+
+// ── attention ──
+
+/** What the "needs you" list reads besides the database. */
+export type AttentionSources = {
+  providers: MindApiProviders;
+  budget?: { level: string; spentUsd: number; dailyUsd: number } | undefined;
+  backup?: { failed: boolean; detail: string | null; at: string | null } | undefined;
+  /** Open promises of the current construction marked stale (until they are commitments). */
+  stalePromises?: readonly { id: string; content: string; at: string }[] | undefined;
+};
+
+const SEVERITY_ORDER = { alert: 0, warn: 1, info: 2 } as const;
+const STALE_COMMITMENT_MS = 3 * DAY_MS;
+
+/** Everything that needs the owner, computed on the server, the most urgent first. */
+export function readAttention(
+  db: Db,
+  src: AttentionSources,
+  audience: Audience | undefined,
+  nowMs: number,
+  ownerId: string | undefined,
+): Attention {
+  const items: AttentionItem[] = [];
+  const add = (i: AttentionItem): void => {
+    if (visibleTo(i.visibility, audience)) items.push(i);
+  };
+  const nodes = readMindNodes(
+    db,
+    {
+      types: ['ask', 'capability', 'gap', 'content', 'commitment'],
+      ...(audience ? { audience } : {}),
+    },
+    2000,
+  );
+  for (const n of nodes) {
+    const ref = { type: 'mind_node', id: n.id };
+    const at = n.updatedAt;
+    if (n.type === 'ask' && (n.status === 'pending' || n.status === 'asked')) {
+      const toOwner =
+        ownerId === undefined ||
+        n.people.length === 0 ||
+        n.people.some((p) => p.personId === ownerId);
+      if (toOwner)
+        add({
+          id: `owner_ask:${n.id}`,
+          kind: 'owner_ask',
+          severity: 'warn',
+          title: n.title,
+          detail: str(n.data.why),
+          at,
+          ref,
+          visibility: n.visibility,
+        });
+    } else if (n.type === 'capability' && (n.status === 'requested' || n.status === 'missing')) {
+      add({
+        id: `capability_request:${n.id}`,
+        kind: 'capability_request',
+        severity: 'info',
+        title: str(n.data.name) ?? n.title,
+        detail: str(n.data.purpose),
+        at,
+        ref,
+        visibility: n.visibility,
+      });
+    } else if (n.type === 'gap' && (n.status === 'raised' || n.status === 'observed')) {
+      add({
+        id: `capability_gap:${n.id}`,
+        kind: 'capability_gap',
+        severity: n.status === 'raised' ? 'warn' : 'info',
+        title: str(n.data.capability) ?? n.title,
+        detail: str(n.data.detail) ?? (n.body !== '' ? n.body : null),
+        at,
+        ref,
+        visibility: n.visibility,
+      });
+    } else if (n.type === 'content' && (n.status === 'review' || n.status === 'failed')) {
+      add({
+        id: `content_review:${n.id}`,
+        kind: 'content_review',
+        severity: n.status === 'failed' ? 'warn' : 'info',
+        title: n.title,
+        detail: n.status,
+        at,
+        ref,
+        visibility: n.visibility,
+      });
+    } else if (n.type === 'commitment' && !COMMITMENT_DONE.has(n.status) && n.phase !== 'closed') {
+      const due = n.dueAt !== null ? Date.parse(n.dueAt) : NaN;
+      const overdue = !Number.isNaN(due) && due < nowMs;
+      const quiet = nowMs - Date.parse(n.updatedAt) > STALE_COMMITMENT_MS;
+      if (overdue || quiet)
+        add({
+          id: `stale_commitment:${n.id}`,
+          kind: 'stale_commitment',
+          severity: overdue ? 'warn' : 'info',
+          title: n.title,
+          detail: overdue ? 'overdue' : 'no progress for 3 days',
+          at,
+          ref,
+          visibility: n.visibility,
+        });
+    }
+  }
+  for (const p of src.stalePromises ?? [])
+    add({
+      id: `stale_commitment:${p.id}`,
+      kind: 'stale_commitment',
+      severity: 'info',
+      title: p.content,
+      detail: 'stale promise',
+      at: p.at,
+      ref: { type: 'promise', id: p.id },
+      // The owner's own list: promises reach this route only on the owner's token.
+      visibility: ownerId !== undefined ? privateTo(ownerId) : PUBLIC,
+    });
+  const merges = db
+    .prepare<[], { id: string; created_at: string; kind: string; visibility_json: string }>(
+      "SELECT id, created_at, kind, visibility_json FROM merge_proposals WHERE status = 'open' ORDER BY created_at",
+    )
+    .all();
+  for (const m of merges)
+    add({
+      id: `merge:${m.id}`,
+      kind: 'merge',
+      severity: 'info',
+      title: `merge proposal (${m.kind})`,
+      detail: null,
+      at: new Date(m.created_at).toISOString(),
+      ref: { type: 'merge', id: m.id },
+      visibility: label(m.visibility_json),
+    });
+  const proposals = db
+    .prepare<[], { id: string; ts: string; target: string }>(
+      "SELECT id, ts, target FROM proposals WHERE status = 'open' ORDER BY ts",
+    )
+    .all();
+  for (const p of proposals)
+    add({
+      id: `persona_request:${p.id}`,
+      kind: 'persona_request',
+      severity: 'info',
+      title: `change proposed to ${p.target}`,
+      detail: null,
+      at: new Date(p.ts).toISOString(),
+      ref: { type: 'proposal', id: p.id },
+      // Proposals touch the owner's persona files: never for another audience.
+      visibility: ownerId !== undefined ? privateTo(ownerId) : PUBLIC,
+    });
+  const ownerOnly: Visibility = ownerId !== undefined ? privateTo(ownerId) : PUBLIC;
+  if (src.budget && src.budget.level !== 'ok')
+    add({
+      id: 'budget:today',
+      kind: 'budget',
+      severity: src.budget.level === 'exhausted' || src.budget.level === 'over' ? 'alert' : 'warn',
+      title: `budget ${src.budget.level}`,
+      detail: `${src.budget.spentUsd.toFixed(2)} of ${src.budget.dailyUsd.toFixed(2)} USD`,
+      at: null,
+      ref: null,
+      visibility: ownerOnly,
+    });
+  if (src.backup?.failed === true)
+    add({
+      id: 'backup:last',
+      kind: 'backup',
+      severity: 'alert',
+      title: 'backup failed',
+      detail: src.backup.detail,
+      at: src.backup.at,
+      ref: null,
+      visibility: ownerOnly,
+    });
+  const update = src.providers.update?.();
+  if (update)
+    add({
+      id: `update:${update.available}`,
+      kind: 'update',
+      severity: 'info',
+      title: `update ${update.current} → ${update.available}`,
+      detail: null,
+      at: update.at ?? null,
+      ref: null,
+      visibility: ownerOnly,
+    });
+  items.sort(
+    (a, b) =>
+      SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
+      (b.at ?? '').localeCompare(a.at ?? '') ||
+      (a.id < b.id ? -1 : 1),
+  );
+  const counts: Record<string, number> = {};
+  for (const i of items) counts[i.kind] = (counts[i.kind] ?? 0) + 1;
+  return { items, counts };
+}
+
+// ── health activity ──
+
+const HOUR_MS = 3_600_000;
+/** Run kinds that are conversations, not background jobs. */
+const TURN_KINDS = new Set(['chat', 'proactive']);
+
+/** Steps and model calls per hour, job history, and the last doctor check. */
+export function readHealthActivity(
+  db: Db,
+  providers: MindApiProviders,
+  q: { hours: number; days: number },
+  nowMs: number,
+): HealthActivity {
+  const end = Math.floor(nowMs / HOUR_MS) * HOUR_MS + HOUR_MS;
+  const start = end - q.hours * HOUR_MS;
+  const hours = Array.from({ length: q.hours }, (_, i) => ({
+    hour: new Date(start + i * HOUR_MS).toISOString(),
+    steps: 0,
+    llmSteps: 0,
+    llmCalls: 0,
+    llmErrors: 0,
+    costUsd: 0,
+  }));
+  const at = (ms: number) => hours[Math.floor((ms - start) / HOUR_MS)];
+  for (const s of db
+    .prepare<[number, number], { ts_ms: number; llm: number }>(
+      `SELECT ts_ms, (run_id IS NOT NULL OR coalesce(cost_usd, 0) > 0) AS llm FROM mind_steps WHERE ts_ms >= ? AND ts_ms < ?`,
+    )
+    .all(start, end)) {
+    const h = at(s.ts_ms);
+    if (!h) continue;
+    h.steps++;
+    if (s.llm === 1) h.llmSteps++;
+  }
+  for (const c of db
+    .prepare<[number, number], { ts_ms: number; outcome: string; cost_usd: number }>(
+      'SELECT ts_ms, outcome, cost_usd FROM llm_calls WHERE ts_ms >= ? AND ts_ms < ?',
+    )
+    .all(start, end)) {
+    const h = at(c.ts_ms);
+    if (!h) continue;
+    h.llmCalls++;
+    if (c.outcome !== 'ok') h.llmErrors++;
+    h.costUsd += c.cost_usd;
+  }
+  for (const h of hours) h.costUsd = Math.round(h.costUsd * 1e6) / 1e6;
+  const since = new Date(nowMs - q.days * DAY_MS).toISOString();
+  const byKind = new Map<
+    string,
+    { runs: number; failures: number; lastRunAt: string | null; lastOutcome: string | null }
+  >();
+  for (const r of db
+    .prepare<[string], { kind: string; runs: number; failures: number; last: string | null }>(
+      `SELECT kind, count(*) AS runs,
+         sum(CASE WHEN error IS NOT NULL OR outcome IN ('error', 'failed', 'interrupted', 'llm_error') THEN 1 ELSE 0 END) AS failures,
+         max(started_at) AS last
+       FROM runs WHERE started_at >= ? GROUP BY kind`,
+    )
+    .all(since)) {
+    if (TURN_KINDS.has(r.kind)) continue;
+    byKind.set(r.kind, {
+      runs: r.runs,
+      failures: r.failures,
+      lastRunAt: r.last,
+      lastOutcome: null,
+    });
+  }
+  for (const j of db
+    .prepare<[], { name: string; last_run_at: string | null; last_outcome: string | null }>(
+      'SELECT name, last_run_at, last_outcome FROM jobs',
+    )
+    .all()) {
+    const k = byKind.get(j.name) ?? { runs: 0, failures: 0, lastRunAt: null, lastOutcome: null };
+    k.lastRunAt = j.last_run_at ?? k.lastRunAt;
+    k.lastOutcome = j.last_outcome;
+    byKind.set(j.name, k);
+  }
+  const iso = (t: string | null): string | null => (t === null ? null : new Date(t).toISOString());
+  return {
+    hours,
+    jobs: [...byKind.entries()]
+      .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+      .map(([name, v]) => ({ name, ...v, lastRunAt: iso(v.lastRunAt) })),
+    doctor: providers.doctor?.() ?? null,
+  };
+}
