@@ -392,13 +392,20 @@ export interface MindStore extends MindRepository {
   ): Result<{ deliverableId: string }, MindStoreError>;
   /** Deliverables (or commitments) were handed over in message `messageId`. */
   markDelivered(ids: string[], messageId: string, taint: Taint): Result<void, MindStoreError>;
-  /** A question for a person (or the owner); the same pending question is not created twice. */
+  /**
+   * A question for a person (or the owner); the same pending question is not created twice.
+   * `blocks` names the commitment that needs the answer: it is linked `blocked_by` and,
+   * when open or in progress, moves to waiting.
+   */
   ask(
     input: { personId: PersonId; question: string; why: string; blocks?: string },
     taint: Taint,
   ): Result<{ id: string; existing: boolean }, MindStoreError>;
-  /** The answer to an ask. */
-  answer(askId: string, text: string, taint: Taint): Result<void, MindStoreError>;
+  /**
+   * The answer to an ask. Commitments that waited on it (`blocked_by`) and are
+   * blocked by no other open question move back to open; their ids are returned.
+   */
+  answer(askId: string, text: string, taint: Taint): Result<{ resumed: string[] }, MindStoreError>;
   /**
    * How a tool call went: counters on the tool's capability node. The same
    * failure code twice in 7 days degrades it. The last error is built from the

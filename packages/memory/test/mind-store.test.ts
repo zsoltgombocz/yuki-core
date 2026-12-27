@@ -347,6 +347,27 @@ describe('leak canaries', () => {
 });
 
 describe('asks, outcomes and gaps', () => {
+  it('a question that blocks a promise makes it wait; the answer opens it again once nothing else blocks it', () => {
+    const { mind } = setup();
+    const t = taint(M);
+    const c = unwrap(mind.commit({ personId: MORGAN, what: 'draw the fox for the poster' }, t));
+    const a = unwrap(
+      mind.ask(
+        { personId: MORGAN, question: 'Which colour should the fox be?', why: 'x', blocks: c.id },
+        t,
+      ),
+    );
+    expect(mind.get(c.id, M)).toMatchObject({ status: 'waiting' });
+    const b = unwrap(
+      mind.ask({ personId: MORGAN, question: 'How big is the poster?', why: 'y', blocks: c.id }, t),
+    );
+    // One answer of two: it still waits.
+    expect(unwrap(mind.answer(a.id, 'orange', t))).toEqual({ resumed: [] });
+    expect(mind.get(c.id, M)).toMatchObject({ status: 'waiting' });
+    expect(unwrap(mind.answer(b.id, 'A3', t))).toEqual({ resumed: [c.id] });
+    expect(mind.get(c.id, M)).toMatchObject({ status: 'open', phase: 'active' });
+  });
+
   it('the same pending question is not created twice', () => {
     const { mind } = setup();
     const t = taint(M);

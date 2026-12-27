@@ -537,8 +537,21 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
         taint,
       );
       if (!c.ok) return c;
-      if (input.blocks !== undefined && repo.get(input.blocks, label.value))
-        repo.link(input.blocks, c.value.id, 'blocked_by', taint);
+      const blocked = input.blocks !== undefined ? repo.get(input.blocks, label.value) : undefined;
+      if (blocked) {
+        repo.link(blocked.id, c.value.id, 'blocked_by', taint);
+        // A promise that needs the answer waits for it (the answer opens it again).
+        if (
+          blocked.type === 'commitment' &&
+          (blocked.status === 'open' || blocked.status === 'in_progress')
+        )
+          move(
+            blocked.id,
+            'waiting',
+            { reason: 'waiting for an answer', detail: { ask: c.value.id } },
+            taint,
+          );
+      }
       return ok({ id: c.value.id, existing: false });
     },
 
@@ -559,7 +572,29 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
         taint,
         { event: 'status' },
       );
-      return r.ok ? ok(undefined) : r;
+      if (!r.ok) return r;
+      // Promises that waited on this answer can move again (unless another question still blocks them).
+      const resumed: string[] = [];
+      const blocked = db
+        .prepare<[string], { id: string }>(
+          "SELECT from_id AS id FROM mind_edges WHERE kind = 'blocked_by' AND to_id = ?",
+        )
+        .all(askId);
+      for (const { id } of blocked) {
+        const c = rawRow(id);
+        if (c?.type !== 'commitment' || c.status !== 'waiting') continue;
+        const still = db
+          .prepare<[string, string], { n: number }>(
+            `SELECT count(*) AS n FROM mind_edges e JOIN mind_nodes a ON a.id = e.to_id
+             WHERE e.kind = 'blocked_by' AND e.from_id = ? AND e.to_id != ? AND a.type = 'ask'
+               AND a.status IN ('pending', 'asked')`,
+          )
+          .get(id, askId);
+        if ((still?.n ?? 0) > 0) continue;
+        const m = move(id, 'open', { reason: 'the answer came', detail: { ask: askId } }, taint);
+        if (m.ok) resumed.push(id);
+      }
+      return ok({ resumed });
     },
 
     recordOutcome(o) {
@@ -1137,7 +1172,7 @@ export function createMindNodeVectors(db: Db, deps: { clock: Clock }): MindNodeV
  */
 export interface MindAdminPorts {
   transition(id: string, to: string, reason?: string): Result<MindNode, MindStoreError>;
-  answerAsk(askId: string, text: string): Result<void, MindStoreError>;
+  answerAsk(askId: string, text: string): Result<{ resumed: string[] }, MindStoreError>;
   /**
    * Grant (resolved) or decline (wontfix) a gap; also accepts a capability node,
    * which a grant makes available and a decline marks missing.

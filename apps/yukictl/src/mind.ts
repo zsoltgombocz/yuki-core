@@ -318,7 +318,12 @@ export function applyMindAction(
     },
     answerAsk(p) {
       const r = admin.answerAsk(p.askId, p.text);
-      return r.ok ? { ok: true, message: `${p.askId}: answered` } : refusal(r.error);
+      return r.ok
+        ? {
+            ok: true,
+            message: `${p.askId}: answered${r.value.resumed.length > 0 ? `; open again: ${r.value.resumed.join(', ')}` : ''}`,
+          }
+        : refusal(r.error);
     },
     setMode(p) {
       if (p.paused !== undefined || p.minutes !== undefined)
