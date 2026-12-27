@@ -11,6 +11,7 @@ import {
 import { createTaint, privateTo, type Percept } from '@yuki/memory';
 import { z } from 'zod';
 import {
+  ACTION_KINDS,
   actionNodeIds,
   mindActionSchema,
   type MindAction,
@@ -67,6 +68,44 @@ export type StepLog = {
   actions: StepActionLog[];
 };
 
+/**
+ * The persistent step record (the monitor's step log): one per step, with each
+ * action's fields (kinds, ids and numbers only, no free text), whether code accepted
+ * it, the refusal reason and what happened when it ran.
+ */
+export type StepRecorder = (step: {
+  stimulus: {
+    key: string;
+    kind: string;
+    priority: number;
+    dueAt: string;
+    nodeId?: string;
+    personId?: string;
+  };
+  thought?: string;
+  workingSet: { items: { id: string; score: number }[]; leftOut: { id: string; score: number }[] };
+  actions: {
+    action: { kind: string } & Record<string, unknown>;
+    accepted: boolean;
+    reason?: string;
+    outcome?: string;
+  }[];
+  durationMs: number;
+  visibility: Visibility;
+}) => void;
+
+/** A stimulus as the monitor shows it (a code-written summary, never model text). */
+export type StimulusMonitorView = {
+  key: string;
+  kind: string;
+  priority: number;
+  dueAt: string;
+  nodeId?: string;
+  personId?: string;
+  summary: string;
+  audience: Visibility;
+};
+
 /** Activity log notices of the loop (codes and ids only). */
 export type LoopNotice =
   | ({ type: 'mind_step' } & StepLog)
@@ -95,6 +134,8 @@ export type CognitiveLoopDeps = {
     busyUntil?: GateContext['busyUntil'];
   };
   executors: Partial<Record<MindActionKind, ActExecutor>>;
+  /** The persistent step log (absent: steps are only logged and kept in memory). */
+  recordStep?: StepRecorder;
   clock: Clock;
   ids: IdGenerator;
   logger: Logger;
@@ -125,6 +166,12 @@ export interface CognitiveLoop {
   status(): { queue: QueuedStimulus[]; nextDueAt: string | null; running: boolean };
   /** The latest steps, newest last. */
   steps(): StepLog[];
+  /** The queue as the monitor reads it. */
+  pending(): StimulusMonitorView[];
+  /** The stimulus being worked on now. */
+  running(): { key: string; kind: string; startedAt: string } | undefined;
+  /** Her next wake. */
+  nextWake(): { at: string; why: string } | undefined;
 }
 
 const STATE_JOB = 'mind_loop';
@@ -201,6 +248,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
   let timer: TimerHandle | undefined;
   const digestTimers = new Map<string, TimerHandle>();
   let running = false;
+  let current: { key: string; kind: string; startedAt: string } | undefined;
   let stopped = true;
   const isStopped = (): boolean => stopped;
   const iso = (ms: number): string => new Date(ms).toISOString();
@@ -304,6 +352,48 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     );
   };
 
+  /** The fields of an action safe to keep: kinds, ids and numbers (no free text). */
+  const actionFields = (a: unknown): { kind: string } & Record<string, unknown> => {
+    const o = typeof a === 'object' && a !== null ? (a as Record<string, unknown>) : {};
+    const kind = typeof o.kind === 'string' ? o.kind.slice(0, 40) : 'unknown';
+    const out: { kind: string } & Record<string, unknown> = { kind };
+    for (const k of ['personId', 'nodeId', 'askId', 'nodeIds', 'minutes'] as const)
+      if (o[k] !== undefined) out[k] = o[k];
+    return out;
+  };
+  const persist = (
+    s: QueuedStimulus,
+    startedMs: number,
+    d: { thought?: string; workingSet: StepLog['workingSet']; leftOut: StepLog['workingSet'] },
+    rows: { raw: unknown; accepted: boolean; reason?: string; outcome?: string }[],
+  ): void => {
+    if (!deps.recordStep) return;
+    try {
+      deps.recordStep({
+        stimulus: {
+          key: s.key,
+          kind: s.kind,
+          priority: s.priority,
+          dueAt: s.dueAt,
+          ...(s.nodeId !== undefined ? { nodeId: s.nodeId } : {}),
+          ...(s.personId !== undefined ? { personId: s.personId } : {}),
+        },
+        ...(d.thought !== undefined ? { thought: d.thought } : {}),
+        workingSet: { items: d.workingSet, leftOut: d.leftOut },
+        actions: rows.map((r) => ({
+          action: actionFields(r.raw),
+          accepted: r.accepted,
+          ...(r.reason !== undefined ? { reason: r.reason } : {}),
+          ...(r.outcome !== undefined ? { outcome: r.outcome } : {}),
+        })),
+        durationMs: clock.nowMs() - startedMs,
+        visibility: s.audience,
+      });
+    } catch (e) {
+      logger.warn({ err: toError(e) }, 'step not recorded');
+    }
+  };
+
   const record = (log: StepLog): void => {
     steps.push(log);
     if (steps.length > STEPS_KEEP) steps.splice(0, steps.length - STEPS_KEEP);
@@ -341,6 +431,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         workingSet: [],
         actions: [],
       });
+      persist(s, nowMs, { workingSet: [], leftOut: [] }, []);
       return;
     }
     const decided = await deps.step(s, nowMs);
@@ -354,6 +445,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         workingSet: [],
         actions: [],
       });
+      persist(s, nowMs, { workingSet: [], leftOut: [] }, []);
       if (failures <= 3)
         add(
           {
@@ -372,6 +464,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     }
     const d = decided.value;
     const actions: StepActionLog[] = [];
+    const rows: { raw: unknown; accepted: boolean; reason?: string; outcome?: string }[] = [];
     const gateCtx: GateContext = {
       nowMs,
       audience: s.audience,
@@ -393,8 +486,13 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
           typeof raw === 'object' && raw !== null && 'kind' in raw && typeof raw.kind === 'string'
             ? raw.kind.slice(0, 40)
             : 'unknown';
-        actions.push({ kind, nodeIds: [], outcome: 'rejected', code: 'invalid_action' });
-        reject({ kind }, s, 'invalid_action', undefined);
+        // Not on her menu at all, or a known kind with wrong fields.
+        const code = (ACTION_KINDS as readonly string[]).includes(kind)
+          ? 'invalid_action'
+          : 'unknown_action';
+        actions.push({ kind, nodeIds: [], outcome: 'rejected', code });
+        rows.push({ raw, accepted: false, reason: code });
+        reject({ kind }, s, code, undefined);
         continue;
       }
       const verdict = gateAction(parsed.data as MindAction, gateCtx);
@@ -407,6 +505,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
           outcome: 'rejected',
           code: verdict.code,
         });
+        rows.push({ raw: a, accepted: false, reason: verdict.code });
         reject(a, s, verdict.code, verdict.retryAtMs, verdict.detail);
         continue;
       }
@@ -420,6 +519,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       });
       if (a.kind === 'rest') {
         actions.push(entry('accepted', 'rest'));
+        rows.push({ raw: a, accepted: true, outcome: 'rest' });
         continue;
       }
       if (a.kind === 'wake_at') {
@@ -433,11 +533,13 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         });
         state.lastAccepted[a.kind] = nowMs;
         actions.push(entry('accepted', verdict.note ?? 'wake_set'));
+        rows.push({ raw: a, accepted: true, outcome: verdict.note ?? 'wake_set' });
         continue;
       }
       const exec = deps.executors[a.kind];
       if (!exec) {
         actions.push(entry('rejected', 'no_executor'));
+        rows.push({ raw: a, accepted: false, reason: 'no_executor' });
         reject(a, s, 'no_executor', undefined);
         continue;
       }
@@ -450,6 +552,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       }
       if (!out.ok) {
         actions.push(entry('rejected', `failed:${out.code}`));
+        rows.push({ raw: a, accepted: true, outcome: `failed:${out.code}` });
         reject(a, s, 'failed', undefined, out.code);
         continue;
       }
@@ -457,6 +560,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       if (out.eventId !== undefined)
         state.outbound[out.eventId] = { action: a, audience: s.audience, depth: s.depth };
       actions.push(entry('accepted', verdict.note ?? out.code));
+      rows.push({ raw: a, accepted: true, outcome: verdict.note ?? out.code });
     }
     // Deadlines it saw become stimuli of their own (a due time, the end of a situation).
     for (const dl of d.deadlines)
@@ -473,6 +577,16 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         });
     save();
     record({ ...base, outcome: 'decided', workingSet: d.workingSet, actions });
+    persist(
+      s,
+      nowMs,
+      {
+        ...(d.thought !== undefined ? { thought: d.thought } : {}),
+        workingSet: d.workingSet,
+        leftOut: d.leftOut,
+      },
+      rows,
+    );
   };
 
   const pump = async (): Promise<void> => {
@@ -482,10 +596,13 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       for (;;) {
         const s = queue.takeDue(clock.nowMs());
         if (!s) break;
+        current = { key: s.key, kind: s.kind, startedAt: iso(clock.nowMs()) };
         try {
           await handle(s);
         } catch (e) {
           logger.error({ err: toError(e), key: s.key }, 'mind step crashed');
+        } finally {
+          current = undefined;
         }
         // stop() may come while a step runs.
         if (isStopped()) break;
@@ -708,5 +825,23 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       };
     },
     steps: () => [...steps],
+    pending: () =>
+      queue.list().map((q) => ({
+        key: q.key,
+        kind: q.kind,
+        priority: q.priority,
+        dueAt: q.dueAt,
+        ...(q.nodeId !== undefined ? { nodeId: q.nodeId } : {}),
+        ...(q.personId !== undefined ? { personId: q.personId } : {}),
+        summary: `${q.kind}${q.count > 1 ? ` ×${String(q.count)}` : ''}${
+          q.depth > 0 ? ` (chain ${String(q.depth)})` : ''
+        }${typeof q.payload.reason === 'string' ? `: ${q.payload.reason.slice(0, 40)}` : ''}`,
+        audience: q.audience,
+      })),
+    running: () => current,
+    nextWake: () => {
+      const w = queue.list().find((q) => q.kind === 'wake');
+      return w ? { at: w.dueAt, why: w.payload.why === 'idle' ? 'idle' : 'set by her' } : undefined;
+    },
   };
 }

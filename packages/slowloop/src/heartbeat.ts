@@ -403,7 +403,7 @@ export function groundedTodayLine(
  */
 export type HeartbeatJob =
   | { kind: 'outreach' }
-  | { kind: 'promise'; promise: OpenPromise }
+  | { kind: 'promise'; promise: OpenPromise; commitmentId?: string }
   | { kind: 'habit'; habit: MindNode };
 
 /** One planned background run of a job. */
@@ -416,6 +416,8 @@ type ExecPlan = {
   person?: { id: PersonId; name: string };
   task: string;
   habit?: MindNode;
+  /** The mind's commitment this run works on (a missing capability that blocks it becomes an ask). */
+  commitmentId?: string;
   people: Candidate[];
   /** What the heartbeat notice reports as the mode. */
   mode: string;
@@ -567,6 +569,7 @@ export function createHeartbeat(deps: HeartbeatDeps): {
         ...(plan.signal ? { signal: plan.signal } : {}),
         audience,
         ...(person ? { person } : {}),
+        ...(plan.commitmentId !== undefined ? { commitmentId: plan.commitmentId } : {}),
         // The today line is written by code from the run's tool records, never by the model.
         // Notes are public: a private run (a promise or people_threads) cannot write them.
         // Heartbeats never message anyone directly: outreach goes out as a request.
@@ -701,6 +704,7 @@ export function createHeartbeat(deps: HeartbeatDeps): {
         return execute({
           ...base,
           kind: 'promise',
+          ...(spec.commitmentId !== undefined ? { commitmentId: spec.commitmentId } : {}),
           audience: person ? privateTo(person.id) : PUBLIC,
           ...(person ? { person } : {}),
           task: `Open promise (id ${promise.id}): "${promise.content}". If you can do it now on your own (for example read something), do it, then mark it with promise_done and id ${promise.id}. If it waits on ${person ? person.name : 'someone'} or anyone else, mark it with promise_update, id ${promise.id}, status waiting_on_other.${person ? ' This run is private to them: keep what you found with remember (kind note or person_fact), not in notes.' : ''}`,

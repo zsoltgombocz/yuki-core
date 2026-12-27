@@ -18,6 +18,7 @@ import {
   type MindStep,
   type QueuedStimulus,
   type StepDecision,
+  type StepRecorder,
 } from '../src/index.js';
 import { scriptedLlm } from './loop-llm.js';
 
@@ -153,6 +154,7 @@ function setup(
   const m = opts.mind ?? stubMind(clock);
   const storage = opts.storage ?? new Map<string, unknown>();
   const notices: LoopNotice[] = [];
+  const recorded: Parameters<StepRecorder>[0][] = [];
   const seen: QueuedStimulus[] = [];
   const executed: MindAction[] = [];
   let calls = 0;
@@ -161,7 +163,7 @@ function setup(
     const out = opts.script?.(s, calls++) ?? { actions: [{ kind: 'rest' }] };
     if (out === 'fail')
       return Promise.resolve({ ok: false, error: { code: 'server', message: 'down' } });
-    return Promise.resolve(ok({ actions: [], workingSet: [], deadlines: [], ...out }));
+    return Promise.resolve(ok({ actions: [], workingSet: [], leftOut: [], deadlines: [], ...out }));
   };
   const exec: ActExecutor = (a) => {
     executed.push(a);
@@ -195,6 +197,7 @@ function setup(
       outreachAllowed: () => true,
       budgetStopped: () => false,
     },
+    recordStep: (st) => recorded.push(st),
     executors: opts.executors ?? {
       deliver: exec,
       reach_out: exec,
@@ -209,7 +212,7 @@ function setup(
   });
   const steps = () => notices.filter((n) => n.type === 'mind_step');
   const queued = () => loop.status().queue;
-  return { clock, loop, m, storage, notices, seen, executed, steps, queued, llm };
+  return { clock, loop, m, storage, notices, seen, executed, steps, queued, llm, recorded };
 }
 
 const stim = (
@@ -294,6 +297,15 @@ describe('actions and gates', () => {
     expect(w.steps()[0]).toMatchObject({
       actions: [{ kind: 'research', outcome: 'rejected', code: 'unknown_node' }],
     });
+    // The persistent step log gets the same, ids and codes only.
+    expect(w.recorded[0]).toMatchObject({
+      stimulus: { key: 'wake', kind: 'wake' },
+      actions: [
+        { action: { kind: 'research', nodeId: 'nope' }, accepted: false, reason: 'unknown_node' },
+      ],
+      visibility: privateTo(OWNER),
+    });
+    expect(w.loop.pending()[0]).toMatchObject({ kind: 'wake', summary: 'wake' });
   });
 
   it('nothing is dropped silently: invalid actions, missing executors, failed steps, the chain limit', async () => {
@@ -311,7 +323,7 @@ describe('actions and gates', () => {
     await w.clock.advanceAsync(0);
     expect(w.steps()[0]).toMatchObject({
       actions: [
-        { kind: 'fly_away', outcome: 'rejected', code: 'invalid_action' },
+        { kind: 'fly_away', outcome: 'rejected', code: 'unknown_action' },
         { kind: 'write', outcome: 'rejected', code: 'no_executor' },
       ],
     });

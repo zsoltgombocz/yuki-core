@@ -13,6 +13,8 @@ export type StepDecision = {
   actions: unknown[];
   /** The working set the step saw: ids and scores (for the logs and the analysis export). */
   workingSet: { id: string; score: number }[];
+  /** Nodes ranked but left out of the working set (ids and scores). */
+  leftOut: { id: string; score: number }[];
   /** Times ahead the step saw (a commitment due, a situation ending): each becomes a deadline. */
   deadlines: {
     nodeId: string;
@@ -188,6 +190,7 @@ export function createMindStep(deps: MindStepDeps): MindStep {
       ...(r.value.thought !== undefined ? { thought: r.value.thought } : {}),
       actions: r.value.actions,
       workingSet: ws.items.map((i) => ({ id: i.node.id, score: i.score })),
+      leftOut: ws.leftOut.map((x) => ({ id: x.id, score: x.score })),
     });
   };
 }

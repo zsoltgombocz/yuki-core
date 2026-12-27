@@ -198,7 +198,13 @@ const KEEP_RESEARCH = 100;
  * day on its own: search, fetch and notes. Anything that needs a script
  * becomes a note or a question for a run that has the shell.
  */
-export const RESEARCH_TOOLS = ['web_search', 'web_fetch', 'notes_read', 'notes_write'] as const;
+export const RESEARCH_TOOLS = [
+  'web_search',
+  'web_fetch',
+  'notes_list',
+  'notes_read',
+  'notes_write',
+] as const;
 
 /** Tools a heartbeat hour of research never gets (the shell and what runs code). */
 export const RESEARCH_NO_SHELL = ['shell', 'run_user_tool', 'tools_reload'] as const;

@@ -78,6 +78,9 @@ importers:
       '@yuki/agent':
         specifier: workspace:*
         version: link:../../packages/agent
+      '@yuki/capabilities':
+        specifier: workspace:*
+        version: link:../../packages/capabilities
       '@yuki/context':
         specifier: workspace:*
         version: link:../../packages/context

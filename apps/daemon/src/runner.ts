@@ -66,6 +66,11 @@ export type TurnRunnerDeps = {
    * the message against the State block, shown with the turn (absent: none).
    */
   comprehender?: { step: Comprehender; timezone: string };
+  /**
+   * The tools a turn may be offered (the capability registry: the same set everywhere
+   * except for safety and privacy). Absent or undefined: the registry's own run-kind rules.
+   */
+  toolsFor?: (turn: Turn, audience: Turn['visibility']) => string[] | undefined;
   /** A tool is about to run in a lane's turn (the talk page shows her reading). */
   onToolCall?: (lane: ChannelId, name: string) => void;
   /**
@@ -631,6 +636,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             contextLimit: built.value.limitTokens,
             rebuildContext: rebuild,
             ...(turn.source === 'web_chat' ? { excludeTools: WEB_CHAT_EXCLUDED_TOOLS } : {}),
+            ...((only) => (only ? { onlyTools: only } : {}))(deps.toolsFor?.(turn, audience)),
             // The promise check never changes the reply: it runs after the reply has gone out.
             deferPromiseCheck: true,
             // The mood label reads her reply as an answer to this.

@@ -142,6 +142,7 @@ import {
 import {
   createOrchestrator,
   createPerceptBus,
+  type Turn,
   inQuietHours,
   namesHer,
   parseQuietHours,
@@ -175,6 +176,8 @@ import {
   type QueryContext,
   type Status,
   type TalkApi,
+  createMindStepLog,
+  type MindStepLog,
 } from '@yuki/observability';
 import {
   createNaploPublisher,
@@ -193,6 +196,14 @@ import { createDeliveryRecorder, createTurnRunner } from './runner.js';
 import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
 import { createTalkFront, routeSink, type TalkFront } from './talk.js';
+import {
+  createBuiltinModules,
+  createCapabilityMindAdapter,
+  createCapabilityRegistry,
+  createCapabilityStateStore,
+  renderToolInstructions,
+  type LaneKind,
+} from '@yuki/capabilities';
 import { createTalkApi, type DiscordWhoAmI } from './talk-api.js';
 import { createDiscordWhoAmI } from './discord-whoami.js';
 import { backupStatusOf } from './backup-status.js';
@@ -200,6 +211,24 @@ import { createBackupJobs, createRestic } from '@yuki/slowloop';
 
 /** Tool guidance appended to the core layer (moved to `@yuki/agent`, re-exported). */
 export { TOOL_INSTRUCTIONS };
+
+/** The capability registry's lane kind of a turn. */
+function laneKindOf(turn: Turn, ownerId: PersonId): LaneKind {
+  switch (turn.source) {
+    case 'discord_dm':
+      return turn.person?.id === ownerId ? 'owner_dm' : 'dm';
+    case 'web_chat':
+      return 'web_talk';
+    case 'discord_voice':
+      return 'voice';
+    case 'twitch_chat':
+      return 'twitch_chat';
+    case 'discord_channel':
+      return 'channel';
+    case 'internal':
+      return turn.person?.id === ownerId ? 'owner_dm' : 'dm';
+  }
+}
 
 /** Every activity log-worthy notice; routed to the log until the activity log exists. */
 export type DaemonNotice = { type: string } & Record<string, unknown>;
@@ -554,7 +583,29 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     notify,
     logger: log('tools'),
   });
-  const registry = createToolRegistry({ tools, toolCalls });
+  // Capabilities (with the mind store): tools grouped in modules, each introduced to her once;
+  // every tool outcome feeds her experience (counts, degraded, gaps, asks).
+  const caps = opts.mindStore
+    ? createCapabilityRegistry({
+        mind: createCapabilityMindAdapter(opts.mindStore),
+        state: createCapabilityStateStore(db, { clock }),
+        clock,
+        logger: log('capabilities'),
+        ownerId: config.owner.person_id,
+      })
+    : undefined;
+  if (caps && opts.mindStore)
+    for (const m of createBuiltinModules({
+      tools,
+      mind: createCapabilityMindAdapter(opts.mindStore),
+      ownerId: config.owner.person_id,
+    }))
+      caps.install(m);
+  const registry = createToolRegistry({
+    tools: caps ? caps.allTools() : tools,
+    toolCalls,
+    ...(caps ? { onOutcome: (o, ctx) => caps.onOutcome(o, ctx) } : {}),
+  });
   userTools.reload();
   // Tool schemas are sent with every call; they count toward the core layer.
   const toolSchemas = JSON.stringify(registry.definitions('chat'));
@@ -704,7 +755,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           },
         }
       : {}),
-    toolInstructions: TOOL_INSTRUCTIONS,
+    toolInstructions: caps ? renderToolInstructions(caps.list()) : TOOL_INSTRUCTIONS,
     toolSchemas,
     // A post_classify chat model gets no mood-tag instruction.
     moodTags: moodModeOf(config.llm.capabilities, config.llm.roles.chat.model) === 'inline',
@@ -950,6 +1001,19 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   /** The runner asks the orchestrator for the mode; both are created here. */
   const orchestratorRef: { current?: Orchestrator } = {};
   const runner = createTurnRunner({
+    // The capability registry picks a turn's tools by lane kind and audience.
+    ...(caps
+      ? {
+          toolsFor: (turn: Turn, audience: Visibility) =>
+            caps
+              .toolsFor(
+                laneKindOf(turn, config.owner.person_id),
+                turn.kind === 'proactive' ? 'proactive' : 'chat',
+                audience,
+              )
+              .map((t) => t.name),
+        }
+      : {}),
     // With the mind store the replies carry the State block; the comprehension step reads it first.
     ...(opts.mindStore
       ? { comprehender: { step: createComprehender({ llm }), timezone: config.timezone } }
@@ -1237,8 +1301,16 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const lastPublicMood = db.prepare<[], { mood: string | null }>(
     "SELECT mood FROM messages WHERE role = 'yuki' AND mood IS NOT NULL AND json_extract(visibility_json, '$.kind') = 'public' ORDER BY ts DESC LIMIT 1",
   );
+  // Every step of the loop, for the monitor and the analysis export.
+  const mindSteps = createMindStepLog(db, { clock });
   const slowLoop: ReturnType<typeof createSlowLoop> = createSlowLoop({
     toolNames: () => registry.names(),
+    ...(caps
+      ? {
+          backgroundTools: (audience: Visibility) =>
+            caps.toolsFor('background', 'slow', audience).map((t) => t.name),
+        }
+      : {}),
     // A background job reading the web or writing a note: the talk pages show only that kind.
     ...(stageHub
       ? {
@@ -1419,6 +1491,9 @@ export function createDaemon(opts: DaemonOptions): Daemon {
               };
             },
             ids,
+            recordStep: (step: Parameters<MindStepLog['record']>[0]) => {
+              mindSteps.record(step);
+            },
           },
         }
       : {}),
@@ -1454,9 +1529,25 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const percepts = createPerceptBus((e) => {
     log('loop').warn({ err: toError(e) }, 'a percept subscriber failed');
   });
+  const lastPercept = new Map<string, string>();
   percepts.subscribe((p) => {
+    lastPercept.set(p.source, p.at);
     slowLoop.loop?.perceive(p);
   });
+  /** Her senses as the monitor shows them: the fronts that run here, when each last perceived. */
+  const fronts = {
+    fronts: () =>
+      [
+        ...(adapter
+          ? (['discord_dm', 'discord_text'] as const).map((source) => ({ source, connected: true }))
+          : []),
+        ...(talk ? [{ source: 'web_talk', connected: true }] : []),
+        ...percepts.senses().map((source) => ({ source, connected: true })),
+      ].map((f) => {
+        const at = lastPercept.get(f.source);
+        return { ...f, ...(at !== undefined ? { lastEventAt: at } : {}) };
+      }),
+  };
   const orch = createOrchestrator({
     config,
     names: [selfName],
@@ -1787,7 +1878,10 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           personaDir: config.paths.persona_dir,
           innerLifeCapUsd: config.llm.budget.daily_usd * config.llm.budget.inner_life_share,
           analysis: analysisSettingsOf(config),
-          mindApi: createDaemonMindApi(config),
+          mindApi: createDaemonMindApi(config, {
+            fronts,
+            ...(slowLoop.loop ? { stimuli: slowLoop.loop } : {}),
+          }),
           bundleSettings: bundleSettingsOf(config),
           talkSessions: () => {
             const allowed = new Set(config.talk.discord_login.map((id) => `discord:${id}`));

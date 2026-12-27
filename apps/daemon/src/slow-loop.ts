@@ -79,6 +79,7 @@ import {
   type LoopMind,
   type MindAction,
   type QueuedStimulus,
+  type StepRecorder,
 } from '@yuki/slowloop';
 
 /** Dependencies of {@link createSlowLoop}. */
@@ -123,6 +124,8 @@ export type SlowLoopDeps = {
     /** Her latest public mood. */
     mood: () => string | undefined;
   };
+  /** The tools a background run may be offered (the capability registry); absent: all allowed. */
+  backgroundTools?: (audience: Audience) => readonly string[];
   /** Names of the tools that exist (a habit may name only these). */
   toolNames?: () => readonly string[];
   /** Short-video productions (they use the mind's model client and foreground); absent: none. */
@@ -159,6 +162,8 @@ export type SlowLoopDeps = {
       who: { personId: PersonId; audience: Visibility },
     ) => DigestMaterial | undefined;
     ids: IdGenerator;
+    /** The persistent step log (the monitor's `mind_steps`). */
+    recordStep?: StepRecorder;
   };
   clock: Clock;
   logger: Logger;
@@ -236,13 +241,17 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         taint,
         lane,
         ...(input.person ? { subject: input.person } : {}),
+        ...(input.commitmentId !== undefined ? { commitmentId: input.commitmentId } : {}),
       },
       ...(input.noTools === true ? { noTools: true } : {}),
       // The shell and her own tools run only in the owner's own DM: a background run is never offered them.
       excludeTools: [
         ...new Set([...(input.excludeTools ?? []), 'shell', 'run_user_tool', 'tools_reload']),
       ],
-      ...(input.onlyTools ? { onlyTools: input.onlyTools } : {}),
+      // The capability registry's background set, unless the job names its own tools.
+      ...((only) => (only ? { onlyTools: only } : {}))(
+        input.onlyTools ?? deps.backgroundTools?.(input.audience),
+      ),
       ...(input.signal ? { signal: input.signal } : {}),
       ...(deps.onToolCall ? { onToolCall: deps.onToolCall } : {}),
     });
@@ -1056,7 +1065,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         },
         audience: p.person ? privateTo(p.person.id) : PUBLIC,
         nodeId: a.nodeId,
-        run: () => heartbeat.job({ kind: 'promise', promise: p }),
+        run: () => heartbeat.job({ kind: 'promise', promise: p, commitmentId: a.nodeId }),
       });
       return ok ? Promise.resolve({ ok: true, code: 'queued' }) : fail('already_queued');
     };
@@ -1133,6 +1142,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
             budgetStopped: loopDeps.budgetStopped,
           },
           executors,
+          ...(loopDeps.recordStep ? { recordStep: loopDeps.recordStep } : {}),
           clock,
           ids: loopDeps.ids,
           logger: log.child({ module: 'loop' }),
