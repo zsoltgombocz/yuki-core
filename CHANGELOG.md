@@ -83,6 +83,8 @@ Contract **2.35.0** (additions only).
 - An answer to her question given from the admin (`yukictl mind apply ask_answer`) now reaches the running daemon: within a minute every promise the answer opened again gets worked on, instead of waiting for its due time.
 - `!pause slow` in the owner's DM now pauses the cognitive loop too (it only paused the scheduled jobs).
 - The comprehension step before a private reply has a hard time limit (`context.comprehension_timeout_ms`, 1800): past it the reply is written without it. It starts at once, beside the turn's vector and the closing check, instead of after them.
+- A streamed reply checks its clauses as a pipeline: each clause's checks (the topic check, the content filter, the output guard for a public audience) start as soon as the clause is whole, so a slow check no longer holds back the next clause; clauses still leave in order, each only after it and every earlier one passed.
+- When the whole streamed reply is held at the end after pieces of it were already shown on the talk page, the page gets a `retract` event (talk stream, contract 2.35.0) and removes them; the core logs it.
 
 ## [0.26.2] - 2026-12-27
 

@@ -297,6 +297,62 @@ describe('clause gate', () => {
     expect(stops).toEqual(['guard']);
   });
 
+  it('checks run as a pipeline: the next clause is checked while an earlier check waits, order is kept', async () => {
+    const started: string[] = [];
+    const release = new Map<string, (v: { ok: true } | { ok: false; reason: string }) => void>();
+    const gated = gateClauses(
+      from(
+        { type: 'text', text: 'One. Two. ' },
+        { type: 'text', text: 'Three.' },
+        { type: 'control', value: 'end' },
+      ),
+      (_all, clause) =>
+        new Promise((resolve) => {
+          started.push(clause.trim());
+          release.set(clause.trim(), resolve);
+        }),
+    );
+    const out: ReplyDelta[] = [];
+    const done = (async () => {
+      for await (const d of gated) out.push(d);
+    })();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    // All three checks started although the first has not answered.
+    expect(started).toEqual(['One.', 'Two.', 'Three.']);
+    release.get('Three.')?.({ ok: true });
+    release.get('Two.')?.({ ok: true });
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(out).toEqual([]); // nothing leaves before the first clause passed
+    release.get('One.')?.({ ok: true });
+    await done;
+    expect(out).toEqual([
+      { type: 'text', text: 'One. ' },
+      { type: 'text', text: 'Two. ' },
+      { type: 'text', text: 'Three.' },
+      { type: 'control', value: 'end' },
+    ]);
+  });
+
+  it('a later clause that passed first never leaves when an earlier one fails', async () => {
+    const release = new Map<string, (v: { ok: true } | { ok: false; reason: string }) => void>();
+    const gated = gateClauses(
+      from({ type: 'text', text: 'Bad one. Fine two.' }, { type: 'control', value: 'end' }),
+      (_all, clause) =>
+        new Promise((resolve) => {
+          release.set(clause.trim(), resolve);
+        }),
+    );
+    const out: ReplyDelta[] = [];
+    const done = (async () => {
+      for await (const d of gated) out.push(d);
+    })();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    release.get('Fine two.')?.({ ok: true });
+    release.get('Bad one.')?.({ ok: false, reason: 'guard' });
+    await done;
+    expect(out).toEqual([{ type: 'control', value: 'interrupt' }]);
+  });
+
   it('a writer that starts over drops what is held; what is out stays said', async () => {
     const out = await read(
       gateClauses(

@@ -35,6 +35,7 @@ function setup(opts: { spent?: boolean } = {}) {
       throw new Error('not used');
     },
     delta: () => undefined,
+    retract: () => undefined,
   };
   const styles: (string | null | undefined)[] = [];
   const synthesizer: SpeechSynthesizer = {

@@ -39,7 +39,8 @@ export type TalkStreamEvent =
   | { type: 'message'; message: TalkMessage }
   | { type: 'stage'; event: StageEvent }
   /** A checked piece of a reply being written; the whole reply follows as a `message` with the same id. */
-  | { type: 'delta'; id: string; text: string };
+  | { type: 'delta'; id: string; text: string }
+  | { type: 'retract'; id: string };
 
 /** Why a message from the page was not taken. */
 export type TalkSendError = {
@@ -83,6 +84,11 @@ export interface TalkFront {
    * lane's watchers only; the whole reply follows through {@link TalkFront.sink}.
    */
   delta(lane: string, id: string, text: string): void;
+  /**
+   * Take back the pieces of reply `id` already shown (the whole reply was held at
+   * the end): the page removes them. To the lane's watchers only.
+   */
+  retract(lane: string, id: string): void;
 }
 
 /** Dependencies of {@link createTalkFront}. */
@@ -305,6 +311,10 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
     delta(lane, id, text) {
       if (!lane.startsWith(TALK_LANE_PREFIX) || lane === TALK_LANE_PREFIX) return;
       broadcast(lane, { type: 'delta', id, text });
+    },
+    retract(lane, id) {
+      if (!lane.startsWith(TALK_LANE_PREFIX) || lane === TALK_LANE_PREFIX) return;
+      broadcast(lane, { type: 'retract', id });
     },
     sink() {
       return {

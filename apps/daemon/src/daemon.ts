@@ -1039,7 +1039,21 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   // Act adapters per front: Discord gets whole messages, the talk page a checked stream.
   const acts: ActAdapter[] = [
     createTextAct('discord', sink),
-    ...(talk ? [createTalkAct({ talk, sink, guard })] : []),
+    ...(talk
+      ? [
+          createTalkAct({
+            talk,
+            sink,
+            guard,
+            onRetract: (r) => {
+              log('talk').warn(
+                { lane: r.lane, run_id: r.runId, code: r.code, chars: r.chars },
+                'streamed reply held at the end: taken back from the page',
+              );
+            },
+          }),
+        ]
+      : []),
   ];
 
   const perception = createPerception({ config, llm, attachments, logger: log('perception') });

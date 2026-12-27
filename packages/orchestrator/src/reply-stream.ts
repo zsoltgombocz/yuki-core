@@ -139,7 +139,13 @@ const CLAUSE_MAX = 240;
  * Gate a reply stream clause by clause: text is held until a whole clause is
  * there, the clause is checked, and only a passing clause goes on. A failing
  * check ends the stream with an `interrupt` (nothing of that clause or after it
- * leaves) and reports why through `onStop`. Moods pass at once.
+ * leaves) and reports why through `onStop`. Moods pass in order.
+ *
+ * The checks run as a pipeline: each clause's check starts as soon as the clause
+ * is whole (with everything before it, passed or still being checked), so a slow
+ * check (a model call per clause) never holds back reading or checking the next
+ * clause; clauses still leave strictly in order, each only after its own check
+ * and every earlier one passed.
  *
  * An `interrupt` coming from the writer means it started over (a reply a check
  * inside the run rejected): what is held and not yet out is dropped, what is out
@@ -151,18 +157,33 @@ export async function* gateClauses(
   check: ClauseCheck,
   onStop?: (reason: string) => void,
 ): ReplyStream {
-  let said = '';
+  type Settled = { v: ClauseVerdict } | { e: unknown };
+  type Entry =
+    | { kind: 'text'; text: string; verdict: Promise<Settled> }
+    | { kind: 'mood'; delta: ReplyDelta }
+    | { kind: 'end'; delta: ReplyDelta; error?: { e: unknown } };
+  const queue: Entry[] = [];
+  let wake: (() => void) | undefined;
+  let closed = false;
+  // Read through a function: the consumer closes the gate while the reader runs.
+  const isClosed = (): boolean => closed;
+  /** Every clause handed to a check so far, in order (what was said plus what waits). */
+  let checked = '';
   let held = '';
-  /** Check and pass one clause; false when the gate closed. */
-  const pass = async (clause: string): Promise<boolean> => {
-    if (clause === '') return true;
-    const v = await check(said + clause, clause);
-    if (!v.ok) {
-      onStop?.(v.reason);
-      return false;
-    }
-    said += clause;
-    return true;
+  const push = (e: Entry): void => {
+    queue.push(e);
+    const w = wake;
+    wake = undefined;
+    w?.();
+  };
+  const enqueue = (clause: string): void => {
+    if (clause === '') return;
+    checked += clause;
+    const verdict = check(checked, clause).then(
+      (v): Settled => ({ v }),
+      (e: unknown): Settled => ({ e }),
+    );
+    push({ kind: 'text', text: clause, verdict });
   };
   /** The next whole clause in `held`, cut off it, or undefined. */
   const nextClause = (): string | undefined => {
@@ -177,37 +198,66 @@ export async function* gateClauses(
     held = held.slice(cut);
     return clause;
   };
-  for await (const d of stream) {
-    if (d.type === 'mood') {
-      yield d;
-      continue;
+  const END: ReplyDelta = { type: 'control', value: 'end' };
+  // The reader: takes the writer's deltas as they come and starts each clause's check.
+  void (async () => {
+    try {
+      for await (const d of stream) {
+        if (isClosed()) return;
+        if (d.type === 'mood') {
+          push({ kind: 'mood', delta: d });
+          continue;
+        }
+        if (d.type === 'control') {
+          if (d.value === 'interrupt') {
+            held = '';
+            continue;
+          }
+          enqueue(held);
+          held = '';
+          push({ kind: 'end', delta: d });
+          return;
+        }
+        held += d.text;
+        for (let clause = nextClause(); clause !== undefined; clause = nextClause())
+          enqueue(clause);
+      }
+      enqueue(held);
+      held = '';
+      push({ kind: 'end', delta: END });
+    } catch (e) {
+      push({ kind: 'end', delta: END, error: { e } });
     }
-    if (d.type === 'control') {
-      if (d.value === 'interrupt') {
-        held = '';
+  })();
+  try {
+    for (;;) {
+      const e = queue.shift();
+      if (!e) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
         continue;
       }
-      if (!(await pass(held))) {
+      if (e.kind === 'mood') {
+        yield e.delta;
+        continue;
+      }
+      if (e.kind === 'end') {
+        if (e.error) throw e.error.e;
+        yield e.delta;
+        return;
+      }
+      const s = await e.verdict;
+      if ('e' in s) throw s.e;
+      if (!s.v.ok) {
+        onStop?.(s.v.reason);
         yield { type: 'control', value: 'interrupt' };
         return;
       }
-      if (held !== '') yield { type: 'text', text: held };
-      yield d;
-      return;
+      yield { type: 'text', text: e.text };
     }
-    held += d.text;
-    for (let clause = nextClause(); clause !== undefined; clause = nextClause()) {
-      if (!(await pass(clause))) {
-        yield { type: 'control', value: 'interrupt' };
-        return;
-      }
-      yield { type: 'text', text: clause };
-    }
+  } finally {
+    // The consumer stopped (or the gate closed): the reader takes nothing more.
+    closed = true;
   }
-  if (!(await pass(held))) {
-    yield { type: 'control', value: 'interrupt' };
-    return;
-  }
-  if (held !== '') yield { type: 'text', text: held };
-  yield { type: 'control', value: 'end' };
 }

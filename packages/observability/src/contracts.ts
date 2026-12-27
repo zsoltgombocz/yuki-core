@@ -790,11 +790,18 @@ export const talkStreamEventSchema = z
       id: z.string().meta({ description: 'The reply being written (the id its `message` gets).' }),
       text: z.string().meta({ description: 'The next checked clause.' }),
     }),
+    z.strictObject({
+      type: z.literal('retract'),
+      id: z.string().meta({
+        description:
+          'The reply whose pieces (`delta`) were shown but must go: it was held at the end.',
+      }),
+    }),
   ])
   .meta({
     title: 'TalkStreamEvent',
     description:
-      'SSE `event: message` carries `message`, `event: stage` carries a stage signal `{seq, at, signal}`, `event: delta` a checked clause of a reply still being written (since 2.35.0; the whole reply follows as a `message` with the same id, which replaces the pieces).',
+      'SSE `event: message` carries `message`, `event: stage` carries a stage signal `{seq, at, signal}`, `event: delta` a checked clause of a reply still being written (since 2.35.0; the whole reply follows as a `message` with the same id, which replaces the pieces), `event: retract` the id of a reply whose pieces must be removed because the whole reply was held at the end (since 2.35.0; no `message` follows).',
   });
 
 /** An expression of the avatar model by name: a preset or one of the model's own (since 2.35.0). */

@@ -66,7 +66,7 @@ describe('act adapters', () => {
     const sink = recordingSink();
     const deltas: string[] = [];
     const act = createTalkAct({
-      talk: { delta: (_lane, id, text) => deltas.push(`${id}:${text}`) },
+      talk: { delta: (_lane, id, text) => deltas.push(`${id}:${text}`), retract: () => undefined },
       sink,
       guard: canaryGuard,
     });
@@ -89,7 +89,7 @@ describe('act adapters', () => {
     const sink = recordingSink();
     const deltas: string[] = [];
     const act = createTalkAct({
-      talk: { delta: (_lane, _id, text) => deltas.push(text) },
+      talk: { delta: (_lane, _id, text) => deltas.push(text), retract: () => undefined },
       sink,
       guard: canaryGuard,
     });
@@ -109,9 +109,44 @@ describe('act adapters', () => {
     expect(JSON.stringify(sink.got)).not.toContain('greenbanana42');
   });
 
+  it('the whole reply held at the end after pieces were shown: the page takes them back, logged', async () => {
+    const deltas: string[] = [];
+    const retracted: string[] = [];
+    const logged: { code: string; chars: number }[] = [];
+    const holding: TextSink = {
+      kind: 'text',
+      typing: () => () => undefined,
+      deliver: () =>
+        Promise.resolve({ ok: false, error: { code: 'held_by_guard', message: 'held' } }),
+    };
+    const act = createTalkAct({
+      talk: {
+        delta: (_lane, _id, text) => deltas.push(text),
+        retract: (lane, id) => retracted.push(`${lane}:${id}`),
+      },
+      sink: holding,
+      guard: canaryGuard,
+      onRetract: (r) => logged.push({ code: r.code, chars: r.chars }),
+    });
+    const r = await act.send({
+      lane: 'web:talk:x',
+      runId: 'R5',
+      audience: morgan,
+      stream: from({ type: 'text', text: 'One. Two.' }, { type: 'control', value: 'end' }),
+    });
+    expect(r.ok).toBe(false);
+    expect(deltas).toEqual(['One. Two.']);
+    expect(retracted).toEqual(['web:talk:x:R5']);
+    expect(logged).toEqual([{ code: 'held_by_guard', chars: 9 }]);
+  });
+
   it('a public stream without an output guard says nothing', async () => {
     const sink = recordingSink();
-    const act = createTalkAct({ talk: { delta: () => undefined }, sink, guard: undefined });
+    const act = createTalkAct({
+      talk: { delta: () => undefined, retract: () => undefined },
+      sink,
+      guard: undefined,
+    });
     const r = await act.send({
       lane: 'web:talk:x',
       runId: 'R4',
