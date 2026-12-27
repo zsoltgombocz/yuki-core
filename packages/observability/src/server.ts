@@ -128,6 +128,7 @@ import {
   readPersonNow,
   readStimuli,
   visibleTo,
+  withStepRefs,
 } from './mind2-queries.js';
 import { listMindSteps, mindStepsAfter } from './mind-steps.js';
 import { label as labelOfJson } from './mind-rows.js';
@@ -1034,7 +1035,11 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         },
         limit + 1,
       );
-      return fitPage(rows.slice(0, limit), rows.length > limit, (st) => encodeCursor({ i: st.id }));
+      return fitPage(
+        withStepRefs(deps.query.db, rows.slice(0, limit), audience),
+        rows.length > limit,
+        (st) => encodeCursor({ i: st.id }),
+      );
     },
     getMindStimuli: (_req, _res, url) => {
       const q = parseQuery(url, audienceOnlyQuerySchema);

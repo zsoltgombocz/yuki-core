@@ -361,7 +361,7 @@ describe('monitor endpoints', () => {
     const state = bodies.get('/api/v1/mind/state') as z.infer<typeof mindStateSchema>;
     expect(state.items.map((i) => i.runId).sort()).toEqual(['R1', 'R2']);
     expect(state.items.find((i) => i.runId === 'R1')?.items).toEqual([
-      { id: 'CUR1', section: null, score: 0.7 },
+      { id: 'CUR1', section: null, score: 0.7, type: 'curiosity', title: 'how do tide pools form' },
     ]);
     const steps = bodies.get('/api/v1/mind/steps') as z.infer<typeof mindStepPageSchema>;
     expect(steps.items).toHaveLength(2);
@@ -370,6 +370,7 @@ describe('monitor endpoints', () => {
       accepted: false,
       reason: 'off_menu',
       outcome: null,
+      nodes: [],
     });
     expect(steps.items[0]?.actions[0]?.outcome).toBe('rested');
     const rejected = (await (await s.get('/api/v1/mind/steps?rejected=true')).json()) as z.infer<
@@ -563,5 +564,116 @@ describe('what the admin web reads besides the node ids', () => {
     expect(body.initiative).toEqual({ paused: true, until: null, quiet: false });
     const v = contractValidator().compile(published('status'));
     expect(v(body), contractValidator().errorsText(v.errors)).toBe(true);
+  });
+
+  it('puts the type and title next to node ids in State and steps, only where the audience may see them', async () => {
+    const traces = {
+      read: (runId: string) =>
+        runId === 'R1'
+          ? ({
+              ...stateTrace('R1', PUBLIC, ['CUR1', 'C2']),
+              lane: 'discord:ch:300',
+              state: {
+                text: 'Me: tide pools',
+                tokens: 5,
+                items: [
+                  { id: 'CUR1', section: 'me', score: 0.7 },
+                  { id: 'C2', section: 'me', score: 0.6 },
+                ],
+                leftOut: [{ id: 'ARC1', score: 0.1 }],
+              },
+            } as unknown as RunTrace)
+          : fakeTraces.read(runId),
+    };
+    const s = await start({ mindApi: providers, traces });
+    seedMind(s);
+    node(s.db, {
+      id: 'ARC1',
+      type: 'curiosity',
+      title: 'old archived question',
+      status: 'archived',
+      phase: 'closed',
+      vis: pub,
+    });
+    createMindStepLog(s.db, { clock: s.clock }).record({
+      stimulus: { key: 'node:C1', kind: 'node_changed', priority: 1, nodeId: 'C1' },
+      workingSet: {
+        items: [
+          { id: 'CUR1', score: 0.8 },
+          { id: 'C2', score: 0.7 },
+          { id: 'ARC1', score: 0.2 },
+        ],
+        leftOut: [{ id: 'GONE', score: 0.1 }],
+      },
+      actions: [
+        { action: { kind: 'deliver', personId: TAYLOR, nodeIds: ['CUR1', 'C2'] }, accepted: false },
+        { action: { kind: 'ask_owner', askId: 'ASK1' }, accepted: false },
+      ],
+      visibility: PUBLIC,
+    });
+    const check = (name: string, body: unknown): void => {
+      const ajv = contractValidator();
+      const v = ajv.compile(published(name));
+      expect(v(body), ajv.errorsText(v.errors)).toBe(true);
+    };
+
+    // The owner sees every title, closed and archived nodes included.
+    const owner = (await (await s.get('/api/v1/mind/steps')).json()) as z.infer<
+      typeof mindStepPageSchema
+    >;
+    check('mind-step-page', owner);
+    const top = owner.items[0];
+    expect(top?.stimulus).toMatchObject({
+      nodeType: 'commitment',
+      nodeTitle: 'send the album review',
+    });
+    expect(top?.workingSet?.items).toEqual([
+      { id: 'CUR1', score: 0.8, type: 'curiosity', title: 'how do tide pools form' },
+      { id: 'C2', score: 0.7, type: 'commitment', title: `find the spare key photo ${CANARY}` },
+      { id: 'ARC1', score: 0.2, type: 'curiosity', title: 'old archived question' },
+    ]);
+    expect(top?.workingSet?.leftOut).toEqual([{ id: 'GONE', score: 0.1, type: null, title: null }]);
+    expect(top?.actions[1]?.nodes).toEqual([
+      { id: 'ASK1', type: 'ask', title: 'may I draw on the web?' },
+    ]);
+
+    // The public sees the step (it is public) but no private title.
+    const pubRes = await s.get('/api/v1/mind/steps?audience=public');
+    const pubText = await pubRes.text();
+    expect(pubText).not.toContain(CANARY);
+    expect(pubText).not.toContain('send the album review');
+    const pubSteps = JSON.parse(pubText) as z.infer<typeof mindStepPageSchema>;
+    check('mind-step-page', pubSteps);
+    const ps = pubSteps.items[0];
+    expect(ps?.stimulus).toMatchObject({ nodeId: 'C1', nodeType: null, nodeTitle: null });
+    expect(ps?.workingSet?.items.map((w) => w.title)).toEqual([
+      'how do tide pools form',
+      null,
+      'old archived question',
+    ]);
+    expect(ps?.actions[0]?.nodes).toEqual([
+      { id: 'CUR1', type: 'curiosity', title: 'how do tide pools form' },
+      { id: 'C2', type: null, title: null },
+    ]);
+    expect(ps?.actions[1]?.nodes).toEqual([{ id: 'ASK1', type: null, title: null }]);
+
+    const stateText = await (await s.get('/api/v1/mind/state?audience=public')).text();
+    expect(stateText).not.toContain(CANARY);
+    const state = JSON.parse(stateText) as z.infer<typeof mindStateSchema>;
+    check('mind-state', state);
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0]?.items).toEqual([
+      { id: 'CUR1', section: 'me', score: 0.7, type: 'curiosity', title: 'how do tide pools form' },
+      { id: 'C2', section: 'me', score: 0.6, type: null, title: null },
+    ]);
+    expect(state.items[0]?.leftOut).toEqual([
+      { id: 'ARC1', score: 0.1, type: 'curiosity', title: 'old archived question' },
+    ]);
+    const ownerState = (await (await s.get('/api/v1/mind/state')).json()) as z.infer<
+      typeof mindStateSchema
+    >;
+    expect(ownerState.items.find((i) => i.runId === 'R1')?.items[1]?.title).toBe(
+      `find the spare key photo ${CANARY}`,
+    );
   });
 });

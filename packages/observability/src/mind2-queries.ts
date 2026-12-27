@@ -22,6 +22,7 @@ import type {
   HealthActivity,
   MindCapabilities,
   MindNodeItem,
+  MindStep,
   MindStimuli,
   PersonNowView,
   StateBlockRecord,
@@ -253,6 +254,83 @@ export const listItem = (
   const { body: _body, data: _data, ...rest } = n;
   return rest;
 };
+
+// ── node references ──
+
+/** A node's type and title as an audience may see them; both null when hidden or gone. */
+export type NodeRefInfo = { type: MindNodeType | null; title: string | null };
+
+const HIDDEN: NodeRefInfo = { type: null, title: null };
+
+/**
+ * The type and title of nodes by id, whatever their status (closed and archived nodes too),
+ * each checked against the audience: a node it may not see, or one no longer stored, gets
+ * nulls, so a title never leaves through a reference.
+ */
+export function nodeRefs(
+  db: Db,
+  ids: Iterable<string>,
+  audience: Audience | undefined,
+): (id: string) => NodeRefInfo {
+  const wanted = [...new Set(ids)];
+  const found = new Map<string, NodeRefInfo>();
+  if (wanted.length > 0 && hasTable(db, 'mind_nodes')) {
+    const rows = db
+      .prepare<[string], { id: string; type: string; title: string; visibility_json: string }>(
+        'SELECT id, type, title, visibility_json FROM mind_nodes WHERE id IN (SELECT value FROM json_each(?))',
+      )
+      .all(JSON.stringify(wanted));
+    for (const r of rows)
+      if (visibleTo(label(r.visibility_json), audience))
+        found.set(r.id, { type: nodeTypeOf(r.type), title: r.title });
+  }
+  return (id) => found.get(id) ?? HIDDEN;
+}
+
+/** The node ids an action of a step names (`nodeId`, `askId`, `nodeIds`). */
+export function actionNodeIds(action: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  for (const k of ['nodeId', 'askId']) if (typeof action[k] === 'string') out.push(action[k]);
+  if (Array.isArray(action.nodeIds))
+    for (const x of action.nodeIds) if (typeof x === 'string') out.push(x);
+  return [...new Set(out)];
+}
+
+/** Steps with the type and title next to every node id they carry, through the audience. */
+export function withStepRefs(
+  db: Db,
+  steps: readonly MindStep[],
+  audience: Audience | undefined,
+): MindStep[] {
+  const ids: string[] = [];
+  for (const st of steps) {
+    if (st.stimulus.nodeId !== null) ids.push(st.stimulus.nodeId);
+    for (const w of [...(st.workingSet?.items ?? []), ...(st.workingSet?.leftOut ?? [])])
+      ids.push(w.id);
+    for (const a of st.actions) ids.push(...actionNodeIds(a.action));
+  }
+  const ref = nodeRefs(db, ids, audience);
+  return steps.map((st) => ({
+    ...st,
+    stimulus: {
+      ...st.stimulus,
+      ...(st.stimulus.nodeId !== null
+        ? {
+            nodeType: ref(st.stimulus.nodeId).type,
+            nodeTitle: ref(st.stimulus.nodeId).title,
+          }
+        : {}),
+    },
+    workingSet: st.workingSet && {
+      items: st.workingSet.items.map((w) => ({ ...w, ...ref(w.id) })),
+      leftOut: st.workingSet.leftOut.map((w) => ({ ...w, ...ref(w.id) })),
+    },
+    actions: st.actions.map((a) => ({
+      ...a,
+      nodes: actionNodeIds(a.action).map((id) => ({ id, ...ref(id) })),
+    })),
+  }));
+}
 
 // ── capabilities ──
 
@@ -639,7 +717,19 @@ export function readMindState(
     seen.add(key);
     items.push(s);
   }
-  return { items, available: true };
+  const ref = nodeRefs(
+    db,
+    items.flatMap((s) => [...s.items, ...s.leftOut].map((i) => i.id)),
+    q.audience,
+  );
+  return {
+    items: items.map((s) => ({
+      ...s,
+      items: s.items.map((i) => ({ ...i, ...ref(i.id) })),
+      leftOut: s.leftOut.map((i) => ({ ...i, ...ref(i.id) })),
+    })),
+    available: true,
+  };
 }
 
 // ── attention ──

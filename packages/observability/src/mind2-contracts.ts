@@ -71,6 +71,33 @@ export const mindNodeListSchema = z
   .strictObject({ items: z.array(mindNodeItemSchema), nextCursor: z.string().nullable() })
   .meta({ title: 'MindNodeList' });
 
+// ── node references ──
+
+/**
+ * The type and title next to a node id, resolved through the request's audience: both null
+ * when the audience may not see the node or it no longer exists (closed and archived nodes
+ * keep theirs).
+ */
+const refFields = {
+  type: z
+    .enum(MIND_NODE_TYPES)
+    .nullable()
+    .optional()
+    .meta({ description: 'The node type; null when the audience may not see it or it is gone.' }),
+  title: z
+    .string()
+    .nullable()
+    .optional()
+    .meta({ description: 'The node title; null when the audience may not see it or it is gone.' }),
+};
+
+/** A node id with its type and title (both null when not visible to the audience or gone). */
+export const nodeRefSchema = z.strictObject({
+  id: z.string(),
+  type: z.enum(MIND_NODE_TYPES).nullable(),
+  title: z.string().nullable(),
+});
+
 // ── State ──
 
 /** One item the State block showed, with its rank score and section. */
@@ -78,6 +105,7 @@ export const stateItemSchema = z.strictObject({
   id: z.string(),
   section: z.string().nullable().meta({ description: 'with_you | since | me | abilities.' }),
   score: z.number().nullable(),
+  ...refFields,
 });
 
 /** One State block as it was sent with a run. */
@@ -92,7 +120,9 @@ export const stateBlockRecordSchema = z
     tokens: z.number().int(),
     text: z.string().meta({ description: 'The State block as the model saw it.' }),
     items: z.array(stateItemSchema),
-    leftOut: z.array(z.strictObject({ id: z.string(), score: z.number().nullable() })),
+    leftOut: z.array(
+      z.strictObject({ id: z.string(), score: z.number().nullable(), ...refFields }),
+    ),
     visibility: visibilitySchema,
   })
   .meta({ title: 'StateBlockRecord' });
@@ -124,6 +154,10 @@ export const stepActionSchema = z.strictObject({
   accepted: z.boolean(),
   reason: z.string().nullable().meta({ description: 'Why the code refused it (a code).' }),
   outcome: z.string().nullable().meta({ description: 'What happened when it ran (a code).' }),
+  nodes: z.array(nodeRefSchema).optional().meta({
+    description:
+      'The nodes the action names (`nodeId`, `nodeIds`, `askId`) with their type and title.',
+  }),
 });
 
 /** One step of the loop: stimulus → working set → actions → accepted or rejected. */
@@ -137,13 +171,15 @@ export const mindStepSchema = z
       priority: z.number().int(),
       dueAt: iso.nullable(),
       nodeId: z.string().nullable(),
+      nodeType: refFields.type,
+      nodeTitle: refFields.title,
       personId: z.string().nullable(),
     }),
     thought: z.string().nullable(),
     workingSet: z
       .strictObject({
-        items: z.array(z.strictObject({ id: z.string(), score: z.number() })),
-        leftOut: z.array(z.strictObject({ id: z.string(), score: z.number() })),
+        items: z.array(z.strictObject({ id: z.string(), score: z.number(), ...refFields })),
+        leftOut: z.array(z.strictObject({ id: z.string(), score: z.number(), ...refFields })),
       })
       .nullable(),
     actions: z.array(stepActionSchema),
@@ -488,6 +524,7 @@ export type MindNodeList = z.infer<typeof mindNodeListSchema>;
 export type StateBlockRecord = z.infer<typeof stateBlockRecordSchema>;
 export type MindState = z.infer<typeof mindStateSchema>;
 export type MindStep = z.infer<typeof mindStepSchema>;
+export type NodeRef = z.infer<typeof nodeRefSchema>;
 export type MindStepPage = z.infer<typeof mindStepPageSchema>;
 export type StimulusItem = z.infer<typeof stimulusItemSchema>;
 export type MindStimuli = z.infer<typeof mindStimuliSchema>;
