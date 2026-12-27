@@ -1,7 +1,7 @@
 import {
   createFakeClock,
   createIdGenerator,
-  createNullLogger,
+  createLogger,
   ok,
   unwrap,
   type Config,
@@ -102,6 +102,15 @@ function setup(opts: Opts = {}) {
       }),
     }),
   };
+  const logs: Record<string, unknown>[] = [];
+  const logger = createLogger({
+    level: 'debug',
+    destination: {
+      write: (line: string) => {
+        logs.push(JSON.parse(line) as Record<string, unknown>);
+      },
+    },
+  });
   const runs: Parameters<BackgroundRun>[0][] = [];
   /** The curiosity the job state names while each run is in flight. */
   const during: (string | null)[] = [];
@@ -145,7 +154,7 @@ function setup(opts: Opts = {}) {
     writeToday: (text, audience) => today.push({ text, audience }),
     notify: (n) => notices.push(n),
     clock,
-    logger: createNullLogger(),
+    logger,
   });
   const curiosity = (title: string, score: number, audience: Audience = PUBLIC) =>
     unwrap(
@@ -163,6 +172,7 @@ function setup(opts: Opts = {}) {
       ),
     ).id;
   return {
+    logs,
     webSlot,
     during,
     clock,
@@ -897,5 +907,73 @@ describe('the tick as the one clock (unified scheduler)', () => {
     expect(web.map((w) => w.kind)).toEqual(['research']);
     await web[0]?.run(new AbortController().signal);
     expect(s.runs).toHaveLength(1);
+    const choice = s.logs.find((l) => l.msg === 'thought tick choice');
+    expect(choice?.pick).toMatchObject({ action: 'habit:H1', offMenu: false });
+  });
+
+  it('logs an action that is not on the menu as a warning and marks the choice offMenu', async () => {
+    const chosen: MenuItem[] = [];
+    const s = setup({
+      answers: [
+        JSON.stringify({
+          thought: 'I feel like writing a little poem.',
+          action: { kind: 'habit', id: 'H9' },
+        }),
+      ],
+      scheduler: {
+        menu: () => [{ action: 'habit', id: 'H1', text: 'your habit "Morning poem"' }],
+        choose: (item) => {
+          chosen.push(item);
+          return 'queued';
+        },
+        submitWeb: () => true,
+      },
+    });
+    const label = await s.loop.tick();
+    expect(chosen).toEqual([]);
+    expect(label).toBe('public tick');
+    const warn = s.logs.find((l) => l.msg === 'tick action not on the menu');
+    expect(warn).toMatchObject({ level: 'warn', action: 'habit', id: 'H9', menu: ['habit:H1'] });
+    const choice = s.logs.find((l) => l.msg === 'thought tick choice');
+    expect(choice?.pick).toMatchObject({ action: 'habit:H9', offMenu: true });
+  });
+});
+
+describe('ticks that do not think', () => {
+  const skipped = (s: ReturnType<typeof setup>) =>
+    (s.jobs.get(MIND_JOB)?.state as { skipped: Record<string, unknown> }).skipped;
+
+  it('are counted apart by reason, per day, and do not call the model', async () => {
+    const quiet = setup({ quiet: true });
+    expect(await quiet.loop.tick()).toBe('quiet hours');
+    expect(await quiet.loop.tick()).toBe('quiet hours');
+    expect(skipped(quiet)).toMatchObject({ day: '2026-12-20', quiet: 2, foreground: 0, cap: 0 });
+    expect(quiet.prompts).toEqual([]);
+
+    const fg = setup({ foreground: true });
+    expect(await fg.loop.tick()).toBe('foreground');
+    expect(skipped(fg)).toMatchObject({ foreground: 1, quiet: 0 });
+
+    const cap = setup({ spent: 1 });
+    expect(await cap.loop.tick()).toBe('cap');
+    expect(skipped(cap)).toMatchObject({ cap: 1 });
+    // A new day starts counting from zero.
+    cap.clock.advance(86_400_000);
+    expect(await cap.loop.tick()).toBe('cap');
+    expect(skipped(cap)).toMatchObject({ day: '2026-12-21', cap: 1 });
+    expect(cap.prompts).toEqual([]);
+  });
+
+  it('count a thought dropped as a repeat, and the choice log carries the counters', async () => {
+    const s = setup();
+    unwrap(s.mind.addThought({ text: 'the rain sounds like static tonight' }, createTaint(PUBLIC)));
+    s.answers.push(
+      JSON.stringify({ thought: 'the rain sounds like static tonight' }),
+      JSON.stringify({ thought: 'the rain sounds like static tonight' }),
+    );
+    expect(await s.loop.tick()).toBe('public tick, rested (repeating)');
+    expect(skipped(s)).toMatchObject({ repeated: 1 });
+    const choice = s.logs.find((l) => l.msg === 'thought tick choice');
+    expect(choice?.skippedToday).toMatchObject({ repeated: 1 });
   });
 });
