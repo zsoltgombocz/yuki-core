@@ -22,6 +22,7 @@ import {
 } from '@yuki/memory';
 import type { ImagePart, LlmMessage, TextPart } from '@yuki/llm';
 import type {
+  AttachmentRepository,
   Audience,
   DayEventRepository,
   MemoryRecord,
@@ -60,6 +61,10 @@ import { defaultEstimator, type TokenEstimator } from './tokens.js';
 import { closingInstruction, NO_SELF_CLOSING, type ClosingVerdict } from './closing.js';
 import { localDate, relativeDay, relativeLocalDay } from './when.js';
 import { dataBlock, escapeData, visibilityAttr } from './wrap.js';
+import { assembleWorkingSet, type AssembledWorkingSet, type AssemblyPurpose } from './assembler.js';
+import type { MindStateSource } from './mind-port.js';
+import type { StateBlock } from './state.js';
+import { renderComprehensionNote, turnAsksRecall, type Comprehension } from './comprehension.js';
 
 /** An attachment of the current turn, already routed by perception. */
 export type TurnAttachment =
@@ -128,7 +133,42 @@ export type ContextRequest = {
    * `max_context − max_output − 10%`. Lower than the role's total only.
    */
   maxTotalTokens?: number;
+  /**
+   * What the call is for (the State's weights); default from the turn: a
+   * message is `chat`, a proactive turn `outreach`, a job `research`.
+   */
+  purpose?: AssemblyPurpose;
+  /** A State already assembled for this turn ({@link ContextBuilder.state}); reused as is. */
+  state?: AssembledWorkingSet;
+  /**
+   * The comprehension step's reading of the turn: shown as a short note with
+   * the turn, and its `needs_recall` opens the recall budget.
+   */
+  comprehension?: Comprehension;
 };
+
+/**
+ * Budgets of the State path for replies. The core is cached and byte-stable;
+ * the State replaces the Today layer and the separate promise and thread
+ * lists; History gets the room (at least 5k tokens verbatim); recall is closed
+ * unless the comprehension step or the turn itself asks for memory.
+ */
+export const STATE_CHAT_BUDGETS = {
+  /** What a normal reply's context aims at. */
+  target: 12_000,
+  /** The hard ceiling of a reply's context. */
+  cap: 20_000,
+  /** What the core (persona, rules, tool text and schemas) should stay under, for the cache. */
+  core: 5_000,
+  state: 1_200,
+  impression: 500,
+  historyMin: 5_000,
+  recallWhenAsked: 1_000,
+} as const;
+
+/** The previous session's last messages shown verbatim when the session is young and it is this recent. */
+const PREVIOUS_SESSION_FRESH_MS = 36 * 3_600_000;
+const PREVIOUS_SESSION_MESSAGES = 20;
 
 /** Token counts per layer. */
 export type LayerTokens = {
@@ -136,6 +176,8 @@ export type LayerTokens = {
   now: number;
   person: number;
   today: number;
+  /** The State block (0 on the older path). */
+  state: number;
   recall: number;
   history: number;
   turn: number;
@@ -170,6 +212,13 @@ export type BuiltContext = {
   /** Core, Now and Turn alone exceed the total budget. */
   overBudget: boolean;
   /**
+   * The State block as sent (ids, scores, what the budget left out, tokens),
+   * for the run trace; absent on the older path.
+   */
+  state?: StateBlock;
+  /** The comprehension note was shown with the turn. */
+  comprehensionShown?: boolean;
+  /**
    * Present when the turn carried the inner state: the thought and the
    * finding of her mind it showed, if any, to measure whether replies use them.
    */
@@ -195,6 +244,12 @@ export type ContextError = TaintError;
 /** Builds the model input for one run. */
 export interface ContextBuilder {
   build(req: ContextRequest): Result<BuiltContext, ContextError>;
+  /**
+   * Assemble the State for a request without building the rest, so the
+   * comprehension step can read it first; pass the result back as `state`.
+   * Undefined on the older path (no mind to read, or `context.state_block` off).
+   */
+  state(req: ContextRequest): AssembledWorkingSet | undefined;
 }
 
 /** Dependencies of {@link createContextBuilder}. */
@@ -224,6 +279,17 @@ export type ContextBuilderDeps = {
     MessageRepository,
     'listSession' | 'listChannel' | 'listSince' | 'search' | 'around' | 'channelsOf'
   >;
+  /**
+   * Her mind, read for the State block. With it (and `context.state_block`
+   * on) the State replaces Today, the promise and thread lists, "You and …"
+   * and "About you lately"; without it the older layers are built.
+   */
+  mindState?: MindStateSource;
+  /**
+   * Attachments of stored messages: an image in History is shown with its
+   * one-line caption (`[image: …]`) when perception made one.
+   */
+  attachments?: Pick<AttachmentRepository, 'forEvent' | 'captionFor'>;
   /** Segment summaries; without it every message is shown verbatim. */
   segments?: Pick<SegmentRepository, 'summaries'>;
   /** Notable events for Today. */
@@ -524,18 +590,99 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
     );
   };
 
+  /** The State path is on: the mind can be read and the config has not switched it off. */
+  const stateMode = (): boolean => deps.mindState !== undefined && deps.config.context.state_block;
+
+  const purposeOf = (req: ContextRequest): AssemblyPurpose =>
+    req.purpose ??
+    (req.turn.kind === 'message'
+      ? 'chat'
+      : req.turn.kind === 'proactive'
+        ? 'outreach'
+        : 'research');
+
+  /**
+   * Assemble the State for a request: the focus is the turn and the last few
+   * lines of the lane; the last contact is the lane's newest line before the turn.
+   */
+  const assembleFor = (req: ContextRequest): AssembledWorkingSet | undefined => {
+    const mind = deps.mindState;
+    if (mind === undefined || !stateMode()) return undefined;
+    const turnIds = new Set(req.excludeMessageIds ?? []);
+    const recent = deps.messages
+      .listChannel(req.lane, req.audience, { limit: 8 })
+      .filter((m) => !turnIds.has(m.id));
+    const last = recent.at(-1);
+    const speaker = turnPerson(req.turn);
+    return assembleWorkingSet(
+      { mind, tz, estimator: est },
+      {
+        purpose: purposeOf(req),
+        audience: req.audience,
+        ...(speaker ? { speaker } : {}),
+        lane: req.lane,
+        now: deps.clock.now(),
+        focus: [...recent.slice(-3).map((m) => m.text), turnText(req.turn)].join('\n'),
+        ...(last ? { lastContactMs: Date.parse(last.ts) } : {}),
+        ...(req.budgetRole === 'background' || req.turn.kind === 'job'
+          ? {}
+          : { stateTokens: STATE_CHAT_BUDGETS.state }),
+      },
+    );
+  };
+
+  /** A stored user line with its images shown by their one-line captions, where perception made one. */
+  const withCaptions = (m: MessageRecord, audience: Audience): MessageRecord => {
+    if (deps.attachments === undefined || m.role !== 'user' || !m.text.includes(IMAGE_MARK))
+      return m;
+    const atts = deps.attachments;
+    const captions = m.eventIds
+      .flatMap((e) => atts.forEvent(e, audience))
+      .filter((a) => a.kind === 'image')
+      .map((a) => a.caption ?? atts.captionFor(a.sha256, audience)?.caption);
+    let i = 0;
+    const text = m.text.replaceAll(IMAGE_MARK, () => imageMarker(captions[i++]));
+    return { ...m, text };
+  };
+
   return {
+    state(req) {
+      return assembleFor(req);
+    },
     build(req) {
       const { core, coreTokens, selector: exampleSelector } = forMode(req.personaMode);
+      const useState = stateMode();
       /** Messages the persona wrote before this time are never shown verbatim. */
       const cutoff = deps.epoch?.()?.startedAt;
       const oldVoice = (m: MessageRecord): boolean =>
         cutoff !== undefined && m.role === 'yuki' && m.ts < cutoff;
       const roleBudgets = deps.config.context.budgets_tokens[req.budgetRole ?? 'chat'];
-      const budgets = {
-        ...roleBudgets,
-        total: Math.min(roleBudgets.total, req.maxTotalTokens ?? roleBudgets.total),
-      };
+      const chatRole = (req.budgetRole ?? 'chat') === 'chat';
+      // Recall stays closed on the State path unless the reading of the turn or the turn asks for memory.
+      const recallWanted =
+        req.comprehension?.needs_recall === true || turnAsksRecall(turnText(req.turn));
+      const budgets = !useState
+        ? {
+            ...roleBudgets,
+            total: Math.min(roleBudgets.total, req.maxTotalTokens ?? roleBudgets.total),
+          }
+        : chatRole
+          ? {
+              now: roleBudgets.now,
+              person: STATE_CHAT_BUDGETS.impression,
+              today: 0,
+              recall: recallWanted ? STATE_CHAT_BUDGETS.recallWhenAsked : 0,
+              history_min: STATE_CHAT_BUDGETS.historyMin,
+              total: Math.min(STATE_CHAT_BUDGETS.cap, req.maxTotalTokens ?? STATE_CHAT_BUDGETS.cap),
+            }
+          : {
+              ...roleBudgets,
+              person: Math.min(roleBudgets.person, STATE_CHAT_BUDGETS.impression),
+              today: 0,
+              total: Math.min(roleBudgets.total, req.maxTotalTokens ?? roleBudgets.total),
+            };
+      /** What History aims at on the State path for replies (the total's target, not its cap). */
+      const targetTotal = useState && chatRole ? STATE_CHAT_BUDGETS.target : undefined;
       const now = deps.clock.now();
       const dayStart = startOfLocalDay(now, tz).toISOString();
       const included: MemoryRecord[] = [];
@@ -559,7 +706,27 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
       // ---- Layer 3: Person ---------------------------------------------------
       let personText = '';
       const openThreadTitles: string[] = [];
-      if (speaker) {
+      const assembled = useState ? (req.state ?? assembleFor(req)) : undefined;
+      const stateText = assembled?.state.text ?? '';
+      const stateTokens = assembled ? est.estimate(stateText) : 0;
+      /** Who the person is to her, on the State path: her impression of them, else her page, at most the impression budget. */
+      let impressionLabel: Visibility | undefined;
+      let impressionId: string | undefined;
+      if (speaker && useState) {
+        const imp = assembled?.impression;
+        const page = imp ? undefined : pageFor(deps.memories, speaker.id, req.audience);
+        const body = imp?.body ?? page?.content;
+        if (body !== undefined && body.trim() !== '') {
+          const lines = fit(body.split('\n'), budgets.person - 40);
+          if (lines.length > 0) {
+            personText = `## About ${speaker.name}\n${dataBlock('memory', { kind: 'impression' }, `Your impression of them (your own words):\n${lines.join('\n')}`)}`;
+            impressionLabel = imp?.visibility ?? page?.visibility;
+            impressionId = imp?.id ?? page?.id;
+            if (page) included.push(page);
+          }
+        }
+      }
+      if (speaker && !useState) {
         const items = deps.memories.list(req.audience, {
           kinds: ['promise', 'thread', 'curiosity', 'person_fact'],
           personId: speaker.id,
@@ -666,7 +833,20 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         const session = deps.sessions.get(req.sessionId);
         if (session && sessionMsgs.length < YOUNG_SESSION_MESSAGES) {
           const prev = deps.sessions.previous(req.lane, session.day);
-          if (prev?.summaryMemoryId) {
+          // State path: the previous session's last lines verbatim when it is recent enough.
+          const prevMsgs =
+            useState && prev
+              ? deps.messages
+                  .listSession(prev.id, req.audience, { limit: PREVIOUS_SESSION_MESSAGES })
+                  .filter((m) => !turnIds.has(m.id))
+              : [];
+          const prevLast = prevMsgs.at(-1);
+          if (
+            prevLast !== undefined &&
+            now.getTime() - Date.parse(prevLast.ts) <= PREVIOUS_SESSION_FRESH_MS
+          ) {
+            sessionMsgs = [...prevMsgs, ...sessionMsgs];
+          } else if (prev?.summaryMemoryId) {
             previousSummary = deps.memories.get(prev.summaryMemoryId, req.audience);
             previousDay = prev.day;
           }
@@ -706,7 +886,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
       }
       const renderMsg = (m: MessageRecord): string =>
         renderHistory(
-          m,
+          withCaptions(m, req.audience),
           nameOf,
           tz,
           now,
@@ -763,7 +943,10 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         drop: boolean,
       ): HistoryUnit[] => {
         let out = units;
-        const maxTurns = deps.config.context.history_max_turns;
+        // State path: tokens decide (History keeps at least its floor verbatim), not a turn count.
+        const maxTurns = useState
+          ? Number.POSITIVE_INFINITY
+          : deps.config.context.history_max_turns;
         for (;;) {
           const verbatim = out.filter((u) => u.kind === 'msg').length;
           if (historyCost(out) <= limit && verbatim <= maxTurns) return out;
@@ -853,34 +1036,40 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
             now.getTime() - Date.parse(latest.ts) <= THOUGHT_FRESH_MS)
             ? latest
             : undefined;
-        const finding = deps.mind?.latestFinding(req.audience, now.getTime() - DAY_MS);
+        // On the State path her results are in the State ("You:"), not a separate line.
+        const finding = useState
+          ? undefined
+          : deps.mind?.latestFinding(req.audience, now.getTime() - DAY_MS);
         const busy = deps.busy?.();
         // A private job is named only where its audience may see it.
         const busyShown = busy !== undefined && canSee(busy.visibility, req.audience);
-        const relation = speaker
-          ? (deps.memories.list(req.audience, {
-              kinds: ['thread'],
-              personId: speaker.id,
-              statuses: ['open'],
-              validAt: now.toISOString(),
-              order: 'desc',
-              limit: 1,
-            })[0] ??
-            deps.memories.list(req.audience, {
-              kinds: ['person_fact'],
-              personId: speaker.id,
-              statuses: ['open'],
-              order: 'desc',
-              limit: 1,
-            })[0])
-          : undefined;
+        const relation =
+          speaker && !useState
+            ? (deps.memories.list(req.audience, {
+                kinds: ['thread'],
+                personId: speaker.id,
+                statuses: ['open'],
+                validAt: now.toISOString(),
+                order: 'desc',
+                limit: 1,
+              })[0] ??
+              deps.memories.list(req.audience, {
+                kinds: ['person_fact'],
+                personId: speaker.id,
+                statuses: ['open'],
+                order: 'desc',
+                limit: 1,
+              })[0])
+            : undefined;
         // What Yuki discovered about herself lately (kind `self`): the newest few.
-        const selfItems = deps.memories.list(req.audience, {
-          kinds: ['self'],
-          statuses: ['open'],
-          order: 'desc',
-          limit: 3,
-        });
+        const selfItems = useState
+          ? []
+          : deps.memories.list(req.audience, {
+              kinds: ['self'],
+              statuses: ['open'],
+              order: 'desc',
+              limit: 3,
+            });
         const short = (t: string): string => {
           const one = t.replace(/\s+/g, ' ').trim();
           return one.length > 100 ? `${one.slice(0, 100)}…` : one;
@@ -888,6 +1077,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         // Her content hub: only on the owner's own turn in the owner's DM.
         const owner = deps.config.owner.person_id;
         const hub =
+          !useState &&
           deps.content &&
           req.turn.kind === 'message' &&
           req.turn.speaker.id === owner &&
@@ -1028,7 +1218,17 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           innerText = innerText === '' ? block : `${innerText}\n${block}`;
         }
       }
-      const turnMessage = prependText(renderTurn(req.turn, tz, unanswered), innerText);
+      // State path: the turn stands alone in the user message (with the short reading of it,
+      // when there is one); the moment's notes go before History with the State.
+      const comprehensionNote =
+        useState && req.comprehension && req.turn.kind === 'message'
+          ? renderComprehensionNote(req.comprehension)
+          : '';
+      const momentText = useState && innerText !== '' ? `## This moment\n${innerText}` : '';
+      const turnMessage = prependText(
+        renderTurn(req.turn, tz, unanswered),
+        useState ? comprehensionNote : innerText,
+      );
       const turnTokens = messageTokens(turnMessage, est);
       let awarenessText = '';
       if (
@@ -1041,56 +1241,71 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         if (stubs.length > 0) awarenessText = stubs.map((s) => renderStub(s, tz)).join('\n');
       }
       const nowTokens =
-        est.estimate(nowText) + est.estimate(awarenessText) + est.estimate(examplesText);
+        est.estimate(nowText) +
+        est.estimate(awarenessText) +
+        est.estimate(examplesText) +
+        est.estimate(momentText);
       const personTokens = est.estimate(personText);
-      const fixed = coreTokens + nowTokens + turnTokens + personTokens;
+      const fixed = coreTokens + nowTokens + turnTokens + personTokens + stateTokens;
       const available = Math.max(0, budgets.total - fixed);
       // A session over its own budget shows closed segments as summaries first (lossless
       // enough); dropping waits until Recall and Today have given way (packing order).
-      history = compactHistory(
-        history,
-        Math.max(
-          Math.min(budgets.history_min, available),
-          available - budgets.today - budgets.recall,
-        ),
-        false,
-      );
+      {
+        const floor = Math.min(budgets.history_min, available);
+        const base = Math.max(floor, available - budgets.today - budgets.recall);
+        // State path: History fills up to the target total (never below its floor), older lines go.
+        history =
+          targetTotal !== undefined
+            ? compactHistory(
+                history,
+                Math.min(base, Math.max(floor, targetTotal - fixed - budgets.recall)),
+                true,
+              )
+            : compactHistory(history, base, false);
+      }
       const historyMsgIds = (units: readonly HistoryUnit[]): string[] =>
         units.flatMap((u) => (u.kind === 'msg' ? [u.m.id] : u.msgs.map((m) => m.id)));
 
       // ---- Layer 4: Today ------------------------------------------------------
       const exclude = new Set([...turnIds, ...sessionMsgs.map((m) => m.id)]);
-      const otherMsgs = deps.messages
-        .listSince(req.audience, dayStart, {
-          ...(req.sessionId !== undefined ? { excludeSessions: [req.sessionId] } : {}),
-        })
-        .filter((m) => !exclude.has(m.id));
+      // The State replaces Today: nothing to gather on the State path.
+      const otherMsgs =
+        budgets.today <= 0
+          ? []
+          : deps.messages
+              .listSince(req.audience, dayStart, {
+                ...(req.sessionId !== undefined ? { excludeSessions: [req.sessionId] } : {}),
+              })
+              .filter((m) => !exclude.has(m.id));
       const todaySummaries =
         deps.segments?.summaries(
           otherMsgs.flatMap((m) => (m.segmentId === null ? [] : [m.segmentId])),
           req.audience,
         ) ?? new Map<string, MemoryRecord>();
-      const todayCandidates = collectToday({
-        // An earlier persona's lines only through their segment's summary.
-        messages: otherMsgs.filter(
-          (m) => !oldVoice(m) || (m.segmentId !== null && todaySummaries.has(m.segmentId)),
-        ),
-        summaries: todaySummaries,
-        selfName,
-        todayLogs: deps.memories
-          .list(req.audience, {
-            kinds: ['today'],
-            createdSince: dayStart,
-            order: 'desc',
-            limit: 200,
-          })
-          .filter((m) => m.createdAt >= dayStart),
-        events: deps.dayEvents?.listSince(req.audience, dayStart) ?? [],
-        participated: new Set(speaker ? deps.messages.channelsOf(speaker.id, dayStart) : []),
-        laneName,
-        nameOf,
-        tz,
-      });
+      const todayCandidates =
+        budgets.today <= 0
+          ? []
+          : collectToday({
+              // An earlier persona's lines only through their segment's summary.
+              messages: otherMsgs.filter(
+                (m) => !oldVoice(m) || (m.segmentId !== null && todaySummaries.has(m.segmentId)),
+              ),
+              summaries: todaySummaries,
+              selfName,
+              todayLogs: deps.memories
+                .list(req.audience, {
+                  kinds: ['today'],
+                  createdSince: dayStart,
+                  order: 'desc',
+                  limit: 200,
+                })
+                .filter((m) => m.createdAt >= dayStart),
+              events: deps.dayEvents?.listSince(req.audience, dayStart) ?? [],
+              participated: new Set(speaker ? deps.messages.channelsOf(speaker.id, dayStart) : []),
+              laneName,
+              nameOf,
+              tz,
+            });
       let today: TodayItem[] = selectToday(todayCandidates, budgets.today, est);
       const todayDate = `${String(p.year)}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
       const todayCost = (items: readonly TodayItem[]): number =>
@@ -1104,17 +1319,20 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         ...history.flatMap((u) => (u.kind === 'seg' ? [u.memory.id] : [])),
         ...(previousSummary ? [previousSummary.id] : []),
       ];
-      const memoryHits: RecallEntry[] = rankRecall(
-        recallIndex.search(req.audience, terms, {
-          excludeIds: shownMemoryIds,
-          limit: 40,
-          ...(req.queryVector ? { vector: req.queryVector } : {}),
-        }),
-        now.getTime(),
-        deps.config.context.kind_weights,
-      ).map((r) => ({ kind: 'memory', memory: r.memory, score: r.score }));
+      const memoryHits: RecallEntry[] =
+        budgets.recall <= 0
+          ? []
+          : rankRecall(
+              recallIndex.search(req.audience, terms, {
+                excludeIds: shownMemoryIds,
+                limit: 40,
+                ...(req.queryVector ? { vector: req.queryVector } : {}),
+              }),
+              now.getTime(),
+              deps.config.context.kind_weights,
+            ).map((r) => ({ kind: 'memory', memory: r.memory, score: r.score }));
       const messageHits: RecallEntry[] = [];
-      if (speaker && terms.length > 0) {
+      if (speaker && terms.length > 0 && budgets.recall > 0) {
         const live = new Set([
           ...historyMsgIds(history),
           ...today.flatMap((t) => t.messageIds),
@@ -1182,6 +1400,8 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         ),
         ...(previousSummary ? [previousSummary.visibility] : []),
         ...innerLabels,
+        ...(assembled ? [assembled.state.label] : []),
+        ...(impressionLabel ? [impressionLabel] : []),
         ...history.flatMap((u) => (u.kind === 'msg' ? [u.m.visibility] : [u.memory.visibility])),
       ];
       for (const v of labels) {
@@ -1209,6 +1429,8 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         awarenessText,
         personText,
         todayText,
+        stateText,
+        momentText,
         recallSection,
         summaryText,
         earlierText,
@@ -1252,20 +1474,33 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         {
           layer: 'person',
           tokens: personTokens,
-          items: included.map((m) => ({ id: m.id, kind: m.kind })),
+          items: [
+            ...included.map((m) => ({ id: m.id, kind: m.kind })),
+            ...(impressionId !== undefined && !included.some((m) => m.id === impressionId)
+              ? [{ id: impressionId, kind: 'impression' }]
+              : []),
+          ],
         },
-        {
-          layer: 'today',
-          tokens: todayTokens,
-          items: today.map((t) =>
-            t.memoryId !== undefined
-              ? { id: t.memoryId, kind: t.messageIds.length > 0 ? 'segment' : 'today' }
-              : t.messageIds.length > 0
-                ? { id: t.messageIds[0] ?? '', kind: 'message' }
-                : { id: t.ts, kind: 'event' },
-          ),
-          dropped: todayCandidates.length - today.length,
-        },
+        // The State replaces Today and is traced in its slot until the trace has a State layer.
+        assembled
+          ? {
+              layer: 'today' as const,
+              tokens: stateTokens,
+              items: assembled.state.items.map((i) => ({ id: i.id, kind: `state:${i.section}` })),
+              dropped: assembled.state.leftOut.length,
+            }
+          : {
+              layer: 'today' as const,
+              tokens: todayTokens,
+              items: today.map((t) =>
+                t.memoryId !== undefined
+                  ? { id: t.memoryId, kind: t.messageIds.length > 0 ? 'segment' : 'today' }
+                  : t.messageIds.length > 0
+                    ? { id: t.messageIds[0] ?? '', kind: 'message' }
+                    : { id: t.ts, kind: 'event' },
+              ),
+              dropped: todayCandidates.length - today.length,
+            },
         {
           layer: 'recall',
           tokens: recallTokens,
@@ -1312,6 +1547,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           now: nowTokens,
           person: personTokens,
           today: todayTokens,
+          state: stateTokens,
           recall: recallTokens,
           history: historyTokens,
           turn: turnTokens,
@@ -1339,6 +1575,8 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         layers,
         limitTokens: budgets.total,
         overBudget: coreTokens + nowTokens + turnTokens > budgets.total,
+        ...(assembled ? { state: assembled.state } : {}),
+        ...(comprehensionNote !== '' ? { comprehensionShown: true } : {}),
         ...(inner !== undefined ? { inner } : {}),
       });
     },
@@ -1405,6 +1643,20 @@ export function agoText(iso: string, now: Date, tz: string): string {
   const h = Math.floor(min / 60);
   const rest = min % 60;
   return `${String(h)} h${rest > 0 ? ` ${String(rest)} min` : ''} ago`;
+}
+
+/** How a stored message marks an image it carried. */
+export const IMAGE_MARK = '[image]';
+
+/**
+ * The marker of one image in a stored line: `[image: a finished 500 error page]`
+ * with its one-line caption, `[image]` without one. The caption is data: it is
+ * flattened to one line, clipped and cannot open or close a tag.
+ */
+export function imageMarker(caption: string | undefined | null): string {
+  if (caption === undefined || caption === null || caption.trim() === '') return IMAGE_MARK;
+  const one = caption.replace(/\s+/g, ' ').trim();
+  return `[image: ${escapeData(one.length > 160 ? `${one.slice(0, 159)}…` : one)}]`;
 }
 
 /** Her own lines this far apart get a gap note between them in History. */

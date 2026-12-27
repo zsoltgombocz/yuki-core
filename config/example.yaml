@@ -122,11 +122,13 @@ llm:
   roles:
     # Every reply a person reads.
     chat:
-      # The model that writes replies. Gemma 4 31B won voicelab (2026-12-13) and is the
-      # self-host target (24 GB GPU, quantized); it can be fine-tuned.
-      model: google/gemma-4-31b-it
+      # The model that writes replies (and her own first messages): the stronger
+      # Haiku-class model the background uses. It writes its mood tag inline, so no
+      # separate mood call delays the reply. Gemma 4 31B stays as the fallback (and the
+      # self-host target; with mood_mode post_classify its mood is labelled afterwards).
+      model: anthropic/claude-haiku-5.5
       # Tried in order when it fails.
-      fallback: [anthropic/claude-haiku-5.5]
+      fallback: [google/gemma-4-31b-it]
       # Sampling temperature (default 0.95).
       temperature: 0.95
       # Nucleus sampling (null = not sent).
@@ -317,6 +319,10 @@ context:
   merge_private_lanes: { enabled: true, window_hours: 6 }
   # Inner state block (mood, what is on her mind, the speaker, voice reminder) before the turn.
   inner_state: true
+  # One State block from her mind (promises and finished work, what is going on, what happened
+  # since the last talk, her own work, what she can do here) instead of Today and the separate
+  # promise and thread lists; replies aim at 12k tokens (20k at most). false: the older layers.
+  state_block: true
   # Closing classifier: a utility-model call per DM message decides whether the person is leaving
   # (short reply, no new topic); otherwise she never winds the conversation down herself.
   closing:

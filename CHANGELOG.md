@@ -9,6 +9,15 @@ Contract **2.34.0** (additions only).
 ### Added
 
 - Contract schemas for the content hub: `content-list` and `content-detail` (her posts, threads, replies and video items with every version, its checks and hash, the approvals and the history) and the admin actions `content_new`, `content_decide`, `content_approve`, `content_edit` and `content_publish` with their result codes (`unknown_content`, `not_allowed`, `content_failed`; `stale` when the approved hash or the base version is no longer current). Mind nodes may now be of type `content`.
+- One State block for every reply: what she promised and its state (a finished piece of work is shown with its content until it is given), work not yet handed over, questions she is waiting on, what is going on with the person ("going on now", "upcoming", "already happened"), what happened since they last talked, her own focus, results and failures, and what she can do in this conversation (the rest she hands to her background self). Code reconciles it first: replaced and finished lines are hidden, the same promise shows once, each deadline has one time, and every time is written relative with the local clock ("due in 2 h 53 min (21:49 today)"), never as a raw date. Every item is checked against who will read it. It replaces Today, the separate promise and thread lists, "You and …" and "About you lately"; `context.state_block: false` switches back.
+- Reply budgets around the State: about 12k tokens (20k at most), a byte-stable cached core, at least 5k tokens of verbatim conversation (the previous session's last 20 messages when it is under 36 hours old), her impression of the person in 500 tokens, and recall only when the turn or the reading of it asks for memory.
+- A short reading of the turn before a private reply (one utility-model call, budget-guarded and recorded): what was said literally, negations and corrections kept, which State items it is about, the times it names worked out, and whether older memories are needed. Public conversations never run it.
+- Images in earlier messages show their one-line caption (`[image: …]`) instead of a bare `[image]`.
+- The inline mood tag can be split off a streamed reply from its first line.
+
+### Changed
+
+- The example configurations use the Haiku-class model for replies and her own first messages (its mood comes inline, so no separate mood call delays the delivery), with Gemma 4 31B as the fallback.
 
 ## [0.26.1] - 2026-12-25
 
