@@ -923,6 +923,21 @@ export const configSchema = z
         /** Nodes of her mind one step sees. */
         working_set_k: z.number().int().positive().max(100).default(24),
         /**
+         * A rejected action without a time it may run again (a failed executor, an unknown
+         * action, a message not sent) comes back to her no sooner than this many minutes.
+         */
+        reject_backoff_minutes: z
+          .number()
+          .int()
+          .min(1)
+          .max(24 * 60)
+          .default(20),
+        /**
+         * During quiet hours only urgent deadlines (P0/P1) and the owner's stimuli run; the
+         * rest, idle wakes included, waits for the end of quiet hours.
+         */
+        night_slowdown: z.boolean().default(true),
+        /**
          * The owner's say per action kind: `muted` never runs, `slow` waits at least
          * `min_gap_minutes` between two. A setting, not a cap in code.
          */

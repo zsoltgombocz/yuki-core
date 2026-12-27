@@ -1150,6 +1150,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
             timezone: tz,
             ...(deps.selfName !== undefined ? { selfName: deps.selfName } : {}),
             nameOf: (id) => deps.nameOf(id),
+            wakeRange: { min: config.loop.wake_min_minutes, max: config.loop.wake_max_minutes },
           }),
           digest: createTurnDigest({
             llm: deps.mind.llm,
@@ -1178,6 +1179,22 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
                 config.owner.person_id,
               ) !== 'disabled',
             budgetStopped: loopDeps.budgetStopped,
+            quietMode: () => deps.mode() === 'quiet',
+          },
+          dayKey: (ms) => localDayKey(new Date(ms), tz),
+          // A deadline let go after its retries: the commitment shows in the owner's attention list.
+          onGiveUp: (g) => {
+            if (g.nodeId === undefined) return;
+            const n = loopMind.get(g.nodeId, g.audience);
+            if (n?.type !== 'commitment') return;
+            const r = deps.mind?.store.updateNode(
+              n.id,
+              { data: { ...n.data, gaveUpAt: clock.now().toISOString(), gaveUpCode: g.code } },
+              g.audience,
+              createTaint(n.visibility),
+              { event: 'gave_up' },
+            );
+            if (r && !r.ok) log.warn({ code: r.error.code, node: n.id }, 'give-up not marked');
           },
           executors,
           ...(loopDeps.recordStep ? { recordStep: loopDeps.recordStep } : {}),

@@ -36,6 +36,8 @@ const loopConfig = (over: Partial<Config['loop']> = {}): Config['loop'] => ({
   turn_digest_after_minutes: 3,
   situation_default_hours: 2,
   working_set_k: 24,
+  reject_backoff_minutes: 20,
+  night_slowdown: true,
   kinds: {},
   ...over,
 });
@@ -164,6 +166,15 @@ function setup(
     mind?: ReturnType<typeof stubMind>;
     clock?: ReturnType<typeof createFakeClock>;
     digestReply?: string;
+    quietMode?: () => boolean;
+    outreachAllowed?: (p: string) => boolean;
+    onGiveUp?: (g: {
+      key: string;
+      kind: string;
+      nodeId?: string;
+      code: string;
+      audience: Audience;
+    }) => void;
   } = {},
 ) {
   const clock = opts.clock ?? createFakeClock(opts.start ?? START);
@@ -211,9 +222,11 @@ function setup(
     gates: {
       quietUntil: opts.quietUntil ?? (() => undefined),
       conversationUntil: () => undefined,
-      outreachAllowed: () => true,
+      outreachAllowed: opts.outreachAllowed ?? (() => true),
       budgetStopped: () => false,
+      ...(opts.quietMode ? { quietMode: opts.quietMode } : {}),
     },
+    ...(opts.onGiveUp ? { onGiveUp: opts.onGiveUp } : {}),
     recordStep: (st) => recorded.push(st),
     executors: opts.executors ?? {
       deliver: exec,
@@ -306,6 +319,12 @@ describe('actions and gates', () => {
     w.loop.enqueue(stim('wake', 'wake', 3));
     w.loop.start();
     await w.clock.advanceAsync(0);
+    // Without a time it may run again, the rejection waits the backoff (20 min), not a moment.
+    expect(w.seen.map((s) => s.kind)).toEqual(['wake']);
+    expect(w.queued().find((q) => q.kind === 'rejected_action')?.dueAt).toBe(
+      '2026-12-11T13:20:00.000Z',
+    );
+    await w.clock.advanceAsync(20 * 60_000);
     expect(w.seen.map((s) => s.kind)).toEqual(['wake', 'rejected_action']);
     expect(w.seen[1]).toMatchObject({
       depth: 1,
@@ -344,7 +363,8 @@ describe('actions and gates', () => {
         { kind: 'write', outcome: 'rejected', code: 'no_executor' },
       ],
     });
-    // The write keeps failing: the chain stops at depth 3 and says so.
+    // The write keeps failing: the chain stops at depth 3 and says so (each link after the backoff).
+    await w.clock.advanceAsync(100 * 60_000);
     expect(w.steps().some((s) => s.outcome === 'chain_stopped' && s.code === 'chain_limit')).toBe(
       true,
     );
@@ -382,6 +402,8 @@ describe('actions and gates', () => {
   it('quiet hours delay an outreach: rejected with the quiet-hours end, decided again then', async () => {
     const end = Date.parse('2026-12-11T14:30:00.000Z');
     const w = setup({
+      // The gate itself, without the night slowdown (that holds the wake back; tested apart).
+      config: { night_slowdown: false },
       quietUntil: (now) => (now < end ? end : undefined),
       script: (s) =>
         s.kind === 'wake' || s.kind === 'rejected_action'
@@ -408,7 +430,7 @@ describe('actions and gates', () => {
     w.m.node({ id: 'c1', type: 'curiosity', title: 'comets', status: 'open' });
     w.loop.enqueue(stim('wake', 'wake', 3));
     w.loop.start();
-    await w.clock.advanceAsync(0);
+    await w.clock.advanceAsync(20 * 60_000);
     expect(w.executed).toHaveLength(0);
     expect(w.seen[1]?.payload).toMatchObject({ reason: 'muted_by_owner' });
   });
@@ -449,6 +471,174 @@ describe('actions and gates', () => {
     // Once the question went out it is marked asked: it is not sent again.
     w.loop.turnFinished({ eventIds: ['ev1'], status: 'replied', messageId: 'm1' });
     expect(w.m.nodes.find((n) => n.id === 'a1')?.status).toBe('asked');
+  });
+});
+
+describe('backoff, quiet mode and the night', () => {
+  it('a failed executor comes back after the backoff; a message that may never go is not retried', async () => {
+    const w = setup({
+      executors: {
+        research: () => Promise.resolve({ ok: false, code: 'no_web_slot' }),
+        reach_out: (a) => {
+          w.executed.push(a);
+          return Promise.resolve({ ok: true, code: 'requested', eventId: 'ev-r' });
+        },
+      },
+      script: (s, call) =>
+        call === 0
+          ? {
+              actions: [
+                { kind: 'research', nodeId: 'c1' },
+                { kind: 'reach_out', personId: OWNER, reason: 'hi' },
+              ],
+            }
+          : s.kind === 'rejected_action'
+            ? { actions: [{ kind: 'rest' }] }
+            : {},
+    });
+    w.m.node({ id: 'c1', type: 'curiosity', title: 'comets', status: 'open' });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.queued().find((q) => q.key === 'rejected:research:c1')).toMatchObject({
+      dueAt: '2026-12-11T13:20:00.000Z',
+      payload: { reason: 'failed', detail: 'no_web_slot' },
+    });
+    // The orchestrator refuses the message for good (quiet mode at send): not re-queued, logged.
+    w.loop.rejectedAtSend({ eventId: 'ev-r', rule: 'quiet_mode', retryAtMs: Infinity });
+    expect(w.queued().some((q) => q.key.startsWith('rejected:reach_out'))).toBe(false);
+    expect(w.notices).toContainEqual({
+      type: 'mind_not_retried',
+      kind: 'reach_out',
+      reason: 'quiet_mode',
+    });
+    // A rejection at send without any time waits the backoff too.
+    const v = setup({
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'reach_out', personId: OWNER, reason: 'hi' }] } : {},
+    });
+    v.loop.enqueue(stim('wake', 'wake', 3));
+    v.loop.start();
+    await v.clock.advanceAsync(0);
+    v.loop.turnFinished({ eventIds: ['ev1'], status: 'held' });
+    expect(v.queued().find((q) => q.kind === 'rejected_action')?.dueAt).toBe(
+      '2026-12-11T13:20:00.000Z',
+    );
+  });
+
+  it('quiet mode and a person who takes no messages: nothing is requested, nothing retried', async () => {
+    const w = setup({
+      quietMode: () => true,
+      script: (_s, call) =>
+        call === 0
+          ? {
+              actions: [
+                { kind: 'reach_out', personId: OWNER, reason: 'hi' },
+                { kind: 'reach_out', personId: TAYLOR, reason: 'hi' },
+              ],
+            }
+          : {},
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toHaveLength(0);
+    expect(w.steps()[0]?.actions.map((a) => a.code)).toEqual(['quiet_mode', 'quiet_mode']);
+    expect(w.queued().filter((q) => q.kind === 'rejected_action')).toEqual([]);
+    expect(w.notices.filter((n) => n.type === 'mind_not_retried')).toHaveLength(2);
+    const v = setup({
+      outreachAllowed: (p) => p !== TAYLOR,
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'reach_out', personId: TAYLOR, reason: 'hi' }] } : {},
+    });
+    v.loop.enqueue(stim('wake', 'wake', 3));
+    v.loop.start();
+    await v.clock.advanceAsync(0);
+    expect(v.steps()[0]?.actions.map((a) => a.code)).toEqual(['outreach_disabled']);
+    expect(v.queued().filter((q) => q.kind === 'rejected_action')).toEqual([]);
+  });
+
+  it('at night only urgent deadlines and the owner run; the rest and the idle wake wait for the morning', async () => {
+    const end = Date.parse('2026-12-11T17:00:00.000Z');
+    const w = setup({ quietUntil: (now) => (now < end ? end : undefined) });
+    w.loop.enqueue(stim('job:1', 'job_result', 2));
+    w.loop.enqueue(stim('deadline:c1', 'deadline', 1, { nodeId: 'c1' }));
+    w.loop.enqueue(stim('owner', 'owner', 0));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner', 'deadline:c1']);
+    expect(w.queued().find((q) => q.key === 'job:1')?.dueAt).toBe('2026-12-11T17:00:00.000Z');
+    // The idle wake is not every hour through the night: nothing wakes her before the morning.
+    expect(
+      w.queued().every((q) => Date.parse(q.dueAt) >= Date.parse('2026-12-11T17:00:00.000Z')),
+    ).toBe(true);
+    expect(w.loop.status().today).toMatchObject({ steps: 2, deferred: 1 });
+    await w.clock.advanceAsync(4 * 3_600_000 - 1);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner', 'deadline:c1']);
+    await w.clock.advanceAsync(1);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner', 'deadline:c1', 'job:1']);
+  });
+
+  it('counts the steps of the day (a new day starts at zero) and gives up loudly after the retries', async () => {
+    const gaveUp: { key: string; kind: string; nodeId?: string; code: string }[] = [];
+    const w = setup({
+      script: (s) => (s.key === 'deadline:c1' ? 'fail' : {}),
+      onGiveUp: (g) => gaveUp.push(g),
+    });
+    w.loop.enqueue(stim('deadline:c1', 'deadline', 1, { nodeId: 'c1' }));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.loop.status().today).toMatchObject({ day: '2026-12-11', steps: 1 });
+    expect(w.steps()[0]).toMatchObject({ outcome: 'step_failed', stepsToday: 1 });
+    await w.clock.advanceAsync(40 * 60_000);
+    // Four tries (the first and three retries), then let go with a notice, never silently.
+    expect(w.steps().filter((s) => s.stimulus.key === 'deadline:c1')).toHaveLength(4);
+    expect(w.notices).toContainEqual({
+      type: 'mind_gave_up',
+      key: 'deadline:c1',
+      kind: 'deadline',
+      node: 'c1',
+      code: 'server',
+    });
+    expect(gaveUp).toEqual([
+      {
+        key: 'deadline:c1',
+        kind: 'deadline',
+        nodeId: 'c1',
+        code: 'server',
+        audience: privateTo(OWNER),
+      },
+    ]);
+    expect(w.queued().some((q) => q.key === 'deadline:c1')).toBe(false);
+    await w.clock.advanceAsync(12 * 3_600_000);
+    expect(w.loop.status().today.day).toBe('2026-12-12');
+  });
+
+  it('wake_at later than the wake already set: kept (and said so), or moved when she asks', async () => {
+    const w = setup({
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'wake_at', minutes: 80, why: 'later' }] } : {},
+    });
+    w.loop.start(); // the idle wake at 60 min
+    w.loop.enqueue(stim('job', 'job_result', 2));
+    await w.clock.advanceAsync(0);
+    expect(w.steps()[0]?.actions[0]).toMatchObject({ code: 'wake_kept' });
+    expect(w.queued().find((q) => q.kind === 'wake')?.dueAt).toBe('2026-12-11T14:00:00.000Z');
+    const v = setup({
+      script: (_s, call) =>
+        call === 0
+          ? { actions: [{ kind: 'wake_at', minutes: 80, why: 'later', replace: true }] }
+          : {},
+    });
+    v.loop.start();
+    v.loop.enqueue(stim('job', 'job_result', 2));
+    await v.clock.advanceAsync(0);
+    expect(v.steps()[0]?.actions[0]).toMatchObject({ code: 'wake_moved' });
+    await v.clock.advanceAsync(60 * 60_000);
+    // The sooner wake did not run: it waited for the time she asked for.
+    expect(v.seen.map((s) => s.kind)).toEqual(['job_result']);
+    await v.clock.advanceAsync(20 * 60_000);
+    expect(v.seen.map((s) => s.kind)).toEqual(['job_result', 'wake']);
   });
 });
 
@@ -679,7 +869,7 @@ describe('visibility', () => {
     w.loop.enqueue(stim('wake:public', 'wake', 3, { audience: PUBLIC }));
     w.loop.enqueue(stim('wake:owner', 'wake', 3, { dueAt: '2026-12-11T13:01:00.000Z' }));
     w.loop.start();
-    await w.clock.advanceAsync(60_000);
+    await w.clock.advanceAsync(30 * 60_000);
     expect(w.executed).toHaveLength(0);
     const codes = w.steps().flatMap((s) => s.actions.map((a) => a.code));
     expect(codes.slice(0, 1)).toEqual(['unknown_node']);

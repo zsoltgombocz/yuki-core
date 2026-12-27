@@ -18,7 +18,7 @@ import {
   type MindActionKind,
 } from './actions.js';
 import type { TurnDigest } from './digest.js';
-import { gateAction, type GateContext } from './gates.js';
+import { gateAction, type GateContext, type GateVerdict } from './gates.js';
 import { ongoingUntil, type LoopMind } from './mind-port.js';
 import { createStimulusQueue, type StimulusStorage } from './queue.js';
 import type { MindStep } from './step.js';
@@ -66,6 +66,8 @@ export type StepLog = {
   code?: string;
   workingSet: { id: string; score: number }[];
   actions: StepActionLog[];
+  /** Decision steps run so far this local day, this one included. */
+  stepsToday: number;
 };
 
 /**
@@ -111,7 +113,19 @@ export type LoopNotice =
   | ({ type: 'mind_step' } & StepLog)
   | { type: 'mind_stimulus_evicted'; key: string; kind: string }
   | { type: 'mind_stimulus_invalid' }
-  | { type: 'mind_digest'; lane: string; situations: number; commitments: number; code?: string };
+  | {
+      type: 'mind_digest';
+      lane: string;
+      situations: number;
+      commitments: number;
+      code?: string;
+      /** A failed digest that will be tried again later. */
+      retry?: boolean;
+    }
+  /** A rejected action that is not tried again (a person who takes no messages, quiet mode). */
+  | { type: 'mind_not_retried'; kind: string; reason: string }
+  /** A stimulus that failed every retry and was let go: the owner should know. */
+  | { type: 'mind_gave_up'; key: string; kind: string; node?: string; code: string };
 
 /** Dependencies of {@link createCognitiveLoop}. */
 export type CognitiveLoopDeps = {
@@ -132,7 +146,22 @@ export type CognitiveLoopDeps = {
   > & {
     /** A time-bound activity known outside the mind (old activity threads); the mind's situations count too. */
     busyUntil?: GateContext['busyUntil'];
+    /**
+     * The orchestrator is in quiet mode (self-initiated messages are refused at send
+     * without a retry time): an outgoing message is not even requested then.
+     */
+    quietMode?: () => boolean;
   };
+  /** The local day of an instant (`YYYY-MM-DD`), for the daily step count (default: UTC). */
+  dayKey?: (ms: number) => string;
+  /** A stimulus was given up after its retries (the daemon marks the node for the owner's attention). */
+  onGiveUp?: (g: {
+    key: string;
+    kind: string;
+    nodeId?: string;
+    code: string;
+    audience: Visibility;
+  }) => void;
   executors: Partial<Record<MindActionKind, ActExecutor>>;
   /** The persistent step log (absent: steps are only logged and kept in memory). */
   recordStep?: StepRecorder;
@@ -176,7 +205,13 @@ export interface CognitiveLoop {
   /** Run every due stimulus now (tests, and the timer). */
   pump(): Promise<void>;
   /** Waiting stimuli and the next wake (for the monitor). */
-  status(): { queue: QueuedStimulus[]; nextDueAt: string | null; running: boolean };
+  status(): {
+    queue: QueuedStimulus[];
+    nextDueAt: string | null;
+    running: boolean;
+    /** Decision steps of the current local day, and stimuli held back for the night. */
+    today: { day: string; steps: number; deferred: number };
+  };
   /** The latest steps, newest last. */
   steps(): StepLog[];
   /** The queue as the monitor reads it. */
@@ -188,6 +223,12 @@ export interface CognitiveLoop {
 }
 
 const STATE_JOB = 'mind_loop';
+/** Refusals that will not change by waiting: the action is not tried again. */
+const NEVER_RETRY: ReadonlySet<string> = new Set(['outreach_disabled', 'quiet_mode']);
+/** Kinds that send a message to someone. */
+const OUTBOUND: ReadonlySet<string> = new Set(['deliver', 'reach_out', 'ask_owner']);
+/** Attempts of a failed step before it is given up. */
+const STEP_TRIES = 3;
 const STEPS_KEEP = 200;
 const MINUTE = 60_000;
 
@@ -204,6 +245,12 @@ const stateSchema = z.object({
       }),
     )
     .default({}),
+  /** Decision steps of one local day (and stimuli the night held back), for the monitor and the logs. */
+  today: z
+    .object({ day: z.string(), steps: z.number(), deferred: z.number() })
+    .default({ day: '', steps: 0, deferred: 0 }),
+  /** She asked to move her wake later: wakes before this instant wait for it. */
+  wakeNotBefore: z.number().optional(),
   /** Conversations waiting for their digest: lane → when it last moved and since when. */
   digests: z
     .record(
@@ -213,6 +260,8 @@ const stateSchema = z.object({
         audience: z.unknown(),
         sinceMs: z.number(),
         lastMs: z.number(),
+        /** Failed attempts so far (a failed digest is tried again later). */
+        retries: z.number().int().nonnegative().optional(),
       }),
     )
     .default({}),
@@ -251,9 +300,20 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     },
   });
   const loaded = stateSchema.safeParse(deps.storage.get(STATE_JOB)?.state ?? {});
-  const state: LoopState = loaded.success
-    ? loaded.data
-    : { lastAccepted: {}, outbound: {}, digests: {} };
+  const state: LoopState = loaded.success ? loaded.data : stateSchema.parse({});
+  const dayKey = deps.dayKey ?? ((ms: number) => new Date(ms).toISOString().slice(0, 10));
+  /** Today's counters (a new local day starts at zero). */
+  const today = (nowMs: number): LoopState['today'] => {
+    const day = dayKey(nowMs);
+    if (state.today.day !== day) state.today = { day, steps: 0, deferred: 0 };
+    return state.today;
+  };
+  /** Quiet hours with the night slowdown on: the end of quiet hours, else undefined. */
+  const nightUntil = (nowMs: number): number | undefined =>
+    cfg.night_slowdown ? deps.gates.quietUntil(nowMs) : undefined;
+  /** What may run at night: the owner's stimuli and urgent deadlines. */
+  const runsAtNight = (s: QueuedStimulus): boolean =>
+    s.kind === 'owner' || s.priority === 0 || (s.kind === 'deadline' && s.priority <= 1);
   const save = (): void => {
     deps.storage.saveState(STATE_JOB, state);
   };
@@ -302,11 +362,14 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     const idle = cfg.idle_wake_minutes * MINUTE;
     const next = queue.nextDueMs();
     if (next !== undefined && next - nowMs <= idle) return;
+    // At night the idle wake waits for the morning (and for a later wake she asked for).
+    const due = Math.max(nowMs + idle, nightUntil(nowMs) ?? 0, state.wakeNotBefore ?? 0);
+    if (next !== undefined && next <= due) return;
     add({
       key: 'wake',
       kind: 'wake',
       priority: 3,
-      dueAt: iso(nowMs + idle),
+      dueAt: iso(due),
       audience: ownerAudience,
       payload: { why: 'idle' },
     });
@@ -337,8 +400,17 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
             ? action.askId
             : 'none';
     const nowMs = clock.nowMs();
+    // Never again (a person who takes no messages, quiet mode): logged, not re-queued.
+    if (retryAtMs === Number.POSITIVE_INFINITY || NEVER_RETRY.has(code)) {
+      logger.info({ kind: action.kind, reason: code, target }, 'rejected action not retried');
+      deps.notify({ type: 'mind_not_retried', kind: action.kind, reason: code });
+      return;
+    }
+    // Without a time it may run again, it waits at least the backoff (no storm of re-runs).
     const due =
-      retryAtMs !== undefined && Number.isFinite(retryAtMs) ? Math.max(nowMs, retryAtMs) : nowMs;
+      retryAtMs !== undefined && Number.isFinite(retryAtMs)
+        ? Math.max(nowMs, retryAtMs)
+        : nowMs + cfg.reject_backoff_minutes * MINUTE;
     add(
       {
         key: `rejected:${action.kind}:${target}`,
@@ -370,7 +442,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     const o = typeof a === 'object' && a !== null ? (a as Record<string, unknown>) : {};
     const kind = typeof o.kind === 'string' ? o.kind.slice(0, 40) : 'unknown';
     const out: { kind: string } & Record<string, unknown> = { kind };
-    for (const k of ['personId', 'nodeId', 'askId', 'nodeIds', 'minutes'] as const)
+    for (const k of ['personId', 'nodeId', 'askId', 'nodeIds', 'minutes', 'replace'] as const)
       if (o[k] !== undefined) out[k] = o[k];
     return out;
   };
@@ -407,7 +479,8 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     }
   };
 
-  const record = (log: StepLog): void => {
+  const record = (entry: Omit<StepLog, 'stepsToday'>): void => {
+    const log: StepLog = { ...entry, stepsToday: today(clock.nowMs()).steps };
     steps.push(log);
     if (steps.length > STEPS_KEEP) steps.splice(0, steps.length - STEPS_KEEP);
     logger.info(
@@ -417,14 +490,74 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         ...(log.code !== undefined ? { code: log.code } : {}),
         actions: log.actions,
         working_set: log.workingSet.length,
+        steps_today: log.stepsToday,
       },
       'mind step',
     );
     deps.notify({ type: 'mind_step', ...log });
   };
 
+  /** Put a stimulus back for later without a step (the night, a wake she moved later). */
+  const defer = (s: QueuedStimulus, atMs: number, why: string): void => {
+    today(clock.nowMs()).deferred++;
+    save();
+    logger.debug({ key: s.key, kind: s.kind, why, until: iso(atMs) }, 'stimulus held back');
+    add(
+      {
+        key: s.key,
+        kind: s.kind,
+        priority: s.priority,
+        dueAt: iso(atMs),
+        audience: s.audience,
+        ...(s.nodeId !== undefined ? { nodeId: s.nodeId } : {}),
+        ...(s.personId !== undefined ? { personId: s.personId } : {}),
+        payload: s.payload,
+      },
+      s.depth,
+    );
+  };
+
+  /** A stimulus that failed every try: let go, but never silently (the owner hears of it). */
+  const giveUp = (s: QueuedStimulus, code: string): void => {
+    logger.warn(
+      { key: s.key, kind: s.kind, node: s.nodeId, code },
+      'stimulus given up after retries',
+    );
+    deps.notify({
+      type: 'mind_gave_up',
+      key: s.key,
+      kind: s.kind,
+      ...(s.nodeId !== undefined ? { node: s.nodeId } : {}),
+      code,
+    });
+    try {
+      deps.onGiveUp?.({
+        key: s.key,
+        kind: s.kind,
+        ...(s.nodeId !== undefined ? { nodeId: s.nodeId } : {}),
+        code,
+        audience: s.audience,
+      });
+    } catch (e) {
+      logger.warn({ err: toError(e) }, 'give-up not marked');
+    }
+  };
+
   const handle = async (s: QueuedStimulus): Promise<void> => {
     const nowMs = clock.nowMs();
+    // The night: only the owner's stimuli and urgent deadlines run; the rest waits for the morning.
+    const night = nightUntil(nowMs);
+    if (night !== undefined && night > nowMs && !runsAtNight(s)) {
+      defer(s, night, 'night');
+      return;
+    }
+    if (s.kind === 'wake' && state.wakeNotBefore !== undefined) {
+      if (nowMs < state.wakeNotBefore) {
+        defer(s, state.wakeNotBefore, 'wake_moved');
+        return;
+      }
+      delete state.wakeNotBefore;
+    }
     const base = {
       at: iso(nowMs),
       stimulus: {
@@ -447,6 +580,8 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       persist(s, nowMs, { workingSet: [], leftOut: [] }, []);
       return;
     }
+    today(nowMs).steps++;
+    save();
     const decided = await deps.step(s, nowMs);
     if (!decided.ok) {
       // Not dropped: it comes back later (a spent budget waits an hour), at most three times.
@@ -459,20 +594,23 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         actions: [],
       });
       persist(s, nowMs, { workingSet: [], leftOut: [] }, []);
-      if (failures <= 3)
-        add(
-          {
-            key: s.key,
-            kind: s.kind,
-            priority: s.priority,
-            dueAt: iso(nowMs + (decided.error.code === 'budget_exceeded' ? 60 : 10) * MINUTE),
-            audience: s.audience,
-            ...(s.nodeId !== undefined ? { nodeId: s.nodeId } : {}),
-            ...(s.personId !== undefined ? { personId: s.personId } : {}),
-            payload: { ...s.payload, failures },
-          },
-          s.depth,
-        );
+      if (failures > STEP_TRIES) {
+        giveUp(s, decided.error.code);
+        return;
+      }
+      add(
+        {
+          key: s.key,
+          kind: s.kind,
+          priority: s.priority,
+          dueAt: iso(nowMs + (decided.error.code === 'budget_exceeded' ? 60 : 10) * MINUTE),
+          audience: s.audience,
+          ...(s.nodeId !== undefined ? { nodeId: s.nodeId } : {}),
+          ...(s.personId !== undefined ? { personId: s.personId } : {}),
+          payload: { ...s.payload, failures },
+        },
+        s.depth,
+      );
       return;
     }
     const d = decided.value;
@@ -508,7 +646,11 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         reject({ kind }, s, code, undefined);
         continue;
       }
-      const verdict = gateAction(parsed.data as MindAction, gateCtx);
+      // Quiet mode refuses every self-initiated message at send: do not even ask for one.
+      const verdict: GateVerdict | { ok: false; code: 'quiet_mode'; retryAtMs: number } =
+        OUTBOUND.has(parsed.data.kind) && deps.gates.quietMode?.() === true
+          ? { ok: false, code: 'quiet_mode', retryAtMs: Number.POSITIVE_INFINITY }
+          : gateAction(parsed.data as MindAction, gateCtx);
       if (!verdict.ok) {
         const a = parsed.data as MindAction;
         actions.push({
@@ -519,7 +661,13 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
           code: verdict.code,
         });
         rows.push({ raw: a, accepted: false, reason: verdict.code });
-        reject(a, s, verdict.code, verdict.retryAtMs, verdict.detail);
+        reject(
+          a,
+          s,
+          verdict.code,
+          verdict.retryAtMs,
+          'detail' in verdict ? verdict.detail : undefined,
+        );
         continue;
       }
       const a = verdict.action;
@@ -536,17 +684,28 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         continue;
       }
       if (a.kind === 'wake_at') {
+        const dueMs = nowMs + a.minutes * MINUTE;
+        const waiting = queue.list().find((q) => q.key === 'wake');
+        const earlier = waiting !== undefined && Date.parse(waiting.dueAt) < dueMs;
+        // A wake already set sooner stays, unless she asks to move it later.
+        let code: string = verdict.note ?? 'wake_set';
+        if (earlier && a.replace === true) {
+          state.wakeNotBefore = dueMs;
+          code = 'wake_moved';
+        } else if (earlier) code = 'wake_kept';
+        else if (state.wakeNotBefore !== undefined && dueMs < state.wakeNotBefore)
+          delete state.wakeNotBefore;
         add({
           key: 'wake',
           kind: 'wake',
           priority: 3,
-          dueAt: iso(nowMs + a.minutes * MINUTE),
+          dueAt: iso(dueMs),
           audience: s.audience,
           payload: { why: a.why },
         });
         state.lastAccepted[a.kind] = nowMs;
-        actions.push(entry('accepted', verdict.note ?? 'wake_set'));
-        rows.push({ raw: a, accepted: true, outcome: verdict.note ?? 'wake_set' });
+        actions.push(entry('accepted', code));
+        rows.push({ raw: a, accepted: true, outcome: code });
         continue;
       }
       const exec = deps.executors[a.kind];
@@ -860,6 +1019,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         queue: queue.list(),
         nextDueAt: next === undefined ? null : iso(next),
         running,
+        today: { ...today(clock.nowMs()) },
       };
     },
     steps: () => [...steps],

@@ -70,6 +70,11 @@ Contract **2.35.0** (additions only).
 ### Fixed
 
 - Her inner life's daily upkeep runs again now that the thought tick no longer runs on a schedule: the nightly job lets every open question's itch fade by one day, deletes thoughts older than `mind.thoughts.keep_days` and runs the waiting opinion cascades.
+- A rejected action of the loop no longer runs again at once: without a time it may run again it waits at least `loop.reject_backoff_minutes` (20); a refusal that waiting cannot change (quiet mode, a person who takes no messages) is not retried but logged. In quiet mode she does not even ask for a message.
+- The loop counts its decision steps per local day (in each step's log line and activity log entry, and in the loop status) and slows down at night (`loop.night_slowdown`): during quiet hours only urgent deadlines and the owner's stimuli run, and the idle wake waits for the morning.
+- A stimulus whose step failed every retry is no longer let go silently: an activity log alert (`mind_gave_up`), and a commitment it was about shows in the owner's attention list ("background work gave up").
+- `wake_at` later than a wake already set is reported as `wake_kept` instead of `wake_set`; with `replace: true` she moves the wake later (`wake_moved`).
+- Loop steps and digests are no longer filed as alerts in the activity log (decision and memory lines).
 
 ## [0.26.2] - 2026-12-27
 

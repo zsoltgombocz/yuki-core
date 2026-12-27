@@ -643,6 +643,13 @@ loop:
   situation_default_hours: 2
   # Nodes of her mind one step sees.
   working_set_k: 24
+  # A rejected action without a time it may run again comes back to her after at least this
+  # many minutes (a refusal that waiting cannot change, quiet mode or a person who takes no
+  # messages, is not retried at all: logged).
+  reject_backoff_minutes: 20
+  # During quiet hours only urgent deadlines and the owner's stimuli run; the rest (idle
+  # wakes too) waits for the end of quiet hours.
+  night_slowdown: true
   # The owner's say per action kind (deliver, reach_out, ask_owner, research, commitment_step,
   # project_step, content_step, habit, draw, write, rest, wake_at): mode normal | slow | muted,
   # min_gap_minutes for slow. Example: { reach_out: { mode: slow, min_gap_minutes: 240 } }

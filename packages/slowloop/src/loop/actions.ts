@@ -17,7 +17,13 @@ export type MindAction =
   | { kind: 'commitment_step' | 'project_step' | 'content_step' | 'habit'; nodeId: string }
   | { kind: 'draw' | 'write'; nodeId?: string; brief: string }
   | { kind: 'rest' }
-  | { kind: 'wake_at'; minutes: number; why: string };
+  | {
+      kind: 'wake_at';
+      minutes: number;
+      why: string;
+      /** Move a wake already set sooner to this later time (otherwise the sooner one stays). */
+      replace?: boolean;
+    };
 
 const id = z.string().min(1).max(80);
 
@@ -34,7 +40,12 @@ export const mindActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('draw'), nodeId: id.optional(), brief: z.string().min(1).max(600) }),
   z.object({ kind: z.literal('write'), nodeId: id.optional(), brief: z.string().min(1).max(600) }),
   z.object({ kind: z.literal('rest') }),
-  z.object({ kind: z.literal('wake_at'), minutes: z.number(), why: z.string().max(200) }),
+  z.object({
+    kind: z.literal('wake_at'),
+    minutes: z.number(),
+    why: z.string().max(200),
+    replace: z.boolean().optional(),
+  }),
 ]);
 
 /** One step's structured output: an optional thought and up to six actions. */
