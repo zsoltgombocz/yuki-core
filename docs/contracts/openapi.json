@@ -17812,11 +17812,1643 @@
         }
       }
     },
+    "/api/v1/content": {
+      "get": {
+        "operationId": "listContent",
+        "summary": "Her content items (posts, threads, replies, videos), newest change first, with counts",
+        "description": "Every idea and draft in one place. She drafts; the owner approves a version (`content_approve` admin request with its id and hash), posts it by hand and records the URL (`content_publish`). Nothing is published by her. Video items link to their production.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "idea",
+                "drafting",
+                "checking",
+                "review",
+                "revising",
+                "approved",
+                "published",
+                "deferred",
+                "rejected",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "post",
+                "thread",
+                "reply",
+                "short_video"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "post",
+                              "thread",
+                              "reply",
+                              "short_video"
+                            ]
+                          },
+                          "platforms": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "x",
+                                "tiktok",
+                                "instagram",
+                                "youtube_shorts",
+                                "youtube"
+                              ]
+                            }
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "pitch": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "idea",
+                              "drafting",
+                              "checking",
+                              "review",
+                              "revising",
+                              "approved",
+                              "published",
+                              "deferred",
+                              "rejected",
+                              "failed"
+                            ]
+                          },
+                          "origin": {
+                            "type": "string",
+                            "description": "Where the idea came from: own_thought | owner | conversation | migrated | …"
+                          },
+                          "source": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "mind_project",
+                                  "mind_curiosity",
+                                  "owner",
+                                  "chat",
+                                  "migrated"
+                                ]
+                              },
+                              "nodeId": {
+                                "description": "The mind node it came from, if any.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "nodeId"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "label": {
+                            "type": "string",
+                            "enum": [
+                              "public",
+                              "private"
+                            ],
+                            "description": "The item's label: private while it holds text written in the owner's DM and not yet approved."
+                          },
+                          "currentVersion": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Number of the newest version; 0 before the first one."
+                          },
+                          "attention": {
+                            "type": "boolean",
+                            "description": "It waits for the owner: an idea, a version in review, ready to post, or failed."
+                          },
+                          "costUsd": {
+                            "type": "number",
+                            "description": "Model spend of every run that worked on it."
+                          },
+                          "productionId": {
+                            "description": "The production behind a video item (the Productions page).",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "publications": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "platform": {
+                                  "type": "string",
+                                  "enum": [
+                                    "x",
+                                    "tiktok",
+                                    "instagram",
+                                    "youtube_shorts",
+                                    "youtube"
+                                  ]
+                                },
+                                "url": {
+                                  "type": "string"
+                                },
+                                "at": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                }
+                              },
+                              "required": [
+                                "platform",
+                                "url",
+                                "at"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "platforms",
+                          "title",
+                          "pitch",
+                          "status",
+                          "origin",
+                          "source",
+                          "label",
+                          "currentVersion",
+                          "attention",
+                          "costUsd",
+                          "productionId",
+                          "publications",
+                          "createdAt",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false,
+                        "title": "ContentSummary"
+                      }
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "idea": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "drafting": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "checking": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "review": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "revising": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "approved": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "published": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "deferred": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "rejected": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "failed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "idea",
+                        "drafting",
+                        "checking",
+                        "review",
+                        "revising",
+                        "approved",
+                        "published",
+                        "deferred",
+                        "rejected",
+                        "failed"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Items per status (every item, whatever the filters)."
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "counts"
+                  ],
+                  "additionalProperties": false,
+                  "title": "ContentList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filters (unknown parameter, bad value, bad cursor).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal",
+                            "forbidden",
+                            "no_session",
+                            "not_allowed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal",
+                            "forbidden",
+                            "no_session",
+                            "not_allowed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The talk token (it is only for the talk routes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal",
+                            "forbidden",
+                            "no_session",
+                            "not_allowed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A single object larger than max_response_bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal",
+                            "forbidden",
+                            "no_session",
+                            "not_allowed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal",
+                            "forbidden",
+                            "no_session",
+                            "not_allowed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/content/{id}": {
+      "get": {
+        "operationId": "getContent",
+        "summary": "One content item: every version with its checks, the approvals and the history",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "item": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "post",
+                            "thread",
+                            "reply",
+                            "short_video"
+                          ]
+                        },
+                        "platforms": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "x",
+                              "tiktok",
+                              "instagram",
+                              "youtube_shorts",
+                              "youtube"
+                            ]
+                          }
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "pitch": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "idea",
+                            "drafting",
+                            "checking",
+                            "review",
+                            "revising",
+                            "approved",
+                            "published",
+                            "deferred",
+                            "rejected",
+                            "failed"
+                          ]
+                        },
+                        "origin": {
+                          "type": "string",
+                          "description": "Where the idea came from: own_thought | owner | conversation | migrated | …"
+                        },
+                        "source": {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "enum": [
+                                "mind_project",
+                                "mind_curiosity",
+                                "owner",
+                                "chat",
+                                "migrated"
+                              ]
+                            },
+                            "nodeId": {
+                              "description": "The mind node it came from, if any.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "nodeId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "label": {
+                          "type": "string",
+                          "enum": [
+                            "public",
+                            "private"
+                          ],
+                          "description": "The item's label: private while it holds text written in the owner's DM and not yet approved."
+                        },
+                        "currentVersion": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Number of the newest version; 0 before the first one."
+                        },
+                        "attention": {
+                          "type": "boolean",
+                          "description": "It waits for the owner: an idea, a version in review, ready to post, or failed."
+                        },
+                        "costUsd": {
+                          "type": "number",
+                          "description": "Model spend of every run that worked on it."
+                        },
+                        "productionId": {
+                          "description": "The production behind a video item (the Productions page).",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "publications": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "platform": {
+                                "type": "string",
+                                "enum": [
+                                  "x",
+                                  "tiktok",
+                                  "instagram",
+                                  "youtube_shorts",
+                                  "youtube"
+                                ]
+                              },
+                              "url": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              }
+                            },
+                            "required": [
+                              "platform",
+                              "url",
+                              "at"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "links": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "nodeId": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "description": "The linked mind node type (curiosity, project, …)."
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "edge": {
+                                "type": "string",
+                                "description": "The edge kind, e.g. spawned_from."
+                              }
+                            },
+                            "required": [
+                              "nodeId",
+                              "type",
+                              "title",
+                              "edge"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind",
+                        "platforms",
+                        "title",
+                        "pitch",
+                        "status",
+                        "origin",
+                        "source",
+                        "label",
+                        "currentVersion",
+                        "attention",
+                        "costUsd",
+                        "productionId",
+                        "publications",
+                        "createdAt",
+                        "updatedAt",
+                        "links"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "versions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "n": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "author": {
+                            "type": "string",
+                            "enum": [
+                              "yuki",
+                              "owner"
+                            ]
+                          },
+                          "label": {
+                            "type": "string",
+                            "enum": [
+                              "public",
+                              "private"
+                            ],
+                            "description": "A private version becomes public only when the owner approves it."
+                          },
+                          "posts": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "text"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "targetUrl": {
+                            "description": "The post a reply answers.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "imageBrief": {
+                            "description": "The picture the owner should make for it, if any.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "hash": {
+                            "type": "string",
+                            "description": "SHA-256 (hex) of the version: approve sends it back unchanged."
+                          },
+                          "checks": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "filter": {
+                                    "type": "object",
+                                    "properties": {
+                                      "ok": {
+                                        "type": "boolean"
+                                      },
+                                      "hits": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "layer": {
+                                              "type": "string",
+                                              "enum": [
+                                                "blocklist",
+                                                "topic",
+                                                "private"
+                                              ]
+                                            },
+                                            "category": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "layer",
+                                            "category"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "unchecked": {
+                                        "type": "boolean",
+                                        "description": "The topic check could not run: the owner sees it unchecked."
+                                      }
+                                    },
+                                    "required": [
+                                      "ok",
+                                      "hits",
+                                      "unchecked"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "privateGuard": {
+                                    "type": "object",
+                                    "properties": {
+                                      "ok": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "ok"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "false: the text repeats words of a private conversation or memory."
+                                  },
+                                  "length": {
+                                    "type": "object",
+                                    "properties": {
+                                      "ok": {
+                                        "type": "boolean"
+                                      },
+                                      "max": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "ok",
+                                      "max"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "Every post within `max` characters (280 on X)."
+                                  }
+                                },
+                                "required": [
+                                  "filter",
+                                  "privateGuard",
+                                  "length"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "null before the checks ran."
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "runId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "n",
+                          "author",
+                          "label",
+                          "posts",
+                          "targetUrl",
+                          "imageBrief",
+                          "hash",
+                          "checks",
+                          "createdAt",
+                          "runId"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "approvals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "versionId": {
+                            "type": "string"
+                          },
+                          "hash": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "revokedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "versionId",
+                          "hash",
+                          "at",
+                          "revokedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "ts": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "type": {
+                            "type": "string",
+                            "description": "status (a move: from and to are set) | created | declassified | published (one platform of several) | notified | linked | …"
+                          },
+                          "from": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "idea",
+                                  "drafting",
+                                  "checking",
+                                  "review",
+                                  "revising",
+                                  "approved",
+                                  "published",
+                                  "deferred",
+                                  "rejected",
+                                  "failed"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "to": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "idea",
+                                  "drafting",
+                                  "checking",
+                                  "review",
+                                  "revising",
+                                  "approved",
+                                  "published",
+                                  "deferred",
+                                  "rejected",
+                                  "failed"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "actor": {
+                            "type": "string",
+                            "enum": [
+                              "owner",
+                              "yuki",
+                              "system"
+                            ]
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "ts",
+                          "type",
+                          "from",
+                          "to",
+                          "actor",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "allowed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "accept",
+                          "defer",
+                          "approve",
+                          "changes",
+                          "reject",
+                          "edit",
+                          "withdraw",
+                          "publish"
+                        ]
+                      },
+                      "description": "What the owner may do now (the admin actions that would be accepted)."
+                    }
+                  },
+                  "required": [
+                    "item",
+                    "versions",
+                    "approvals",
+                    "events",
+                    "allowed"
+                  ],
+                  "additionalProperties": false,
+                  "title": "ContentDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filters (unknown parameter, bad value, bad cursor).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal",
+                            "forbidden",
+                            "no_session",
+                            "not_allowed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal",
+                            "forbidden",
+                            "no_session",
+                            "not_allowed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The talk token (it is only for the talk routes).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal",
+                            "forbidden",
+                            "no_session",
+                            "not_allowed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal",
+                            "forbidden",
+                            "no_session",
+                            "not_allowed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A single object larger than max_response_bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal",
+                            "forbidden",
+                            "no_session",
+                            "not_allowed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited; see Retry-After.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "bad_request",
+                            "unauthorized",
+                            "not_found",
+                            "method_not_allowed",
+                            "too_large",
+                            "rate_limited",
+                            "unavailable",
+                            "internal",
+                            "forbidden",
+                            "no_session",
+                            "not_allowed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false,
+                  "title": "Error",
+                  "description": "Every non-2xx response."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/productions": {
       "get": {
         "operationId": "listProductions",
         "summary": "Short-video productions, newest first, with the format mix",
-        "description": "An accepted video idea becomes a production: research, a script package with marked facts and sources, a fact check and filters, then the owner review (`production_review` admin request). Nothing is published by her.",
+        "description": "An accepted video idea becomes a production: research, a script package with marked facts and sources, a fact check and filters, then the owner review (`production_review` admin request). Nothing is published by her. Deprecated for listing: every production is also a video item of `GET /api/v1/content`.",
+        "deprecated": true,
         "parameters": [],
         "responses": {
           "200": {
@@ -19783,7 +21415,8 @@
       "get": {
         "operationId": "getMindIdeas",
         "summary": "Her video ideas (projects proposed to the owner), open ones first",
-        "description": "Deciding goes through the admin request `idea_decide` (accept, defer, decline); nothing is produced automatically.",
+        "description": "Deciding goes through the admin request `idea_decide` (accept, defer, decline); nothing is produced automatically. Deprecated: her ideas are content items of `GET /api/v1/content` (decided with `content_decide`).",
+        "deprecated": true,
         "parameters": [],
         "responses": {
           "200": {

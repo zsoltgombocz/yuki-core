@@ -215,7 +215,9 @@ describe('voicelab inputs', () => {
 });
 
 describe('yukictl voicelab', () => {
-  it('shows the cost estimate and sends nothing without --yes', async () => {
+  // It builds every shipped situation with the real context builder: 2–7 s on a busy machine,
+  // close to the 5 s default, so it gets its own limit (the assertions are unchanged).
+  it('shows the cost estimate and sends nothing without --yes', { timeout: 20_000 }, async () => {
     const { dir } = liveDataDir();
     const r = await run({}, config(dir));
     expect(r.code).toBe(0);

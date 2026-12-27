@@ -153,6 +153,9 @@ importers:
       '@yuki/observability':
         specifier: workspace:*
         version: link:../../packages/observability
+      '@yuki/outputs':
+        specifier: workspace:*
+        version: link:../../packages/outputs
       '@yuki/persona':
         specifier: workspace:*
         version: link:../../packages/persona

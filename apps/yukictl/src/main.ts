@@ -1,6 +1,6 @@
 /** Process entry point of yukictl. */
 import { spawnSync } from 'node:child_process';
-import { chownSync, existsSync, readlinkSync } from 'node:fs';
+import { chownSync, existsSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createLaneNamer } from '@yuki/context';
@@ -49,6 +49,7 @@ import { personaSync } from './persona-sync.js';
 import { talkCommand, talkOutcomeSchema } from './talk.js';
 import { ideaOutcomeSchema, labelOutcomeSchema, mindCommand, revertOutcomeSchema } from './mind.js';
 import { productionsCommand, reviewOutcomeSchema } from './productions.js';
+import { contentCommand, contentOutcomeSchema } from './content.js';
 import { mindExportCommand } from './mind-export.js';
 import { analyzeCommand } from './analyze.js';
 import { heartbeatsCommand, promiseCommand, promiseOutcomeSchema } from './promises.js';
@@ -110,6 +111,12 @@ usage:
       of yours. Then she researches and writes the script (fact marks, sources), and it waits for
       your review: approve freezes it, changes (with --note) sends it back, reject ends it.
       The web's Productions page does the same.
+  yukictl content [list] [--json] [--config <file>]
+      Her content hub: posts, threads, replies and video items with their status, newest change
+      first; items waiting for you are marked. The web's Content page decides, approves (exactly
+      the version shown), edits and records the URL once you posted it by hand.
+  yukictl content apply new|decide|approve|edit|publish --json [--config <file>]
+      One owner action with its params as JSON on stdin (what the web's admin requests run).
   yukictl mind revert <event id> [--json] [--config <file>]
       Undo one change of her mind (a node's previous values come back; a new node is archived).
       The undo is itself an event. The web's Mind page does the same.
@@ -225,6 +232,7 @@ function main(): number | Promise<number> {
       cmd !== 'heartbeats' &&
       cmd !== 'mind' &&
       cmd !== 'productions' &&
+      cmd !== 'content' &&
       cmd !== 'analyze' &&
       cmd !== 'talk' &&
       cmd !== 'doctor')
@@ -553,6 +561,34 @@ function main(): number | Promise<number> {
         },
         // The doctor from the web: root runs the same checks as `sudo yukictl doctor`.
         ...(isRoot ? { doctor: () => runDoctor(config, realSystem) } : {}),
+        // Content actions from the web: the content command as yuki, the params on stdin.
+        content: (action, params) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'content',
+            'apply',
+            action,
+            '--json',
+            '--config',
+            file,
+          ];
+          const input = JSON.stringify(params);
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+                input,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000, input });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = contentOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
         // Script reviews from the web: the productions command as yuki (on a server), else as this user.
         productionReview: (id, decision, note) => {
           const args = [
@@ -922,6 +958,20 @@ function main(): number | Promise<number> {
         err: (l) => {
           console.error(l);
         },
+      },
+    );
+  if (cmd === 'content')
+    return contentCommand(
+      config,
+      positionals[1],
+      positionals[2],
+      { json: values.json === true },
+      {
+        clock,
+        out: (l) => {
+          console.log(l);
+        },
+        readInput: () => readFileSync(0, 'utf8'),
       },
     );
   if (cmd === 'productions')
