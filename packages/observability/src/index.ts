@@ -27,3 +27,4 @@ export * from './config-view.js';
 export * from './merge-queries.js';
 export * from './production-queries.js';
 export * from './mind-impact.js';
+export * from './content-queries.js';

@@ -42,6 +42,11 @@ import {
   productionReviewParamsSchema,
   productionNewParamsSchema,
   mindRevertParamsSchema,
+  contentApproveParamsSchema,
+  contentDecideParamsSchema,
+  contentEditParamsSchema,
+  contentNewParamsSchema,
+  contentPublishParamsSchema,
   personaHistorySchema,
   personaRollbackParamsSchema,
   updateParamsSchema,
@@ -59,6 +64,7 @@ import type { MemoryOutcome } from './memory.js';
 import type { MergeOutcome } from './merges.js';
 import type { IdeaOutcome, LabelOutcome, RevertOutcome } from './mind.js';
 import type { ReviewOutcome } from './productions.js';
+import type { ContentAction, ContentOutcome } from './content.js';
 import { checkPersonaFiles } from './persona-sync.js';
 import { isNewer, readReleases, RELEASES_MAX_AGE_MS, writeReleases } from './releases.js';
 
@@ -130,6 +136,11 @@ export type AdminSystem = {
   ) => ReviewOutcome | undefined;
   /** A video on the owner's own topic: `yukictl productions new <title> --note <pitch> --json` as yuki. */
   productionNew?: (title: string, pitch: string) => ReviewOutcome | undefined;
+  /**
+   * An owner action on the content hub from the web: `yukictl content apply <action>
+   * --json` as yuki, the params as JSON on stdin (post texts never become arguments).
+   */
+  content?: (action: ContentAction, params: unknown) => ContentOutcome | undefined;
   /** Undoing a mind change from the web: `yukictl mind revert <event id> --json` as yuki. */
   mindRevert?: (eventId: number) => RevertOutcome | undefined;
   /** Deciding a video idea from the web: `yukictl mind idea <id> <decision> --json` as yuki. */
@@ -674,10 +685,11 @@ export async function processAdminRequests(deps: {
           }
         }
       }
-      // A persona epoch, a backup, a promise or a memory changes no installed file: no restart.
+      // A persona epoch, a backup, a promise, a memory or a content item changes no installed file: no restart.
       if (
         outcome.status === 'applied' &&
         !action.startsWith('persona_epoch_') &&
+        !action.startsWith('content_') &&
         !action.startsWith('promise_') &&
         !action.startsWith('memory_') &&
         !action.startsWith('config_') &&
@@ -928,6 +940,24 @@ function sweepVoicelab(
   }
 }
 
+/** The content hub's admin actions: their params and the `yukictl content apply` action. */
+const CONTENT_REQUESTS: Readonly<
+  Record<
+    string,
+    | {
+        schema: { safeParse: (v: unknown) => { success: boolean; data?: unknown } };
+        action: ContentAction;
+      }
+    | undefined
+  >
+> = {
+  content_new: { schema: contentNewParamsSchema, action: 'new' },
+  content_decide: { schema: contentDecideParamsSchema, action: 'decide' },
+  content_approve: { schema: contentApproveParamsSchema, action: 'approve' },
+  content_edit: { schema: contentEditParamsSchema, action: 'edit' },
+  content_publish: { schema: contentPublishParamsSchema, action: 'publish' },
+};
+
 /** Validate and execute one row. */
 function handle(
   row: Row,
@@ -958,7 +988,8 @@ function handle(
     action !== 'talk_revoke' &&
     action !== 'production_review' &&
     action !== 'production_new' &&
-    action !== 'mind_revert'
+    action !== 'mind_revert' &&
+    !(action in CONTENT_REQUESTS)
   )
     return refused('unknown_action', 'unknown action');
   const created = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
@@ -1058,6 +1089,31 @@ function handle(
         o.message.slice(0, 300),
       );
     return { status: 'applied', code: 'ok', message: `production ${o.id}: ${o.state}` };
+  }
+  const contentRequest = CONTENT_REQUESTS[action];
+  if (contentRequest !== undefined) {
+    const p = contentRequest.schema.safeParse(params);
+    if (!p.success) return refused('invalid_request', `params do not match ${action}`);
+    if (
+      action === 'content_decide' &&
+      (p.data as { decision?: string }).decision === 'changes' &&
+      ((p.data as { note?: string }).note ?? '').trim() === ''
+    )
+      return refused('invalid_request', 'say what should change (a note is required)');
+    const run = ctx.sys.content;
+    if (!run) return refused('not_supported', 'content cannot be changed from the web here');
+    const o = run(contentRequest.action, p.data);
+    if (!o)
+      return { status: 'failed', code: 'content_failed', message: 'the content command failed' };
+    if (!o.ok)
+      return o.code === 'failed'
+        ? { status: 'failed', code: 'content_failed', message: o.message.slice(0, 300) }
+        : refused(o.code === 'invalid' ? 'invalid_request' : o.code, o.message.slice(0, 300));
+    return {
+      status: 'applied',
+      code: 'ok',
+      message: `content ${o.id}: ${o.status} (${o.message})`,
+    };
   }
   if (action === 'mind_revert') {
     const p = mindRevertParamsSchema.safeParse(params);

@@ -6,6 +6,9 @@ import {
   backupStatusSchema,
   configViewSchema,
   mindIdeasSchema,
+  contentListSchema,
+  contentDetailSchema,
+  contentQuerySchema,
   productionDetailSchema,
   productionListSchema,
   mindTimelineQuerySchema,
@@ -100,6 +103,8 @@ export type RouteDef = {
   /** JSON response, `sse` for the live tail, `download` for a gzip JSON file, or `audio` bytes. */
   response: z.ZodType | { sse: z.ZodType } | { download: z.ZodType } | { audio: string };
   notFound?: boolean;
+  /** Still served, but replaced by another route: clients should move off it. */
+  deprecated?: boolean;
 };
 
 export const ROUTES = [
@@ -310,13 +315,33 @@ export const ROUTES = [
     response: thoughtPageSchema,
   },
   {
+    id: 'listContent',
+    path: '/api/v1/content',
+    summary:
+      'Her content items (posts, threads, replies, videos), newest change first, with counts',
+    description:
+      'Every idea and draft in one place. She drafts; the owner approves a version (`content_approve` admin request with its id and hash), posts it by hand and records the URL (`content_publish`). Nothing is published by her. Video items link to their production.',
+    query: contentQuerySchema,
+    response: contentListSchema,
+  },
+  {
+    id: 'getContent',
+    path: '/api/v1/content/{id}',
+    summary: 'One content item: every version with its checks, the approvals and the history',
+    params: { id: runIdParam },
+    query: emptyQuerySchema,
+    response: contentDetailSchema,
+    notFound: true,
+  },
+  {
     id: 'listProductions',
     path: '/api/v1/productions',
     summary: 'Short-video productions, newest first, with the format mix',
     description:
-      'An accepted video idea becomes a production: research, a script package with marked facts and sources, a fact check and filters, then the owner review (`production_review` admin request). Nothing is published by her.',
+      'An accepted video idea becomes a production: research, a script package with marked facts and sources, a fact check and filters, then the owner review (`production_review` admin request). Nothing is published by her. Deprecated for listing: every production is also a video item of `GET /api/v1/content`.',
     query: emptyQuerySchema,
     response: productionListSchema,
+    deprecated: true,
   },
   {
     id: 'getProduction',
@@ -342,9 +367,10 @@ export const ROUTES = [
     path: '/api/v1/mind/ideas',
     summary: 'Her video ideas (projects proposed to the owner), open ones first',
     description:
-      'Deciding goes through the admin request `idea_decide` (accept, defer, decline); nothing is produced automatically.',
+      'Deciding goes through the admin request `idea_decide` (accept, defer, decline); nothing is produced automatically. Deprecated: her ideas are content items of `GET /api/v1/content` (decided with `content_decide`).',
     query: emptyQuerySchema,
     response: mindIdeasSchema,
+    deprecated: true,
   },
   {
     id: 'getMindExport',

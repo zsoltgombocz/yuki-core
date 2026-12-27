@@ -4,7 +4,13 @@ import { connect } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createIdGenerator, isAllowedApiHost, parseConfig, unwrap } from '@yuki/kernel';
-import { createMindRepository, createProductionRepository, createTaint } from '@yuki/memory';
+import {
+  PUBLIC,
+  createContentRepository,
+  createMindRepository,
+  createProductionRepository,
+  createTaint,
+} from '@yuki/memory';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import {
@@ -757,6 +763,8 @@ describe('contracts (docs/contracts)', () => {
       '/api/v1/turns/stats': 'turn-stats',
       '/api/v1/activity-log/stats': 'activity-log-stats',
       '/api/v1/productions/{id}': 'production-detail',
+      '/api/v1/content': 'content-list',
+      '/api/v1/content/{id}': 'content-detail',
       '/api/v1/talk-sessions': 'talk-sessions',
     };
     const production = unwrap(
@@ -770,6 +778,38 @@ describe('contracts (docs/contracts)', () => {
         origin: {},
       }),
     ).id;
+    // A post in review with a version and its checks, and the production's video item.
+    const contentRepo = createContentRepository(s.db, {
+      clock: s.clock,
+      ids: createIdGenerator({ clock: s.clock }),
+    });
+    const content = unwrap(
+      contentRepo.create(
+        {
+          kind: 'post',
+          platforms: ['x'],
+          title: 'Low tide',
+          pitch: 'Why low tide is a daily miracle',
+          status: 'drafting',
+          origin: 'own_thought',
+          source: { type: 'mind_curiosity', ref: null },
+        },
+        createTaint(PUBLIC),
+      ),
+    ).id;
+    const v = unwrap(
+      contentRepo.addVersion(
+        content,
+        { posts: [{ text: 'Low tide!' }] },
+        PUBLIC,
+        createTaint(PUBLIC),
+      ),
+    ).version;
+    contentRepo.setChecks(v.id, {
+      filter: { ok: true, hits: [], unchecked: false },
+      privateGuard: { ok: true },
+      length: { ok: true, max: 280 },
+    });
     for (const r of ROUTES) {
       // The live tails are SSE, the exports gzip downloads, and the analysis needs a range
       // and its settings (their own tests).
@@ -786,7 +826,9 @@ describe('contracts (docs/contracts)', () => {
       const path =
         r.path === '/api/v1/runs/{id}/trace'
           ? '/api/v1/runs/R2/trace'
-          : concrete(r.path).replace('/productions/{id}', `/productions/${production}`);
+          : r.path === '/api/v1/content/{id}'
+            ? `/api/v1/content/${content}`
+            : concrete(r.path).replace('/productions/{id}', `/productions/${production}`);
       const res = await s.get(path);
       expect(res.status, path).toBe(200);
       const body = (await res.json()) as { items?: unknown[] };
