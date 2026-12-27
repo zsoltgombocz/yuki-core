@@ -16,6 +16,8 @@ import { visibilitySchema } from '@yuki/events';
 import { z } from 'zod';
 import {
   applyMindAdminAction,
+  recordAnswered,
+  writeInitiative,
   isMindAdminAction,
   mindGraph,
   mindNodeDetail,
@@ -280,8 +282,9 @@ const refusal = (e: { code: string; message: string }): MindAdminPortResult => (
  * The owner's admin actions on the one mind (`mind_transition`, `capability_decide`,
  * `ask_answer`, `mode_set`), run against the database as the owner: the node keeps its
  * own label, the change is recorded with `actor: owner`. `mode_set` writes the mode the
- * daemon starts with (the admin processor restarts it); pausing her initiative or a
- * timed change needs the running daemon (`!pause` in the owner's DM) and is refused here.
+ * daemon starts with (the admin processor restarts it); a pause of her initiative, or a
+ * quiet for some minutes, is written to the jobs state the daemon reads at its next step
+ * (it ends by itself). An answer is recorded for the daemon to follow up.
  */
 export function applyMindAction(
   db: ReturnType<typeof openDatabase>,
@@ -318,6 +321,13 @@ export function applyMindAction(
     },
     answerAsk(p) {
       const r = admin.answerAsk(p.askId, p.text);
+      // The running daemon follows the answer up (work on the promises it opened again).
+      if (r.ok)
+        recordAnswered(
+          createJobRepository(db, { clock }),
+          { askId: p.askId, resumed: r.value.resumed },
+          clock.nowMs(),
+        );
       return r.ok
         ? {
             ok: true,
@@ -326,17 +336,33 @@ export function applyMindAction(
         : refusal(r.error);
     },
     setMode(p) {
-      if (p.paused !== undefined || p.minutes !== undefined)
-        return {
-          ok: false,
-          error: {
-            code: 'not_allowed',
-            message: 'pausing her initiative or a timed change needs the running daemon',
-          },
-        };
+      const jobs = createJobRepository(db, { clock });
+      const nowMs = clock.nowMs();
+      const untilMs = p.minutes !== undefined ? nowMs + p.minutes * 60_000 : null;
+      const until = untilMs === null ? '' : ` until ${new Date(untilMs).toISOString()}`;
+      // Her initiative, paused or quiet for a while: the daemon reads it at its next step.
+      if (p.paused !== undefined) {
+        writeInitiative(jobs, { paused: p.paused, untilMs }, nowMs);
+        if (p.mode === undefined)
+          return {
+            ok: true,
+            message: p.paused ? `her initiative paused${until}` : 'her initiative resumed',
+          };
+      }
       if (p.mode === undefined)
         return { ok: false, error: { code: 'not_allowed', message: 'no mode given' } };
-      const jobs = createJobRepository(db, { clock });
+      if (p.minutes !== undefined) {
+        // A timed quiet is hers alone (no message of her own); the daemon's mode stays.
+        if (p.mode !== 'quiet')
+          return {
+            ok: false,
+            error: { code: 'not_allowed', message: 'only quiet can be set for a while' },
+          };
+        writeInitiative(jobs, { quiet: true, untilMs }, nowMs);
+        return { ok: true, message: `quiet${until}` };
+      }
+      // A mode without an end: the daemon starts with it; a timed quiet ends with it.
+      if (p.mode !== 'quiet') writeInitiative(jobs, { quiet: false, untilMs: null }, nowMs);
       const before = jobs.get(ORCHESTRATOR_STATE)?.state;
       const state = typeof before === 'object' && before !== null ? before : {};
       jobs.saveState(ORCHESTRATOR_STATE, { ...state, mode: p.mode });

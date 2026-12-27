@@ -11,6 +11,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readInitiative, takeAnswered } from '@yuki/observability';
 import { applyMindAction, mindCommand } from '../src/mind.js';
 
 const OWNER = 'discord:1000000000000000001' as PersonId;
@@ -85,11 +86,68 @@ describe('yukictl mind apply', () => {
     expect(createJobRepository(db, { clock }).get('orchestrator')?.state).toMatchObject({
       mode: 'quiet',
     });
-    expect(applyMindAction(db, clock, 'mode_set', { paused: true })).toMatchObject({
+    expect(applyMindAction(db, clock, 'mode_set', {})).toMatchObject({ code: 'invalid_request' });
+    // The answer is left for the running daemon to follow up.
+    expect(takeAnswered(createJobRepository(db, { clock }))).toMatchObject([
+      { askId: a.id, resumed: [] },
+    ]);
+  });
+
+  it('pauses her initiative or makes her quiet for a while; the daemon reads it, it ends by itself, a restart keeps it', () => {
+    const { clock, db } = setup();
+    const jobs = () => createJobRepository(db, { clock });
+    expect(applyMindAction(db, clock, 'mode_set', { paused: true, minutes: 60 })).toMatchObject({
+      status: 'applied',
+      message: 'her initiative paused until 2026-12-27T11:00:00.000Z',
+    });
+    expect(readInitiative(jobs(), clock.nowMs())).toEqual({
+      paused: true,
+      quiet: false,
+      until: '2026-12-27T11:00:00.000Z',
+      untilMs: Date.parse('2026-12-27T11:00:00.000Z'),
+    });
+    // The startup mode is not touched by a pause.
+    expect(jobs().get('orchestrator')).toBeUndefined();
+    clock.advance(61 * 60_000);
+    expect(readInitiative(jobs(), clock.nowMs())).toMatchObject({ paused: false, until: null });
+    expect(applyMindAction(db, clock, 'mode_set', { mode: 'quiet', minutes: 30 })).toMatchObject({
+      status: 'applied',
+    });
+    expect(readInitiative(jobs(), clock.nowMs())).toMatchObject({ quiet: true, paused: false });
+    expect(applyMindAction(db, clock, 'mode_set', { mode: 'private', minutes: 30 })).toMatchObject({
       status: 'refused',
       code: 'not_allowed',
     });
-    expect(applyMindAction(db, clock, 'mode_set', {})).toMatchObject({ code: 'invalid_request' });
+    // An indefinite pause, then resumed by hand.
+    applyMindAction(db, clock, 'mode_set', { paused: true });
+    expect(readInitiative(jobs(), clock.nowMs() + 86_400_000)).toMatchObject({ paused: true });
+    applyMindAction(db, clock, 'mode_set', { paused: false });
+    expect(readInitiative(jobs(), clock.nowMs())).toMatchObject({ paused: false });
+    // A mode without an end ends the timed quiet too.
+    applyMindAction(db, clock, 'mode_set', { mode: 'private' });
+    expect(readInitiative(jobs(), clock.nowMs())).toMatchObject({ quiet: false });
+  });
+
+  it('an answer that opens a promise again is recorded with that promise for the daemon', () => {
+    const { clock, db, store } = setup();
+    const owner = createTaint(privateTo(OWNER));
+    const c = unwrap(store.commit({ personId: OWNER, what: 'draw the fox' }, owner));
+    const a = unwrap(
+      store.ask(
+        {
+          personId: OWNER,
+          question: 'Which colour should the fox be?',
+          why: 'colour',
+          blocks: c.id,
+        },
+        owner,
+      ),
+    );
+    applyMindAction(db, clock, 'ask_answer', { askId: a.id, text: 'orange' });
+    const jobs = createJobRepository(db, { clock });
+    expect(takeAnswered(jobs)).toMatchObject([{ askId: a.id, resumed: [c.id] }]);
+    // Seen once: the next look finds nothing new.
+    expect(takeAnswered(jobs)).toEqual([]);
   });
 
   it('reads the params from stdin and prints one JSON line', () => {

@@ -14,6 +14,7 @@ import {
 import { createFakeLlm, type FakeResponder } from '@yuki/llm';
 import {
   PUBLIC,
+  createJobRepository,
   createMemoryRepository,
   createMindStore,
   createTaint,
@@ -23,7 +24,11 @@ import {
   privateTo,
 } from '@yuki/memory';
 import { DEFAULT_STAGE_PROFILE } from '@yuki/persona';
-import { resolveRunId, type TalkStreamEvent as ApiTalkEvent } from '@yuki/observability';
+import {
+  recordAnswered,
+  resolveRunId,
+  type TalkStreamEvent as ApiTalkEvent,
+} from '@yuki/observability';
 import { createIdGenerator, err, ok } from '@yuki/kernel';
 import type {
   DiscordGateway,
@@ -406,6 +411,41 @@ describe('end to end with FakeLlm', () => {
       .map((r) => r.type);
     expect(activityLog).toContain('job_run');
     expect(activityLog).not.toContain('outreach_decision');
+    await s.daemon.stop();
+  });
+
+  it('an answer given from the admin reaches the running loop: the promise it opened gets a step', async () => {
+    const s = setup();
+    await s.daemon.start();
+    const store = createMindStore(s.daemon.db, {
+      clock: s.clock,
+      ids: createIdGenerator({ clock: s.clock }),
+    });
+    const owner = createTaint(privateTo(s.config.owner.person_id));
+    const c = unwrap(
+      store.commit({ personId: s.config.owner.person_id, what: 'draw the fox' }, owner),
+    );
+    const a = unwrap(
+      store.ask(
+        {
+          personId: s.config.owner.person_id,
+          question: 'Which colour?',
+          why: 'colour',
+          blocks: c.id,
+        },
+        owner,
+      ),
+    );
+    // What `yukictl mind apply ask_answer` does in another process.
+    const r = unwrap(store.answer(a.id, 'orange', owner));
+    recordAnswered(
+      createJobRepository(s.daemon.db, { clock: s.clock }),
+      { askId: a.id, resumed: r.resumed },
+      s.clock.nowMs(),
+    );
+    await s.settle(60_000);
+    const queued = createJobRepository(s.daemon.db, { clock: s.clock }).get('mind_stimuli')?.state;
+    expect(JSON.stringify(queued)).toContain(`attend:${c.id}`);
     await s.daemon.stop();
   });
 

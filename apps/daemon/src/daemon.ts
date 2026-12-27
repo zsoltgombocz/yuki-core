@@ -182,6 +182,7 @@ import {
   type TalkApi,
   createMindStepLog,
   type MindStepLog,
+  takeAnswered,
 } from '@yuki/observability';
 import {
   createNaploPublisher,
@@ -1746,6 +1747,33 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       })
     : undefined;
   let adminTimer: ReturnType<typeof clock.setTimeout> | undefined;
+  /**
+   * Answers the owner gave from the admin (`yukictl mind apply ask_answer`) reach the
+   * running loop: each commitment an answer opened again gets its stimulus. Every minute.
+   */
+  let inboxTimer: ReturnType<typeof clock.setTimeout> | undefined;
+  const pollMindInbox = (): void => {
+    try {
+      const loop = slowLoop.loop;
+      if (loop)
+        for (const a of takeAnswered(jobs))
+          for (const id of a.resumed) {
+            const label = mindV2.labelOf(id);
+            const node = label === undefined ? undefined : mindV2.get(id, label);
+            if (!node) continue;
+            loop.attend({
+              nodeId: node.id,
+              why: 'resumed',
+              audience: node.visibility,
+              ...(node.personId !== null ? { personId: node.personId } : {}),
+              title: node.title,
+            });
+          }
+    } catch (e) {
+      logger.warn({ err: toError(e) }, 'admin answers not followed up');
+    }
+    inboxTimer = clock.setTimeout(pollMindInbox, 60_000);
+  };
   const pollAdminResults = (): void => {
     try {
       adminResults?.poll();
@@ -2075,6 +2103,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       stageHub?.start();
       startPruning();
       if (adminResults) pollAdminResults();
+      pollMindInbox();
       // Missed nightly/weekly runs are made up in the background, not before Discord connects.
       if (opts.slowLoop !== false)
         void slowLoop.start().catch((e: unknown) => {
@@ -2142,6 +2171,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       stageHub?.stop();
       if (pruneTimer !== undefined) clock.clearTimeout(pruneTimer);
       if (adminTimer !== undefined) clock.clearTimeout(adminTimer);
+      if (inboxTimer !== undefined) clock.clearTimeout(inboxTimer);
       orch.stop();
       stopFeedback?.();
       stopSparks?.();

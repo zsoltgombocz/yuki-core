@@ -152,6 +152,11 @@ export type CognitiveLoopDeps = {
      */
     quietMode?: () => boolean;
   };
+  /**
+   * The owner's say over her initiative now: paused (her steps wait, until the end
+   * when one is set), quiet (no message of her own is requested). Replies never wait.
+   */
+  initiative?: (nowMs: number) => { paused: boolean; quiet: boolean; untilMs: number | null };
   /** The local day of an instant (`YYYY-MM-DD`), for the daily step count (default: UTC). */
   dayKey?: (ms: number) => string;
   /** A stimulus was given up after its retries (the daemon marks the node for the owner's attention). */
@@ -242,6 +247,8 @@ const NEVER_RETRY: ReadonlySet<string> = new Set(['outreach_disabled', 'quiet_mo
 const OUTBOUND: ReadonlySet<string> = new Set(['deliver', 'reach_out', 'ask_owner']);
 /** Attempts of a failed step before it is given up. */
 const STEP_TRIES = 3;
+/** A pause without an end is looked at again this often. */
+const PAUSED_RECHECK_MS = 15 * MINUTE_MS;
 /** An outgoing request whose fate never came back is forgotten after this long. */
 const OUTBOUND_TTL_MS = 24 * 60 * MINUTE_MS;
 const STEPS_KEEP = 200;
@@ -618,6 +625,12 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       defer(s, night, 'night');
       return;
     }
+    // Her initiative paused by the owner: everything but the owner's stimuli waits for the end.
+    const owner = deps.initiative?.(nowMs);
+    if (owner?.paused === true && s.kind !== 'owner') {
+      defer(s, owner.untilMs ?? nowMs + PAUSED_RECHECK_MS, 'paused');
+      return;
+    }
     if (s.kind === 'wake' && state.wakeNotBefore !== undefined) {
       if (nowMs < state.wakeNotBefore) {
         defer(s, state.wakeNotBefore, 'wake_moved');
@@ -715,7 +728,8 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       }
       // Quiet mode refuses every self-initiated message at send: do not even ask for one.
       const verdict: GateVerdict | { ok: false; code: 'quiet_mode'; retryAtMs: number } =
-        OUTBOUND.has(parsed.data.kind) && deps.gates.quietMode?.() === true
+        OUTBOUND.has(parsed.data.kind) &&
+        (deps.gates.quietMode?.() === true || owner?.quiet === true)
           ? { ok: false, code: 'quiet_mode', retryAtMs: Number.POSITIVE_INFINITY }
           : gateAction(parsed.data as MindAction, gateCtx);
       if (!verdict.ok) {

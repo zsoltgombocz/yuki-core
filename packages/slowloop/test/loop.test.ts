@@ -176,6 +176,7 @@ function setup(
     digestReply?: string;
     material?: Parameters<typeof createTurnDigest>[0]['material'];
     quietMode?: () => boolean;
+    initiative?: (nowMs: number) => { paused: boolean; quiet: boolean; untilMs: number | null };
     outreachAllowed?: (p: string) => boolean;
     onGiveUp?: (g: {
       key: string;
@@ -238,6 +239,7 @@ function setup(
       ...(opts.quietMode ? { quietMode: opts.quietMode } : {}),
     },
     ...(opts.onGiveUp ? { onGiveUp: opts.onGiveUp } : {}),
+    ...(opts.initiative ? { initiative: opts.initiative } : {}),
     recordStep: (st) => recorded.push(st),
     executors: opts.executors ?? {
       deliver: exec,
@@ -766,6 +768,46 @@ describe('replays', () => {
       personId: OWNER,
       dueAt: '2026-12-11T14:03:00.000Z',
     });
+  });
+});
+
+describe("the owner's pause and quiet", () => {
+  it('a pause for 60 minutes holds her own steps (not the owner) and they run when it ends', async () => {
+    const until = Date.parse('2026-12-11T14:00:00.000Z');
+    const w = setup({
+      initiative: (now) => ({ paused: now < until, quiet: false, untilMs: until }),
+    });
+    w.loop.enqueue(stim('job:1', 'job_result', 2));
+    w.loop.enqueue(stim('deadline:c1', 'deadline', 1));
+    w.loop.enqueue(stim('owner', 'owner', 0));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner']);
+    await w.clock.advanceAsync(59 * 60_000);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner']);
+    await w.clock.advanceAsync(60_000);
+    expect(w.seen.map((s) => s.key)).toEqual(['owner', 'deadline:c1', 'job:1']);
+  });
+
+  it('quiet: no message of her own is requested, other work goes on', async () => {
+    const w = setup({
+      initiative: () => ({ paused: false, quiet: true, untilMs: null }),
+      script: (_s, call) =>
+        call === 0
+          ? {
+              actions: [
+                { kind: 'reach_out', personId: OWNER, reason: 'hi' },
+                { kind: 'research', nodeId: 'c1' },
+              ],
+            }
+          : {},
+    });
+    w.m.node({ id: 'c1', type: 'curiosity', title: 'comets', status: 'open' });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toEqual([{ kind: 'research', nodeId: 'c1' }]);
+    expect(w.steps()[0]?.actions[0]).toMatchObject({ outcome: 'rejected', code: 'quiet_mode' });
   });
 });
 

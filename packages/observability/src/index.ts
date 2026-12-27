@@ -33,5 +33,6 @@ export * from './mind2-providers.js';
 export * from './mind2-queries.js';
 export * from './mind-steps.js';
 export * from './mind-admin.js';
+export * from './initiative-mode.js';
 export * from './analysis-bundle.js';
 export * from './anonymize.js';

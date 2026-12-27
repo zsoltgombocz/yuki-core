@@ -1,3 +1,4 @@
+import { readInitiative } from '@yuki/observability';
 import type { Agent } from '@yuki/agent';
 import type { ContextBuilder } from '@yuki/context';
 import type { EventBus, EventFactory, OutreachMeta, Visibility } from '@yuki/events';
@@ -1215,6 +1216,15 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
             quietMode: () => deps.mode() === 'quiet',
           },
           dayKey: (ms) => localDayKey(new Date(ms), tz),
+          // `!pause slow` in the owner's DM, or a (timed) pause or quiet from the admin.
+          initiative: (nowMs) => {
+            const st = readInitiative(deps.jobs, nowMs);
+            return {
+              paused: isPaused || st.paused,
+              quiet: st.quiet,
+              untilMs: isPaused ? null : st.untilMs,
+            };
+          },
           // A deadline let go after its retries: the commitment shows in the owner's attention list.
           onGiveUp: (g) => {
             if (g.nodeId === undefined) return;
