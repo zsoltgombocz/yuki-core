@@ -1061,6 +1061,47 @@ export const configSchema = z
         timeout_ms: z.number().int().positive(),
         max_output_bytes: z.number().int().positive(),
       }),
+      /**
+       * `image_generate`: pictures from an image-capable model on the same
+       * provider, saved in her workspace media folder. Off by default (it costs
+       * money per picture); every call goes through the budget guard.
+       */
+      image: z
+        .strictObject({
+          enabled: z.boolean().default(false),
+          /** An OpenRouter model that answers with images. */
+          model: modelId.default('google/gemini-2.5-flash-image'),
+          /** The budget role the calls are counted under (and refused by). */
+          role: z.enum(['chat', 'background', 'utility', 'vision']).default('background'),
+          /** A larger returned picture is refused. */
+          max_bytes: z.number().int().positive().default(10_000_000),
+        })
+        .prefault({}),
+      /**
+       * `download`: a media file or document from the web into her workspace
+       * media folder, with the same address rules as `web_fetch`.
+       */
+      download: z
+        .strictObject({
+          max_bytes: z.number().int().positive().default(25_000_000),
+          allowed_mime: z
+            .array(z.string().regex(/^[a-z]+\/[a-z0-9.+-]+$/))
+            .min(1)
+            .default([
+              'image/png',
+              'image/jpeg',
+              'image/webp',
+              'image/gif',
+              'video/mp4',
+              'video/webm',
+              'audio/mpeg',
+              'audio/ogg',
+              'audio/wav',
+              'application/pdf',
+              'text/plain',
+            ]),
+        })
+        .prefault({}),
     }),
 
     paths: z.strictObject({

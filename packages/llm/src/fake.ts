@@ -97,6 +97,7 @@ export function createFakeLlm(
       ...(partial.provider !== undefined ? { provider: partial.provider } : {}),
       finishReason: partial.finishReason ?? 'stop',
       ...(partial.reasoning !== undefined ? { reasoning: partial.reasoning } : {}),
+      ...(partial.images !== undefined ? { images: partial.images } : {}),
     };
   };
 

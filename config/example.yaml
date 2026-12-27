@@ -838,6 +838,34 @@ tools:
     timeout_ms: 120000
     # Output cap per command.
     max_output_bytes: 200000
+  # image_generate: pictures from an image-capable model, saved in the workspace media folder.
+  image:
+    # Off by default: every picture costs money (through the daily budget guard).
+    enabled: false
+    # An OpenRouter model that answers with images (about $0.04 a picture when written).
+    model: google/gemini-2.5-flash-image
+    # The budget role the calls count under: chat | background | utility | vision.
+    role: background
+    # A larger returned picture is refused, in bytes.
+    max_bytes: 10000000
+  # download: a media file or document from the web into the workspace media folder
+  # (same address rules as web_fetch).
+  download:
+    # Largest file, in bytes.
+    max_bytes: 25000000
+    # Media types that may be downloaded.
+    allowed_mime:
+      - image/png
+      - image/jpeg
+      - image/webp
+      - image/gif
+      - video/mp4
+      - video/webm
+      - audio/mpeg
+      - audio/ogg
+      - audio/wav
+      - application/pdf
+      - text/plain
 
 # Filesystem locations.
 paths:

@@ -316,8 +316,14 @@ export function createLlmClient(deps: LlmClientDeps): LlmProvider {
       const decided = decide(opts);
       if (!decided.ok) return decided;
       const role = decided.value;
+      if (opts.model !== undefined && role !== opts.role)
+        return err(
+          llmError('budget_exceeded', 'budget: no cheaper stand-in for the chosen model', {
+            retryable: false,
+          }),
+        );
       const reasoning = deps.config.reasoning[opts.role];
-      const full = chainFor(role);
+      const full = opts.model !== undefined ? [opts.model] : chainFor(role);
       const chain = full.filter((m) => !(opts.skipModels ?? []).includes(m));
       let last: LlmError = llmError(
         'all_models_failed',
