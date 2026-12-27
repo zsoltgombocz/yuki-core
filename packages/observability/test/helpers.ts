@@ -100,6 +100,7 @@ export async function startApi(
       budget: { day: '2026-12-12', spentUsd: 0.01, dailyUsd: 2, level: 'ok' },
       logStore: true,
       traces: true,
+      initiative: { paused: true, until: null, quiet: false },
       heartbeat: {
         total: 8,
         counts: { promise: 7, roam: 1, inner: 0, rest: 0 },

@@ -315,6 +315,19 @@ export const statusSchema = z
     }),
     logStore: z.boolean(),
     traces: z.boolean(),
+    initiative: z
+      .strictObject({
+        paused: z.boolean().meta({
+          description:
+            'Her own initiative (the loop and background jobs) is paused; replies still go.',
+        }),
+        until: iso.nullable().meta({
+          description: 'When a timed pause ends; null while not paused or paused until resumed.',
+        }),
+        quiet: z.boolean().meta({ description: 'The daemon is in quiet mode (`mode` is quiet).' }),
+      })
+      .optional()
+      .meta({ description: 'Whether her own initiative runs now (since 2.35.0).' }),
     persona: z
       .strictObject({
         name: z

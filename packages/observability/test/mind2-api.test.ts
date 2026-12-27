@@ -548,3 +548,20 @@ describe('mind admin actions', () => {
     });
   });
 });
+
+describe('what the admin web reads besides the node ids', () => {
+  const published = (name: string): object =>
+    JSON.parse(
+      readFileSync(join(REPO, 'docs', 'contracts', `${name}.schema.json`), 'utf8'),
+    ) as object;
+
+  it('the status says whether her initiative is paused and whether she is quiet', async () => {
+    const s = await start();
+    const body = (await (await s.get('/api/v1/status')).json()) as {
+      initiative?: { paused: boolean; until: string | null; quiet: boolean };
+    };
+    expect(body.initiative).toEqual({ paused: true, until: null, quiet: false });
+    const v = contractValidator().compile(published('status'));
+    expect(v(body), contractValidator().errorsText(v.errors)).toBe(true);
+  });
+});
