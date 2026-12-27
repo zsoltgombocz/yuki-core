@@ -75,6 +75,7 @@ Contract **2.35.0** (additions only).
 - `download` errors tell her only what went wrong in plain words built from the error code; a redirect target, the address and the content type the server sent stay in the internal record.
 - `image_generate` and `download` run in a conversation only on the owner's own turn (anyone else in a channel, stream chat, web talk, voice or their DM is refused); her background runs may use them. New config `tools.media`: `images_per_day` (30), `downloads_per_day` (100) and `max_folder_mb` (500), checked before any money is spent; the budget guard applies besides.
 - The anonymized analysis export also replaces names as the start of a longer word (inflected forms in any language, e.g. `Ádámnak`), every platform id of a person (Twitch, web and others, not only Discord) and the logins or session ids inside lanes; the export file is narrowed to owner-only even when it already existed.
+- A mirrored memory entry whose new label shares nobody with its mind node's label no longer leaves the node with an empty (unreadable) audience: the node keeps its label and its text and records `label_kept` (migration 0032, which also repairs labels emptied before).
 
 ## [0.26.2] - 2026-12-27
 
