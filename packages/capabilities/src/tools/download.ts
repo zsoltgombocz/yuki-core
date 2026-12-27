@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { err, ok } from '@yuki/kernel';
+import { err, ok, type PersonId } from '@yuki/kernel';
 import { defineTool, toolError, type AnyTool, type WebDownloader } from '@yuki/agent';
 import type { WorkspaceMedia } from '../media.js';
 import { errorText } from '../error-text.js';
+import { ownerTurnOnly } from './owner-turn.js';
 
 /** Settings of `download` (`tools.download`). */
 export type DownloadToolConfig = { maxBytes: number; allowedMime: readonly string[] };
@@ -16,6 +17,7 @@ export function downloadTool(deps: {
   downloader: WebDownloader;
   config: DownloadToolConfig;
   media: WorkspaceMedia;
+  ownerId: PersonId;
 }): AnyTool {
   return defineTool({
     name: 'download',
@@ -25,6 +27,10 @@ export function downloadTool(deps: {
     timeoutMs: 120_000,
     resultCap: 600,
     async execute(args, ctx) {
+      const allowed = ownerTurnOnly(ctx, deps.ownerId);
+      if (!allowed.ok) return allowed;
+      const room = deps.media.precheck('download');
+      if (!room.ok) return room;
       const r = await deps.downloader.download(args.url, {
         maxBytes: deps.config.maxBytes,
         allowedMime: deps.config.allowedMime,

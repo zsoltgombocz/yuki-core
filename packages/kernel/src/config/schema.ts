@@ -1194,6 +1194,17 @@ export const configSchema = z
             ]),
         })
         .prefault({}),
+      /**
+       * Limits of her media folder: pictures made and files downloaded in any
+       * 24 hours, and the folder's size. The budget guard applies besides.
+       */
+      media: z
+        .strictObject({
+          images_per_day: z.number().int().nonnegative().default(30),
+          downloads_per_day: z.number().int().nonnegative().default(100),
+          max_folder_mb: z.number().int().positive().default(500),
+        })
+        .prefault({}),
     }),
 
     paths: z.strictObject({

@@ -155,9 +155,11 @@ export function createBuiltinModules(deps: BuiltinModuleDeps): CapabilityModule[
     ...myMindTools({ mind: deps.mind }),
   ];
   if (deps.media && deps.download)
-    extra.push(downloadTool({ ...deps.download, media: deps.media }));
+    extra.push(downloadTool({ ...deps.download, media: deps.media, ownerId: deps.ownerId }));
   const imageTool =
-    deps.media && deps.image ? imageGenerateTool({ ...deps.image, media: deps.media }) : undefined;
+    deps.media && deps.image
+      ? imageGenerateTool({ ...deps.image, media: deps.media, ownerId: deps.ownerId })
+      : undefined;
   if (imageTool) extra.push(imageTool);
   const byName = new Map([...deps.tools, ...extra].map((t) => [t.name, t]));
   const out: CapabilityModule[] = [];

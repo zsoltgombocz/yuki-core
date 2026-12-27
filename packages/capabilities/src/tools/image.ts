@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { err, ok, type ModelRole } from '@yuki/kernel';
+import { err, ok, type ModelRole, type PersonId } from '@yuki/kernel';
 import type { CallOrigin, LlmProvider } from '@yuki/llm';
 import { defineTool, toolError, type AnyTool, type RunKind } from '@yuki/agent';
 import type { WorkspaceMedia } from '../media.js';
+import { ownerTurnOnly } from './owner-turn.js';
 
 /** Picture shapes and the aspect ratio each asks for. */
 export const IMAGE_SIZES = { square: '1:1', landscape: '16:9', portrait: '9:16' } as const;
@@ -21,6 +22,7 @@ export function imageGenerateTool(deps: {
   llm: LlmProvider;
   config: ImageToolConfig;
   media: WorkspaceMedia;
+  ownerId: PersonId;
 }): AnyTool {
   return defineTool({
     name: 'image_generate',
@@ -33,6 +35,10 @@ export function imageGenerateTool(deps: {
     timeoutMs: 180_000,
     resultCap: 600,
     async execute(args, ctx) {
+      const allowed = ownerTurnOnly(ctx, deps.ownerId);
+      if (!allowed.ok) return allowed;
+      const room = deps.media.precheck('generated');
+      if (!room.ok) return room;
       const r = await deps.llm.complete(
         {
           messages: [{ role: 'user', content: args.prompt }],

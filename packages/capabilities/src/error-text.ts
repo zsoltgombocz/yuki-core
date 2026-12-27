@@ -23,6 +23,8 @@ const PHRASES: Readonly<Record<string, string>> = {
   budget_exceeded: "today's budget did not allow it",
   render_unavailable: 'the browser was not available',
   rate_limited: 'the service asked to slow down',
+  daily_limit: 'the limit for today was reached',
+  media_full: 'the media folder is full',
 };
 
 /** Characters allowed in a code that is shown (anything else is dropped). */

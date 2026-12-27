@@ -903,6 +903,15 @@ tools:
       - audio/wav
       - application/pdf
       - text/plain
+  # Limits of the media folder. image_generate and download run in a conversation only on
+  # the owner's own turn (her background runs may use them); the budget guard applies too.
+  media:
+    # Pictures image_generate may make in any 24 hours.
+    images_per_day: 30
+    # Files download may save in any 24 hours.
+    downloads_per_day: 100
+    # Size limit of the workspace media/ folder, in MB.
+    max_folder_mb: 500
 
 # Filesystem locations.
 paths:

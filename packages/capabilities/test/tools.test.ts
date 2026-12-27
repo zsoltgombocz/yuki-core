@@ -11,7 +11,13 @@ import {
   type PinnedGet,
   type RawResponse,
 } from '@yuki/agent';
-import { askOwnerTool, downloadTool, imageGenerateTool, myMindTools } from '../src/index.js';
+import {
+  askOwnerTool,
+  createWorkspaceMedia,
+  downloadTool,
+  imageGenerateTool,
+  myMindTools,
+} from '../src/index.js';
 import { OWNER, TAYLOR, setup } from './helpers.js';
 
 const role = (model: string) => ({
@@ -65,6 +71,7 @@ function imageWorld(onExceeded: 'downgrade' | 'stop' = 'downgrade') {
     llm,
     config: { model: 'fake/image', role: 'background', maxBytes: 1_000_000 },
     media: s.media,
+    ownerId: OWNER.id,
   });
   const registry = createToolRegistry({ tools: [tool], toolCalls: { record: () => 'id' } });
   return { s, fake, calls, registry };
@@ -81,7 +88,7 @@ describe('image_generate', () => {
     const out = await registry.call(
       'image_generate',
       JSON.stringify({ prompt: 'a cat on a rooftop at night', size: 'landscape' }),
-      s.ctx(privateTo(TAYLOR.id), { runId: 'run-img' }),
+      s.ctx(privateTo(TAYLOR.id), { runId: 'run-img', runKind: 'slow' }),
     );
     expect(out.ok).toBe(true);
     const r = JSON.parse(out.content) as { path: string; label: string; media_id: string };
@@ -110,7 +117,11 @@ describe('image_generate', () => {
     fake.enqueueFor('fake/image', {
       images: [{ mime: 'image/png', dataBase64: PNG.toString('base64') }],
     });
-    const out = await registry.call('image_generate', '{"prompt":"a sunrise"}', s.ctx(PUBLIC));
+    const out = await registry.call(
+      'image_generate',
+      '{"prompt":"a sunrise"}',
+      s.ctx(PUBLIC, { turnAuthor: OWNER }),
+    );
     expect(JSON.parse(out.content)).toMatchObject({ label: 'public' });
   });
 
@@ -128,7 +139,11 @@ describe('image_generate', () => {
       latencyMs: 1,
       outcome: 'ok',
     });
-    const out = await registry.call('image_generate', '{"prompt":"a cat"}', s.ctx(PUBLIC));
+    const out = await registry.call(
+      'image_generate',
+      '{"prompt":"a cat"}',
+      s.ctx(PUBLIC, { turnAuthor: OWNER }),
+    );
     expect(out).toMatchObject({ ok: false, code: 'budget_exceeded' });
     expect(fake.requests).toHaveLength(0);
   });
@@ -136,7 +151,11 @@ describe('image_generate', () => {
   it('an answer without a picture is no_image', async () => {
     const { s, fake, registry } = imageWorld();
     fake.enqueueFor('fake/image', 'sorry, I can only write');
-    const out = await registry.call('image_generate', '{"prompt":"a cat"}', s.ctx(PUBLIC));
+    const out = await registry.call(
+      'image_generate',
+      '{"prompt":"a cat"}',
+      s.ctx(PUBLIC, { turnAuthor: OWNER }),
+    );
     expect(out.code).toBe('no_image');
   });
 });
@@ -161,9 +180,11 @@ function downloadWorld(dns: Record<string, string[]>, routes: Record<string, Raw
     downloader: createWebDownloader({ resolve: (h) => Promise.resolve(dns[h] ?? []), get }),
     config: { maxBytes: 1000, allowedMime: ['image/png', 'application/pdf'] },
     media: s.media,
+    ownerId: OWNER.id,
   });
   const registry = createToolRegistry({ tools: [tool], toolCalls: { record: () => 'id' } });
-  const call = (url: string) => registry.call('download', JSON.stringify({ url }), s.ctx(PUBLIC));
+  const call = (url: string) =>
+    registry.call('download', JSON.stringify({ url }), s.ctx(PUBLIC, { turnAuthor: OWNER }));
   return { s, call, contacted };
 }
 
@@ -211,6 +232,81 @@ describe('download', () => {
   });
 });
 
+describe('image_generate and download: who may ask, and how much', () => {
+  it('in a conversation only the owner may ask; others are refused in any lane, background runs may', async () => {
+    const { s, fake, registry } = imageWorld();
+    for (const ctx of [
+      s.ctx(PUBLIC, { turnAuthor: TAYLOR }),
+      s.ctx(PUBLIC),
+      s.ctx(privateTo(TAYLOR.id), { turnAuthor: TAYLOR }),
+      s.ctx(privateTo(OWNER.id), { runKind: 'proactive' }),
+    ]) {
+      const out = await registry.call('image_generate', '{"prompt":"a cat"}', ctx);
+      expect(out).toMatchObject({ ok: false, code: 'not_allowed' });
+    }
+    expect(fake.requests).toHaveLength(0);
+    const w = downloadWorld({ 'example.com': ['93.184.216.34'] }, {});
+    const registry2 = createToolRegistry({
+      tools: [
+        downloadTool({
+          downloader: createWebDownloader({
+            resolve: () => Promise.resolve(['93.184.216.34']),
+            get: () => Promise.reject(new Error('must not be contacted')),
+          }),
+          config: { maxBytes: 1000, allowedMime: ['image/png'] },
+          media: w.s.media,
+          ownerId: OWNER.id,
+        }),
+      ],
+      toolCalls: { record: () => 'id' },
+    });
+    const d = await registry2.call(
+      'download',
+      '{"url":"https://example.com/a.png"}',
+      w.s.ctx(PUBLIC, { turnAuthor: TAYLOR }),
+    );
+    expect(d).toMatchObject({ ok: false, code: 'not_allowed' });
+    // A background run may.
+    fake.enqueueFor('fake/image', {
+      images: [{ mime: 'image/png', dataBase64: PNG.toString('base64') }],
+    });
+    const bg = await registry.call(
+      'image_generate',
+      '{"prompt":"a cat"}',
+      s.ctx(privateTo(OWNER.id), { runKind: 'slow' }),
+    );
+    expect(bg.ok).toBe(true);
+  });
+
+  it('a daily count per kind and a folder size limit, checked before any cost', async () => {
+    const s = setup();
+    const media = createWorkspaceMedia({
+      workspaceDir: s.workspaceDir,
+      repo: s.mediaRepo,
+      clock: s.clock,
+      limits: { imagesPerDay: 2, downloadsPerDay: 5, maxFolderBytes: 40 },
+    });
+    const ctx = s.ctx(PUBLIC);
+    const one = (n: number) =>
+      media.save({ bytes: Buffer.alloc(n), mime: 'image/png', source: 'generated' }, ctx);
+    expect(media.precheck('generated').ok).toBe(true);
+    expect(one(10).ok).toBe(true);
+    expect(one(10).ok).toBe(true);
+    expect(media.precheck('generated')).toMatchObject({
+      ok: false,
+      error: { code: 'daily_limit' },
+    });
+    expect(media.precheck('download').ok).toBe(true);
+    // The size limit holds for every save.
+    expect(
+      media.save({ bytes: Buffer.alloc(30), mime: 'image/png', source: 'download' }, ctx),
+    ).toMatchObject({ ok: false, error: { code: 'media_full' } });
+    // A day later the count starts again.
+    s.clock.advance(25 * 3_600_000);
+    expect(media.precheck('generated').ok).toBe(true);
+  });
+});
+
 describe('download error text', () => {
   it("the model reads codes only: never the server's redirect target, address or content type", async () => {
     const recorded: string[] = [];
@@ -236,6 +332,7 @@ describe('download error text', () => {
           }),
           config: { maxBytes: 1000, allowedMime: ['image/png'] },
           media: w.s.media,
+          ownerId: OWNER.id,
         }),
       ],
       toolCalls: {
@@ -246,7 +343,7 @@ describe('download error text', () => {
       },
     });
     const call = (url: string) =>
-      registry.call('download', JSON.stringify({ url }), w.s.ctx(PUBLIC));
+      registry.call('download', JSON.stringify({ url }), w.s.ctx(PUBLIC, { runKind: 'slow' }));
     const outs = [
       await call('https://example.com/r.png'),
       await call('https://example.com/gone.png?token=SECRETQ'),
