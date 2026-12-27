@@ -66,6 +66,10 @@ Contract **2.35.0** (additions only).
 - Mind node types and edge kinds are checked by the code instead of the database (the tables were rebuilt without the lists; every row kept). A mind undo refuses events of content items, and a new persona epoch leaves content items alone.
 - Admin content actions never restart the daemon.
 
+### Fixed
+
+- A self-initiated message can no longer carry one person's private matters to someone else: the loop may write first to a person only from a moment that is public or already shared with them; the request names only things that person may see (written by code, never the loop's own words) and carries the stricter of both labels.
+
 ## [0.26.2] - 2026-12-27
 
 ### Added

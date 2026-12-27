@@ -11,7 +11,11 @@ export type MindActionKind = (typeof MIND_ACTION_KINDS)[number];
  */
 export type MindAction =
   | { kind: 'deliver'; personId: PersonId; nodeIds: string[] }
-  | { kind: 'reach_out'; personId: PersonId; reason: string }
+  /**
+   * `reason` is the model's own note: it stays in the step log and never
+   * leaves; the message request carries a reason code writes from `about`.
+   */
+  | { kind: 'reach_out'; personId: PersonId; reason: string; about?: string[] }
   | { kind: 'ask_owner'; askId: string }
   | { kind: 'research'; nodeId: string }
   | { kind: 'commitment_step' | 'project_step' | 'content_step' | 'habit'; nodeId: string }
@@ -24,7 +28,12 @@ const id = z.string().min(1).max(80);
 /** The zod form of {@link MindAction} (the model's structured output). */
 export const mindActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('deliver'), personId: id, nodeIds: z.array(id).min(1).max(5) }),
-  z.object({ kind: z.literal('reach_out'), personId: id, reason: z.string().min(1).max(400) }),
+  z.object({
+    kind: z.literal('reach_out'),
+    personId: id,
+    reason: z.string().min(1).max(400),
+    about: z.array(id).max(5).optional(),
+  }),
   z.object({ kind: z.literal('ask_owner'), askId: id }),
   z.object({ kind: z.literal('research'), nodeId: id }),
   z.object({ kind: z.literal('commitment_step'), nodeId: id }),
@@ -63,6 +72,7 @@ export function actionNodeIds(a: MindAction): string[] {
     case 'write':
       return a.nodeId !== undefined ? [a.nodeId] : [];
     case 'reach_out':
+      return a.about ?? [];
     case 'rest':
     case 'wake_at':
       return [];
