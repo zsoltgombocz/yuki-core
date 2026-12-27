@@ -30,13 +30,13 @@ export type MindEdgeView = {
  * supersedes, produced) are read when the store gives them; without them
  * reconciliation uses statuses and node data only.
  */
-export type PersonNowView = PersonNow & { edges?: readonly MindEdgeView[] };
+export type PersonNowView = Omit<PersonNow, 'edges'> & { edges?: readonly MindEdgeView[] };
 
 /** Her own state, read through an audience. */
 export type SelfNowView = SelfNow;
 
 /** One mind event; when it carries its label the assembler checks it again. */
-export type MindEventItem = MindEventView & { visibility?: Visibility };
+export type MindEventItem = Omit<MindEventView, 'visibility'> & { visibility?: Visibility };
 
 /** The store's ranked working set for a focus. */
 export type WorkingSetView = WorkingSet;

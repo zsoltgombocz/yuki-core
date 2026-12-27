@@ -115,6 +115,11 @@ function setup(
     talk?: boolean;
     /** Her voice (TTS and STT) through this fake HTTP client. */
     voiceFetch?: typeof fetch;
+    /**
+     * The older reply context (Today, inner state, no State block): still an owner
+     * setting (`context.state_block: false`); tests of those layers use it.
+     */
+    legacyContext?: boolean;
   } = {},
 ) {
   const base = unwrap(loadConfig(join(REPO, 'config', 'dev.yaml'), { env: {} })).config;
@@ -164,6 +169,7 @@ function setup(
       ...(opts.personaDir !== undefined ? { persona_dir: opts.personaDir } : {}),
     },
     debug: { ...base.debug, rationale: opts.rationale ?? false },
+    ...(opts.legacyContext === true ? { context: { ...base.context, state_block: false } } : {}),
     expressions: { ...base.expressions, enabled: opts.expressions ?? false },
     ...(opts.talk === true
       ? {
@@ -400,7 +406,7 @@ describe('end to end with FakeLlm', () => {
   });
 
   it('the promise check runs after the reply has gone out, and its verdict lands in the trace', async () => {
-    const s = setup();
+    const s = setup({ legacyContext: true });
     // Utility answers in order: the closing check, then the promise check (a commitment).
     s.fake.enqueueFor(
       'fake/utility',
@@ -438,7 +444,7 @@ describe('end to end with FakeLlm', () => {
   });
 
   it('closing classifier: a leaving owner gets a short-reply instruction, the activity becomes a thread, the trace keeps the verdict', async () => {
-    const s = setup();
+    const s = setup({ legacyContext: true });
     // Utility calls in order: closing check, promise check after the reply, for each message.
     s.fake.enqueueFor(
       'fake/utility',
@@ -511,6 +517,25 @@ describe('end to end with FakeLlm', () => {
     await s.daemon.stop();
   });
 
+  it('one mind: a reply carries the State block, and a paused DM is digested by the loop', async () => {
+    const s = setup({ slowLoop: true });
+    s.fake.enqueueFor('fake/chat', 'nice, enjoy!');
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('baking banana bread now'));
+    await s.settle(4000);
+    const chats = s.fake.requests
+      .filter((r) => r.model === 'fake/chat')
+      .map((r) => JSON.stringify(r.request.messages));
+    expect(chats[0]).toContain('## State');
+    // Three quiet minutes later the loop digests the conversation (one utility call).
+    await s.settle(4 * 60_000);
+    const digests = s.fake.requests.filter((r) =>
+      JSON.stringify(r.request.messages).includes('Read a conversation between'),
+    );
+    expect(digests).toHaveLength(1);
+    await s.daemon.stop();
+  });
+
   it('expressions: model emoji are stripped, code adds one for the mood, stores it and announces it', async () => {
     const s = setup({ expressions: true, random: () => 0 });
     s.fake.enqueueFor('fake/chat', '[mood: happy]\nyay 😊 the album drops friday (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧');
@@ -574,7 +599,7 @@ describe('end to end with FakeLlm', () => {
   });
 
   it('the mood of a reply is stored and shown in the inner state of the next turn', async () => {
-    const s = setup();
+    const s = setup({ legacyContext: true });
     s.fake.enqueueFor('fake/chat', '[mood: happy]\nszia! mi újság?', 'jó hallani');
     await s.daemon.start();
     s.discord.emit(s.discord.dm('szia yuki'));
@@ -677,7 +702,7 @@ describe('end to end with FakeLlm', () => {
   });
 
   it('a public conversation is in Today when the owner asks about it in a DM', async () => {
-    const s = setup();
+    const s = setup({ legacyContext: true });
     await s.daemon.start();
     s.fake.enqueueFor('fake/chat', 'nice, the album!', 'yes: Hourglass is the single');
     s.discord.emit(
@@ -1438,6 +1463,7 @@ describe('context window safety', () => {
 
   it('a 32k-context chat model gets a clamped context and capped output', async () => {
     const s = setup({
+      legacyContext: true,
       capabilities: {
         'fake/chat': { images: true, max_context_tokens: 32_768, max_output_tokens: 4096 },
       },
@@ -1488,7 +1514,7 @@ describe('context window safety', () => {
   });
 
   it('a too-long rejection is retried once with 30% less, traced and in the activity log', async () => {
-    const s = setup();
+    const s = setup({ legacyContext: true });
     await s.daemon.start();
     s.fake.enqueueFor(
       'fake/chat',

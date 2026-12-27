@@ -66,6 +66,8 @@ import {
   createLogStore,
   createNaploRepository,
   type MindStore,
+  createMindStore,
+  createMindNodeVectors,
   type Percept,
 } from '@yuki/memory';
 import {
@@ -483,6 +485,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const sharePool = createSharePoolRepository(db, { clock, ids });
   const promiseStates = createPromiseStateRepository(db, { clock });
   const mindStore = createMindRepository(db, { clock, ids });
+  // The one mind: lifecycles, working set, people's and her own state (over the same tables).
+  const mindV2: MindStore = opts.mindStore ?? createMindStore(db, { clock, ids });
   const mindExposure = createMindExposureStore(db, { clock });
   const contentRepo = createContentRepository(db, { clock, ids });
   // Vectors of thoughts, opinion statements and replies: for measuring only.
@@ -585,26 +589,25 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   });
   // Capabilities (with the mind store): tools grouped in modules, each introduced to her once;
   // every tool outcome feeds her experience (counts, degraded, gaps, asks).
-  const caps = opts.mindStore
-    ? createCapabilityRegistry({
-        mind: createCapabilityMindAdapter(opts.mindStore),
-        state: createCapabilityStateStore(db, { clock }),
-        clock,
-        logger: log('capabilities'),
-        ownerId: config.owner.person_id,
-      })
-    : undefined;
-  if (caps && opts.mindStore)
-    for (const m of createBuiltinModules({
-      tools,
-      mind: createCapabilityMindAdapter(opts.mindStore),
-      ownerId: config.owner.person_id,
-    }))
-      caps.install(m);
+  const caps = createCapabilityRegistry({
+    mind: createCapabilityMindAdapter(mindV2),
+    state: createCapabilityStateStore(db, { clock }),
+    clock,
+    logger: log('capabilities'),
+    ownerId: config.owner.person_id,
+  });
+  for (const m of createBuiltinModules({
+    tools,
+    mind: createCapabilityMindAdapter(mindV2),
+    ownerId: config.owner.person_id,
+  }))
+    caps.install(m);
   const registry = createToolRegistry({
-    tools: caps ? caps.allTools() : tools,
+    tools: caps.allTools(),
     toolCalls,
-    ...(caps ? { onOutcome: (o, ctx) => caps.onOutcome(o, ctx) } : {}),
+    onOutcome: (o, ctx) => {
+      caps.onOutcome(o, ctx);
+    },
   });
   userTools.reload();
   // Tool schemas are sent with every call; they count toward the core layer.
@@ -664,7 +667,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const presenceStore =
     config.discord.enabled && config.discord.presence.enabled ? createPresenceStore() : undefined;
   const builder = createContextBuilder({
-    ...(opts.mindStore ? { mindState: opts.mindStore } : {}),
+    mindState: mindV2,
     attachments,
     ...(presenceStore ? { presence: (id: PersonId) => presenceStore.describe(id) } : {}),
     modes: personaModes,
@@ -755,7 +758,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           },
         }
       : {}),
-    toolInstructions: caps ? renderToolInstructions(caps.list()) : TOOL_INSTRUCTIONS,
+    toolInstructions: renderToolInstructions(caps.list()),
     toolSchemas,
     // A post_classify chat model gets no mood-tag instruction.
     moodTags: moodModeOf(config.llm.capabilities, config.llm.roles.chat.model) === 'inline',
@@ -1002,22 +1005,16 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const orchestratorRef: { current?: Orchestrator } = {};
   const runner = createTurnRunner({
     // The capability registry picks a turn's tools by lane kind and audience.
-    ...(caps
-      ? {
-          toolsFor: (turn: Turn, audience: Visibility) =>
-            caps
-              .toolsFor(
-                laneKindOf(turn, config.owner.person_id),
-                turn.kind === 'proactive' ? 'proactive' : 'chat',
-                audience,
-              )
-              .map((t) => t.name),
-        }
-      : {}),
+    toolsFor: (turn: Turn, audience: Visibility) =>
+      caps
+        .toolsFor(
+          laneKindOf(turn, config.owner.person_id),
+          turn.kind === 'proactive' ? 'proactive' : 'chat',
+          audience,
+        )
+        .map((t) => t.name),
     // With the mind store the replies carry the State block; the comprehension step reads it first.
-    ...(opts.mindStore
-      ? { comprehender: { step: createComprehender({ llm }), timezone: config.timezone } }
-      : {}),
+    comprehender: { step: createComprehender({ llm }), timezone: config.timezone },
     ...(talk && stageHub
       ? {
           // Only a talk lane's own run shows on its page; no other conversation does.
@@ -1301,16 +1298,13 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const lastPublicMood = db.prepare<[], { mood: string | null }>(
     "SELECT mood FROM messages WHERE role = 'yuki' AND mood IS NOT NULL AND json_extract(visibility_json, '$.kind') = 'public' ORDER BY ts DESC LIMIT 1",
   );
+  const mindNodeVectors = createMindNodeVectors(db, { clock });
   // Every step of the loop, for the monitor and the analysis export.
   const mindSteps = createMindStepLog(db, { clock });
   const slowLoop: ReturnType<typeof createSlowLoop> = createSlowLoop({
     toolNames: () => registry.names(),
-    ...(caps
-      ? {
-          backgroundTools: (audience: Visibility) =>
-            caps.toolsFor('background', 'slow', audience).map((t) => t.name),
-        }
-      : {}),
+    backgroundTools: (audience: Visibility) =>
+      caps.toolsFor('background', 'slow', audience).map((t) => t.name),
     // A background job reading the web or writing a note: the talk pages show only that kind.
     ...(stageHub
       ? {
@@ -1414,6 +1408,30 @@ export function createDaemon(opts: DaemonOptions): Daemon {
               run: () => indexMindVectors(mindVectors, embedder, MIND_VECTOR_BATCH),
             },
             {
+              // Mind nodes get their vectors (the working set's relevance), a bounded batch per run.
+              name: 'mind_node_vectors',
+              cron: '*/5 * * * *',
+              missed: 'skip' as const,
+              run: async () => {
+                const todo = mindNodeVectors.pending(embedder.model, MIND_VECTOR_BATCH);
+                let done = 0;
+                for (let i = 0; i < todo.length; i += 50) {
+                  const chunk = todo.slice(i, i + 50);
+                  const r = await embedder.embed(
+                    chunk.map((t) => t.text),
+                    'mind_node_index',
+                  );
+                  if (!r.ok) return `stopped after ${String(done)}: ${r.error.code}`;
+                  chunk.forEach((t, k) => {
+                    const v = r.value[k];
+                    if (v) mindNodeVectors.put(t.id, embedder.model, v, t.hash);
+                  });
+                  done += chunk.length;
+                }
+                return `${String(done)} embedded`;
+              },
+            },
+            {
               // New and changed memories get their vectors (a batch every 10 minutes).
               name: 'embeddings_index',
               cron: '*/10 * * * *',
@@ -1452,51 +1470,47 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       },
     ],
     // The one cognitive loop: it needs the mind store.
-    ...(opts.mindStore
-      ? {
-          loop: {
-            mind: opts.mindStore,
-            perceive: (p: Percept) => {
-              const r = opts.mindStore?.perceive(p, createTaint(p.audience));
-              if (r && !r.ok) log('loop').warn({ code: r.error.code }, 'percept not recorded');
-            },
-            // A conversation counts as active for conversation_active_minutes after their last message.
-            conversationUntil: (person: PersonId, nowMs: number) => {
-              const lane = dmLaneFor(person);
-              const last = lane ? ms(messages.activitySummary(lane).lastUserAt) : undefined;
-              const until =
-                last === undefined
-                  ? undefined
-                  : last + config.orchestrator.conversation_active_minutes * 60_000;
-              return until !== undefined && until > nowMs ? until : undefined;
-            },
-            budgetStopped: () =>
-              budget.status().level === 'exceeded' && config.llm.budget.on_exceeded !== 'downgrade',
-            material: (
-              lane: string,
-              sinceMs: number,
-              who: { personId: PersonId; audience: Visibility },
-            ) => {
-              const rows = messages.listChannel(lane, who.audience, {
-                since: new Date(sinceMs).toISOString(),
-              });
-              if (rows.length === 0) return undefined;
-              return {
-                text: rows
-                  .map((m) => `${m.role === 'yuki' ? selfName : nameOf(m.personId)}: ${m.text}`)
-                  .join('\n')
-                  .slice(-8000),
-                audience: who.audience,
-                personId: who.personId,
-              };
-            },
-            ids,
-            recordStep: (step: Parameters<MindStepLog['record']>[0]) => {
-              mindSteps.record(step);
-            },
-          },
-        }
-      : {}),
+    loop: {
+      mind: mindV2,
+      perceive: (p: Percept) => {
+        const r = mindV2.perceive(p, createTaint(p.audience));
+        if (!r.ok) log('loop').warn({ code: r.error.code }, 'percept not recorded');
+      },
+      // A conversation counts as active for conversation_active_minutes after their last message.
+      conversationUntil: (person: PersonId, nowMs: number) => {
+        const lane = dmLaneFor(person);
+        const last = lane ? ms(messages.activitySummary(lane).lastUserAt) : undefined;
+        const until =
+          last === undefined
+            ? undefined
+            : last + config.orchestrator.conversation_active_minutes * 60_000;
+        return until !== undefined && until > nowMs ? until : undefined;
+      },
+      budgetStopped: () =>
+        budget.status().level === 'exceeded' && config.llm.budget.on_exceeded !== 'downgrade',
+      material: (
+        lane: string,
+        sinceMs: number,
+        who: { personId: PersonId; audience: Visibility },
+      ) => {
+        const rows = messages.listChannel(lane, who.audience, {
+          since: new Date(sinceMs).toISOString(),
+        });
+        if (rows.length === 0) return undefined;
+        return {
+          text: rows
+            .map((m) => `${m.role === 'yuki' ? selfName : nameOf(m.personId)}: ${m.text}`)
+            .join('\n')
+            .slice(-8000),
+          audience: who.audience,
+          personId: who.personId,
+        };
+      },
+      ids,
+      recordStep: (step: Parameters<MindStepLog['record']>[0]) => {
+        mindSteps.record(step);
+      },
+    },
     config,
     builder,
     agent,

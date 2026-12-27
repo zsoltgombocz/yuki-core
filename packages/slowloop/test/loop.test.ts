@@ -81,6 +81,7 @@ function stubMind(clock: { now(): Date }) {
         asks: mine.filter((n) => n.type === 'ask'),
         facts: [],
         impression: null,
+        edges: [],
         label: a,
       };
     },

@@ -167,7 +167,8 @@ describe('people', () => {
         counts: { openThreads: 1, openPromises: 1, curiosities: 1, facts: 1 },
         // N2, the four memories copied into her mind, and the person's anchor.
         mindNodes: 6,
-        liveNodes: { curiosity: 1 },
+        // Live by type: the copied thread, promise, curiosity and fact, N2 and the anchor.
+        liveNodes: { commitment: 1, curiosity: 2, fact: 1, person: 1, situation: 1 },
       },
       {
         id: 'discord:360000000000000002',
@@ -179,7 +180,7 @@ describe('people', () => {
         counts: { openThreads: 0, openPromises: 0, curiosities: 0, facts: 0 },
         // The person's anchor.
         mindNodes: 1,
-        liveNodes: {},
+        liveNodes: { person: 1 },
       },
     ]);
   });

@@ -289,7 +289,7 @@ describe('research', () => {
       job: 'research',
       origin: 'mind',
       audience: PUBLIC,
-      onlyTools: ['web_search', 'web_fetch', 'notes_read', 'notes_write'],
+      onlyTools: ['web_search', 'web_fetch', 'notes_list', 'notes_read', 'notes_write'],
     });
     expect(s.mind.get(id, PUBLIC)).toMatchObject({ status: 'answered', score: 0.1 });
     const follow = s.mind.list(PUBLIC, { statuses: ['open'] });
@@ -423,7 +423,7 @@ describe('research', () => {
     await q.loop.tick();
     expect(q.runs[0]).toMatchObject({
       audience: privateTo(MORGAN),
-      onlyTools: ['web_search', 'web_fetch', 'notes_read', 'notes_write'],
+      onlyTools: ['web_search', 'web_fetch', 'notes_list', 'notes_read', 'notes_write'],
       excludeTools: ['notes_write'],
     });
   });

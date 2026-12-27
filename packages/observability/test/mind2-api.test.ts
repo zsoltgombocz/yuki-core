@@ -388,8 +388,9 @@ describe('monitor endpoints', () => {
     });
     expect(caps.gaps[0]).toMatchObject({ capability: 'twitch', count: 2 });
     const now = bodies.get(`/api/v1/people/${OWNER}/now`) as z.infer<typeof personNowSchema>;
-    expect(now.commitments.map((c) => c.id)).toEqual(['C2']);
-    expect(now.situations.map((c) => c.id)).toEqual(['SIT1']);
+    // The fixture's open promise (MEM5) and thread (MEM4) are mirrored into the mind.
+    expect(now.commitments.map((c) => c.id)).toEqual(['C2', 'MEM5']);
+    expect(now.situations.map((c) => c.id)).toEqual(['SIT1', 'MEM4']);
     expect(now.asks.map((c) => c.id)).toEqual(['ASK1']);
     const byType = (await (
       await s.get(`/api/v1/mind/nodes?type=commitment&person=${OWNER}&phase=closed`)
