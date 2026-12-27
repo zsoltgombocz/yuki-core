@@ -32898,7 +32898,9 @@
                                         "dismiss",
                                         "point",
                                         "hair_flip",
-                                        "eye_roll"
+                                        "eye_roll",
+                                        "cheer",
+                                        "tease"
                                       ]
                                     },
                                     "utteranceId": {
@@ -35370,22 +35372,14 @@
                           "type": "object",
                           "propertyNames": {
                             "type": "string",
-                            "enum": [
-                              "happy",
-                              "angry",
-                              "sad",
-                              "relaxed",
-                              "surprised",
-                              "smug",
-                              "halfLidded",
-                              "pout",
-                              "blush",
-                              "browRaise"
-                            ]
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "pattern": "^[\\w .-]+$"
                           },
                           "additionalProperties": {
                             "type": "number"
-                          }
+                          },
+                          "description": "Expression weights by name: the presets (happy, angry, sad, relaxed, surprised, smug, halfLidded, pout, blush, browRaise) or any expression the model carries."
                         },
                         "posture": {
                           "type": "string",
@@ -35466,22 +35460,14 @@
                             "type": "object",
                             "propertyNames": {
                               "type": "string",
-                              "enum": [
-                                "happy",
-                                "angry",
-                                "sad",
-                                "relaxed",
-                                "surprised",
-                                "smug",
-                                "halfLidded",
-                                "pout",
-                                "blush",
-                                "browRaise"
-                              ]
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "pattern": "^[\\w .-]+$"
                             },
                             "additionalProperties": {
                               "type": "number"
-                            }
+                            },
+                            "description": "Expression weights by name: the presets (happy, angry, sad, relaxed, surprised, smug, halfLidded, pout, blush, browRaise) or any expression the model carries."
                           },
                           "posture": {
                             "type": "string",
@@ -35541,7 +35527,9 @@
                           "dismiss",
                           "point",
                           "hair_flip",
-                          "eye_roll"
+                          "eye_roll",
+                          "cheer",
+                          "tease"
                         ]
                       },
                       "additionalProperties": {
@@ -35569,7 +35557,9 @@
                         "dismiss",
                         "point",
                         "hair_flip",
-                        "eye_roll"
+                        "eye_roll",
+                        "cheer",
+                        "tease"
                       ]
                     },
                     "ambient": {
@@ -35611,9 +35601,21 @@
                         ]
                       },
                       "additionalProperties": {
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "minItems": 1,
+                            "maxItems": 16,
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        ]
                       },
-                      "description": "The model's animation clip for a background behavior."
+                      "description": "The model's animation clip for a background behavior, or a list of up to 16 to pick from (a list since 2.35.0)."
                     },
                     "sleep": {
                       "type": "boolean"

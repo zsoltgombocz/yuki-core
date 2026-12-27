@@ -183,7 +183,9 @@
                         "dismiss",
                         "point",
                         "hair_flip",
-                        "eye_roll"
+                        "eye_roll",
+                        "cheer",
+                        "tease"
                       ]
                     },
                     "utteranceId": {

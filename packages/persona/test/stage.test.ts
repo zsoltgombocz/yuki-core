@@ -28,10 +28,13 @@ describe('stage.yaml', () => {
     expect(r.value.sleep).toBe(false);
   });
 
-  it('refuses an unknown mood, face or gesture and a weight outside 0–1', () => {
+  it('refuses an unknown mood or gesture, a face name that is not a name, and a weight outside 0–1', () => {
     for (const text of [
       'moods: { furious: {} }\n',
-      'baseline: { face: { grin: 0.5 } }\n',
+      'baseline: { face: { "../grin": 0.5 } }\n',
+      `baseline: { face: { ${'a'.repeat(65)}: 0.5 } }\n`,
+      'clips: { reading: [] }\n',
+      `clips: { reading: [${Array.from({ length: 17 }, (_, i) => `c${String(i)}`).join(', ')}] }\n`,
       'gestures: { dab: { probability: 0.5 } }\n',
       'baseline: { gesture_rate: 2 }\n',
       'baseline: { blink_seconds: [6, 2] }\n',
@@ -40,6 +43,28 @@ describe('stage.yaml', () => {
       expect(r.ok, text).toBe(false);
       if (!r.ok) expect(r.error.message).toMatch(/^stage\.yaml: /);
     }
+  });
+
+  it("accepts any expression the model carries, a list of clips, and the cheer and tease gestures", () => {
+    const r = loadStageProfile(
+      dir(
+        [
+          'baseline: { face: { "Joy Bright": 0.4, halfLidded: 0.2 } }',
+          'moods:',
+          '  happy: { face: { cheek_puff: 0.6 }, posture: open }',
+          'clips: { reading: [Reading, Reading 2], writing: Writing }',
+          'gestures: { cheer: { probability: 0.9 }, tease: { probability: 0.1 } }',
+          '',
+        ].join('\n'),
+      ),
+    );
+    if (!r.ok) throw new Error(r.error.message);
+    expect(r.value.baseline.face).toEqual({ 'Joy Bright': 0.4, halfLidded: 0.2 });
+    expect(r.value.moods.happy.face).toEqual({ cheek_puff: 0.6 });
+    expect(r.value.clips).toEqual({ reading: ['Reading', 'Reading 2'], writing: 'Writing' });
+    expect(r.value.gestures.cheer).toEqual({ probability: 0.9, cooldown_seconds: 20 });
+    expect(r.value.gestures.tease.probability).toBe(0.1);
+    expect(DEFAULT_STAGE_PROFILE.gestures.cheer).toBeDefined();
   });
 
   it('loads the example persona file', () => {

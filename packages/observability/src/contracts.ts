@@ -797,8 +797,17 @@ export const talkStreamEventSchema = z
       'SSE `event: message` carries `message`, `event: stage` carries a stage signal `{seq, at, signal}`, `event: delta` a checked clause of a reply still being written (since 2.35.0; the whole reply follows as a `message` with the same id, which replaces the pieces).',
   });
 
+/** An expression of the avatar model by name: a preset or one of the model's own (since 2.35.0). */
+const stageFaceNameSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[\w .-]+$/);
+const stageFacesSchema = z.record(stageFaceNameSchema, z.number()).meta({
+  description: `Expression weights by name: the presets (${STAGE_FACES.join(', ')}) or any expression the model carries.`,
+});
 const stageLookSchema = z.strictObject({
-  face: z.partialRecord(z.enum(STAGE_FACES), z.number()),
+  face: stageFacesSchema,
   posture: z.enum(STAGE_POSTURES),
   tempo: z.number(),
 });
@@ -807,7 +816,7 @@ const stageLookSchema = z.strictObject({
 export const stageProfileSchema = z
   .strictObject({
     baseline: z.strictObject({
-      face: z.partialRecord(z.enum(STAGE_FACES), z.number()),
+      face: stageFacesSchema,
       posture: z.enum(STAGE_POSTURES),
       tempo: z.number(),
       blink_seconds: z.tuple([z.number(), z.number()]),
@@ -820,9 +829,15 @@ export const stageProfileSchema = z
       z.strictObject({ probability: z.number(), cooldown_seconds: z.number() }),
     ),
     ambient: z.record(z.enum(STAGE_AMBIENTS), z.boolean()),
-    clips: z.partialRecord(z.enum(STAGE_AMBIENTS), z.string()).meta({
-      description: "The model's animation clip for a background behavior.",
-    }),
+    clips: z
+      .partialRecord(
+        z.enum(STAGE_AMBIENTS),
+        z.union([z.string(), z.array(z.string()).min(1).max(16)]),
+      )
+      .meta({
+        description:
+          "The model's animation clip for a background behavior, or a list of up to 16 to pick from (a list since 2.35.0).",
+      }),
     sleep: z.boolean(),
     source: z.enum(['default', 'persona']).meta({
       description: '`persona` when stage.yaml exists and loaded; `default` otherwise.',

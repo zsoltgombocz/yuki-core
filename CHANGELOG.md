@@ -49,6 +49,8 @@ Contract **2.35.0** (additions only).
 
 - **Streamed replies on the talk page.** Her reply reaches the page clause by clause while it is written (`event: delta` on the talk stream, then the whole reply as a `message` with the same id). Before a clause leaves, code checks it: the run's label must still fit the audience, the front's content filter must pass it, and a public audience also gets the output guard over everything said so far. A clause that fails ends the reply there; what was said is what is stored. Discord still gets whole messages. `orchestrator.sources.<sense>.stream` turns it on or off per sense (on for the talk page and voice).
 
+- `persona/stage.yaml` and the stage profile (`GET /api/v1/talk/stage-profile`) accept any expression name the avatar model carries (letters, digits, space, dot, dash, underscore; up to 64), a list of up to 16 clips per background behavior for the page to pick from, and the gestures `cheer` and `tease`.
+
 ### Changed
 
 - A new persona epoch archives only her own inner life (questions, opinions, projects, habits, sparks, notes, results); what concerns people and copies of old entries stay.

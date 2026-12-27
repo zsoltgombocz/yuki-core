@@ -1,6 +1,7 @@
 # Her avatar's body language on the web platform's talk page (optional, owner-only).
 # Every section may be left out; what is left out keeps the built-in default.
-# Faces: happy, angry, sad, relaxed, surprised, smug, halfLidded, pout, blush, browRaise (weights 0–1).
+# Faces: happy, angry, sad, relaxed, surprised, smug, halfLidded, pout, blush, browRaise, or any
+#   other expression name your avatar model carries (weights 0–1).
 # Postures: neutral, open, lean_in, hand_on_hip, head_tilt, chin_on_finger, look_away,
 #   arms_crossed, slumped, shoulders_up, hands_up, sagging.
 
@@ -24,6 +25,7 @@ moods:
   sleepy: { face: { halfLidded: 0.9, relaxed: 0.5 }, posture: slumped, tempo: 0.5 }
 
 # Gestures: the chance a fitting sentence gets one, and seconds before it may come again.
+# Known: nod, head_shake, tilt, wave, shrug, dismiss, point, hair_flip, eye_roll, cheer, tease.
 gestures:
   wave: { probability: 0.8, cooldown_seconds: 60 }
   shrug: { probability: 0.5, cooldown_seconds: 30 }
@@ -35,7 +37,8 @@ ambient:
   reading: true
   writing: true
 
-# The model's animation clip for a background behavior; without it the page draws a pose.
+# The model's animation clip for a background behavior, or a list of up to 16 the page picks
+# from; without it the page draws a pose.
 clips:
   reading: Reading
   writing: Writing

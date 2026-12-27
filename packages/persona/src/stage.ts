@@ -8,7 +8,10 @@ import { MOODS, type Mood } from './mood.js';
 /** File name of the avatar's body language inside the persona directory. */
 export const STAGE_FILE = 'stage.yaml';
 
-/** Facial expressions an avatar blends (VRM preset names plus custom ones a model may carry). */
+/**
+ * Facial expressions every avatar is expected to blend (VRM preset names plus common custom
+ * ones). A profile may name any other expression its model carries (see {@link stageFaceName}).
+ */
 export const STAGE_FACES = [
   'happy',
   'angry',
@@ -21,8 +24,18 @@ export const STAGE_FACES = [
   'blush',
   'browRaise',
 ] as const;
-/** A facial expression. */
+/** A facial expression every avatar is expected to have. */
 export type StageFace = (typeof STAGE_FACES)[number];
+
+/** The name of any expression of the avatar model (a preset or one of the model's own). */
+export const stageFaceName = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[\w .-]+$/, 'letters, digits, space, dot, dash or underscore');
+
+/** Expression weights by name (0–1), blended together. */
+export type StageFaces = Record<string, number>;
 
 /** Body postures a renderer knows. */
 export const STAGE_POSTURES = [
@@ -53,6 +66,8 @@ export const STAGE_GESTURES = [
   'point',
   'hair_flip',
   'eye_roll',
+  'cheer',
+  'tease',
 ] as const;
 /** A gesture. */
 export type StageGesture = (typeof STAGE_GESTURES)[number];
@@ -79,10 +94,15 @@ const clipName = z
   .max(64)
   .regex(/^[\w .-]+$/, 'letters, digits, space, dot, dash or underscore');
 const tempo = z.number().min(0.25).max(2);
+/** The most clips one background behavior may name (the page picks one of them). */
+export const STAGE_CLIPS_MAX = 16;
+/** One clip name, or a list the page picks from. */
+const clipChoice = z.union([clipName, z.array(clipName).min(1).max(STAGE_CLIPS_MAX)]);
+const faces = z.record(stageFaceName, weight);
 
 const moodLookSchema = z.strictObject({
-  /** Facial expression weights (0–1) blended together. */
-  face: z.partialRecord(z.enum(STAGE_FACES), weight).default({}),
+  /** Facial expression weights (0–1) blended together, by the model's expression names. */
+  face: faces.default({}),
   posture: z.enum(STAGE_POSTURES).default('neutral'),
   /** Speed of breathing, sway and gestures; 1 is an ordinary avatar. */
   tempo: tempo.default(1),
@@ -101,7 +121,7 @@ const gestureSchema = z.strictObject({
 export const stageFileSchema = z.strictObject({
   baseline: z
     .strictObject({
-      face: z.partialRecord(z.enum(STAGE_FACES), weight).optional(),
+      face: faces.optional(),
       posture: z.enum(STAGE_POSTURES).optional(),
       tempo: tempo.optional(),
       /** Seconds between blinks: a random value in this range. */
@@ -120,9 +140,10 @@ export const stageFileSchema = z.strictObject({
   ambient: z.partialRecord(z.enum(STAGE_AMBIENTS), z.boolean()).optional(),
   /**
    * The animation clip of the avatar model played for a background behavior (e.g.
-   * `reading: Reading`); the page draws a built-in pose when the model has no such clip.
+   * `reading: Reading`), or a list the page picks from (at most 16); the page draws a
+   * built-in pose when the model has no such clip.
    */
-  clips: z.partialRecord(z.enum(STAGE_AMBIENTS), clipName).optional(),
+  clips: z.partialRecord(z.enum(STAGE_AMBIENTS), clipChoice).optional(),
   /** Sleep on the page during quiet hours. */
   sleep: z.boolean().optional(),
 });
@@ -130,7 +151,7 @@ export const stageFileSchema = z.strictObject({
 /** The resolved body language: the defaults with `stage.yaml` over them. */
 export type StageProfile = {
   baseline: {
-    face: Partial<Record<StageFace, number>>;
+    face: StageFaces;
     posture: StagePosture;
     tempo: number;
     blink_seconds: [number, number];
@@ -140,8 +161,8 @@ export type StageProfile = {
   moods: Record<Mood, StageMoodLook>;
   gestures: Record<StageGesture, { probability: number; cooldown_seconds: number }>;
   ambient: Record<StageAmbient, boolean>;
-  /** Animation clip names by background behavior. */
-  clips: Partial<Record<StageAmbient, string>>;
+  /** Animation clip names by background behavior: one, or a list to pick from. */
+  clips: Partial<Record<StageAmbient, string | string[]>>;
   sleep: boolean;
 };
 
@@ -190,6 +211,8 @@ export const DEFAULT_STAGE_PROFILE: StageProfile = {
     point: { probability: 0.3, cooldown_seconds: 40 },
     hair_flip: { probability: 0.3, cooldown_seconds: 90 },
     eye_roll: { probability: 0.3, cooldown_seconds: 60 },
+    cheer: { probability: 0.4, cooldown_seconds: 60 },
+    tease: { probability: 0.3, cooldown_seconds: 45 },
   },
   ambient: {
     sleep: true,
