@@ -14,14 +14,17 @@ const iso = z.iso.datetime({ offset: true });
 const personId = z.string().regex(/^[A-Za-z0-9_:.-]{1,100}$/);
 const nodeId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
-/** `audience` query: `public`, or a PersonId for what a DM with that person may show. */
+/**
+ * `audience` query: `public`, a PersonId for what a DM with that person may show, or an id
+ * without a colon: a person's id as stored, or a talk session id (read as the session's person).
+ */
 export const audienceQuery = z
   .string()
-  .regex(/^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60})$/)
+  .regex(/^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60}|[A-Za-z0-9_.-]{1,100})$/)
   .optional()
   .meta({
     description:
-      'Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). Absent: the owner, everything.',
+      "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). An id without a colon is a person id as stored or a talk session id, read as that session's person; an unknown one is refused (400). Absent: the owner, everything.",
   });
 
 const limitQuery = z.coerce.number().int().min(1).max(1000).optional();

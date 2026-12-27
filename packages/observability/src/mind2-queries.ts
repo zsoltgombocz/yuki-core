@@ -37,6 +37,22 @@ export function audienceOf(value: string | undefined): Audience | undefined {
   return value === 'public' ? PUBLIC : privateTo(value);
 }
 
+/**
+ * The PersonId behind an audience id without a colon: a person stored under that id, or the
+ * person of a talk session with that id (a session talks as its person, so it sees what a
+ * DM with them may show). Undefined when neither exists.
+ */
+export function personOfAudienceId(db: Db, id: string): string | undefined {
+  const person = db
+    .prepare<[string], { id: string }>('SELECT id FROM persons WHERE id = ?')
+    .get(id);
+  if (person) return person.id;
+  if (!hasTable(db, 'talk_sessions')) return undefined;
+  return db
+    .prepare<[string], { person_id: string }>('SELECT person_id FROM talk_sessions WHERE id = ?')
+    .get(id)?.person_id;
+}
+
 /** Whether an audience (or the owner, `undefined`) may see an item. */
 export const visibleTo = (v: Visibility, audience: Audience | undefined): boolean =>
   audience === undefined || canSee(v, audience);

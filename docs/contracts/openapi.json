@@ -36493,10 +36493,10 @@
             "name": "audience",
             "in": "query",
             "required": false,
-            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). Absent: the owner, everything.",
+            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). An id without a colon is a person id as stored or a talk session id, read as that session's person; an unknown one is refused (400). Absent: the owner, everything.",
             "schema": {
               "type": "string",
-              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60})$"
+              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60}|[A-Za-z0-9_.-]{1,100})$"
             }
           },
           {
@@ -37163,10 +37163,10 @@
             "name": "audience",
             "in": "query",
             "required": false,
-            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). Absent: the owner, everything.",
+            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). An id without a colon is a person id as stored or a talk session id, read as that session's person; an unknown one is refused (400). Absent: the owner, everything.",
             "schema": {
               "type": "string",
-              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60})$"
+              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60}|[A-Za-z0-9_.-]{1,100})$"
             }
           },
           {
@@ -37977,10 +37977,10 @@
             "name": "audience",
             "in": "query",
             "required": false,
-            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). Absent: the owner, everything.",
+            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). An id without a colon is a person id as stored or a talk session id, read as that session's person; an unknown one is refused (400). Absent: the owner, everything.",
             "schema": {
               "type": "string",
-              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60})$"
+              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60}|[A-Za-z0-9_.-]{1,100})$"
             }
           }
         ],
@@ -38505,10 +38505,10 @@
             "name": "audience",
             "in": "query",
             "required": false,
-            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). Absent: the owner, everything.",
+            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). An id without a colon is a person id as stored or a talk session id, read as that session's person; an unknown one is refused (400). Absent: the owner, everything.",
             "schema": {
               "type": "string",
-              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60})$"
+              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60}|[A-Za-z0-9_.-]{1,100})$"
             }
           }
         ],
@@ -39133,10 +39133,10 @@
             "name": "audience",
             "in": "query",
             "required": false,
-            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). Absent: the owner, everything.",
+            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). An id without a colon is a person id as stored or a talk session id, read as that session's person; an unknown one is refused (400). Absent: the owner, everything.",
             "schema": {
               "type": "string",
-              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60})$"
+              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60}|[A-Za-z0-9_.-]{1,100})$"
             }
           },
           {
@@ -39739,10 +39739,10 @@
             "name": "audience",
             "in": "query",
             "required": false,
-            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). Absent: the owner, everything.",
+            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). An id without a colon is a person id as stored or a talk session id, read as that session's person; an unknown one is refused (400). Absent: the owner, everything.",
             "schema": {
               "type": "string",
-              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60})$"
+              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60}|[A-Za-z0-9_.-]{1,100})$"
             }
           }
         ],
@@ -41834,10 +41834,10 @@
             "name": "audience",
             "in": "query",
             "required": false,
-            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). Absent: the owner, everything.",
+            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). An id without a colon is a person id as stored or a talk session id, read as that session's person; an unknown one is refused (400). Absent: the owner, everything.",
             "schema": {
               "type": "string",
-              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60})$"
+              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60}|[A-Za-z0-9_.-]{1,100})$"
             }
           },
           {
@@ -42397,10 +42397,10 @@
             "name": "audience",
             "in": "query",
             "required": false,
-            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). Absent: the owner, everything.",
+            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). An id without a colon is a person id as stored or a talk session id, read as that session's person; an unknown one is refused (400). Absent: the owner, everything.",
             "schema": {
               "type": "string",
-              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60})$"
+              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60}|[A-Za-z0-9_.-]{1,100})$"
             }
           }
         ],
@@ -43434,10 +43434,10 @@
             "name": "audience",
             "in": "query",
             "required": false,
-            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). Absent: the owner, everything.",
+            "description": "Narrow the read to what an audience may see: `public`, or a PersonId (what a DM with that person may show). An id without a colon is a person id as stored or a talk session id, read as that session's person; an unknown one is refused (400). Absent: the owner, everything.",
             "schema": {
               "type": "string",
-              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60})$"
+              "pattern": "^(public|[A-Za-z0-9_.-]{1,40}:[A-Za-z0-9_.:-]{1,60}|[A-Za-z0-9_.-]{1,100})$"
             }
           },
           {

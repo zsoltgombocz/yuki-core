@@ -119,6 +119,7 @@ import {
   audienceOf,
   laneTitle,
   listItem,
+  personOfAudienceId,
   readAttention,
   readCapabilities,
   readConversations,
@@ -133,7 +134,7 @@ import {
 } from './mind2-queries.js';
 import { listMindSteps, mindStepsAfter } from './mind-steps.js';
 import { label as labelOfJson } from './mind-rows.js';
-import { PUBLIC, privateTo } from '@yuki/memory';
+import { PUBLIC, privateTo, type Audience } from '@yuki/memory';
 
 /** Dependencies of {@link createObservabilityApi}. */
 export type ObservabilityApiDeps = {
@@ -399,6 +400,14 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
   };
 
   /** A page that fits `max_response_bytes`: items are dropped from the end, the cursor follows the last kept one. */
+  /** The audience of a monitor read; an id without a colon must name a person or talk session. */
+  const audienceFor = (value: string | undefined): Audience | undefined => {
+    if (value === undefined || value === 'public' || value.includes(':')) return audienceOf(value);
+    const person = personOfAudienceId(deps.query.db, value);
+    if (person === undefined)
+      throw new HttpError(400, 'bad_request', 'audience names no person or talk session');
+    return privateTo(person);
+  };
   const fitPage = <T>(
     items: T[],
     more: boolean,
@@ -1006,7 +1015,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     },
     getMindState: (_req, _res, url) => {
       const q = parseQuery(url, mindStateQuerySchema);
-      const audience = audienceOf(q.audience);
+      const audience = audienceFor(q.audience);
       return readMindState(
         deps.query.db,
         deps.traces,
@@ -1023,7 +1032,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       const q = parseQuery(url, mindStepsQuerySchema);
       const limit = limitOf(q.limit);
       const before = cursorOr(q.cursor, idCursorSchema);
-      const audience = audienceOf(q.audience);
+      const audience = audienceFor(q.audience);
       const rows = listMindSteps(
         deps.query.db,
         {
@@ -1044,17 +1053,17 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     },
     getMindStimuli: (_req, _res, url) => {
       const q = parseQuery(url, audienceOnlyQuerySchema);
-      return readStimuli(deps.mindApi ?? {}, audienceOf(q.audience));
+      return readStimuli(deps.mindApi ?? {}, audienceFor(q.audience));
     },
     getMindCapabilities: (_req, _res, url) => {
       const q = parseQuery(url, audienceOnlyQuerySchema);
-      return readCapabilities(deps.query.db, audienceOf(q.audience));
+      return readCapabilities(deps.query.db, audienceFor(q.audience));
     },
     listMindNodes: (_req, _res, url) => {
       const q = parseQuery(url, mindNodesQuerySchema);
       const limit = limitOf(q.limit);
       const offset = cursorOr(q.cursor, offsetCursorSchema)?.o ?? 0;
-      const audience = audienceOf(q.audience);
+      const audience = audienceFor(q.audience);
       const rows = readMindNodes(
         deps.query.db,
         {
@@ -1078,7 +1087,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         deps.query.db,
         deps.mindApi ?? {},
         params.id ?? '',
-        audienceOf(q.audience),
+        audienceFor(q.audience),
         deps.clock.nowMs(),
       );
       if (!now) throw new HttpError(404, 'not_found', 'no such person');
@@ -1090,7 +1099,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     },
     listConversations: (_req, _res, url) => {
       const q = parseQuery(url, conversationsQuerySchema);
-      const audience = audienceOf(q.audience);
+      const audience = audienceFor(q.audience);
       return {
         items: readConversations(
           deps.query.db,
@@ -1107,7 +1116,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     },
     getAttention: (_req, _res, url) => {
       const q = parseQuery(url, audienceOnlyQuerySchema);
-      const audience = audienceOf(q.audience);
+      const audience = audienceFor(q.audience);
       const st = deps.status();
       const backup = deps.backup?.();
       const problem = backup?.targets.find((t) => t.lastProblem);
@@ -1186,7 +1195,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
           'unavailable',
           `too many live streams (max ${String(cfg.max_streams)})`,
         );
-      const audience = audienceOf(q.audience);
+      const audience = audienceFor(q.audience);
       const db = deps.query.db;
       const header = req.headers['last-event-id'];
       const resume =

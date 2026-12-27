@@ -804,4 +804,45 @@ describe('what the admin web reads besides the node ids', () => {
     // A status outside its type's table (as written by an older store) allows no move.
     expect(allowed.CAP2).toEqual([]);
   });
+
+  it('an audience without a colon is a stored person or a talk session, read as its person', async () => {
+    const s = await start({ mindApi: providers, traces: fakeTraces });
+    seedMind(s);
+    const session = (id: string, person: string): void => {
+      s.db
+        .prepare(
+          `INSERT INTO talk_sessions (id, token_hash, person_id, person_name, created_at, last_seen_at)
+           VALUES (?, ?, ?, 'someone', '2026-12-12T08:00:00.000Z', '2026-12-12T08:00:00.000Z')`,
+        )
+        .run(id, `hash-${id}`, person);
+    };
+    session('tsOwner01', OWNER);
+    session('tsTaylor01', TAYLOR);
+    s.db
+      .prepare(
+        "INSERT INTO persons (id, display_name, created_at) VALUES ('localfriend', 'Friend', '2026-12-12T08:00:00.000Z')",
+      )
+      .run();
+    const nodes = async (audience: string): Promise<{ status: number; text: string }> => {
+      const res = await s.get(`/api/v1/mind/nodes?audience=${audience}`);
+      return { status: res.status, text: await res.text() };
+    };
+    // A session sees what a DM with its person may show: Taylor's none of the owner's.
+    const taylor = await nodes('tsTaylor01');
+    expect(taylor.status).toBe(200);
+    expect(taylor.text).not.toContain(CANARY);
+    expect(JSON.parse(taylor.text)).toEqual(JSON.parse((await nodes(TAYLOR)).text));
+    const owner = await nodes('tsOwner01');
+    expect(owner.status).toBe(200);
+    expect(owner.text).toContain(CANARY);
+    // A stored person id without a colon reads as that person.
+    const friend = await nodes('localfriend');
+    expect(friend.status).toBe(200);
+    expect(friend.text).not.toContain(CANARY);
+    // An id that names nobody is refused rather than read as the owner.
+    expect((await nodes('nosuchid')).status).toBe(400);
+    expect((await s.get('/api/v1/mind/steps?audience=nosuchid')).status).toBe(400);
+    const steps = await (await s.get('/api/v1/mind/steps?audience=tsTaylor01')).text();
+    expect(steps).not.toContain(CANARY);
+  });
 });
