@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/mode-set-params.schema.json",
+  "x-contract-version": "2.35.0",
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "private",
+        "stream",
+        "quiet"
+      ]
+    },
+    "paused": {
+      "description": "Pause or resume her own initiative (the loop); replies still go.",
+      "type": "boolean"
+    },
+    "minutes": {
+      "description": "How long the change lasts; absent: until changed again.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10080
+    }
+  },
+  "additionalProperties": false,
+  "title": "ModeSetParams"
+}

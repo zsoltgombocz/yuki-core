@@ -75,6 +75,28 @@ import {
   talkTranscribeParamsSchema,
   talkTranscriptSchema,
 } from './contracts.js';
+import {
+  analysisBundleQuerySchema,
+  analysisBundleSchema,
+  attentionSchema,
+  audienceOnlyQuerySchema,
+  conversationsQuerySchema,
+  conversationsSchema,
+  frontsSchema,
+  healthActivityQuerySchema,
+  healthActivitySchema,
+  liveEventSchema,
+  liveStreamQuerySchema,
+  mindCapabilitiesSchema,
+  mindNodeListSchema,
+  mindNodesQuerySchema,
+  mindStateQuerySchema,
+  mindStateSchema,
+  mindStepPageSchema,
+  mindStepsQuerySchema,
+  mindStimuliSchema,
+  personNowSchema,
+} from './mind2-contracts.js';
 
 /** A run id path parameter. */
 export const runIdParam = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
@@ -526,6 +548,111 @@ export const ROUTES = [
     summary: "The talk page's sessions and who may log in (no tokens)",
     query: emptyQuerySchema,
     response: talkSessionsSchema,
+  },
+  {
+    id: 'getMindState',
+    path: '/api/v1/mind/state',
+    summary: 'The last State block per lane and person, as the model saw it',
+    description:
+      'Read from the run traces of the last 7 days: the text, its tokens, the node ids with section and rank score, and what was left out. `available` is false when traces are off. `audience` narrows to what that audience may see.',
+    query: mindStateQuerySchema,
+    response: mindStateSchema,
+  },
+  {
+    id: 'listMindSteps',
+    path: '/api/v1/mind/steps',
+    summary: 'Steps of her loop, newest first: stimulus, working set, actions, accepted or refused',
+    description:
+      'Each refused action carries the reason code; `rejected=true` lists only steps with one. Paged with `cursor`.',
+    query: mindStepsQuerySchema,
+    response: mindStepPageSchema,
+  },
+  {
+    id: 'getMindStimuli',
+    path: '/api/v1/mind/stimuli',
+    summary: 'The stimulus queue, what runs now and her next wake',
+    description: '`available` is false when the loop does not run in this process (empty lists).',
+    query: audienceOnlyQuerySchema,
+    response: mindStimuliSchema,
+  },
+  {
+    id: 'getMindCapabilities',
+    path: '/api/v1/mind/capabilities',
+    summary: 'What she can do (capability nodes with ok/fail counts) and her gaps',
+    description:
+      'Granting or declining goes through the admin request `capability_decide`, never through this API.',
+    query: audienceOnlyQuerySchema,
+    response: mindCapabilitiesSchema,
+  },
+  {
+    id: 'listMindNodes',
+    path: '/api/v1/mind/nodes',
+    summary: 'Nodes of her mind by type, phase, status and person, the latest change first',
+    description:
+      'Without bodies; open one with `/mind/nodes/{id}`. Moving one goes through the admin request `mind_transition`.',
+    query: mindNodesQuerySchema,
+    response: mindNodeListSchema,
+  },
+  {
+    id: 'getPersonNow',
+    path: '/api/v1/people/{id}/now',
+    summary:
+      'What is live between her and one person: commitments, deliverables, situations, asks, facts',
+    params: { id: personIdParam },
+    query: audienceOnlyQuerySchema,
+    response: personNowSchema,
+    notFound: true,
+  },
+  {
+    id: 'getFronts',
+    path: '/api/v1/fronts',
+    summary: 'Her senses (input adapters): connected, last event, backlog',
+    description:
+      '`live` is false when the adapters do not report here; the list then comes from the stored events of the last 7 days.',
+    query: emptyQuerySchema,
+    response: frontsSchema,
+  },
+  {
+    id: 'listConversations',
+    path: '/api/v1/conversations',
+    summary: 'Conversations of the last day (lanes with messages), the most recent first',
+    description: 'Active: a message in the last 15 minutes.',
+    query: conversationsQuerySchema,
+    response: conversationsSchema,
+  },
+  {
+    id: 'getAttention',
+    path: '/api/v1/attention',
+    summary: 'What needs the owner, computed on the server, the most urgent first',
+    description:
+      'Her asks to the owner, capability requests and gaps, content in review, stale commitments, merge proposals, persona change proposals, budget and backup alerts, an available update, and the warnings of the analysis of today.',
+    query: audienceOnlyQuerySchema,
+    response: attentionSchema,
+  },
+  {
+    id: 'getHealthActivity',
+    path: '/api/v1/health/activity',
+    summary: 'Steps and model calls per hour, job history and the last doctor check',
+    query: healthActivityQuerySchema,
+    response: healthActivitySchema,
+  },
+  {
+    id: 'streamLive',
+    path: '/api/v1/live/stream',
+    summary: 'The merged live timeline (SSE): mind changes, steps, activity log lines and messages',
+    description:
+      'Each event: `id: <mind>-<step>-<activity>-<message>` (resume with `resume` or `Last-Event-ID`), `event: live`, `data: <LiveEvent JSON>`. Titles are code-written (no message text). A `: ping` comment every 15 s.',
+    query: liveStreamQuerySchema,
+    response: { sse: liveEventSchema },
+  },
+  {
+    id: 'getAnalysisBundle',
+    path: '/api/v1/export/analysis',
+    summary: 'The AI-analysis bundle of a date range as a gzip JSON download',
+    description:
+      'One document with a README for an AI reader: settings, the mind at the start and the end, every step, the State blocks as sent, conversations, commitment lifecycles, capability outcomes, asks, costs and KPIs. Owner only; `anonymize=true` replaces person ids, names and Discord ids with stable placeholders. 413 when it would exceed `export_max_bytes`.',
+    query: analysisBundleQuerySchema,
+    response: { download: analysisBundleSchema },
   },
   {
     id: 'getStatus',

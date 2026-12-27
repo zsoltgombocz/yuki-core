@@ -1,0 +1,549 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { PUBLIC, privateTo, type MindStore, type RunTrace } from '@yuki/memory';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { z } from 'zod';
+import {
+  CONTRACT_VERSION,
+  analysisBundleSchema,
+  applyMindAdminAction,
+  attentionSchema,
+  conversationsSchema,
+  createMindStepLog,
+  frontsSchema,
+  healthActivitySchema,
+  liveEventSchema,
+  mindCapabilitiesSchema,
+  mindNodeListSchema,
+  mindStateSchema,
+  mindStepPageSchema,
+  mindStimuliSchema,
+  personNowSchema,
+  type MindApiProviders,
+  type MindNowReader,
+  type ObservabilityApiDeps,
+} from '../src/index.js';
+import { OWNER, REPO, contractValidator, startApi } from './helpers.js';
+
+const TAYLOR = 'discord:360000000000000002';
+/** A private string that must never reach a public read. */
+const CANARY = 'canary-private-zebra-7731';
+
+type Api = Awaited<ReturnType<typeof startApi>>;
+let running: Api[] = [];
+const start = async (extra: Partial<ObservabilityApiDeps> = {}): Promise<Api> => {
+  const s = await startApi({ rate_limit_per_minute: 10_000 }, extra);
+  running.push(s);
+  return s;
+};
+afterEach(async () => {
+  for (const s of running) await s.api.stop();
+  running = [];
+});
+
+const priv = JSON.stringify(privateTo(OWNER));
+const pub = JSON.stringify(PUBLIC);
+
+/** One node of the new mind store, written as the store writes its rows. */
+function node(
+  db: Api['db'],
+  n: {
+    id: string;
+    type: string;
+    title: string;
+    status: string;
+    phase?: string;
+    vis: string;
+    person?: string;
+    role?: string;
+    data?: Record<string, unknown>;
+    created?: string;
+    updated?: string;
+    dueAt?: string;
+    deliveredAt?: string;
+    groundId?: string;
+  },
+): void {
+  const created = n.created ?? '2026-12-12T08:00:00.000Z';
+  db.prepare(
+    `INSERT INTO mind_nodes (id, type, title, body, status, score, data_json, visibility_json, origin, person_id, run_id,
+       created_at, updated_at, last_touched_at, phase, due_at, delivered_at, ground_id)
+     VALUES (?, ?, ?, '', ?, NULL, ?, ?, 'conversation', ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    n.id,
+    n.type,
+    n.title,
+    n.status,
+    JSON.stringify(n.data ?? {}),
+    n.vis,
+    n.person ?? null,
+    created,
+    n.updated ?? created,
+    n.updated ?? created,
+    n.phase ?? 'active',
+    n.dueAt ?? null,
+    n.deliveredAt ?? null,
+    n.groundId ?? null,
+  );
+  if (n.person !== undefined)
+    db.prepare(
+      'INSERT INTO mind_node_people (node_id, person_id, role, created_at) VALUES (?, ?, ?, ?)',
+    ).run(n.id, n.person, n.role ?? 'owed_to', created);
+}
+
+function event(
+  db: Api['db'],
+  nodeId: string,
+  ts: string,
+  data: Record<string, unknown>,
+  vis = priv,
+): void {
+  db.prepare(
+    "INSERT INTO mind_events (ts, ts_ms, node_id, type, data_json, run_id, visibility_json) VALUES (?, ?, ?, 'status', ?, NULL, ?)",
+  ).run(ts, Date.parse(ts), nodeId, JSON.stringify(data), vis);
+}
+
+/** Commitments, a capability, a gap, asks, steps: a private world with a few public items. */
+function seedMind(s: Api): void {
+  const db = s.db;
+  node(db, {
+    id: 'C1',
+    type: 'commitment',
+    title: 'send the album review',
+    status: 'delivered',
+    phase: 'closed',
+    vis: priv,
+    person: OWNER,
+    created: '2026-12-12T08:00:00.000Z',
+    deliveredAt: '2026-12-12T09:30:00.000Z',
+  });
+  event(db, 'C1', '2026-12-12T08:00:00.000Z', { status: 'open' });
+  event(db, 'C1', '2026-12-12T09:00:00.000Z', { status: 'fulfilled' });
+  event(db, 'C1', '2026-12-12T09:30:00.000Z', { status: 'delivered' });
+  node(db, {
+    id: 'C2',
+    type: 'commitment',
+    title: `find the spare key photo ${CANARY}`,
+    status: 'open',
+    vis: priv,
+    person: OWNER,
+    created: '2026-12-12T08:30:00.000Z',
+    dueAt: '2026-12-12T11:00:00.000Z',
+  });
+  node(db, {
+    id: 'SIT1',
+    type: 'situation',
+    title: 'at a concert tonight',
+    status: 'upcoming',
+    vis: priv,
+    person: OWNER,
+    role: 'about',
+  });
+  node(db, {
+    id: 'ASK1',
+    type: 'ask',
+    title: 'may I draw on the web?',
+    status: 'asked',
+    vis: priv,
+    person: OWNER,
+    data: { why: 'a drawing promise' },
+  });
+  node(db, {
+    id: 'CAP1',
+    type: 'capability',
+    title: 'image',
+    status: 'degraded',
+    vis: pub,
+    data: {
+      name: 'image',
+      purpose: 'draw pictures',
+      tools: ['image_generate'],
+      okCount: 3,
+      failCount: 2,
+      lastError: 'timeout',
+    },
+  });
+  node(db, {
+    id: 'CAP2',
+    type: 'capability',
+    title: 'video',
+    status: 'requested',
+    vis: pub,
+    data: { name: 'video' },
+  });
+  node(db, {
+    id: 'GAP1',
+    type: 'gap',
+    title: 'twitch',
+    status: 'raised',
+    vis: priv,
+    data: { capability: 'twitch', detail: `watch a stream ${CANARY}`, count: 2 },
+  });
+  node(db, {
+    id: 'CUR1',
+    type: 'curiosity',
+    title: 'how do tide pools form',
+    status: 'open',
+    vis: pub,
+    created: '2026-12-12T09:00:00.000Z',
+    groundId: 'EP1',
+  });
+  node(db, {
+    id: 'CUR2',
+    type: 'curiosity',
+    title: 'random thing',
+    status: 'open',
+    vis: pub,
+    created: '2026-12-12T09:10:00.000Z',
+  });
+  const log = createMindStepLog(db, { clock: s.clock });
+  log.record({
+    stimulus: { key: 'deadline:C2', kind: 'deadline', priority: 2, nodeId: 'C2', personId: OWNER },
+    thought: `the key photo ${CANARY}`,
+    workingSet: { items: [{ id: 'C2', score: 0.9 }], leftOut: [{ id: 'CUR2', score: 0.1 }] },
+    actions: [
+      { action: { kind: 'commitment_step', nodeId: 'C2' }, accepted: true },
+      { action: { kind: 'fly' }, accepted: false, reason: 'off_menu' },
+    ],
+    runId: 'R2',
+    costUsd: 0.001,
+    durationMs: 1200,
+    visibility: privateTo(OWNER),
+  });
+  const pubStep = log.record({
+    stimulus: { key: 'wake', kind: 'wake', priority: 0 },
+    actions: [{ action: { kind: 'rest' }, accepted: true }],
+    visibility: PUBLIC,
+  });
+  log.setOutcome(pubStep, 0, 'rested');
+}
+
+const stateTrace = (runId: string, vis: RunTrace['visibility'], ids: string[]) => ({
+  schemaVersion: 1,
+  runId,
+  createdAt: '2026-12-12T10:05:00.000Z',
+  lane: 'discord:dm:360000000000000001',
+  kind: 'chat',
+  purpose: 'reply',
+  visibility: vis,
+  llm: [],
+  tools: [],
+  state: {
+    text: `With you: find the spare key photo ${CANARY} (due 1 h ago)`,
+    tokens: 42,
+    items: ids.map((id, i) => ({ id, section: 'with_you', score: 1 - i / 10 })),
+    leftOut: [{ id: 'CUR2', score: 0.05 }],
+  },
+});
+
+/** Traces that carry State blocks (until the trace schema lists the field). */
+const fakeTraces = {
+  read: (runId: string) =>
+    runId === 'R2'
+      ? (stateTrace('R2', privateTo(OWNER), ['C2', 'SIT1']) as unknown as RunTrace)
+      : runId === 'R1'
+        ? ({
+            ...stateTrace('R1', PUBLIC, ['CUR1']),
+            lane: 'discord:ch:300',
+            state: { text: 'Me: tide pools', tokens: 5, ids: ['CUR1'], scores: [0.7] },
+          } as unknown as RunTrace)
+        : undefined,
+};
+
+const providers: MindApiProviders = {
+  stimuli: {
+    pending: () => [
+      {
+        key: 'deadline:C2',
+        kind: 'deadline',
+        priority: 2,
+        dueAt: '2026-12-12T12:05:00.000Z',
+        nodeId: 'C2',
+        personId: OWNER,
+        summary: 'commitment due',
+        audience: privateTo(OWNER),
+      },
+      {
+        key: 'wake',
+        kind: 'wake',
+        priority: 0,
+        dueAt: '2026-12-12T13:00:00.000Z',
+        audience: PUBLIC,
+      },
+    ],
+    running: () => ({
+      key: 'day_closed',
+      kind: 'day_closed',
+      startedAt: '2026-12-12T11:59:00.000Z',
+    }),
+    nextWake: () => ({ at: '2026-12-12T13:00:00.000Z', why: 'check the drawing' }),
+  },
+  fronts: {
+    fronts: () => [
+      {
+        source: 'discord_text',
+        connected: true,
+        lastEventAt: '2026-12-12T11:00:00.000Z',
+        backlog: 0,
+      },
+      { source: 'voice', connected: false, detail: 'reconnecting' },
+    ],
+  },
+  doctor: () => ({ at: '2026-12-12T06:00:00.000Z', passed: 20, failed: ['disk'], automatic: true }),
+  update: () => ({ available: '0.27.0', current: '0.26.1' }),
+};
+
+const JSON_ROUTES: [string, z.ZodType][] = [
+  ['/api/v1/mind/state', mindStateSchema],
+  ['/api/v1/mind/steps', mindStepPageSchema],
+  ['/api/v1/mind/stimuli', mindStimuliSchema],
+  ['/api/v1/mind/capabilities', mindCapabilitiesSchema],
+  ['/api/v1/mind/nodes', mindNodeListSchema],
+  [`/api/v1/people/${OWNER}/now`, personNowSchema],
+  ['/api/v1/fronts', frontsSchema],
+  ['/api/v1/conversations', conversationsSchema],
+  ['/api/v1/attention', attentionSchema],
+  ['/api/v1/health/activity', healthActivitySchema],
+];
+
+describe('monitor endpoints', () => {
+  it('answer schema-valid, empty documents without providers', async () => {
+    const s = await start({ traces: { read: () => undefined } });
+    for (const [path, schema] of JSON_ROUTES) {
+      const res = await s.get(path);
+      expect(res.status, path).toBe(200);
+      const body = await res.json();
+      const parsed = schema.safeParse(body);
+      expect(parsed.success, `${path}: ${JSON.stringify(parsed.error?.issues)}`).toBe(true);
+    }
+    expect(await (await s.get('/api/v1/mind/stimuli')).json()).toEqual({
+      available: false,
+      pending: [],
+      running: null,
+      nextWake: null,
+    });
+    const fronts = (await (await s.get('/api/v1/fronts')).json()) as z.infer<typeof frontsSchema>;
+    expect(fronts.live).toBe(false);
+    expect((await s.get('/api/v1/people/discord:404/now')).status).toBe(404);
+  });
+
+  it('answer schema-valid documents with providers and a seeded mind', async () => {
+    const s = await start({ mindApi: providers, traces: fakeTraces });
+    seedMind(s);
+    const ajv = contractValidator();
+    const file = (name: string): object =>
+      JSON.parse(
+        readFileSync(join(REPO, 'docs', 'contracts', `${name}.schema.json`), 'utf8'),
+      ) as object;
+    const published: Record<string, string> = {
+      '/api/v1/mind/state': 'mind-state',
+      '/api/v1/mind/steps': 'mind-step-page',
+      '/api/v1/mind/stimuli': 'mind-stimuli',
+      '/api/v1/mind/capabilities': 'mind-capabilities',
+      '/api/v1/mind/nodes': 'mind-node-list',
+      [`/api/v1/people/${OWNER}/now`]: 'person-now',
+      '/api/v1/fronts': 'fronts',
+      '/api/v1/conversations': 'conversations',
+      '/api/v1/attention': 'attention',
+      '/api/v1/health/activity': 'health-activity',
+    };
+    const bodies = new Map<string, unknown>();
+    for (const [path, schema] of JSON_ROUTES) {
+      const res = await s.get(path);
+      expect(res.status, path).toBe(200);
+      const body = await res.json();
+      bodies.set(path, body);
+      expect(schema.safeParse(body).success, path).toBe(true);
+      const v = ajv.compile(file(published[path] ?? ''));
+      expect(v(body), `${path}: ${ajv.errorsText(v.errors)}`).toBe(true);
+    }
+    const state = bodies.get('/api/v1/mind/state') as z.infer<typeof mindStateSchema>;
+    expect(state.items.map((i) => i.runId).sort()).toEqual(['R1', 'R2']);
+    expect(state.items.find((i) => i.runId === 'R1')?.items).toEqual([
+      { id: 'CUR1', section: null, score: 0.7 },
+    ]);
+    const steps = bodies.get('/api/v1/mind/steps') as z.infer<typeof mindStepPageSchema>;
+    expect(steps.items).toHaveLength(2);
+    expect(steps.items[1]?.actions[1]).toEqual({
+      action: { kind: 'fly' },
+      accepted: false,
+      reason: 'off_menu',
+      outcome: null,
+    });
+    expect(steps.items[0]?.actions[0]?.outcome).toBe('rested');
+    const rejected = (await (await s.get('/api/v1/mind/steps?rejected=true')).json()) as z.infer<
+      typeof mindStepPageSchema
+    >;
+    expect(rejected.items.map((x) => x.stimulus.kind)).toEqual(['deadline']);
+    const stimuli = bodies.get('/api/v1/mind/stimuli') as z.infer<typeof mindStimuliSchema>;
+    expect(stimuli.nextWake?.why).toBe('check the drawing');
+    expect(stimuli.pending).toHaveLength(2);
+    const caps = bodies.get('/api/v1/mind/capabilities') as z.infer<typeof mindCapabilitiesSchema>;
+    expect(caps.items.find((c) => c.id === 'CAP1')).toMatchObject({
+      okCount: 3,
+      failCount: 2,
+      lastError: 'timeout',
+      tools: ['image_generate'],
+    });
+    expect(caps.gaps[0]).toMatchObject({ capability: 'twitch', count: 2 });
+    const now = bodies.get(`/api/v1/people/${OWNER}/now`) as z.infer<typeof personNowSchema>;
+    expect(now.commitments.map((c) => c.id)).toEqual(['C2']);
+    expect(now.situations.map((c) => c.id)).toEqual(['SIT1']);
+    expect(now.asks.map((c) => c.id)).toEqual(['ASK1']);
+    const byType = (await (
+      await s.get(`/api/v1/mind/nodes?type=commitment&person=${OWNER}&phase=closed`)
+    ).json()) as z.infer<typeof mindNodeListSchema>;
+    expect(byType.items.map((n) => n.id)).toEqual(['C1']);
+    expect(byType.items[0]?.people).toEqual([{ personId: OWNER, role: 'owed_to' }]);
+    const att = bodies.get('/api/v1/attention') as z.infer<typeof attentionSchema>;
+    expect(att.counts).toMatchObject({
+      owner_ask: 1,
+      capability_request: 1,
+      capability_gap: 1,
+      stale_commitment: 2,
+      update: 1,
+    });
+    expect(att.items[0]?.severity).not.toBe('info');
+    const health = bodies.get('/api/v1/health/activity') as z.infer<typeof healthActivitySchema>;
+    expect(health.hours).toHaveLength(24);
+    expect(health.hours.reduce((a, h) => a + h.steps, 0)).toBe(2);
+    expect(health.hours.reduce((a, h) => a + h.llmSteps, 0)).toBe(1);
+    expect(health.doctor).toMatchObject({ passed: 20, failed: ['disk'] });
+    const fronts = bodies.get('/api/v1/fronts') as z.infer<typeof frontsSchema>;
+    expect(fronts).toMatchObject({ live: true, items: [{ connected: true }, { backlog: null }] });
+    const convs = bodies.get('/api/v1/conversations') as z.infer<typeof conversationsSchema>;
+    expect(convs.items.map((c) => c.kind).sort()).toEqual(['channel', 'dm']);
+    expect(
+      ((await (await s.get('/api/v1/conversations?active=true')).json()) as { items: unknown[] })
+        .items,
+    ).toEqual([]);
+  });
+
+  it('the mind store fits the reader the API needs', () => {
+    const reader: MindNowReader = {} as MindStore;
+    expect(reader).toBeDefined();
+  });
+
+  it('a public audience never sees a private item', async () => {
+    const s = await start({ mindApi: providers, traces: fakeTraces });
+    seedMind(s);
+    const paths = [
+      ...JSON_ROUTES.map(([p]) => p).filter(
+        (p) => p !== '/api/v1/health/activity' && p !== '/api/v1/fronts',
+      ),
+      '/api/v1/mind/nodes?type=commitment,gap,ask',
+    ];
+    const visibilities = (v: unknown, out: unknown[] = []): unknown[] => {
+      if (Array.isArray(v)) for (const x of v) visibilities(x, out);
+      else if (v !== null && typeof v === 'object') {
+        for (const [k, x] of Object.entries(v)) {
+          if (k === 'visibility') out.push(x);
+          else visibilities(x, out);
+        }
+      }
+      return out;
+    };
+    for (const p of paths) {
+      const url = `${p}${p.includes('?') ? '&' : '?'}audience=public`;
+      const res = await s.get(url);
+      expect(res.status, url).toBe(200);
+      const text = await res.text();
+      expect(text, url).not.toContain(CANARY);
+      for (const v of visibilities(JSON.parse(text))) expect(v, url).toEqual({ kind: 'public' });
+    }
+    // Taylor's own DM audience sees nothing of the owner's.
+    const t = await (await s.get(`/api/v1/mind/nodes?audience=${TAYLOR}`)).text();
+    expect(t).not.toContain(CANARY);
+    // The owner sees the private items.
+    expect(await (await s.get('/api/v1/mind/steps')).text()).toContain(CANARY);
+  });
+
+  it('streams the merged live timeline', async () => {
+    const s = await start();
+    seedMind(s);
+    const res = await s.get('/api/v1/live/stream?resume=0-0-0-0&audience=public');
+    expect(res.status).toBe(200);
+    const reader = res.body?.getReader();
+    let text = '';
+    while (reader && !text.includes('"source":"message"')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += new TextDecoder().decode(value as Uint8Array);
+    }
+    await reader?.cancel();
+    const events = text
+      .split('\n')
+      .filter((l) => l.startsWith('data: '))
+      .map((l) => liveEventSchema.parse(JSON.parse(l.slice(6))));
+    expect(events.length).toBeGreaterThan(0);
+    expect(events.every((e) => e.visibility.kind === 'public')).toBe(true);
+    expect(events.some((e) => e.source === 'step' && e.title === 'step wake: rest')).toBe(true);
+    expect(text).not.toContain(CANARY);
+    expect(text).toMatch(/id: \d+-\d+-\d+-\d+/);
+  });
+
+  it('downloads the analysis bundle, anonymized on request', async () => {
+    const s = await start({ traces: fakeTraces });
+    seedMind(s);
+    const res = await s.get('/api/v1/export/analysis?from=2026-12-12&anonymize=true');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toContain(
+      'yuki-analysis-2026-12-12_2026-12-12-anon',
+    );
+    const text = gunzipSync(new Uint8Array(await res.arrayBuffer())).toString('utf8');
+    const doc = analysisBundleSchema.parse(JSON.parse(text));
+    expect(doc.anonymized).toBe(true);
+    expect(text).not.toContain('Morgan');
+    expect(text).not.toContain('360000000000000001');
+    expect((await s.get('/api/v1/export/analysis?from=2026-12-12&to=2026-11-01')).status).toBe(400);
+  });
+});
+
+describe('the contract version', () => {
+  it('is 2.35.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.35.0');
+  });
+});
+
+describe('mind admin actions', () => {
+  it('validate params before any port and map refusals', () => {
+    const calls: unknown[] = [];
+    const ports = {
+      transition: (p: unknown) => (calls.push(p), { ok: true as const, message: 'moved' }),
+      answerAsk: () => ({
+        ok: false as const,
+        error: { code: 'not_found' as const, message: 'no such ask' },
+      }),
+      setMode: () => {
+        throw new Error('secret stored text');
+      },
+    };
+    expect(applyMindAdminAction(ports, 'mind_transition', { nodeId: 'C2', to: 'dropped' })).toEqual(
+      { status: 'applied', code: 'ok', message: 'moved' },
+    );
+    expect(
+      applyMindAdminAction(ports, 'mind_transition', { nodeId: '../x', to: 'dropped' }),
+    ).toMatchObject({
+      status: 'refused',
+      code: 'invalid_request',
+    });
+    expect(calls).toHaveLength(1);
+    expect(applyMindAdminAction(ports, 'ask_answer', { askId: 'A1', text: 'yes' })).toMatchObject({
+      status: 'refused',
+      code: 'not_found',
+    });
+    expect(applyMindAdminAction(ports, 'mode_set', {})).toMatchObject({ code: 'invalid_request' });
+    expect(applyMindAdminAction(ports, 'mode_set', { paused: true })).toEqual({
+      status: 'failed',
+      code: 'mind_failed',
+      message: 'mode_set failed',
+    });
+    expect(
+      applyMindAdminAction(ports, 'capability_decide', { id: 'CAP2', decision: 'grant' }),
+    ).toMatchObject({ code: 'not_supported' });
+    expect(applyMindAdminAction(ports, 'mind_explode', {})).toMatchObject({
+      code: 'unknown_action',
+    });
+  });
+});

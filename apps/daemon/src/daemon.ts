@@ -163,6 +163,7 @@ import {
 import {
   analysisSettingsOf,
   createObservabilityApi,
+  bundleSettingsOf,
   primaryModelOf,
   readConfigView,
   readNow,
@@ -179,6 +180,7 @@ import {
   type ActivityLogPublisher,
 } from '@yuki/activity-log';
 import { createAdminResultsReader } from './admin-results.js';
+import { createDaemonMindApi } from './api-mind.js';
 import { startFeedbackRecorder } from './feedback.js';
 import { startSparkDetector } from './sparks.js';
 import { createDaemonContentFilter } from './content-filter.js';
@@ -1697,6 +1699,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           personaDir: config.paths.persona_dir,
           innerLifeCapUsd: config.llm.budget.daily_usd * config.llm.budget.inner_life_share,
           analysis: analysisSettingsOf(config),
+          mindApi: createDaemonMindApi(config),
+          bundleSettings: bundleSettingsOf(config),
           talkSessions: () => {
             const allowed = new Set(config.talk.discord_login.map((id) => `discord:${id}`));
             return {

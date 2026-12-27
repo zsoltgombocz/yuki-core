@@ -319,6 +319,9 @@ importers:
       '@yuki/memory':
         specifier: workspace:*
         version: link:../memory
+      '@yuki/outputs':
+        specifier: workspace:*
+        version: link:../outputs
       '@yuki/persona':
         specifier: workspace:*
         version: link:../persona

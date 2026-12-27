@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/mind-transition-params.schema.json",
+  "x-contract-version": "2.35.0",
+  "type": "object",
+  "properties": {
+    "nodeId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "to": {
+      "type": "string",
+      "pattern": "^[a-z_]{1,30}$"
+    },
+    "from": {
+      "description": "The status the owner saw; `stale` when it has moved since.",
+      "type": "string",
+      "pattern": "^[a-z_]{1,30}$"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    }
+  },
+  "required": [
+    "nodeId",
+    "to"
+  ],
+  "additionalProperties": false,
+  "title": "MindTransitionParams"
+}

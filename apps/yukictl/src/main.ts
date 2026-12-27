@@ -13,6 +13,7 @@ import { resolveConfigPath } from './config-path.js';
 import { waitForDaemon } from './daemon-health.js';
 import { backupPing, backupPurge, backupRun, backupStatus } from './backup.js';
 import { exportCommand } from './export.js';
+import { analysisExportCommand } from './export-analysis.js';
 import {
   realWebSystem,
   type WebSource,
@@ -164,6 +165,11 @@ usage:
       A day (default today) or a range of local days as one gzip JSON file: activity log, runs,
       logs, outreach decisions, messages, memories, costs (and traces with --traces). Private
       content: the file is written 0600. The same document as GET /api/v1/export.
+  yukictl export analysis [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--anonymize] [--out <file>] [--config <file>]
+      One JSON bundle for an AI to analyse (README header, mind at start and end, every loop
+      step, State blocks, conversations, commitments, capabilities, asks, costs, KPIs). Owner
+      only (0600); --anonymize replaces person ids, names and Discord ids for sharing.
+      The same document as GET /api/v1/export/analysis.
   yukictl web enable [--from <yuki-web-vX.Y.Z-linux-x64.tar.gz>] | disable | setup | reset-password
       The web platform (root, on the server). enable installs it next to yuki-core (own uid,
       unit, web.enabled, API token): the yuki-web release pinned by this core, downloaded and
@@ -209,6 +215,7 @@ function main(): number | Promise<number> {
       kind: { type: 'string' },
       person: { type: 'string' },
       note: { type: 'string' },
+      anonymize: { type: 'boolean' },
     },
   });
   const cmd = positionals[0];
@@ -855,6 +862,26 @@ function main(): number | Promise<number> {
       return 0;
     });
   }
+  if (cmd === 'export' && positionals[1] === 'analysis')
+    return analysisExportCommand(
+      config,
+      {
+        ...(values.from !== undefined ? { from: values.from } : {}),
+        ...(values.to !== undefined ? { to: values.to } : {}),
+        anonymize: values.anonymize === true,
+        ...(values.out !== undefined ? { out: values.out } : {}),
+      },
+      {
+        clock,
+        cwd: process.cwd(),
+        out: (l) => {
+          console.log(l);
+        },
+        err: (l) => {
+          console.error(l);
+        },
+      },
+    );
   if (cmd === 'export')
     return exportCommand(
       config,

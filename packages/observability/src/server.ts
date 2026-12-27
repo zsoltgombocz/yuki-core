@@ -17,7 +17,7 @@ import { gzip } from 'node:zlib';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Clock, Config, Logger, Result } from '@yuki/kernel';
-import { isAllowedApiHost, toError } from '@yuki/kernel';
+import { isAllowedApiHost, localDayKey, toError } from '@yuki/kernel';
 import { ACTIVITY_LOG_CATEGORIES } from '@yuki/memory';
 import type {
   ActivityLogCategory,
@@ -100,6 +100,38 @@ import { buildExport, exportFileName } from './export.js';
 import { buildMindExport, mindExportFileName } from './mind-export.js';
 import { buildRunExport, runExportFileName } from './run-export.js';
 import { buildAnalysis, type AnalysisSettings } from './analysis.js';
+import { analysisBundleFileName, buildAnalysisBundle } from './analysis-bundle.js';
+import type { MindApiProviders } from './mind2-providers.js';
+import {
+  analysisBundleQuerySchema,
+  audienceOnlyQuerySchema,
+  conversationsQuerySchema,
+  healthActivityQuerySchema,
+  liveStreamQuerySchema,
+  mindNodesQuerySchema,
+  mindStateQuerySchema,
+  mindStepsQuerySchema,
+  type AttentionItem,
+  type LiveEvent,
+} from './mind2-contracts.js';
+import {
+  audienceOf,
+  laneTitle,
+  listItem,
+  readAttention,
+  readCapabilities,
+  readConversations,
+  readFronts,
+  readHealthActivity,
+  readMindNodes,
+  readMindState,
+  readPersonNow,
+  readStimuli,
+  visibleTo,
+} from './mind2-queries.js';
+import { listMindSteps, mindStepsAfter } from './mind-steps.js';
+import { label as labelOfJson } from './mind-rows.js';
+import { PUBLIC, privateTo } from '@yuki/memory';
 
 /** Dependencies of {@link createObservabilityApi}. */
 export type ObservabilityApiDeps = {
@@ -144,6 +176,14 @@ export type ObservabilityApiDeps = {
   talk?: TalkApi;
   /** The talk page's sessions for the owner (`GET /api/v1/talk-sessions`). */
   talkSessions?: () => TalkSessions;
+  /**
+   * The live parts of the one-mind runtime the monitor endpoints read (stimulus queue,
+   * senses, the mind store's person "now", update and doctor info); each absent part makes
+   * its endpoint answer an empty but valid document.
+   */
+  mindApi?: MindApiProviders;
+  /** Extra settings written into the analysis bundle (numbers, switches, model ids; never secrets). */
+  bundleSettings?: Record<string, number | boolean | string | null>;
 };
 
 /** Who talks on the page: the person of a session. */
@@ -960,6 +1000,378 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       streams.add(close);
       req.on('close', close);
       if (resume !== undefined) poll();
+      return STREAMING;
+    },
+    getMindState: (_req, _res, url) => {
+      const q = parseQuery(url, mindStateQuerySchema);
+      const audience = audienceOf(q.audience);
+      return readMindState(
+        deps.query.db,
+        deps.traces,
+        deps.query.laneName,
+        {
+          ...(audience ? { audience } : {}),
+          ...(q.person !== undefined ? { person: q.person } : {}),
+          ...(q.lane !== undefined ? { lane: q.lane } : {}),
+        },
+        deps.clock.nowMs(),
+      );
+    },
+    listMindSteps: (_req, _res, url) => {
+      const q = parseQuery(url, mindStepsQuerySchema);
+      const limit = limitOf(q.limit);
+      const before = cursorOr(q.cursor, idCursorSchema);
+      const audience = audienceOf(q.audience);
+      const rows = listMindSteps(
+        deps.query.db,
+        {
+          ...(q.since !== undefined ? { sinceMs: Date.parse(q.since) } : {}),
+          ...(q.until !== undefined ? { untilMs: Date.parse(q.until) } : {}),
+          ...(q.kind !== undefined ? { kind: q.kind } : {}),
+          ...(q.rejected === 'true' ? { rejectedOnly: true } : {}),
+          ...(before ? { beforeId: before.i } : {}),
+          ...(audience ? { audience } : {}),
+        },
+        limit + 1,
+      );
+      return fitPage(rows.slice(0, limit), rows.length > limit, (st) => encodeCursor({ i: st.id }));
+    },
+    getMindStimuli: (_req, _res, url) => {
+      const q = parseQuery(url, audienceOnlyQuerySchema);
+      return readStimuli(deps.mindApi ?? {}, audienceOf(q.audience));
+    },
+    getMindCapabilities: (_req, _res, url) => {
+      const q = parseQuery(url, audienceOnlyQuerySchema);
+      return readCapabilities(deps.query.db, audienceOf(q.audience));
+    },
+    listMindNodes: (_req, _res, url) => {
+      const q = parseQuery(url, mindNodesQuerySchema);
+      const limit = limitOf(q.limit);
+      const offset = cursorOr(q.cursor, offsetCursorSchema)?.o ?? 0;
+      const audience = audienceOf(q.audience);
+      const rows = readMindNodes(
+        deps.query.db,
+        {
+          ...(q.type !== undefined ? { types: q.type.split(',') } : {}),
+          ...(q.phase !== undefined ? { phase: q.phase } : {}),
+          ...(q.person !== undefined ? { person: q.person } : {}),
+          ...(audience ? { audience } : {}),
+        },
+        limit + 1,
+        offset,
+      ).map(listItem);
+      const page = rows.slice(0, limit);
+      return {
+        items: page,
+        nextCursor: rows.length > limit ? encodeCursor({ o: offset + page.length }) : null,
+      };
+    },
+    getPersonNow: (_req, _res, url, params) => {
+      const q = parseQuery(url, audienceOnlyQuerySchema);
+      const now = readPersonNow(
+        deps.query.db,
+        deps.mindApi ?? {},
+        params.id ?? '',
+        audienceOf(q.audience),
+        deps.clock.nowMs(),
+      );
+      if (!now) throw new HttpError(404, 'not_found', 'no such person');
+      return now;
+    },
+    getFronts: (_req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      return readFronts(deps.query.db, deps.mindApi ?? {}, deps.clock.nowMs());
+    },
+    listConversations: (_req, _res, url) => {
+      const q = parseQuery(url, conversationsQuerySchema);
+      const audience = audienceOf(q.audience);
+      return {
+        items: readConversations(
+          deps.query.db,
+          deps.query.laneName,
+          {
+            ...(q.active !== undefined ? { active: q.active === 'true' } : {}),
+            ...(audience ? { audience } : {}),
+            limit: limitOf(q.limit),
+          },
+          deps.clock.nowMs(),
+        ),
+      };
+    },
+    getAttention: (_req, _res, url) => {
+      const q = parseQuery(url, audienceOnlyQuerySchema);
+      const audience = audienceOf(q.audience);
+      const st = deps.status();
+      const backup = deps.backup?.();
+      const problem = backup?.targets.find((t) => t.lastProblem);
+      const stale = deps.promises?.().filter((p) => p.stale);
+      const result = readAttention(
+        deps.query.db,
+        {
+          providers: deps.mindApi ?? {},
+          budget: st.budget,
+          ...(backup !== undefined
+            ? {
+                backup: {
+                  failed:
+                    problem?.lastProblem !== undefined &&
+                    problem.lastProblem !== null &&
+                    (problem.backup === null || problem.backup.at < problem.lastProblem.at),
+                  detail: problem?.lastProblem?.message ?? null,
+                  at: problem?.lastProblem?.at ?? null,
+                },
+              }
+            : {}),
+          ...(stale !== undefined
+            ? {
+                stalePromises: stale.map((p) => ({
+                  id: p.id,
+                  content: p.content,
+                  at: p.progressAt,
+                })),
+              }
+            : {}),
+        },
+        audience,
+        deps.clock.nowMs(),
+        deps.query.ownerId,
+      );
+      // The warnings of the analysis of today (the owner's own: never for another audience).
+      if (deps.analysis !== undefined && audience === undefined) {
+        const today = localDayKey(deps.clock.now(), deps.query.timezone);
+        const a = buildAnalysis(
+          { query: deps.query, settings: deps.analysis },
+          { from: today, to: today },
+          deps.clock.now(),
+        );
+        if (a.ok)
+          for (const w of a.value.warnings) {
+            const item: AttentionItem = {
+              id: `analysis_warning:${w.code}`,
+              kind: 'analysis_warning',
+              severity: 'info',
+              title: w.text,
+              detail: w.code,
+              at: null,
+              ref: null,
+              visibility: deps.query.ownerId !== undefined ? privateTo(deps.query.ownerId) : PUBLIC,
+            };
+            result.items.push(item);
+            result.counts.analysis_warning = (result.counts.analysis_warning ?? 0) + 1;
+          }
+      }
+      return result;
+    },
+    getHealthActivity: (_req, _res, url) => {
+      const q = parseQuery(url, healthActivityQuerySchema);
+      return readHealthActivity(
+        deps.query.db,
+        deps.mindApi ?? {},
+        { hours: q.hours ?? 24, days: q.days ?? 7 },
+        deps.clock.nowMs(),
+      );
+    },
+    streamLive: (req, res, url) => {
+      const q = parseQuery(url, liveStreamQuerySchema);
+      if (streams.size >= cfg.max_streams)
+        throw new HttpError(
+          503,
+          'unavailable',
+          `too many live streams (max ${String(cfg.max_streams)})`,
+        );
+      const audience = audienceOf(q.audience);
+      const db = deps.query.db;
+      const header = req.headers['last-event-id'];
+      const resume =
+        q.resume ??
+        (typeof header === 'string' && /^\d{1,15}-\d{1,15}-\d{1,15}-\d{1,15}$/.test(header)
+          ? header
+          : undefined);
+      const maxOf = (sql: string): number =>
+        db.prepare<[], { id: number | null }>(sql).get()?.id ?? 0;
+      const cur = resume
+        ? resume.split('-').map(Number)
+        : [
+            maxOf('SELECT max(id) AS id FROM mind_events'),
+            maxOf('SELECT max(id) AS id FROM mind_steps'),
+            maxOf('SELECT max(id) AS id FROM activity_log_entries'),
+            maxOf('SELECT max(rowid) AS id FROM messages'),
+          ];
+      let [m = 0, st = 0, a = 0, g = 0] = cur;
+      const ownerOnly = deps.query.ownerId !== undefined ? privateTo(deps.query.ownerId) : PUBLIC;
+      res.writeHead(200, {
+        ...baseHeaders,
+        ...corsHeaders(req),
+        'content-type': 'text/event-stream; charset=utf-8',
+        connection: 'keep-alive',
+      });
+      res.write(': connected\n\n');
+      const emit = (e: LiveEvent): void => {
+        if (!visibleTo(e.visibility, audience)) return;
+        res.write(
+          `id: ${String(m)}-${String(st)}-${String(a)}-${String(g)}\nevent: live\ndata: ${JSON.stringify(e)}\n\n`,
+        );
+      };
+      const poll = (): void => {
+        try {
+          pollOnce();
+        } catch (e) {
+          log.error({ module: 'api', err: toError(e) }, 'live stream poll failed');
+        }
+      };
+      const pollOnce = (): void => {
+        const batch: { e: LiveEvent; advance: () => void }[] = [];
+        for (const r of db
+          .prepare<
+            [number, number],
+            {
+              id: number;
+              ts: string;
+              node_id: string | null;
+              type: string;
+              run_id: string | null;
+              visibility_json: string;
+              node_type: string | null;
+            }
+          >(
+            'SELECT e.id, e.ts, e.node_id, e.type, e.run_id, e.visibility_json, n.type AS node_type FROM mind_events e LEFT JOIN mind_nodes n ON n.id = e.node_id WHERE e.id > ? ORDER BY e.id LIMIT ?',
+          )
+          .all(m, STREAM_BATCH))
+          batch.push({
+            e: {
+              source: 'mind',
+              id: String(r.id),
+              ts: new Date(r.ts).toISOString(),
+              title: `${r.node_type ?? 'mind'} ${r.type}`,
+              runId: r.run_id,
+              nodeId: r.node_id,
+              lane: null,
+              visibility: labelOfJson(r.visibility_json),
+            },
+            advance: () => (m = r.id),
+          });
+        for (const r of mindStepsAfter(db, st, STREAM_BATCH))
+          batch.push({
+            e: {
+              source: 'step',
+              id: String(r.id),
+              ts: r.at,
+              title: `step ${r.stimulus.kind}: ${r.actions.map((x) => `${String(x.action.kind)}${x.accepted ? '' : ' (refused)'}`).join(', ') || 'no action'}`,
+              runId: r.runId,
+              nodeId: r.stimulus.nodeId,
+              lane: null,
+              visibility: r.visibility,
+            },
+            advance: () => (st = r.id),
+          });
+        for (const r of db
+          .prepare<
+            [number, number],
+            {
+              id: number;
+              ts: string;
+              category: string;
+              type: string;
+              lane: string | null;
+              run_id: string | null;
+            }
+          >(
+            'SELECT id, ts, category, type, lane, run_id FROM activity_log_entries WHERE id > ? ORDER BY id LIMIT ?',
+          )
+          .all(a, STREAM_BATCH))
+          batch.push({
+            e: {
+              source: 'activity',
+              id: String(r.id),
+              ts: new Date(r.ts).toISOString(),
+              title: `${r.category} ${r.type}`,
+              runId: r.run_id,
+              nodeId: null,
+              lane: r.lane,
+              visibility: ownerOnly,
+            },
+            advance: () => (a = r.id),
+          });
+        for (const r of db
+          .prepare<
+            [number, number],
+            {
+              rowid: number;
+              id: string;
+              ts: string;
+              role: string;
+              channel: string;
+              run_id: string | null;
+              visibility_json: string;
+            }
+          >(
+            'SELECT rowid, id, ts, role, channel, run_id, visibility_json FROM messages WHERE rowid > ? ORDER BY rowid LIMIT ?',
+          )
+          .all(g, STREAM_BATCH))
+          batch.push({
+            e: {
+              source: 'message',
+              id: r.id,
+              ts: new Date(r.ts).toISOString(),
+              title: `${r.role === 'yuki' ? 'she wrote' : 'message'} in ${laneTitle(deps.query.laneName, r.channel)}`,
+              runId: r.run_id,
+              nodeId: null,
+              lane: r.channel,
+              visibility: labelOfJson(r.visibility_json),
+            },
+            advance: () => (g = r.rowid),
+          });
+        batch.sort((x, y) => x.e.ts.localeCompare(y.e.ts));
+        for (const b of batch) {
+          b.advance();
+          emit(b.e);
+        }
+      };
+      let beats = 0;
+      let timer = deps.clock.setTimeout(function tick() {
+        poll();
+        beats++;
+        if (beats % Math.round(PING_MS / MIND_POLL_MS) === 0) res.write(': ping\n\n');
+        timer = deps.clock.setTimeout(tick, MIND_POLL_MS);
+      }, MIND_POLL_MS);
+      const close = (): void => {
+        if (!streams.has(close)) return;
+        streams.delete(close);
+        deps.clock.clearTimeout(timer);
+        res.end();
+      };
+      streams.add(close);
+      req.on('close', close);
+      if (resume !== undefined) poll();
+      return STREAMING;
+    },
+    getAnalysisBundle: (req, res, url) => {
+      const q = parseQuery(url, analysisBundleQuerySchema);
+      const request = { from: q.from, to: q.to ?? q.from, anonymize: q.anonymize === 'true' };
+      const built = buildAnalysisBundle(
+        {
+          query: deps.query,
+          ...(deps.traces ? { traces: deps.traces } : {}),
+          ...(deps.bundleSettings ? { settings: deps.bundleSettings } : {}),
+        },
+        request,
+        { maxDays: cfg.export_max_days, maxBytes: cfg.export_max_bytes },
+        deps.clock.now(),
+      );
+      if (!built.ok)
+        throw new HttpError(
+          built.error.code === 'too_large' ? 413 : 400,
+          built.error.code === 'too_large' ? 'too_large' : 'bad_request',
+          built.error.message,
+        );
+      sendDownload(
+        req,
+        res,
+        built.value,
+        analysisBundleFileName(request),
+        'api analysis bundle',
+        request,
+      );
       return STREAMING;
     },
     listPromises: (_req, _res, url) => {

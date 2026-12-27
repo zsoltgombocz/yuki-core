@@ -1,3 +1,4 @@
+import { readMindNodes } from './mind2-queries.js';
 import { effectiveOutreach, personSettingsSchema } from '@yuki/memory';
 import type { OpenPromiseItem, PersonDetail, PersonSummary } from './contracts.js';
 import { labelOf, queryMemories } from './memory-queries.js';
@@ -69,7 +70,31 @@ function summarize(
       facts: open('person_fact'),
     },
     mindNodes: one('SELECT count(*) AS n FROM mind_nodes WHERE person_id = ?', p.id),
+    liveNodes: liveNodeCounts(db, p.id),
   };
+}
+
+const ENDED = new Set([
+  'delivered',
+  'closed',
+  'dropped',
+  'merged',
+  'acknowledged',
+  'expired',
+  'answered',
+  'resolved',
+  'wontfix',
+  'archived',
+]);
+
+/** Live mind nodes linked to a person, by type (commitments, asks, situations, …). */
+function liveNodeCounts(db: QueryContext['db'], personId: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const n of readMindNodes(db, { person: personId }, 5000)) {
+    if (n.phase === 'closed' || n.phase === 'done' || ENDED.has(n.status)) continue;
+    out[n.type] = (out[n.type] ?? 0) + 1;
+  }
+  return out;
 }
 
 /**

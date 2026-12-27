@@ -9,13 +9,32 @@ import {
 } from '@yuki/memory';
 import { MOODS, STAGE_AMBIENTS, STAGE_FACES, STAGE_GESTURES, STAGE_POSTURES } from '@yuki/persona';
 import { stageEventSchema } from '@yuki/stage';
+import {
+  analysisBundleSchema,
+  askAnswerParamsSchema,
+  attentionSchema,
+  capabilityDecideParamsSchema,
+  conversationsSchema,
+  frontsSchema,
+  healthActivitySchema,
+  liveEventSchema,
+  mindCapabilitiesSchema,
+  mindNodeListSchema,
+  mindStateSchema,
+  mindStepPageSchema,
+  mindStepSchema,
+  mindStimuliSchema,
+  mindTransitionParamsSchema,
+  modeSetParamsSchema,
+  personNowSchema,
+} from './mind2-contracts.js';
 
 /**
  * Version of the observability data contracts. A breaking change
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.34.0';
+export const CONTRACT_VERSION = '2.35.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -941,6 +960,10 @@ export const adminActionSchema = z.enum([
   'content_approve',
   'content_edit',
   'content_publish',
+  'mind_transition',
+  'capability_decide',
+  'ask_answer',
+  'mode_set',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -1001,6 +1024,8 @@ export const adminResultCodeSchema = z.enum([
   'unknown_content',
   'not_allowed',
   'content_failed',
+  'invalid_transition',
+  'mind_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -1276,6 +1301,17 @@ const mindNodeType = z.enum([
   'spark',
   'note',
   'content',
+  'commitment',
+  'deliverable',
+  'situation',
+  'fact',
+  'impression',
+  'ask',
+  'result',
+  'capability',
+  'gap',
+  'episode',
+  'person',
 ]);
 const mindEdgeKind = z.enum([
   'spawned_from',
@@ -1284,6 +1320,12 @@ const mindEdgeKind = z.enum([
   'triggered_by',
   'answered_by',
   'about_person',
+  'fulfils',
+  'produced',
+  'supersedes',
+  'blocked_by',
+  'concerns',
+  'derived_from',
 ]);
 
 /** One node of her mind (a curiosity for now; opinions, projects, habits, sparks later). */
@@ -2830,6 +2872,10 @@ export const personSummarySchema = z
       facts: z.number().int().meta({ description: 'Open person facts.' }),
     }),
     mindNodes: z.number().int().meta({ description: 'Nodes of her mind about them.' }),
+    liveNodes: z.record(z.string(), z.number().int()).meta({
+      description:
+        'Live mind nodes linked to them by type (commitment, deliverable, situation, ask, …); since 2.35.0.',
+    }),
   })
   .meta({ title: 'PersonSummary' });
 
@@ -3119,6 +3165,23 @@ export const CONTRACTS = {
   'search-result': searchResultSchema,
   'turn-stats': turnStatsSchema,
   'activity-log-stats': activityLogStatsSchema,
+  'mind-node-list': mindNodeListSchema,
+  'mind-state': mindStateSchema,
+  'mind-step': mindStepSchema,
+  'mind-step-page': mindStepPageSchema,
+  'mind-stimuli': mindStimuliSchema,
+  'mind-capabilities': mindCapabilitiesSchema,
+  'person-now': personNowSchema,
+  fronts: frontsSchema,
+  conversations: conversationsSchema,
+  attention: attentionSchema,
+  'live-event': liveEventSchema,
+  'health-activity': healthActivitySchema,
+  'analysis-bundle': analysisBundleSchema,
+  'mind-transition-params': mindTransitionParamsSchema,
+  'capability-decide-params': capabilityDecideParamsSchema,
+  'ask-answer-params': askAnswerParamsSchema,
+  'mode-set-params': modeSetParamsSchema,
 } as const;
 
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
