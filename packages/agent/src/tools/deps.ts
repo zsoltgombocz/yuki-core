@@ -103,7 +103,10 @@ export type BuiltinDeps = {
  * way to approve, withdraw or publish here: that is the owner's desk alone.
  */
 export type ContentPort = {
-  repo: Pick<ContentRepository, 'list' | 'create' | 'addVersion' | 'isNew' | 'ownIdeasSince'>;
+  repo: Pick<
+    ContentRepository,
+    'list' | 'get' | 'currentVersion' | 'create' | 'addVersion' | 'isNew' | 'ownIdeasSince'
+  >;
   mind: Pick<MindRepository, 'get'>;
   /** New ideas of her own a day (`content.ideas_per_day`). */
   ideasPerDay: number;

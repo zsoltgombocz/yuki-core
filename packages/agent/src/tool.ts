@@ -22,6 +22,11 @@ export type ToolContext = {
   turnAuthor?: PersonRef;
   /** The person the run is about (speaker, proactive recipient, or job subject). */
   subject?: { id: PersonId; name: string };
+  /**
+   * The commitment this run works on (a background step for one), set by the
+   * loop. A missing capability that keeps blocking it becomes a question to the owner.
+   */
+  commitmentId?: string;
   clock: Clock;
   signal: AbortSignal;
 };

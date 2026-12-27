@@ -42,7 +42,8 @@ describe('content tools', () => {
         c,
       );
       const draft = await s.call('content_draft', { id: 'X', posts: [{ text: 'hi' }] }, c);
-      for (const r of [list, propose, draft]) expect(r.code).toBe('not_allowed');
+      const view = await s.call('content_view', { id: 'X' }, c);
+      for (const r of [list, propose, draft, view]) expect(r.code).toBe('not_allowed');
     }
     expect(s.content.list(privateTo(MORGAN.id))).toEqual([]);
   });
@@ -66,6 +67,14 @@ describe('content tools', () => {
     expect(JSON.parse(list.content)).toEqual([
       { id, kind: 'post', status: 'checking', title: 'Hello X', new: false },
     ]);
+    const view = await s.call('content_view', { id }, s.dmCtx(MORGAN));
+    expect(parse(view.content)).toMatchObject({
+      id,
+      status: 'checking',
+      pitch: 'A first post for X',
+      version: { n: 1, author: 'yuki', posts: ['Hi, I am new here.'], checks: null },
+    });
+    expect((await s.call('content_view', { id: 'nope' }, s.dmCtx(MORGAN))).code).toBe('not_found');
     // Public moments never see it.
     expect(s.content.get(id, PUBLIC)).toBeUndefined();
   });

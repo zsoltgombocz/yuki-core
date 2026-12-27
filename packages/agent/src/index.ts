@@ -30,3 +30,4 @@ export * from './user-tools.js';
 export * from './user-tool-catalog.js';
 export * from './persona-lint.js';
 export * from './query-check.js';
+export * from './reply-stream.js';

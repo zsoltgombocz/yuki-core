@@ -7,6 +7,7 @@ import {
   type LlmError,
   type LlmMessage,
   type LlmRequest,
+  type GeneratedImage,
   type BackendStreamChunk,
   type ModelBackend,
   type ToolCall,
@@ -57,6 +58,9 @@ const completionSchema = z.object({
             // Reasoning text is read for the trace only; it never becomes content.
             reasoning: z.string().nullish(),
             tool_calls: z.array(toolCallSchema).nullish(),
+            images: z
+              .array(z.object({ image_url: z.object({ url: z.string() }).optional() }))
+              .nullish(),
           })
           .optional(),
         delta: z
@@ -201,6 +205,8 @@ export function toWireBody(
     ...(req.minP !== undefined ? { min_p: req.minP } : {}),
     ...(req.repetitionPenalty !== undefined ? { repetition_penalty: req.repetitionPenalty } : {}),
     ...withProvider(toWireProvider(req.provider, (req.tools ?? []).length > 0)),
+    ...(req.modalities !== undefined ? { modalities: req.modalities } : {}),
+    ...(req.aspectRatio !== undefined ? { image_config: { aspect_ratio: req.aspectRatio } } : {}),
     ...(stream ? { stream: true } : {}),
   };
 }
@@ -287,7 +293,23 @@ function toResponse(c: Completion, requested: string): BackendResponse {
     ...(c.provider ? { provider: c.provider } : {}),
     finishReason: finishReason(choice?.finish_reason, toolCalls.length > 0),
     ...(choice?.message?.reasoning ? { reasoning: choice.message.reasoning } : {}),
+    ...imagesOf(choice?.message?.images),
   };
+}
+
+const DATA_URL = /^data:([a-z]+\/[a-z0-9.+-]+);base64,(.+)$/is;
+
+/** Pictures of an answer: only base64 data URLs are taken (never a link to fetch). */
+function imagesOf(raw: readonly { image_url?: { url: string } | undefined }[] | null | undefined): {
+  images?: GeneratedImage[];
+} {
+  const images = (raw ?? []).flatMap((i) => {
+    const m = DATA_URL.exec(i.image_url?.url ?? '');
+    return m?.[1] !== undefined && m[2] !== undefined
+      ? [{ mime: m[1].toLowerCase(), dataBase64: m[2] }]
+      : [];
+  });
+  return images.length > 0 ? { images } : {};
 }
 
 /**

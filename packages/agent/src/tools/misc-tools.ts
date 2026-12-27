@@ -3,7 +3,9 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -21,6 +23,10 @@ import { defineTool, toolError, type AnyTool, type ToolFailure } from '../tool.j
 import { resolvePerson, type BuiltinDeps } from './deps.js';
 
 const NOTE_MAX_BYTES = 200_000;
+/** The most entries one notes listing shows. */
+export const NOTES_LIST_MAX = 200;
+/** The most entries a listing walks before it stops (a very large folder). */
+const NOTES_WALK_MAX = 5000;
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /**
@@ -47,12 +53,82 @@ export function confineNotePath(notesDir: string, path: string): Result<string, 
   return ok(target);
 }
 
-/** notes_read, notes_write, send_message, share_later, propose_change, time_now, my_appearance. */
+/**
+ * The files and folders under `dir` (a confined path inside `notesDir`),
+ * relative to the notes folder with `/` separators, folders ending in `/`,
+ * sorted, at most {@link NOTES_LIST_MAX}. Symbolic links are left out, so a
+ * listing never shows names from outside the notes folder.
+ */
+export function listNotes(notesDir: string, dir: string): { entries: string[]; more: number } {
+  const root = realpathSync(notesDir);
+  const found: string[] = [];
+  const walk = (abs: string): void => {
+    if (found.length >= NOTES_WALK_MAX) return;
+    const items = readdirSync(abs, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    for (const it of items) {
+      if (found.length >= NOTES_WALK_MAX) return;
+      const child = join(abs, it.name);
+      const rel = relative(root, child).split(sep).join('/');
+      if (it.isDirectory()) {
+        found.push(`${rel}/`);
+        walk(child);
+      } else if (it.isFile()) found.push(rel);
+    }
+  };
+  walk(realpathSync(dir));
+  found.sort();
+  return {
+    entries: found.slice(0, NOTES_LIST_MAX),
+    more: Math.max(0, found.length - NOTES_LIST_MAX),
+  };
+}
+
+const listingText = (l: { entries: string[]; more: number }): string =>
+  l.entries.length === 0
+    ? '(empty)'
+    : l.entries.join('\n') + (l.more > 0 ? `\n… and ${String(l.more)} more` : '');
+
+/** notes_list, notes_read, notes_write, send_message, share_later, propose_change, time_now, my_appearance. */
 export function miscTools(deps: BuiltinDeps): AnyTool[] {
   return [
     defineTool({
+      name: 'notes_list',
+      description:
+        'List your notes: the files and folders in your notes folder (paths relative to it, folders end in /). Give path to list only one folder. Use it to find a note before notes_read.',
+      schema: z.strictObject({ path: z.string().min(1).max(200).optional() }),
+      timeoutMs: 5000,
+      resultCap: 12_000,
+      execute(args) {
+        let dir = deps.notesDir;
+        if (args.path !== undefined && args.path.replace(/[\\/]+$/, '') !== '') {
+          const p = confineNotePath(deps.notesDir, args.path.replace(/[\\/]+$/, ''));
+          if (!p.ok) return Promise.resolve(p);
+          if (!existsSync(p.value))
+            return Promise.resolve(err(toolError('not_found', `no folder ${args.path}`)));
+          if (!statSync(p.value).isDirectory())
+            return Promise.resolve(
+              err(toolError('not_a_folder', `${args.path} is a note; read it with notes_read`)),
+            );
+          dir = p.value;
+        } else mkdirSync(dir, { recursive: true });
+        return Promise.resolve(
+          ok(
+            dataBlock(
+              'tool',
+              { kind: 'note_list', path: args.path ?? '' },
+              listingText(listNotes(deps.notesDir, dir)),
+            ),
+          ),
+        );
+      },
+    }),
+
+    defineTool({
       name: 'notes_read',
-      description: 'Read one of your notes (path relative to your notes folder).',
+      description:
+        'Read one of your notes (path relative to your notes folder). Use notes_list to see which notes you have.',
       schema: z.strictObject({ path: z.string().min(1).max(200) }),
       timeoutMs: 5000,
       resultCap: 20_000,
@@ -61,6 +137,20 @@ export function miscTools(deps: BuiltinDeps): AnyTool[] {
         if (!p.ok) return Promise.resolve(p);
         if (!existsSync(p.value))
           return Promise.resolve(err(toolError('not_found', `no note ${args.path}`)));
+        if (statSync(p.value).isDirectory()) {
+          // A folder is not a note: say so and show what is in it, so she can
+          // pick one instead of failing blindly.
+          const listing = listNotes(deps.notesDir, p.value);
+          return Promise.resolve(
+            err(
+              toolError(
+                'is_directory',
+                `${args.path} is a folder, not a note; read one of the notes in it`,
+                { entries: listing.entries, more: listing.more },
+              ),
+            ),
+          );
+        }
         return Promise.resolve(
           ok(
             dataBlock(

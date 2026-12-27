@@ -227,6 +227,30 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/capabilities:
+    dependencies:
+      '@yuki/agent':
+        specifier: workspace:*
+        version: link:../agent
+      '@yuki/context':
+        specifier: workspace:*
+        version: link:../context
+      '@yuki/events':
+        specifier: workspace:*
+        version: link:../events
+      '@yuki/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@yuki/llm':
+        specifier: workspace:*
+        version: link:../llm
+      '@yuki/memory':
+        specifier: workspace:*
+        version: link:../memory
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/context:
     dependencies:
       '@yuki/events':

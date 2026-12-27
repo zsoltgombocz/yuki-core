@@ -13,6 +13,23 @@ import {
 /** Outcome of one tool call as seen by the loop. */
 export type ToolCallResult = { ok: boolean; content: string; code?: string };
 
+/**
+ * One finished tool call, for whoever learns from outcomes (the capability
+ * registry). It carries only the tool name, the error code and, for a request
+ * that did not fit the schema, the paths that did not fit: never the tool's
+ * output, which is untrusted data.
+ */
+export type ToolOutcome = {
+  tool: string;
+  ok: boolean;
+  /** Error code when `ok` is false. */
+  code?: string;
+  /** False when no tool of that name was offered to the run. */
+  known: boolean;
+  /** For `invalid_arguments`: the argument paths that did not fit the schema. */
+  badPaths?: string[];
+};
+
 /** The tool registry. */
 export interface ToolRegistry {
   /** Tool definitions for the model, for one run kind. */
@@ -21,6 +38,11 @@ export interface ToolRegistry {
   call(name: string, rawArgs: string, ctx: ToolContext): Promise<ToolCallResult>;
   /** Names of registered tools. */
   names(): string[];
+  /**
+   * Report a call the run refused before it reached the registry (a tool not
+   * offered in this run): the outcome listener learns of it like any other.
+   */
+  refused?(name: string, ctx: ToolContext): void;
 }
 
 /** Marker appended to truncated results. */
@@ -30,6 +52,11 @@ export const TRUNCATED_MARKER = '\n[…truncated]';
 export function createToolRegistry(deps: {
   tools: readonly AnyTool[];
   toolCalls: Pick<ToolCallRepository, 'record'>;
+  /**
+   * Called after every call with its outcome (never throws into the call: a
+   * failing listener is ignored).
+   */
+  onOutcome?: (outcome: ToolOutcome, ctx: ToolContext) => void;
 }): ToolRegistry {
   const byName = new Map(deps.tools.map((t) => [t.name, t]));
   if (byName.size !== deps.tools.length) throw new Error('duplicate tool names');
@@ -93,12 +120,16 @@ export function createToolRegistry(deps: {
       }, tool.timeoutMs);
     });
     try {
-      const run = tool.execute(parsed.data, { ...ctx, signal: ac.signal }).catch((e: unknown) =>
-        err({
-          ...toolError('tool_failed', `${tool.name} failed unexpectedly`),
-          internal: e instanceof Error ? e.message : String(e),
-        }),
-      );
+      // Started inside a promise so a tool that throws synchronously (before
+      // returning its promise) fails like one that rejects, not the whole run.
+      const run = Promise.resolve()
+        .then(() => tool.execute(parsed.data, { ...ctx, signal: ac.signal }))
+        .catch((e: unknown) =>
+          err({
+            ...toolError('tool_failed', `${tool.name} failed unexpectedly`),
+            internal: e instanceof Error ? e.message : String(e),
+          }),
+        );
       return { result: await Promise.race([run, timeout]), args: parsed.data };
     } finally {
       if (timer !== undefined) ctx.clock.clearTimeout(timer);
@@ -106,8 +137,20 @@ export function createToolRegistry(deps: {
     }
   };
 
+  const report = (outcome: ToolOutcome, ctx: ToolContext): void => {
+    if (!deps.onOutcome) return;
+    try {
+      deps.onOutcome(outcome, ctx);
+    } catch {
+      // Learning from an outcome must never break the call itself.
+    }
+  };
+
   return {
     names: () => [...byName.keys()],
+    refused(name, ctx) {
+      report({ tool: name, ok: false, code: 'not_available', known: false }, ctx);
+    },
     definitions: (kind) =>
       deps.tools
         .filter((t) => allowed(t, kind))
@@ -145,6 +188,26 @@ export function createToolRegistry(deps: {
         ok: r.ok,
         durationMs: ctx.clock.nowMs() - started,
       });
+      if (deps.onOutcome) {
+        const badPaths =
+          !r.ok && r.error.code === 'invalid_arguments' && Array.isArray(r.error.details)
+            ? r.error.details.flatMap((d: unknown) =>
+                typeof d === 'object' && d !== null && 'path' in d && typeof d.path === 'string'
+                  ? [d.path]
+                  : [],
+              )
+            : undefined;
+        report(
+          {
+            tool: name,
+            ok: r.ok,
+            known: tool !== undefined && allowed(tool, ctx.runKind),
+            ...(r.ok ? {} : { code: r.error.code }),
+            ...(badPaths !== undefined ? { badPaths } : {}),
+          },
+          ctx,
+        );
+      }
       return r.ok ? { ok: true, content } : { ok: false, content, code: r.error.code };
     },
   };

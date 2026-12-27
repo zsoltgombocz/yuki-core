@@ -64,7 +64,17 @@ export type LlmRequest = {
    * too-long rejection.
    */
   rebuild?: (limitTokens: number) => LlmMessage[];
+  /**
+   * Output kinds asked for; `['image', 'text']` asks an image-capable model
+   * for a picture (OpenRouter `modalities`). Absent: text only.
+   */
+  modalities?: readonly ('text' | 'image')[];
+  /** Picture shape for an image answer, e.g. `1:1`, `16:9` (OpenRouter `image_config.aspect_ratio`). */
+  aspectRatio?: string;
 };
+
+/** A picture a model returned. */
+export type GeneratedImage = { mime: string; dataBase64: string };
 
 /** A context rebuilt by the client before a call. */
 export type ContextAdjustment = {
@@ -97,6 +107,8 @@ export type LlmResponse = {
   finishReason: FinishReason;
   /** Rebuilds made before the answering call (set by the client). */
   contextAdjustments?: ContextAdjustment[];
+  /** Pictures in the answer (a request with `modalities` including `image`). */
+  images?: GeneratedImage[];
   /** The messages actually sent, when they differ from the request's. */
   sentMessages?: LlmMessage[];
   /**
@@ -163,6 +175,13 @@ export type CallOptions = {
    * answers; with none left the call fails with `all_models_failed`.
    */
   skipModels?: readonly string[];
+  /**
+   * Call exactly this model instead of the role's chain (`complete` only), e.g.
+   * the configured image model. The budget is still decided for the role, and a
+   * call the guard would move to a cheaper role is refused instead
+   * (`budget_exceeded`): there is no cheaper stand-in for a chosen model.
+   */
+  model?: string;
 };
 
 /**
