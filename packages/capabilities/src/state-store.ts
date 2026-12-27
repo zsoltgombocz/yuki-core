@@ -142,6 +142,11 @@ export interface MediaRepository {
   /** Files the audience may see, newest first. */
   list(audience: Audience, limit: number): MediaRecord[];
   get(id: string, audience: Audience): MediaRecord | undefined;
+  /**
+   * Counts for the limits (numbers only, every label): files made and
+   * downloaded since `sinceIso`, and the bytes the folder holds.
+   */
+  usage(sinceIso: string): { generated: number; downloads: number; bytes: number };
 }
 
 type MediaRow = {
@@ -214,6 +219,20 @@ export function createMediaRepository(
         )
         .all(...v.params, limit)
         .map(toMedia);
+    },
+    usage(sinceIso) {
+      const r = db
+        .prepare<
+          [string, string],
+          { generated: number | null; downloads: number | null; bytes: number | null }
+        >(
+          `SELECT
+             (SELECT count(*) FROM workspace_media WHERE source = 'generated' AND created_at >= ?) AS generated,
+             (SELECT count(*) FROM workspace_media WHERE source = 'download' AND created_at >= ?) AS downloads,
+             (SELECT sum(bytes) FROM workspace_media) AS bytes`,
+        )
+        .get(sinceIso, sinceIso);
+      return { generated: r?.generated ?? 0, downloads: r?.downloads ?? 0, bytes: r?.bytes ?? 0 };
     },
     get(id, audience) {
       const v = visibilitySql('visibility_json', audience);

@@ -7,6 +7,7 @@ import { mindExposures, mindImpact } from './mind-impact.js';
 import { mindGraph } from './mind-queries.js';
 import { label, parse, record, type EventRow } from './mind-rows.js';
 import { mindStepsBetween } from './mind-steps.js';
+import { redactForgottenStates } from './forgotten-states.js';
 import { laneTitle, readCapabilities, readMindNodes, statesOfRuns } from './mind2-queries.js';
 import type { AnalysisBundle, AnalysisKpis, StateBlockRecord } from './mind2-contracts.js';
 import { anonymizeJsonText } from './anonymize.js';
@@ -227,7 +228,7 @@ export function buildAnalysisBundle(
     )
     .all(since, until);
   const stateBlocks: StateBlockRecord[] = src.traces
-    ? statesOfRuns(runs, src.traces, src.query.laneName)
+    ? redactForgottenStates(db, statesOfRuns(runs, src.traces, src.query.laneName))
     : [];
 
   // Conversations.

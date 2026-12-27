@@ -13,6 +13,12 @@ import {
 import { visibilitySchema, type Visibility } from '@yuki/events';
 import type { Db } from './db.js';
 import { createMindStore } from './mind-store.js';
+import {
+  mindForgetCandidates,
+  purgeMindNodes,
+  type MindForgetCandidate,
+  type MindPurgeResult,
+} from './mind-forget.js';
 import type { MindStore } from './mind-v2.js';
 import { parseJsonColumn } from './json.js';
 import {
@@ -263,6 +269,18 @@ export interface MemoryRepository {
    */
   purge(ids: readonly MemoryId[]): MemoryId[];
   /**
+   * Mind nodes a forget request covers (about the requester unless the owner
+   * asks): ids, types and the old row they mirror. The same rules as
+   * {@link MemoryRepository.forgetCandidates}.
+   */
+  forgetMindCandidates(req: ForgetRequest): MindForgetCandidate[];
+  /**
+   * Remove mind nodes for good (with their events, links, people, references,
+   * vectors and index entries), scrub thoughts and step thoughts derived from
+   * them, and purge the old row a node mirrors (a memory entry, a share item).
+   */
+  purgeMind(ids: readonly string[]): MindPurgeResult;
+  /**
    * The commitment in her mind to `personId` that says the same as `what`
    * (also in other words, also one done but not handed over yet), among those
    * `audience` may see. `memoryId`: the promise entry it mirrors, if any.
@@ -374,7 +392,7 @@ export function createMemoryRepository(
   };
 
   let mind: MindStore | undefined;
-  return {
+  const repo: MemoryRepository = {
     sameCommitment(personId, what, audience) {
       mind ??= createMindStore(db, deps);
       const c = mind.findCommitment(personId, what, audience);
@@ -705,6 +723,45 @@ export function createMemoryRepository(
       return db.prepare<unknown[], ForgetCandidate>(sql).all(...params, limit);
     },
 
+    forgetMindCandidates(req) {
+      let match: string | undefined;
+      if (req.query !== undefined) {
+        match = toFtsQuery(req.query);
+        if (match === undefined) return [];
+      }
+      return mindForgetCandidates(db, {
+        requester: req.requester,
+        isOwner: req.isOwner,
+        ...(req.ids !== undefined ? { ids: req.ids } : {}),
+        ...(match !== undefined ? { match } : {}),
+        ...(req.limit !== undefined ? { limit: req.limit } : {}),
+      });
+    },
+
+    purgeMind(ids) {
+      const legacy = db.prepare<[string], { legacy_ref: string | null }>(
+        'SELECT legacy_ref FROM mind_nodes WHERE id = ?',
+      );
+      const refs = [...new Set(ids)].map((id) => legacy.get(id)?.legacy_ref ?? null);
+      let result: MindPurgeResult = { nodes: [], thoughts: 0, steps: 0, memories: [] };
+      db.transaction(() => {
+        result = purgeMindNodes(db, ids, PURGED_TEXT);
+        const memoryIds: MemoryId[] = [];
+        for (const ref of refs) {
+          if (ref?.startsWith('memories:') === true) memoryIds.push(ref.slice('memories:'.length));
+          else if (ref?.startsWith('share_pool:') === true)
+            db.prepare('DELETE FROM share_pool WHERE id = ?').run(ref.slice('share_pool:'.length));
+        }
+        const kindOf = db.prepare<[string], { kind: string }>(
+          "SELECT kind FROM memories WHERE id = ? AND status != 'deleted'",
+        );
+        const kinds = new Map(memoryIds.map((id) => [id, kindOf.get(id)?.kind]));
+        for (const id of repo.purge(memoryIds))
+          result.memories.push({ id, kind: kinds.get(id) ?? 'note' });
+      })();
+      return result;
+    },
+
     purge(ids) {
       const now = deps.clock.now().toISOString();
       const purged: MemoryId[] = [];
@@ -726,6 +783,7 @@ export function createMemoryRepository(
       return purged;
     },
   };
+  return repo;
 
   /** Write the current state of `id` as its next revision (inside the caller's transaction). */
   function snapshot(id: MemoryId, meta: ChangeMeta): void {

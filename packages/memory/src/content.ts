@@ -1206,6 +1206,19 @@ export function createContentOwnerDesk(
           code: 'not_allowed',
           message: 'the text repeats words from a private conversation or memory: edit it first',
         });
+      // Approval makes the item public as a whole: what goes public besides the posts
+      // (the title, the pitch, the picture brief) passes the same guard first.
+      if (item.visibility.kind !== 'public' || current.visibility.kind !== 'public') {
+        const around = [item.title, item.pitch, current.body.imageBrief ?? ''].filter(
+          (t) => t.trim() !== '',
+        );
+        if (around.some((t) => isPrivate(t)) || isPrivate(around.join('\n')))
+          return err({
+            code: 'not_allowed',
+            message:
+              'the title, the pitch or the picture brief repeats words from a private conversation or memory',
+          });
+      }
       const approvalId = deps.ids();
       const ts = now();
       return db.transaction(

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -51,7 +51,10 @@ describe('yukictl export analysis', () => {
     expect(doc.conversations[0]?.messages[0]?.text).toBe('Quillon here');
     expect(doc.settings['llm.budget.daily_usd']).toBe(cfg.llm.budget.daily_usd);
     const anonFile = join(cfg.paths.data_dir, 'a.json');
+    // A file that already exists with wider permissions is narrowed too.
+    writeFileSync(anonFile, 'old', { mode: 0o644 });
     expect(await analysisExportCommand(cfg, { anonymize: true, out: anonFile }, deps)).toBe(0);
+    expect(statSync(anonFile).mode & 0o777).toBe(0o600);
     const anon = readFileSync(anonFile, 'utf8');
     expect(analysisBundleSchema.parse(JSON.parse(anon)).anonymized).toBe(true);
     expect(anon).not.toContain('Quillon');

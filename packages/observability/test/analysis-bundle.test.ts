@@ -1,11 +1,19 @@
 import { createFakeClock, unwrap } from '@yuki/kernel';
 import { createLaneNamer } from '@yuki/context';
-import { PUBLIC, migrate, openDatabase, privateTo, type RunTrace } from '@yuki/memory';
+import {
+  PUBLIC,
+  migrate,
+  openDatabase,
+  privateTo,
+  purgeMindNodes,
+  type RunTrace,
+} from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
 import {
   analysisBundleSchema,
   asksAbout,
   buildAnalysisBundle,
+  FORGOTTEN_STATE_TEXT,
   createMindStepLog,
   type QueryContext,
 } from '../src/index.js';
@@ -322,6 +330,22 @@ describe('the analysis bundle', () => {
       'Person-2 here, ask Person-2 about p2 and channel id1',
     );
     expect(build()).toBe(text);
+  });
+
+  it('a State block that named a since forgotten node goes out redacted (canary)', () => {
+    const f = fixture();
+    purgeMindNodes(f.db, ['C2'], '[forgotten]');
+    const text = unwrap(
+      buildAnalysisBundle(
+        { query: f.query, traces: f.traces },
+        { from: '2026-12-12', to: '2026-12-12', anonymize: false },
+        LIMITS,
+        f.clock.now(),
+      ),
+    );
+    const doc = analysisBundleSchema.parse(JSON.parse(text));
+    expect(doc.stateBlocks[0]?.text).toBe(FORGOTTEN_STATE_TEXT);
+    expect(JSON.stringify(doc.stateBlocks)).not.toContain('spare key photo (open');
   });
 
   it('asks about a commitment by shared words or a close title', () => {

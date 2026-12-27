@@ -73,6 +73,7 @@ import {
   createCognitiveLoop,
   createMindStep,
   createTurnDigest,
+  reachOutRequest,
   relativeTime,
   type ActExecutor,
   type CognitiveLoop,
@@ -931,7 +932,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
   const publishOutreach = (
     person: PersonId,
     reason: string,
-    extra: { outreach?: OutreachMeta },
+    extra: { outreach?: OutreachMeta; label?: Visibility },
   ): string | undefined => {
     const r = deps.bus.publish(
       deps.events.make({
@@ -939,7 +940,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         source: 'internal',
         channel: 'internal:mind',
         addressed: false,
-        visibility: privateTo(person),
+        visibility: extra.label ?? privateTo(person),
         meta: {
           person,
           reason,
@@ -995,8 +996,13 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         }),
       );
     };
-    executors.reach_out = (a) =>
-      a.kind === 'reach_out' ? sent(publishOutreach(a.personId, a.reason, {})) : fail('wrong_kind');
+    executors.reach_out = (a, s) => {
+      if (a.kind !== 'reach_out') return fail('wrong_kind');
+      // The model's own reason never leaves: code writes what the request says.
+      const req = reachOutRequest(a, s.audience, loopMind);
+      if (!req.ok) return fail(req.error);
+      return sent(publishOutreach(a.personId, req.value.reason, { label: req.value.label }));
+    };
     executors.ask_owner = (a) => {
       if (a.kind !== 'ask_owner') return fail('wrong_kind');
       const owner = config.owner.person_id;

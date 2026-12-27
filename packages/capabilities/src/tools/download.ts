@@ -1,7 +1,9 @@
 import { z } from 'zod';
-import { err, ok } from '@yuki/kernel';
+import { err, ok, type PersonId } from '@yuki/kernel';
 import { defineTool, toolError, type AnyTool, type WebDownloader } from '@yuki/agent';
 import type { WorkspaceMedia } from '../media.js';
+import { errorText } from '../error-text.js';
+import { ownerTurnOnly } from './owner-turn.js';
 
 /** Settings of `download` (`tools.download`). */
 export type DownloadToolConfig = { maxBytes: number; allowedMime: readonly string[] };
@@ -15,6 +17,7 @@ export function downloadTool(deps: {
   downloader: WebDownloader;
   config: DownloadToolConfig;
   media: WorkspaceMedia;
+  ownerId: PersonId;
 }): AnyTool {
   return defineTool({
     name: 'download',
@@ -24,15 +27,24 @@ export function downloadTool(deps: {
     timeoutMs: 120_000,
     resultCap: 600,
     async execute(args, ctx) {
+      const allowed = ownerTurnOnly(ctx, deps.ownerId);
+      if (!allowed.ok) return allowed;
+      const room = deps.media.precheck('download');
+      if (!room.ok) return room;
       const r = await deps.downloader.download(args.url, {
         maxBytes: deps.config.maxBytes,
         allowedMime: deps.config.allowedMime,
         signal: ctx.signal,
       });
+      // What the model reads is built from the code alone: the server's words
+      // (a redirect target, an address, a content type) go to the logs only.
       if (!r.ok)
         return err({
-          ...toolError(r.error.code, r.error.message),
-          ...(r.error.detail !== undefined ? { internal: r.error.detail } : {}),
+          ...toolError(r.error.code, errorText('download', r.error.code)),
+          internal: [r.error.message, r.error.detail]
+            .filter((x) => x !== undefined)
+            .join(' | ')
+            .slice(0, 500),
         });
       const saved = deps.media.save(
         { bytes: r.value.body, mime: r.value.mime, source: 'download', origin: r.value.url },

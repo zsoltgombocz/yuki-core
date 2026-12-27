@@ -30,6 +30,8 @@ export type QueuedStimulus = Stimulus & {
   /** Rejected actions chained from one another (0: a fresh stimulus). */
   depth: number;
   enqueuedAt: string;
+  /** Set while the loop handles it (removed only after); cleared on load after a crash. */
+  takenAt?: string;
 };
 
 const visibilitySchema = z.union([
@@ -51,4 +53,5 @@ export const queuedStimulusSchema = z.object({
   count: z.number().int().positive(),
   depth: z.number().int().nonnegative(),
   enqueuedAt: z.string().min(1),
+  takenAt: z.string().optional(),
 });

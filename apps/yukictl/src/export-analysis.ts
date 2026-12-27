@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
@@ -67,7 +67,9 @@ export async function analysisExportCommand(
     const file = opts.out ?? join(deps.cwd, analysisBundleFileName(request));
     const text = Buffer.from(built.value, 'utf8');
     // Private content unless anonymized: readable by the owner of the file only.
+    // `mode` applies only to a new file: an existing one is narrowed after writing.
     await writeFile(file, file.endsWith('.json') ? text : await gzipAsync(text), { mode: 0o600 });
+    await chmod(file, 0o600);
     deps.out(`wrote ${file} (${String(text.byteLength)} bytes before compression)`);
     return 0;
   } finally {

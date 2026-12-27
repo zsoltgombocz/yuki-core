@@ -1,5 +1,5 @@
 import type { Config, PersonId } from '@yuki/kernel';
-import { privateTo, type Audience, type MindNode } from '@yuki/memory';
+import { canSee, joinTaint, privateTo, type Audience, type MindNode } from '@yuki/memory';
 import type { MindAction, MindActionKind } from './actions.js';
 import { undelivered, type LoopMind } from './mind-port.js';
 
@@ -7,6 +7,7 @@ import { undelivered, type LoopMind } from './mind-port.js';
 export type GateCode =
   | 'invalid_action'
   | 'unknown_node'
+  | 'wrong_compartment'
   | 'wrong_type'
   | 'already_delivered'
   | 'already_asked'
@@ -122,6 +123,14 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
       return outbound(action.personId) ?? { ok: true, action };
     }
     case 'reach_out': {
+      // A step may write only to someone its own compartment may reach: what it
+      // saw is either public or already shared with that person.
+      const recipient = privateTo(action.personId);
+      if (!canSee(ctx.audience, recipient) || !joinTaint(ctx.audience, recipient).ok)
+        return { ok: false, code: 'wrong_compartment', detail: action.personId };
+      for (const id of action.about ?? []) {
+        if (!visible(id, recipient)) return { ok: false, code: 'unknown_node', detail: id };
+      }
       const blocked = outbound(action.personId);
       if (blocked) return blocked;
       // Finished work waiting for them always wins over a plain check-in.

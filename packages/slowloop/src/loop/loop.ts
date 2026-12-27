@@ -616,6 +616,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
           logger.error({ err: toError(e), key: s.key }, 'mind step crashed');
         } finally {
           current = undefined;
+          queue.done(s.id);
         }
         // stop() may come while a step runs.
         if (isStopped()) break;

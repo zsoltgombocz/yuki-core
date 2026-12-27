@@ -219,6 +219,87 @@ describe('forget', () => {
     expect(s.memories.get(owners, privateTo(MORGAN.id))).toBeUndefined();
   });
 
+  it('reaches her mind: nodes about the person go with their links, events and derived text (canary)', async () => {
+    const s = setup();
+    const SECRET = 'Zq7taylorsecret';
+    const x = (sql: string, ...a: unknown[]) => s.db.prepare(sql).run(...a);
+    const tay = JSON.stringify(privateTo(TAYLOR.id));
+    const own = JSON.stringify(privateTo(MORGAN.id));
+    const at = '2026-12-11T08:00:00.000Z';
+    const node = (id: string, type: string, title: string, body: string, vis: string) =>
+      x(
+        `INSERT INTO mind_nodes (id, type, title, body, status, score, data_json, visibility_json, origin,
+           person_id, run_id, created_at, updated_at, last_touched_at, phase)
+         VALUES (?, ?, ?, ?, 'current', NULL, '{}', ?, 'conversation', NULL, NULL, ?, ?, ?, 'active')`,
+        id,
+        type,
+        title,
+        body,
+        vis,
+        at,
+        at,
+        at,
+      );
+    node('EP9', 'episode', 'Taylor talked about the new job', `she said ${SECRET} at work`, tay);
+    x("INSERT INTO mind_node_people VALUES ('EP9', ?, 'about', ?)", TAYLOR.id, at);
+    node('D9', 'deliverable', 'job tips for Taylor', `tips: ${SECRET}`, tay);
+    x("INSERT INTO mind_node_people VALUES ('D9', ?, 'audience', ?)", TAYLOR.id, at);
+    x(
+      "INSERT INTO mind_edges (id, from_id, to_id, kind, uses, visibility_json, created_at, last_used_at) VALUES ('e9', 'D9', 'EP9', 'derived_from', 0, ?, ?, ?)",
+      tay,
+      at,
+      at,
+    );
+    x(
+      "INSERT INTO mind_events (ts, ts_ms, node_id, type, data_json, visibility_json) VALUES (?, 0, 'EP9', 'created', ?, ?)",
+      at,
+      JSON.stringify({ title: SECRET }),
+      tay,
+    );
+    x(
+      "INSERT INTO mind_refs (node_id, ref_type, ref_id, created_at) VALUES ('EP9', 'message', 'M1', ?)",
+      at,
+    );
+    x(
+      "INSERT INTO thoughts (id, ts, ts_ms, text, node_ids_json, visibility_json) VALUES ('T9', ?, 0, ?, ?, ?)",
+      at,
+      `thinking about ${SECRET}`,
+      JSON.stringify(['EP9']),
+      tay,
+    );
+    x(
+      "INSERT INTO mind_steps (ts, ts_ms, stimulus_key, stimulus_kind, thought, working_set_json, visibility_json) VALUES (?, 0, 'k', 'wake', ?, ?, ?)",
+      at,
+      `maybe send ${SECRET}`,
+      JSON.stringify({ items: [{ id: 'D9', score: 1 }] }),
+      tay,
+    );
+    node('OWN9', 'note', 'Morgan wants a new job too', 'the owner note stays', own);
+
+    const r = await s.call('forget', { query: 'job', reason: 'asked' }, s.dmCtx(TAYLOR));
+    expect(r.ok).toBe(true);
+    expect(r.content).toContain('EP9');
+    expect(r.content).toContain('D9');
+    expect(r.content).not.toContain('OWN9');
+    const dump = s.db
+      .prepare<[], { name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+      )
+      .all()
+      .map((t) => JSON.stringify(s.db.prepare(`SELECT * FROM "${t.name}"`).all()))
+      .join('\n');
+    expect(dump).not.toContain(SECRET);
+    expect(dump).toContain('the owner note stays');
+    for (const t of ['mind_edges', 'mind_events', 'mind_refs', 'mind_node_people'])
+      expect(
+        s.db
+          .prepare(
+            `SELECT count(*) AS n FROM ${t} WHERE ${t === 'mind_edges' ? 'from_id' : 'node_id'} IN ('EP9','D9')`,
+          )
+          .get(),
+      ).toEqual({ n: 0 });
+  });
+
   it('needs a human author and is not offered to slow-loop runs', async () => {
     const { s, mine } = seeded();
     const r = await s.call('forget', { ids: [mine], reason: 'x' }, s.ctx(PUBLIC));

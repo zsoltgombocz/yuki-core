@@ -67,6 +67,18 @@ Contract **2.35.0** (additions only).
 - Mind node types and edge kinds are checked by the code instead of the database (the tables were rebuilt without the lists; every row kept). A mind undo refuses events of content items, and a new persona epoch leaves content items alone.
 - Admin content actions never restart the daemon.
 
+### Fixed
+
+- A self-initiated message can no longer carry one person's private matters to someone else: the loop may write first to a person only from a moment that is public or already shared with them; the request names only things that person may see (written by code, never the loop's own words) and carries the stricter of both labels.
+- Stimuli waiting for the loop merge only when they carry the same label, so the details of one person's private moment never ride along in another compartment's step. A stimulus is removed only after it was handled: one in progress when the process stopped runs again after the restart.
+- `forget` reaches her mind: nodes about the person who asks (the conversations she kept as episodes, finished work, situations, promises, questions, facts) go with their events, links, people, references, vectors and index entries; her thoughts and loop steps that named them are replaced by `[forgotten]`; the old entry a node mirrored goes too. State blocks that named a forgotten node are handed out redacted in the monitor and the analysis export.
+- A tool name the model made up is no longer written into her (public) abilities and gaps: such calls count as `tool:unknown`; the logs keep only a short hash of the name. Outcomes of real tools keep their names.
+- `download` errors tell her only what went wrong in plain words built from the error code; a redirect target, the address and the content type the server sent stay in the internal record.
+- `image_generate` and `download` run in a conversation only on the owner's own turn (anyone else in a channel, stream chat, web talk, voice or their DM is refused); her background runs may use them. New config `tools.media`: `images_per_day` (30), `downloads_per_day` (100) and `max_folder_mb` (500), checked before any money is spent; the budget guard applies besides.
+- The anonymized analysis export also replaces names as the start of a longer word (inflected forms in any language, e.g. `Ádámnak`), every platform id of a person (Twitch, web and others, not only Discord) and the logins or session ids inside lanes; the export file is narrowed to owner-only even when it already existed.
+- A mirrored memory entry whose new label shares nobody with its mind node's label no longer leaves the node with an empty (unreadable) audience: the node keeps its label and its text and records `label_kept` (migration 0032, which also repairs labels emptied before).
+- Approving a content item drafted in a private moment also checks its title, pitch and picture brief against private texts; on a hit the approval is refused and nothing goes public.
+
 ## [0.26.2] - 2026-12-27
 
 ### Added

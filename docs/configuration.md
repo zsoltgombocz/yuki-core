@@ -121,6 +121,9 @@ A public channel requires `output_guard.ngram: true`.
 | `image.model`             | `google/gemini-2.5-flash-image`   | the image-capable model; `image.role` is its budget role       |
 | `download.max_bytes`      | `25000000`                        | largest file `download` saves into the workspace `media/`      |
 | `download.allowed_mime`   | pictures, video, audio, PDF, text | types `download` accepts                                       |
+| `media.images_per_day`    | `30`                              | pictures `image_generate` may make in any 24 hours             |
+| `media.downloads_per_day` | `100`                             | files `download` may save in any 24 hours                      |
+| `media.max_folder_mb`     | `500`                             | size limit of the workspace `media/` folder                    |
 
 ## The loop (`loop`)
 

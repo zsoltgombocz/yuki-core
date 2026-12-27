@@ -200,7 +200,9 @@ describe('capability registry: outcomes', () => {
     const { s, tools } = wire();
     await tools.call('teleport', '{}', s.ctx(PUBLIC));
     await tools.call('search', '{"n": 99}', s.ctx(PUBLIC));
-    expect(s.stub.gaps.get('tool:teleport')).toMatchObject({ count: 1 });
+    // A made-up name is the model's text: it is recorded as tool:unknown, never by name.
+    expect(s.stub.gaps.get('tool:unknown')).toMatchObject({ count: 1 });
+    expect(JSON.stringify([...s.stub.gaps.entries(), s.stub.outcomes])).not.toContain('teleport');
     expect(s.stub.gaps.get('web')?.details).toEqual([
       'search: the request did not fit what it accepts (invalid_arguments): n',
     ]);
@@ -216,7 +218,8 @@ describe('capability registry: outcomes', () => {
     expect(s.stub.asks).toHaveLength(0);
     await tools.call('teleport', '{}', ctx);
     expect(s.stub.asks).toEqual([expect.objectContaining({ personId: OWNER.id, blocks: 'c-1' })]);
-    expect(s.stub.asks[0]?.question).toContain("I'd need teleport to do this");
+    expect(s.stub.asks[0]?.question).toContain("I'd need a tool I do not have to do this");
+    expect(JSON.stringify(s.stub.asks)).not.toContain('teleport');
     // Without a commitment it stays a gap.
     await tools.call('teleport', '{}', s.ctx(PUBLIC));
     expect(s.stub.asks).toHaveLength(1);

@@ -1,5 +1,14 @@
 import type { Clock, IdGenerator } from '@yuki/kernel';
+import type { Audience } from '@yuki/memory';
 import { queuedStimulusSchema, type QueuedStimulus, type Stimulus } from './types.js';
+
+/**
+ * A stable key of a label: stimuli coalesce only when key and label are both
+ * equal, so a payload never moves from one compartment into another.
+ */
+export function labelKey(a: Audience): string {
+  return a.kind === 'public' ? 'public' : `private:${[...new Set(a.audience)].sort().join(',')}`;
+}
 
 /** The jobs-table key the queue is kept under (it survives a restart). */
 export const STIMULI_JOB = 'mind_stimuli';
@@ -20,16 +29,22 @@ export type EnqueueResult = {
 };
 
 /**
- * The stimulus queue: coalesced by key, ordered by priority (P0 first), then
+ * The stimulus queue: coalesced by key and label, ordered by priority (P0 first), then
  * due time, then age; kept in the `jobs` table so it survives restarts.
  */
 export interface StimulusQueue {
   enqueue(s: Stimulus, depth?: number): EnqueueResult;
-  /** The most urgent stimulus due by `nowMs`, removed from the queue. */
+  /**
+   * The most urgent stimulus due by `nowMs`, marked in flight: it stays
+   * stored until {@link StimulusQueue.done}, so a crash while it is handled
+   * runs it again after the restart instead of losing it.
+   */
   takeDue(nowMs: number): QueuedStimulus | undefined;
+  /** A stimulus taken by `takeDue` was handled: remove it. */
+  done(id: string): void;
   /** The earliest due time of anything waiting (epoch ms). */
   nextDueMs(): number | undefined;
-  /** Everything waiting, in the order it would run. */
+  /** Everything waiting (not in flight), in the order it would run. */
   list(): QueuedStimulus[];
   size(): number;
   has(key: string): boolean;
@@ -55,15 +70,22 @@ export function createStimulusQueue(deps: {
   if (Array.isArray(raw))
     for (const r of raw) {
       const p = queuedStimulusSchema.safeParse(r);
-      if (p.success) items.push(p.data as QueuedStimulus);
-      else deps.onInvalid?.(r);
+      if (!p.success) {
+        deps.onInvalid?.(r);
+        continue;
+      }
+      // One in flight when the process stopped was not finished: it waits again.
+      const { takenAt: _taken, ...q } = p.data;
+      items.push(q as QueuedStimulus);
     }
   const save = (): void => {
     deps.storage.saveState(STIMULI_JOB, items);
   };
+  const waiting = (): QueuedStimulus[] => items.filter((i) => i.takenAt === undefined);
   return {
     enqueue(s, depth = 0) {
-      const old = items.find((i) => i.key === s.key);
+      const label = labelKey(s.audience);
+      const old = waiting().find((i) => i.key === s.key && labelKey(i.audience) === label);
       if (old) {
         if (Date.parse(s.dueAt) < Date.parse(old.dueAt)) old.dueAt = s.dueAt;
         if (s.priority < old.priority) old.priority = s.priority;
@@ -82,30 +104,40 @@ export function createStimulusQueue(deps: {
       };
       items.push(q);
       let evicted: QueuedStimulus | undefined;
-      if (items.length > deps.max) {
-        items.sort(order);
-        evicted = items.pop();
+      const queued = waiting();
+      if (queued.length > deps.max) {
+        evicted = queued.sort(order).pop();
+        if (evicted) items.splice(items.indexOf(evicted), 1);
       }
       save();
       return { id: q.id, coalesced: false, ...(evicted ? { evicted } : {}) };
     },
     takeDue(nowMs) {
-      const due = items.filter((i) => Date.parse(i.dueAt) <= nowMs).sort(order)[0];
+      const due = waiting()
+        .filter((i) => Date.parse(i.dueAt) <= nowMs)
+        .sort(order)[0];
       if (!due) return undefined;
-      items.splice(items.indexOf(due), 1);
+      due.takenAt = deps.clock.now().toISOString();
       save();
-      return due;
+      const { takenAt: _taken, ...out } = due;
+      return out;
+    },
+    done(id) {
+      const i = items.findIndex((x) => x.id === id && x.takenAt !== undefined);
+      if (i < 0) return;
+      items.splice(i, 1);
+      save();
     },
     nextDueMs() {
       let min: number | undefined;
-      for (const i of items) {
+      for (const i of waiting()) {
         const t = Date.parse(i.dueAt);
         if (min === undefined || t < min) min = t;
       }
       return min;
     },
-    list: () => [...items].sort(order),
-    size: () => items.length,
-    has: (key) => items.some((i) => i.key === key),
+    list: () => waiting().sort(order),
+    size: () => waiting().length,
+    has: (key) => waiting().some((i) => i.key === key),
   };
 }
