@@ -483,6 +483,11 @@ export interface ContentRepository {
       limit?: number;
     },
   ): ContentItem[];
+  /**
+   * Items in these statuses in every compartment, each read through its own
+   * label: for the worker, which writes each one back under that same label.
+   */
+  listAll(statuses: readonly ContentStatus[]): ContentItem[];
   /** Items per status the audience may see. */
   counts(audience: Audience): Record<ContentStatus, number>;
   /** Items created by her own inner life since `sinceIso` (every label; a count only). */
@@ -672,6 +677,20 @@ export function createContentRepository(
         .all(...params)
         .flatMap((r) => {
           const item = get(r.id, audience);
+          return item ? [item] : [];
+        });
+    },
+
+    listAll(statuses) {
+      if (statuses.length === 0) return [];
+      return db
+        .prepare<string[], { id: string; visibility_json: string }>(
+          `SELECT id, visibility_json FROM mind_nodes WHERE type = 'content' AND status IN (${statuses.map(() => '?').join(',')}) ORDER BY updated_at, rowid`,
+        )
+        .all(...statuses)
+        .flatMap((r) => {
+          const label = visibilitySchema.safeParse(JSON.parse(r.visibility_json));
+          const item = label.success ? get(r.id, label.data) : undefined;
           return item ? [item] : [];
         });
     },

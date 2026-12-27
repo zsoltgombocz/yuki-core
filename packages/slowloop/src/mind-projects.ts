@@ -90,13 +90,20 @@ export function videoIdeaOf(node: Pick<MindNode, 'data'>): VideoIdea | undefined
 
 /** The JSON a project step ends with. */
 export const PROJECT_STEP_JSON =
-  '"project": {"progress": "<one line: what you did on it now>", "finished": true|false, "video_idea": "<a short pitch, if this would make a good short video for your audience>" or null}';
+  '"project": {"progress": "<one line: what you did on it now>", "finished": true|false, "content_idea": {"kind": "post|thread|short_video", "pitch": "<one or two sentences, if this would make a good post, thread or short video for your audience>"} or null}';
 
 /** What a project step returns. */
 export const projectStepSchema = z.object({
   progress: z.string().trim().min(1).max(300),
   finished: z.boolean().default(false),
-  video_idea: z.string().trim().min(10).max(400).nullable().optional(),
+  content_idea: z
+    .object({
+      kind: z.enum(['post', 'thread', 'short_video']).default('post'),
+      pitch: z.string().trim().min(10).max(600),
+    })
+    .nullable()
+    .optional()
+    .catch(undefined),
 });
 
 /** Create the {@link Projects}. */
@@ -187,7 +194,7 @@ export function createProjects(deps: ProjectDeps): Projects {
         notes.length > 0
           ? `Your last progress notes:\n${notes.map((x) => `- ${x.at.slice(0, 10)}: ${x.text}`).join('\n')}`
           : 'You have not worked on it yet.',
-        'Take one real step: read something with web_fetch, write or extend a note in your own words. If it is done, say so. If it would make a good short video for your audience, pitch it in one or two sentences (nothing is produced without the owner).',
+        'Take one real step: read something with web_fetch, write or extend a note in your own words. If it is done, say so. If it would make a good post, thread or short video for your audience, pitch it in one or two sentences (nothing is posted or produced without the owner).',
       ].join('\n');
     },
   };

@@ -10,6 +10,7 @@ import type { LlmProvider, LlmRequest } from '@yuki/llm';
 import {
   PUBLIC,
   createJobRepository,
+  createContentRepository,
   createMemoryRepository,
   createMindRepository,
   createTaint,
@@ -34,6 +35,7 @@ import {
   type MindNotice,
   type MenuItem,
   type TickScheduler,
+  createContentIdeas,
 } from '../src/index.js';
 
 const MORGAN = 'discord:1';
@@ -144,6 +146,13 @@ function setup(opts: Opts = {}) {
     nameOf: () => 'Morgan',
     writeToday: (text, audience) => today.push({ text, audience }),
     notify: (n) => notices.push(n),
+    contentIdeas: createContentIdeas({
+      content: createContentRepository(db, { clock, ids }),
+      mind,
+      config: { ideas_per_day: 3, timezone: 'Europe/Budapest' },
+      clock,
+      notify: (n) => notices.push(n),
+    }),
     clock,
     logger: createNullLogger(),
   });
@@ -739,7 +748,7 @@ describe('opinions and projects in the loop', () => {
   it('a tick starts a project; a free hour with no question ready moves it on', async () => {
     const s = setup({
       research:
-        '{"today": "worked on the guide", "project": {"progress": "listed ten tide pool creatures", "finished": false, "video_idea": "Ten tide pool creatures ranked by weirdness, in 60 seconds."}}',
+        '{"today": "worked on the guide", "project": {"progress": "listed ten tide pool creatures", "finished": false, "content_idea": {"kind": "short_video", "pitch": "Ten tide pool creatures ranked by weirdness, in 60 seconds."}}}',
       answers: [
         JSON.stringify({
           thought: 'I want to make a small field guide to tide pools.',
@@ -761,9 +770,17 @@ describe('opinions and projects in the loop', () => {
     expect((after?.data.notes as { text: string }[]).map((n) => n.text)).toEqual([
       'listed ten tide pool creatures',
     ]);
-    expect(after?.data.video).toMatchObject({ status: 'proposed' });
+    // The pitch is an idea of her content hub, linked to the project; the project itself is unchanged.
+    expect(after?.data.video).toBeUndefined();
+    const ideas = createContentRepository(s.db, {
+      clock: s.clock,
+      ids: createIdGenerator({ clock: s.clock }),
+    }).list(PUBLIC);
+    expect(ideas.map((i) => [i.kind, i.status, i.source])).toEqual([
+      ['short_video', 'idea', { type: 'mind_project', ref: project?.id ?? '' }],
+    ]);
     expect(s.notices.map((n) => n.type)).toEqual(
-      expect.arrayContaining(['mind_project', 'mind_video_idea']),
+      expect.arrayContaining(['mind_project', 'content_idea']),
     );
   });
 

@@ -35,6 +35,7 @@ import {
   type SessionRepository,
   type MindRepository,
   type ProductionRepository,
+  type ContentRepository,
 } from '@yuki/memory';
 import type { LlmProvider } from '@yuki/llm';
 import {
@@ -43,6 +44,8 @@ import {
   createMindLoop,
   createNightly,
   createProductionWorker,
+  createContentWorker,
+  createContentIdeas,
   createHabits,
   createRunner,
   pickPromise,
@@ -55,6 +58,7 @@ import {
   type Habits,
   type MindLoop,
   type PackageChecks,
+  type ContentCheckers,
   createScheduler,
   createWebSlot,
   createWeekly,
@@ -118,6 +122,14 @@ export type SlowLoopDeps = {
     checks: PackageChecks;
     formats: () => VideoFormats | undefined;
     ids: IdGenerator;
+  };
+  /** Her content hub (drafting uses the mind's model client and foreground); absent: none. */
+  content?: {
+    repo: ContentRepository;
+    checks: ContentCheckers;
+    formats: () => VideoFormats | undefined;
+    /** The owner's `mode-social.md` overlay, read fresh each time. */
+    socialMode: () => string | undefined;
   };
   clock: Clock;
   logger: Logger;
@@ -439,6 +451,17 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     deps.mind && config.mind.enabled
       ? createMindLoop({
           ...(habits ? { habits } : {}),
+          ...(deps.content && config.content.enabled
+            ? {
+                contentIdeas: createContentIdeas({
+                  content: deps.content.repo,
+                  mind: deps.mind.store,
+                  config: { ideas_per_day: config.content.ideas_per_day, timezone: tz },
+                  clock,
+                  notify: deps.notify,
+                }),
+              }
+            : {}),
           ...{
             scheduler: {
               menu: (audience: Audience): MenuItem[] => {
@@ -791,6 +814,22 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         })
       : undefined;
 
+  const contentWorker =
+    deps.content && deps.mind && config.content.enabled
+      ? createContentWorker({
+          content: deps.content.repo,
+          mind: deps.mind.store,
+          run,
+          checks: deps.content.checks,
+          config: { content: config.content },
+          formats: deps.content.formats,
+          socialMode: deps.content.socialMode,
+          clock,
+          logger: log,
+          notify: deps.notify,
+        })
+      : undefined;
+
   const scheduler = createScheduler({
     jobs: [
       ...[
@@ -867,6 +906,30 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
                 });
                 if (ok) pump();
                 return Promise.resolve(ok ? 'production step queued' : 'already queued');
+              },
+            },
+          ]
+        : []),
+      ...(contentWorker
+        ? [
+            {
+              name: 'content',
+              cron: `*/${String(config.content.check_minutes)} * * * *`,
+              missed: 'skip' as const,
+              run: () => {
+                if (inQuietHours(quietHours, clock.now(), tz))
+                  return Promise.resolve('quiet hours');
+                // One draft or check of the runner: it yields to conversations like any job.
+                const ok = runner.submit({
+                  key: 'content',
+                  kind: 'content',
+                  class: 'project',
+                  describe: { text: 'write one of your posts', visibility: PUBLIC },
+                  ttlMs: 60 * 60_000,
+                  run: () => contentWorker.step(),
+                });
+                if (ok) pump();
+                return Promise.resolve(ok ? 'content step queued' : 'already queued');
               },
             },
           ]

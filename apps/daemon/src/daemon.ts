@@ -44,6 +44,7 @@ import {
   createPromiseStateRepository,
   createMindRepository,
   createMindExposureStore,
+  createContentRepository,
   createMindVectorStore,
   embeddingHash,
   indexMindVectors,
@@ -442,6 +443,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const promiseStates = createPromiseStateRepository(db, { clock });
   const mindStore = createMindRepository(db, { clock, ids });
   const mindExposure = createMindExposureStore(db, { clock });
+  const contentRepo = createContentRepository(db, { clock, ids });
   // Vectors of thoughts, opinion statements and replies: for measuring only.
   const mindVectors = createMindVectorStore(db, { clock });
   // Kept as long as the thoughts they point to (mind.thoughts.keep_days), pruned at most hourly.
@@ -1221,6 +1223,26 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         return undefined;
       },
       ids,
+    },
+    content: {
+      repo: contentRepo,
+      checks: (() => {
+        // Content is public: the private-text guard always runs on every version.
+        const privateGuard = createNgramGuard({
+          source: createPrivateTextSource(db),
+          clock,
+          windowDays: config.output_guard.window_days,
+        });
+        return {
+          filter: (text: string) => contentFilter.check(text, 'social_x'),
+          privateText: (text: string) => !privateGuard.check(text).ok,
+        };
+      })(),
+      formats: () => {
+        const f = loadFormats(config.paths.persona_dir);
+        return f.ok ? f.value : undefined;
+      },
+      socialMode: () => loadPersonaModes(config.paths.persona_dir).social?.overlay,
     },
     extraJobs: [
       { name: 'backup', cron: backupCfg.cron, missed: 'catch_up_12h', run: backupJobs.backup },
