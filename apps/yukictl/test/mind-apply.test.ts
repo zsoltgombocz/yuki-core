@@ -105,6 +105,7 @@ describe('yukictl mind apply', () => {
       quiet: false,
       until: '2026-12-27T11:00:00.000Z',
       untilMs: Date.parse('2026-12-27T11:00:00.000Z'),
+      pausedUntil: '2026-12-27T11:00:00.000Z',
     });
     // The startup mode is not touched by a pause.
     expect(jobs().get('orchestrator')).toBeUndefined();

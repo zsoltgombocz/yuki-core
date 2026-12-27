@@ -106,7 +106,12 @@ export type MindApiProviders = {
    * web); undefined when none.
    */
   doctor?: () => DoctorSummary | undefined;
+  /** The loop's counts of the local day (steps, stimuli held back); undefined when it does not run. */
+  today?: () => LoopToday | undefined;
 };
+
+/** The loop's counts of one local day. */
+export type LoopToday = { day: string; steps: number; deferred: number };
 
 /** The outcome of one doctor check. */
 export type DoctorSummary = { at: string; passed: number; failed: string[]; automatic: boolean };

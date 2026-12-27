@@ -2,7 +2,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { lastDoctorResult } from '../src/api-mind.js';
+import { readInitiative, writeInitiative } from '@yuki/observability';
+import { initiativeStatus, lastDoctorResult } from '../src/api-mind.js';
 
 const result = (id: string, at: string, action: string, checks?: { name: string; ok: boolean }[]) =>
   JSON.stringify({
@@ -41,6 +42,47 @@ describe('the last doctor check for the health page', () => {
       passed: 1,
       failed: ['disk'],
       automatic: false,
+    });
+  });
+});
+
+describe('the initiative in the status', () => {
+  const jobsOf = () => {
+    const m = new Map<string, unknown>();
+    return {
+      get: (n: string) => (m.has(n) ? { state: m.get(n) } : undefined),
+      saveState: (n: string, st: unknown) => m.set(n, st),
+    };
+  };
+  const NOW = Date.parse('2026-12-12T10:00:00.000Z');
+
+  it('a timed pause from the admin shows with its end, and ends by itself', () => {
+    const jobs = jobsOf();
+    writeInitiative(jobs, { paused: true, untilMs: NOW + 3_600_000 }, NOW);
+    expect(initiativeStatus(false, 'normal', readInitiative(jobs, NOW))).toEqual({
+      paused: true,
+      until: '2026-12-12T11:00:00.000Z',
+      quiet: false,
+    });
+    expect(initiativeStatus(false, 'normal', readInitiative(jobs, NOW + 3_600_000))).toEqual({
+      paused: false,
+      until: null,
+      quiet: false,
+    });
+  });
+
+  it('!pause slow lasts until resumed; quiet comes from the mode or a timed quiet', () => {
+    const jobs = jobsOf();
+    writeInitiative(jobs, { quiet: true, untilMs: NOW + 60_000 }, NOW);
+    expect(initiativeStatus(true, 'normal', readInitiative(jobs, NOW))).toEqual({
+      paused: true,
+      until: null,
+      quiet: true,
+    });
+    expect(initiativeStatus(false, 'quiet', readInitiative(jobsOf(), NOW))).toEqual({
+      paused: false,
+      until: null,
+      quiet: true,
     });
   });
 });

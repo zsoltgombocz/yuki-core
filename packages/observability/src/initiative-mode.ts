@@ -35,6 +35,8 @@ export type InitiativeNow = {
   /** When the earliest timed setting in effect ends (ISO), or null when none is timed. */
   until: string | null;
   untilMs: number | null;
+  /** When the pause in effect ends (ISO); null when not paused or paused until resumed. */
+  pausedUntil: string | null;
 };
 
 const read = (jobs: JobStateStore): z.infer<typeof initiativeSchema> => {
@@ -54,11 +56,13 @@ export function readInitiative(jobs: JobStateStore, nowMs: number): InitiativeNo
     (x): x is number => typeof x === 'number',
   );
   const untilMs = ends.length > 0 ? Math.min(...ends) : null;
+  const pauseEnd = paused ? (s.paused?.until ?? null) : null;
   return {
     paused,
     quiet,
     untilMs,
     until: untilMs === null ? null : new Date(untilMs).toISOString(),
+    pausedUntil: pauseEnd === null ? null : new Date(pauseEnd).toISOString(),
   };
 }
 

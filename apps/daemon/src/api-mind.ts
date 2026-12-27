@@ -5,8 +5,26 @@ import {
   ADMIN_REQUEST_ID,
   adminResultSchema,
   type DoctorSummary,
+  type InitiativeNow,
   type MindApiProviders,
+  type Status,
 } from '@yuki/observability';
+
+/**
+ * `/status.initiative`: `!pause slow` (until resumed) or the admin's pause (maybe timed),
+ * and quiet from the daemon's mode or the admin's timed quiet.
+ */
+export function initiativeStatus(
+  slowPaused: boolean,
+  mode: string,
+  owner: InitiativeNow,
+): NonNullable<Status['initiative']> {
+  return {
+    paused: slowPaused || owner.paused,
+    until: slowPaused ? null : owner.pausedUntil,
+    quiet: mode === 'quiet' || owner.quiet,
+  };
+}
 
 /**
  * The last doctor check root left in the admin results (`doctor_run` from the web, or an
@@ -49,7 +67,7 @@ export function lastDoctorResult(resultsDir: string): DoctorSummary | undefined 
  */
 export function createDaemonMindApi(
   config: Config,
-  live: Pick<MindApiProviders, 'stimuli' | 'fronts' | 'mind' | 'update'> = {},
+  live: Pick<MindApiProviders, 'stimuli' | 'fronts' | 'mind' | 'update' | 'today'> = {},
 ): MindApiProviders {
   const results = join(config.web.admin_dir, 'results');
   return {

@@ -324,7 +324,10 @@ export const statusSchema = z
         until: iso.nullable().meta({
           description: 'When a timed pause ends; null while not paused or paused until resumed.',
         }),
-        quiet: z.boolean().meta({ description: 'The daemon is in quiet mode (`mode` is quiet).' }),
+        quiet: z.boolean().meta({
+          description:
+            'No message of her own goes: the daemon is in quiet mode (`mode` is quiet) or the owner made her quiet for a while.',
+        }),
       })
       .optional()
       .meta({ description: 'Whether her own initiative runs now (since 2.35.0).' }),

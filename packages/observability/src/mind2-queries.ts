@@ -1132,5 +1132,6 @@ export function readHealthActivity(
       .sort((a, b) => (a[0] < b[0] ? -1 : 1))
       .map(([name, v]) => ({ name, ...v, lastRunAt: iso(v.lastRunAt) })),
     doctor: providers.doctor?.() ?? null,
+    today: providers.today?.() ?? null,
   };
 }

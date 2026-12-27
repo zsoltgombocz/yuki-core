@@ -291,6 +291,7 @@ const providers: MindApiProviders = {
     ],
   },
   doctor: () => ({ at: '2026-12-12T06:00:00.000Z', passed: 20, failed: ['disk'], automatic: true }),
+  today: () => ({ day: '2026-12-12', steps: 14, deferred: 2 }),
   update: () => ({ available: '0.27.0', current: '0.26.1' }),
 };
 
@@ -412,6 +413,7 @@ describe('monitor endpoints', () => {
     expect(health.hours.reduce((a, h) => a + h.steps, 0)).toBe(2);
     expect(health.hours.reduce((a, h) => a + h.llmSteps, 0)).toBe(1);
     expect(health.doctor).toMatchObject({ passed: 20, failed: ['disk'] });
+    expect(health.today).toEqual({ day: '2026-12-12', steps: 14, deferred: 2 });
     const fronts = bodies.get('/api/v1/fronts') as z.infer<typeof frontsSchema>;
     expect(fronts).toMatchObject({ live: true, items: [{ connected: true }, { backlog: null }] });
     const convs = bodies.get('/api/v1/conversations') as z.infer<typeof conversationsSchema>;

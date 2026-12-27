@@ -137,6 +137,41 @@
         }
       ],
       "description": "The last doctor check the daemon knows of; null when none."
+    },
+    "today": {
+      "description": "The loop's step count of the local day (a number to watch, not a cap); null when the loop does not run.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "day": {
+              "type": "string",
+              "description": "The local day (YYYY-MM-DD) the counts are for."
+            },
+            "steps": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "Decision steps of the loop today."
+            },
+            "deferred": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991,
+              "description": "Stimuli held back today (the night, a pause, a moved wake)."
+            }
+          },
+          "required": [
+            "day",
+            "steps",
+            "deferred"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [

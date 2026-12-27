@@ -183,6 +183,7 @@ import {
   createMindStepLog,
   type MindStepLog,
   takeAnswered,
+  readInitiative,
 } from '@yuki/observability';
 import {
   createNaploPublisher,
@@ -192,7 +193,7 @@ import {
   type ActivityLogPublisher,
 } from '@yuki/activity-log';
 import { createAdminResultsReader } from './admin-results.js';
-import { createDaemonMindApi } from './api-mind.js';
+import { createDaemonMindApi, initiativeStatus } from './api-mind.js';
 import { startFeedbackRecorder } from './feedback.js';
 import { startSparkDetector } from './sparks.js';
 import { createDaemonContentFilter } from './content-filter.js';
@@ -1859,8 +1860,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       },
       logStore: logStore !== undefined,
       traces: traces !== undefined,
-      // A pause has no end of its own yet: it lasts until resumed.
-      initiative: { paused: slowLoop.paused(), until: null, quiet: o.mode === 'quiet' },
+      // `!pause slow` lasts until resumed; the admin's pause and quiet may be timed.
+      initiative: initiativeStatus(slowLoop.paused(), o.mode, readInitiative(jobs, clock.nowMs())),
       persona: {
         name: selfName,
         epoch: ((e) => (e ? { id: e.id, startedAt: e.startedAt } : null))(personaEpochs.active()),
@@ -2014,6 +2015,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           mindApi: createDaemonMindApi(config, {
             fronts,
             ...(slowLoop.loop ? { stimuli: slowLoop.loop } : {}),
+            today: () => slowLoop.loop?.status().today,
           }),
           bundleSettings: bundleSettingsOf(config),
           talkSessions: () => {

@@ -477,6 +477,21 @@ export const healthActivitySchema = z
       })
       .nullable()
       .meta({ description: 'The last doctor check the daemon knows of; null when none.' }),
+    today: z
+      .strictObject({
+        day: z.string().meta({ description: 'The local day (YYYY-MM-DD) the counts are for.' }),
+        steps: z.number().int().meta({ description: 'Decision steps of the loop today.' }),
+        deferred: z
+          .number()
+          .int()
+          .meta({ description: 'Stimuli held back today (the night, a pause, a moved wake).' }),
+      })
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "The loop's step count of the local day (a number to watch, not a cap); null when the loop does not run.",
+      }),
   })
   .meta({ title: 'HealthActivity' });
 
