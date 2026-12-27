@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PUBLIC, privateTo } from '@yuki/memory';
+import { PUBLIC, privateTo, type MindStore } from '@yuki/memory';
 import {
   assembleWorkingSet,
   digestTime,
@@ -7,6 +7,7 @@ import {
   laneAllowed,
   renderState,
   type MindNodeView,
+  type MindStateSource,
 } from '../src/index.js';
 import { node, stubMind } from './mind-stub.js';
 import { MORGAN, TAYLOR, TZ } from './fixtures.js';
@@ -343,5 +344,13 @@ describe('State visibility', () => {
     expect(s.text).not.toContain('surprise');
     expect(s.text).not.toContain('Morgan private research');
     expect(s.label).toEqual(PUBLIC);
+  });
+});
+
+describe('mind store contract', () => {
+  it('the real mind store can be handed to the assembler unchanged', () => {
+    // A type-level check: compiles only while MindStore satisfies what the assembler reads.
+    const asSource = (store: MindStore): MindStateSource => store;
+    expect(typeof asSource).toBe('function');
   });
 });

@@ -14,6 +14,14 @@ export function node(
   p: Partial<MindNodeView> & Pick<MindNodeView, 'id' | 'type' | 'title'>,
 ): MindNodeView {
   return {
+    score: null,
+    origin: 'own_thought',
+    personId: null,
+    runId: null,
+    lastTouchedAt: '2026-12-25T05:00:00.000Z',
+    activatedAt: null,
+    groundId: null,
+    legacyRef: null,
     body: '',
     status: 'open',
     phase: 'active',
@@ -57,7 +65,7 @@ export function stubMind(world: StubWorld): MindStateSource & {
       (n) =>
         n.type === type &&
         see(n.visibility, a) &&
-        (personId === undefined || n.people.some((p) => p.personId === personId)),
+        (personId === undefined || (n.people ?? []).some((p) => p.personId === personId)),
     );
   return {
     calls,
@@ -76,7 +84,7 @@ export function stubMind(world: StubWorld): MindStateSource & {
     },
     selfNow(audience): SelfNowView {
       const self = (t: MindNodeView['type']) =>
-        of(t, audience).filter((n) => n.people.length === 0);
+        of(t, audience).filter((n) => (n.people ?? []).length === 0);
       return {
         focus: [...self('curiosity'), ...self('project')],
         results: self('result'),

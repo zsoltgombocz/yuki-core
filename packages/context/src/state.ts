@@ -273,13 +273,14 @@ export function renderState(input: RenderStateInput): StateBlock {
             : 'not started';
       let due = '';
       let base = 0.6;
-      if (c.dueAt !== null) {
-        const ms = Date.parse(c.dueAt) - nowMs;
+      const dueAt = c.dueAt ?? undefined;
+      if (dueAt !== undefined) {
+        const ms = Date.parse(dueAt) - nowMs;
         if (ms < 0) {
-          due = ` Overdue: it was due ${when(c.dueAt)}.`;
+          due = ` Overdue: it was due ${when(dueAt)}.`;
           base = 0.95;
         } else {
-          due = ` Due ${when(c.dueAt)}.`;
+          due = ` Due ${when(dueAt)}.`;
           base = ms <= 24 * 3_600_000 ? 0.9 : 0.65;
         }
       }
@@ -293,7 +294,8 @@ export function renderState(input: RenderStateInput): StateBlock {
       });
     }
     for (const d of r.deliverables) {
-      if (d.deliveredAt !== null || GONE.has(d.status) || d.status === 'delivered') continue;
+      if ((d.deliveredAt ?? null) !== null || GONE.has(d.status) || d.status === 'delivered')
+        continue;
       add({
         id: d.id,
         section: 'with_you',
