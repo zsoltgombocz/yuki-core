@@ -269,6 +269,12 @@ export function buildSituationContext(
                       ...(situation.outreach.share
                         ? { share: { id: 'voicelab-share', ...situation.outreach.share } }
                         : {}),
+                      ...(situation.outreach.deliver
+                        ? { deliver: { ids: ['voicelab-work'], ...situation.outreach.deliver } }
+                        : {}),
+                      ...(situation.outreach.ask
+                        ? { ask: { id: 'voicelab-ask', ...situation.outreach.ask } }
+                        : {}),
                     },
                   ],
                 }

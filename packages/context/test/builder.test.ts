@@ -1,4 +1,4 @@
-import type { Visibility } from '@yuki/events';
+import type { OutreachMeta, Visibility } from '@yuki/events';
 import { createTaint, privateTo } from '@yuki/memory';
 import { unwrap } from '@yuki/kernel';
 import { describe, expect, it } from 'vitest';
@@ -803,6 +803,48 @@ describe('initiative turns', () => {
         turn: { kind: 'proactive', person: MORGAN, origin, reasons },
       }),
     );
+
+  it('a delivery carries the finished work itself; a question carries the question and why', () => {
+    const s = setup();
+    seedWorld(s);
+    const turn = (outreach: OutreachMeta) =>
+      render(
+        build(
+          s,
+          s.request({
+            audience: audiences.morgan,
+            lane: DM_Z,
+            sessionId: s.sessions.current(DM_Z).id,
+            front: 'discord_dm',
+            mode: 'private',
+            foreground: true,
+            turn: {
+              kind: 'proactive',
+              person: MORGAN,
+              origin: 'self',
+              reasons: ['initiative'],
+              outreach: [outreach],
+            },
+          }),
+        ).messages,
+      );
+    const given = turn({
+      kind: 'deliver',
+      deliver: {
+        ids: ['D1'],
+        title: 'Ten sci-fi books',
+        body: '1. Solaris\n2. Dune',
+      },
+    });
+    expect(given).toContain('hand over the finished work you promised them');
+    expect(given).toContain('Ten sci-fi books\n1. Solaris\n2. Dune');
+    const asked = turn({
+      kind: 'ask',
+      ask: { id: 'A1', question: 'Which city is the demo in?', why: 'to find the venue' },
+    });
+    expect(asked).toContain('ask them this question');
+    expect(asked).toContain('Which city is the demo in?\nWhy you ask: to find the venue');
+  });
 
   it('a new outreach sees her unanswered outreach and refers back to it or acknowledges it (replies do not count)', () => {
     const s = setup();

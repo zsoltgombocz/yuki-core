@@ -1845,6 +1845,28 @@ function outreachLines(o: OutreachMeta): string[] {
       return [
         'What to write: ask their opinion on something from your own day, notes or curiosities (from your context, nothing invented). A real question you want their take on.',
       ];
+    case 'deliver':
+      return [
+        'What to write: hand over the finished work you promised them. Say in a line that it is done, then give it in full (the work itself, not a summary or a promise to send it):',
+        o.deliver
+          ? dataBlock(
+              'memory',
+              { kind: 'deliverable' },
+              `${o.deliver.title}${o.deliver.body !== '' ? `\n${o.deliver.body}` : ''}`,
+            )
+          : '',
+      ].filter((l) => l !== '');
+    case 'ask':
+      return [
+        'What to write: ask them this question, in your own words, and say briefly why you ask (only they can answer it). One question:',
+        o.ask
+          ? dataBlock(
+              'memory',
+              { kind: 'ask' },
+              `${o.ask.question}${o.ask.why !== '' ? `\nWhy you ask: ${o.ask.why}` : ''}`,
+            )
+          : '',
+      ].filter((l) => l !== '');
     case 'content':
       return [
         'What to write: tell them, briefly and in your own words, about this item of your content hub that waits for them, and ask whether they want to look at it (they decide; nothing is posted by you):',

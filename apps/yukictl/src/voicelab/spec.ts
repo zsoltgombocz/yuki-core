@@ -123,9 +123,13 @@ export const situationSchema = z.strictObject({
     .optional(),
   outreach: z
     .strictObject({
-      kind: z.enum(['follow_up', 'check_in', 'ask_opinion', 'share']),
+      kind: z.enum(['follow_up', 'check_in', 'ask_opinion', 'share', 'deliver', 'ask']),
       thread: z.string().min(1).optional(),
       share: z.strictObject({ item: z.string().min(1), why: z.string().min(1) }).optional(),
+      /** deliver: the finished work she hands over. */
+      deliver: z.strictObject({ title: z.string().min(1), body: z.string() }).optional(),
+      /** ask: the question and why she asks. */
+      ask: z.strictObject({ question: z.string().min(1), why: z.string() }).optional(),
     })
     .optional(),
 });

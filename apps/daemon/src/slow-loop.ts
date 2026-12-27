@@ -1,6 +1,6 @@
 import type { Agent } from '@yuki/agent';
 import type { ContextBuilder } from '@yuki/context';
-import type { EventBus, EventFactory, Visibility } from '@yuki/events';
+import type { EventBus, EventFactory, OutreachMeta, Visibility } from '@yuki/events';
 import {
   formatHhMm,
   redactSecrets,
@@ -930,7 +930,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
   const publishOutreach = (
     person: PersonId,
     reason: string,
-    extra: { outreach?: { kind: 'share'; share: { id: string; item: string; why: string } } },
+    extra: { outreach?: OutreachMeta },
   ): string | undefined => {
     const r = deps.bus.publish(
       deps.events.make({
@@ -977,18 +977,18 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       return sent(
         publishOutreach(a.personId, 'you finished something they asked for: hand it over', {
           outreach: {
-            kind: 'share',
-            share: {
-              id: nodes.map((n) => n.id).join(','),
-              item: nodes
-                .map((n) => n.title)
-                .join('; ')
-                .slice(0, 300),
-              why:
+            kind: 'deliver',
+            deliver: {
+              ids: nodes.map((n) => n.id),
+              title:
                 nodes
-                  .map((n) => n.body)
-                  .join('\n')
-                  .slice(0, 1200) || 'what you promised them',
+                  .map((n) => n.title)
+                  .join('; ')
+                  .slice(0, 300) || 'what you promised them',
+              body: nodes
+                .map((n) => n.body)
+                .join('\n\n')
+                .slice(0, 4000),
             },
           },
         }),
@@ -1001,8 +1001,18 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       const owner = config.owner.person_id;
       const ask = loopMind.get(a.askId, privateTo(owner));
       if (!ask) return fail('unknown_node');
+      const why = typeof ask.data.why === 'string' ? ask.data.why : '';
       return sent(
-        publishOutreach(owner, `a question you want to ask them: ${ask.title}`.slice(0, 400), {}),
+        publishOutreach(owner, 'a question only they can answer: ask it', {
+          outreach: {
+            kind: 'ask',
+            ask: {
+              id: ask.id,
+              question: (ask.body || ask.title).slice(0, 1000),
+              why: why.slice(0, 500),
+            },
+          },
+        }),
       );
     };
     executors.research = (a, s) => {
