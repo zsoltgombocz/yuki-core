@@ -139,7 +139,7 @@ One cognitive loop drives her own behaviour; there is no behaviour cron. Each st
 | `working_set_k`             | `24`    | nodes of her mind one step sees                                                     |
 | `kinds.<kind>.mode`         | normal  | the owner's say per action kind: `normal`, `slow` (with `min_gap_minutes`), `muted` |
 
-`slowloop.duties.outreach_check`, `mind.tick_minutes`, `productions.check_minutes` and `content.check_minutes` are still accepted but no longer start anything.
+**No longer used** (still accepted, so old configs load): `slowloop.duties.outreach_check`, `mind.tick_minutes`, `mind.foreground_tick_minutes`, `mind.tick.*`, `productions.check_minutes` and `content.check_minutes`; nothing starts on these timers any more.
 
 ## `mind`
 
@@ -149,11 +149,11 @@ The mind loop: her own open questions, short thoughts between conversations, res
 | ------------------------------------------ | ------------ | ---------------------------------------------------------------------------------- |
 | `enabled`                                  | `true`       | run thought ticks and research; the heartbeat's roam hours become mind work        |
 | `inner_state`                              | `false`      | show her latest thought and finding in the chat inner state                        |
-| `tick_minutes`                             | `20`         | minutes between thought ticks, outside quiet hours (must divide 60)                |
+| `tick_minutes`                             | `20`         | **no longer used**: the loop starts her own work (still accepted)                  |
 | `foreground_minutes`                       | `15`         | a lane she took part in within this is in the foreground: ticks and research wait  |
-| `foreground_tick_minutes`                  | `20`         | ticks while she is in a conversation (her life goes on beside it; 0 pauses them)   |
-| `tick.curiosities`, `tick.recent_thoughts` | `5`, `5`     | what a tick is shown                                                               |
-| `tick.daily_usd`, `tick.max_per_day`       | `0.20`, `60` | hard caps per local day, whichever comes first                                     |
+| `foreground_tick_minutes`                  | `20`         | **no longer used**: there is no scheduled tick (still accepted)                    |
+| `tick.curiosities`, `tick.recent_thoughts` | `5`, `5`     | **no longer used** (the retired tick; still accepted)                              |
+| `tick.daily_usd`, `tick.max_per_day`       | `0.20`, `60` | **no longer used** (the retired tick; the budget guard still caps every call)      |
 | `itch.decay_per_day`                       | `0.93`       | open questions fade by this per day (faster without progress)                      |
 | `curiosities.max_open`                     | `40`         | open questions per compartment; the least itchy is dropped beyond it               |
 | `curiosities.self_share`                   | `0.2`        | at most this share of open questions about herself; beyond it new ones merge       |

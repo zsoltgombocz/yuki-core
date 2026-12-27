@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { visibilitySchema } from '@yuki/events';
+import { MIND_EDGE_KINDS, MIND_NODE_TYPES } from '@yuki/memory';
 
 /**
  * Contracts of the monitor pages of the one-mind runtime: what she sees (State), what she
@@ -31,10 +32,7 @@ const limitQuery = z.coerce.number().int().min(1).max(1000).optional();
 export const mindNodeItemSchema = z
   .strictObject({
     id: z.string(),
-    type: z.string().meta({
-      description:
-        'commitment | deliverable | situation | fact | impression | curiosity | ask | result | capability | gap | episode | person | content | spark | opinion | project | habit | note | …',
-    }),
+    type: z.enum(MIND_NODE_TYPES),
     title: z.string(),
     status: z.string(),
     phase: z
@@ -538,7 +536,7 @@ const snapshot = z.strictObject({
     z.strictObject({
       from: z.string(),
       to: z.string(),
-      kind: z.string(),
+      kind: z.enum(MIND_EDGE_KINDS),
       visibility: visibilitySchema,
     }),
   ),
@@ -642,7 +640,7 @@ export const analysisBundleSchema = z
     commitments: z.array(
       z.strictObject({
         id: z.string(),
-        type: z.string(),
+        type: z.enum(MIND_NODE_TYPES),
         title: z.string(),
         status: z.string(),
         personIds: z.array(z.string()),

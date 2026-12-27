@@ -38927,7 +38927,26 @@
                           },
                           "type": {
                             "type": "string",
-                            "description": "commitment | deliverable | situation | fact | impression | curiosity | ask | result | capability | gap | episode | person | content | spark | opinion | project | habit | note | …"
+                            "enum": [
+                              "curiosity",
+                              "opinion",
+                              "project",
+                              "habit",
+                              "spark",
+                              "note",
+                              "content",
+                              "commitment",
+                              "deliverable",
+                              "situation",
+                              "fact",
+                              "impression",
+                              "ask",
+                              "result",
+                              "capability",
+                              "gap",
+                              "episode",
+                              "person"
+                            ]
                           },
                           "title": {
                             "type": "string"
@@ -39496,7 +39515,26 @@
                           },
                           "type": {
                             "type": "string",
-                            "description": "commitment | deliverable | situation | fact | impression | curiosity | ask | result | capability | gap | episode | person | content | spark | opinion | project | habit | note | …"
+                            "enum": [
+                              "curiosity",
+                              "opinion",
+                              "project",
+                              "habit",
+                              "spark",
+                              "note",
+                              "content",
+                              "commitment",
+                              "deliverable",
+                              "situation",
+                              "fact",
+                              "impression",
+                              "ask",
+                              "result",
+                              "capability",
+                              "gap",
+                              "episode",
+                              "person"
+                            ]
                           },
                           "title": {
                             "type": "string"
@@ -39666,7 +39704,26 @@
                           },
                           "type": {
                             "type": "string",
-                            "description": "commitment | deliverable | situation | fact | impression | curiosity | ask | result | capability | gap | episode | person | content | spark | opinion | project | habit | note | …"
+                            "enum": [
+                              "curiosity",
+                              "opinion",
+                              "project",
+                              "habit",
+                              "spark",
+                              "note",
+                              "content",
+                              "commitment",
+                              "deliverable",
+                              "situation",
+                              "fact",
+                              "impression",
+                              "ask",
+                              "result",
+                              "capability",
+                              "gap",
+                              "episode",
+                              "person"
+                            ]
                           },
                           "title": {
                             "type": "string"
@@ -39836,7 +39893,26 @@
                           },
                           "type": {
                             "type": "string",
-                            "description": "commitment | deliverable | situation | fact | impression | curiosity | ask | result | capability | gap | episode | person | content | spark | opinion | project | habit | note | …"
+                            "enum": [
+                              "curiosity",
+                              "opinion",
+                              "project",
+                              "habit",
+                              "spark",
+                              "note",
+                              "content",
+                              "commitment",
+                              "deliverable",
+                              "situation",
+                              "fact",
+                              "impression",
+                              "ask",
+                              "result",
+                              "capability",
+                              "gap",
+                              "episode",
+                              "person"
+                            ]
                           },
                           "title": {
                             "type": "string"
@@ -40006,7 +40082,26 @@
                           },
                           "type": {
                             "type": "string",
-                            "description": "commitment | deliverable | situation | fact | impression | curiosity | ask | result | capability | gap | episode | person | content | spark | opinion | project | habit | note | …"
+                            "enum": [
+                              "curiosity",
+                              "opinion",
+                              "project",
+                              "habit",
+                              "spark",
+                              "note",
+                              "content",
+                              "commitment",
+                              "deliverable",
+                              "situation",
+                              "fact",
+                              "impression",
+                              "ask",
+                              "result",
+                              "capability",
+                              "gap",
+                              "episode",
+                              "person"
+                            ]
                           },
                           "title": {
                             "type": "string"
@@ -40176,7 +40271,26 @@
                           },
                           "type": {
                             "type": "string",
-                            "description": "commitment | deliverable | situation | fact | impression | curiosity | ask | result | capability | gap | episode | person | content | spark | opinion | project | habit | note | …"
+                            "enum": [
+                              "curiosity",
+                              "opinion",
+                              "project",
+                              "habit",
+                              "spark",
+                              "note",
+                              "content",
+                              "commitment",
+                              "deliverable",
+                              "situation",
+                              "fact",
+                              "impression",
+                              "ask",
+                              "result",
+                              "capability",
+                              "gap",
+                              "episode",
+                              "person"
+                            ]
                           },
                           "title": {
                             "type": "string"
@@ -40346,7 +40460,26 @@
                             },
                             "type": {
                               "type": "string",
-                              "description": "commitment | deliverable | situation | fact | impression | curiosity | ask | result | capability | gap | episode | person | content | spark | opinion | project | habit | note | …"
+                              "enum": [
+                                "curiosity",
+                                "opinion",
+                                "project",
+                                "habit",
+                                "spark",
+                                "note",
+                                "content",
+                                "commitment",
+                                "deliverable",
+                                "situation",
+                                "fact",
+                                "impression",
+                                "ask",
+                                "result",
+                                "capability",
+                                "gap",
+                                "episode",
+                                "person"
+                              ]
                             },
                             "title": {
                               "type": "string"
@@ -43540,7 +43673,26 @@
                                   },
                                   "type": {
                                     "type": "string",
-                                    "description": "commitment | deliverable | situation | fact | impression | curiosity | ask | result | capability | gap | episode | person | content | spark | opinion | project | habit | note | …"
+                                    "enum": [
+                                      "curiosity",
+                                      "opinion",
+                                      "project",
+                                      "habit",
+                                      "spark",
+                                      "note",
+                                      "content",
+                                      "commitment",
+                                      "deliverable",
+                                      "situation",
+                                      "fact",
+                                      "impression",
+                                      "ask",
+                                      "result",
+                                      "capability",
+                                      "gap",
+                                      "episode",
+                                      "person"
+                                    ]
                                   },
                                   "title": {
                                     "type": "string"
@@ -43723,7 +43875,21 @@
                                     "type": "string"
                                   },
                                   "kind": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "enum": [
+                                      "spawned_from",
+                                      "related_to",
+                                      "revised_by",
+                                      "triggered_by",
+                                      "answered_by",
+                                      "about_person",
+                                      "fulfils",
+                                      "produced",
+                                      "supersedes",
+                                      "blocked_by",
+                                      "concerns",
+                                      "derived_from"
+                                    ]
                                   },
                                   "visibility": {
                                     "oneOf": [
@@ -43800,7 +43966,26 @@
                                   },
                                   "type": {
                                     "type": "string",
-                                    "description": "commitment | deliverable | situation | fact | impression | curiosity | ask | result | capability | gap | episode | person | content | spark | opinion | project | habit | note | …"
+                                    "enum": [
+                                      "curiosity",
+                                      "opinion",
+                                      "project",
+                                      "habit",
+                                      "spark",
+                                      "note",
+                                      "content",
+                                      "commitment",
+                                      "deliverable",
+                                      "situation",
+                                      "fact",
+                                      "impression",
+                                      "ask",
+                                      "result",
+                                      "capability",
+                                      "gap",
+                                      "episode",
+                                      "person"
+                                    ]
                                   },
                                   "title": {
                                     "type": "string"
@@ -43983,7 +44168,21 @@
                                     "type": "string"
                                   },
                                   "kind": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "enum": [
+                                      "spawned_from",
+                                      "related_to",
+                                      "revised_by",
+                                      "triggered_by",
+                                      "answered_by",
+                                      "about_person",
+                                      "fulfils",
+                                      "produced",
+                                      "supersedes",
+                                      "blocked_by",
+                                      "concerns",
+                                      "derived_from"
+                                    ]
                                   },
                                   "visibility": {
                                     "oneOf": [
@@ -44580,7 +44779,27 @@
                             "type": "string"
                           },
                           "type": {
-                            "type": "string"
+                            "type": "string",
+                            "enum": [
+                              "curiosity",
+                              "opinion",
+                              "project",
+                              "habit",
+                              "spark",
+                              "note",
+                              "content",
+                              "commitment",
+                              "deliverable",
+                              "situation",
+                              "fact",
+                              "impression",
+                              "ask",
+                              "result",
+                              "capability",
+                              "gap",
+                              "episode",
+                              "person"
+                            ]
                           },
                           "title": {
                             "type": "string"

@@ -1,7 +1,16 @@
 import { z } from 'zod';
 import type { LaneNamer } from '@yuki/context';
 import type { Visibility } from '@yuki/events';
-import { PUBLIC, canSee, privateTo, visibilitySql, type Audience, type Db } from '@yuki/memory';
+import {
+  MIND_NODE_TYPES,
+  PUBLIC,
+  canSee,
+  privateTo,
+  visibilitySql,
+  type Audience,
+  type Db,
+  type MindNodeType,
+} from '@yuki/memory';
 import type { TraceStore } from '@yuki/memory';
 import type {
   Attention,
@@ -120,6 +129,14 @@ function peopleOf(
   return out;
 }
 
+/**
+ * A node type as the contract lists it. The store refuses any other type on write, so
+ * this only guards a row written by hand: it is shown as a note rather than failing the page.
+ */
+export function nodeTypeOf(t: string): MindNodeType {
+  return (MIND_NODE_TYPES as readonly string[]).includes(t) ? (t as MindNodeType) : 'note';
+}
+
 /** A row of `mind_nodes` as a monitor item; new columns read when present, else from the payload. */
 export function nodeItemOf(
   r: NodeRow,
@@ -128,7 +145,7 @@ export function nodeItemOf(
   const data = parse(record, r.data_json, {});
   return {
     id: r.id,
-    type: r.type,
+    type: nodeTypeOf(r.type),
     title: r.title,
     status: r.status,
     phase: r.phase ?? str(data.phase),
@@ -151,7 +168,7 @@ export function nodeItemOf(
 export function nodeItemFromLike(n: MindNodeLike): MindNodeItem {
   return {
     id: n.id,
-    type: n.type,
+    type: nodeTypeOf(n.type),
     title: n.title,
     status: n.status,
     phase: n.phase ?? null,
