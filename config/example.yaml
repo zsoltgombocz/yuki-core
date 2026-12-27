@@ -650,6 +650,11 @@ loop:
   # During quiet hours only urgent deadlines and the owner's stimuli run; the rest (idle
   # wakes too) waits for the end of quiet hours.
   night_slowdown: true
+  # Days the step log (mind_steps) is kept.
+  steps_keep_days: 30
+  # Episodes (pointers to conversation moments): public ones go after public_keep_days,
+  # private ones after private_keep_days (0: kept). One another node is grounded on stays.
+  episodes: { public_keep_days: 14, private_keep_days: 0 }
   # The owner's say per action kind (deliver, reach_out, ask_owner, research, commitment_step,
   # project_step, content_step, habit, draw, write, rest, wake_at): mode normal | slow | muted,
   # min_gap_minutes for slow. Example: { reach_out: { mode: slow, min_gap_minutes: 240 } }

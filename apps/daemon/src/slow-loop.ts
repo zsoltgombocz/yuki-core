@@ -897,6 +897,8 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       run: () => Promise<string>;
     },
   ): boolean => {
+    // Set once queued: every end (done, failed, expired, lost in a restart) is one job_result.
+    let ended: ((outcome: string, error?: boolean) => void) | undefined;
     const ok = runner.submit({
       key: job.key,
       kind: job.kind,
@@ -909,24 +911,31 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
           outcome = await job.run();
           return outcome;
         } finally {
-          loop?.enqueue(
-            {
-              key: `job:${job.key}`,
-              kind: 'job_result',
-              priority: 2,
-              dueAt: clock.now().toISOString(),
-              audience: job.audience,
-              ...(job.nodeId !== undefined ? { nodeId: job.nodeId } : {}),
-              payload: { job: job.kind, outcome: outcome.slice(0, 200) },
-            },
-            stimulus.depth + 1,
-          );
+          ended?.(outcome, outcome === 'failed');
         }
       },
+      onDrop: () => {
+        ended?.('dropped:expired', true);
+      },
     });
-    if (ok) pump();
+    if (ok) {
+      ended = trackJob(stimulus, job);
+      pump();
+    }
     return ok;
   };
+  /** Keep a step's job in the loop until it ends (its result comes back as a stimulus). */
+  const trackJob = (
+    stimulus: QueuedStimulus,
+    job: { key: string; kind: string; audience: Audience; nodeId?: string },
+  ): ((outcome: string, error?: boolean) => void) =>
+    loop?.trackJob({
+      key: job.key,
+      kind: job.kind,
+      audience: job.audience,
+      ...(job.nodeId !== undefined ? { nodeId: job.nodeId } : {}),
+      depth: stimulus.depth,
+    }) ?? (() => undefined);
 
   /** An outgoing message request (a delivery, a reach-out, a question): the orchestrator's gates decide at send. */
   const publishOutreach = (
@@ -1019,14 +1028,36 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     };
     executors.research = (a, s) => {
       if (a.kind !== 'research' || !mindLoop) return fail('no_mind_loop');
-      const code = mindLoop.startWork({ kind: 'research', nodeId: a.nodeId }, s.audience);
+      // Its end (done, failed, expired) comes back to the loop as a job_result.
+      let ended: ((outcome: string, error?: boolean) => void) | undefined;
+      const code = mindLoop.startWork({ kind: 'research', nodeId: a.nodeId }, s.audience, (o) => {
+        ended?.(o, o !== 'done');
+      });
+      if (code === 'queued' || code === 'started')
+        ended = trackJob(s, {
+          key: `web:${a.nodeId}`,
+          kind: 'research',
+          audience: s.audience,
+          nodeId: a.nodeId,
+        });
       return code === 'queued' || code === 'started'
         ? Promise.resolve({ ok: true, code })
         : fail(code);
     };
     executors.project_step = (a, s) => {
       if (a.kind !== 'project_step' || !mindLoop) return fail('no_mind_loop');
-      const code = mindLoop.startWork({ kind: 'project', nodeId: a.nodeId }, s.audience);
+      // Its end (done, failed, expired) comes back to the loop as a job_result.
+      let ended: ((outcome: string, error?: boolean) => void) | undefined;
+      const code = mindLoop.startWork({ kind: 'project', nodeId: a.nodeId }, s.audience, (o) => {
+        ended?.(o, o !== 'done');
+      });
+      if (code === 'queued' || code === 'started')
+        ended = trackJob(s, {
+          key: `project:${a.nodeId}`,
+          kind: 'project',
+          audience: s.audience,
+          nodeId: a.nodeId,
+        });
       return code === 'queued' || code === 'started'
         ? Promise.resolve({ ok: true, code })
         : fail(code);

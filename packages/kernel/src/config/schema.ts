@@ -937,6 +937,19 @@ export const configSchema = z
          * rest, idle wakes included, waits for the end of quiet hours.
          */
         night_slowdown: z.boolean().default(true),
+        /** Days the step log (`mind_steps`) is kept. */
+        steps_keep_days: z.number().int().positive().max(3650).default(30),
+        /**
+         * Retention of episodes (pointers to conversation moments): public ones go after
+         * `public_keep_days`; private ones after `private_keep_days` (0: kept). An episode
+         * another node is grounded on always stays.
+         */
+        episodes: z
+          .strictObject({
+            public_keep_days: z.number().int().positive().max(3650).default(14),
+            private_keep_days: z.number().int().min(0).max(3650).default(0),
+          })
+          .prefault({}),
         /**
          * The owner's say per action kind: `muted` never runs, `slow` waits at least
          * `min_gap_minutes` between two. A setting, not a cap in code.

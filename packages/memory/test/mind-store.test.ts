@@ -272,6 +272,132 @@ describe('situations', () => {
   });
 });
 
+describe('the node text index', () => {
+  const hits = (s: ReturnType<typeof setup>, word: string): string[] =>
+    s.db
+      .prepare<[string], { node_id: string }>(
+        'SELECT node_id FROM mind_nodes_fts WHERE mind_nodes_fts MATCH ?',
+      )
+      .all(word)
+      .map((r) => r.node_id);
+  it('follows inserts, text updates and deletes through the id map, one index row per node', () => {
+    const s = setup();
+    const a = unwrap(
+      s.mind.createNode(
+        { type: 'note', title: 'comet tails', body: 'ice', status: 'active', origin: 'reading' },
+        taint(PUBLIC),
+      ),
+    );
+    const b = unwrap(
+      s.mind.createNode(
+        { type: 'note', title: 'tide pools', body: 'rocks', status: 'active', origin: 'reading' },
+        taint(PUBLIC),
+      ),
+    );
+    expect(hits(s, 'comet')).toEqual([a.id]);
+    unwrap(s.mind.updateNode(a.id, { title: 'meteor showers' }, PUBLIC, taint(PUBLIC)));
+    expect(hits(s, 'comet')).toEqual([]);
+    expect(hits(s, 'meteor')).toEqual([a.id]);
+    // A status change leaves the index alone (same rowid as before).
+    const rowid = (id: string) =>
+      s.db
+        .prepare<[string], { fts_rowid: number }>(
+          'SELECT fts_rowid FROM mind_nodes_fts_map WHERE node_id = ?',
+        )
+        .get(id)?.fts_rowid;
+    const before = rowid(b.id);
+    unwrap(s.mind.updateNode(b.id, { status: 'archived' }, PUBLIC, taint(PUBLIC)));
+    expect(rowid(b.id)).toBe(before);
+    s.db.prepare('DELETE FROM mind_nodes WHERE id = ?').run(a.id);
+    expect(hits(s, 'meteor')).toEqual([]);
+    expect(rowid(a.id)).toBeUndefined();
+    const rows = s.db
+      .prepare<[], { n: number; m: number }>(
+        'SELECT (SELECT count(*) FROM mind_nodes_fts) AS n, (SELECT count(*) FROM mind_nodes) AS m',
+      )
+      .get();
+    expect(rows?.n).toBe(rows?.m);
+    // The delete looks the row up by rowid, not by scanning the unindexed id column.
+    const plan = s.db
+      .prepare<[], { detail: string }>(
+        "EXPLAIN QUERY PLAN SELECT fts_rowid FROM mind_nodes_fts_map WHERE node_id = 'x'",
+      )
+      .all()
+      .map((r) => r.detail)
+      .join(' ');
+    expect(plan).toMatch(/USING (INDEX|PRIMARY KEY)|sqlite_autoindex/);
+  });
+});
+
+describe('episodes', () => {
+  const pub = (over: Partial<Percept>): Percept =>
+    percept({ source: 'discord_text', lane: 'chan:general', audience: PUBLIC, refs: [], ...over });
+  it('public chatter in one lane within ten minutes is one burst episode; a private message is its own', () => {
+    const s = setup();
+    const a = unwrap(
+      s.mind.perceive(pub({ id: 'p1', text: 'anyone seen the comet?' }), taint(PUBLIC)),
+    );
+    s.clock.advance(60_000);
+    const b = unwrap(
+      s.mind.perceive(pub({ id: 'p2', personId: TAYLOR, text: 'yes, last night' }), taint(PUBLIC)),
+    );
+    expect(b.episodeId).toBe(a.episodeId);
+    // The same message again records nothing new.
+    unwrap(
+      s.mind.perceive(pub({ id: 'p2', personId: TAYLOR, text: 'yes, last night' }), taint(PUBLIC)),
+    );
+    const ep = s.mind.get(a.episodeId, PUBLIC);
+    expect(ep?.body).toContain('yes, last night');
+    expect(ep?.body.match(/last night/g)).toHaveLength(1);
+    expect(ep?.data).toMatchObject({ burst: true, count: 2 });
+    expect(ep?.people?.map((p) => p.personId).sort()).toEqual([MORGAN, TAYLOR].sort());
+    s.clock.advance(11 * 60_000);
+    const c = unwrap(s.mind.perceive(pub({ id: 'p3', text: 'later' }), taint(PUBLIC)));
+    expect(c.episodeId).not.toBe(a.episodeId);
+    const d = unwrap(s.mind.perceive(percept({ id: 'p4' }), taint(M)));
+    const e = unwrap(s.mind.perceive(percept({ id: 'p5', text: 'one more' }), taint(M)));
+    expect(d.episodeId).not.toBe(e.episodeId);
+  });
+
+  it('old public episodes are pruned with their records; private ones are kept unless configured', () => {
+    const s = setup();
+    const a = unwrap(s.mind.perceive(pub({ id: 'p1' }), taint(PUBLIC)));
+    const priv = unwrap(s.mind.perceive(percept({ id: 'p2' }), taint(M)));
+    // One grounded on an episode keeps it.
+    const kept = unwrap(s.mind.perceive(pub({ id: 'p3', lane: 'chan:other' }), taint(PUBLIC)));
+    unwrap(
+      s.mind.createNode(
+        {
+          type: 'note',
+          title: 'from the chat',
+          status: 'active',
+          origin: 'conversation',
+          groundId: kept.episodeId,
+        },
+        taint(PUBLIC),
+      ),
+    );
+    s.clock.advance(15 * 24 * HOUR);
+    const now = s.clock.nowMs();
+    expect(s.mind.pruneEpisodes({ publicBeforeMs: now - 14 * 24 * HOUR })).toBe(1);
+    expect(s.mind.get(a.episodeId, PUBLIC)).toBeUndefined();
+    expect(
+      s.db
+        .prepare('SELECT count(*) AS n FROM mind_edges WHERE from_id = ? OR to_id = ?')
+        .get(a.episodeId, a.episodeId),
+    ).toEqual({ n: 0 });
+    expect(s.mind.get(priv.episodeId, M)).toBeDefined();
+    expect(s.mind.get(kept.episodeId, PUBLIC)).toBeDefined();
+    expect(
+      s.mind.pruneEpisodes({
+        publicBeforeMs: now - 14 * 24 * HOUR,
+        privateBeforeMs: now - 7 * 24 * HOUR,
+      }),
+    ).toBe(1);
+    expect(s.mind.get(priv.episodeId, M)).toBeUndefined();
+  });
+});
+
 describe('leak canaries', () => {
   it("Morgan's private items never reach another audience", () => {
     const { db, memories, mind, clock } = setup();

@@ -76,6 +76,10 @@ Contract **2.35.0** (additions only).
 - `wake_at` later than a wake already set is reported as `wake_kept` instead of `wake_set`; with `replace: true` she moves the wake later (`wake_moved`).
 - Loop steps and digests are no longer filed as alerts in the activity log (decision and memory lines).
 - The turn digest no longer reads the same conversation twice: each lane's digest starts after the last message the previous one read (kept across restarts), and a pause with nothing new costs no call and no step. Times said in the conversation ("in 90 minutes") count from its last message, not from when it is digested, so due times no longer drift. A situation said again (same person, same meaning) is updated with its new end instead of written twice. A write that fails is logged, and a failed digest is tried again later (once; up to three times when the budget was spent).
+- Editing a mind node no longer scans the whole text index: a side table maps each node to its index row (migration 0033), and the index is touched only when the title or text changed, not on every status change.
+- Public channel chatter no longer makes one mind episode per message: messages in one lane within ten minutes join one episode. Old episodes are pruned: public ones after `loop.episodes.public_keep_days` (14), private ones after `loop.episodes.private_keep_days` (0: kept); one another node is grounded on stays.
+- Research and project steps the loop starts now come back to her as a `job_result` when they end, like every other background job; a job that expires in the queue, fails, or is lost in a restart comes back as a `job_result` with an error outcome. Outgoing requests whose fate never came back are forgotten after a day, and the step log is pruned after `loop.steps_keep_days` (30).
+- The phase of mind nodes that existed before the one mind (an answered question or curiosity, a recorded episode) now matches what the code sets (migration 0034).
 
 ## [0.26.2] - 2026-12-27
 

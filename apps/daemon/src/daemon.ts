@@ -1710,6 +1710,18 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     const logs = logStore?.prune(days) ?? 0;
     const lines = activityLog.prune(days);
     for (const path of runAttachments.pruneExpired()) rmSync(path, { force: true });
+    // The loop's step log and old episodes of her mind (public chatter first; private per config).
+    const nowMs = clock.nowMs();
+    const steps = mindSteps.prune(nowMs - config.loop.steps_keep_days * 86_400_000);
+    const ep = config.loop.episodes;
+    const episodes = mindV2.pruneEpisodes({
+      publicBeforeMs: nowMs - ep.public_keep_days * 86_400_000,
+      ...(ep.private_keep_days > 0
+        ? { privateBeforeMs: nowMs - ep.private_keep_days * 86_400_000 }
+        : {}),
+    });
+    if (steps + episodes > 0)
+      logger.info({ mind_steps: steps, episodes }, 'old mind records deleted');
     if (n + logs + lines > 0) {
       logger.info(
         { trace_days: n, log_events: logs, activity_log_entries: lines },

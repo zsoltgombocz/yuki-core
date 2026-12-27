@@ -35,6 +35,10 @@ import {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+/** Public messages in one lane within this long of a burst's start join its episode. */
+const BURST_WINDOW_MS = 10 * 60_000;
+/** A burst episode stops taking messages at this length (the next one starts a new one). */
+const BURST_MAX_CHARS = 1500;
 
 /** How fast activation fades, per type (hours until half of it is left). */
 export const ACTIVATION_HALF_LIFE_HOURS: Readonly<Record<MindNodeType, number>> = {
@@ -266,6 +270,39 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
       return ok(rawRow(id) ?? j.value);
     },
 
+    pruneEpisodes({ publicBeforeMs, privateBeforeMs }) {
+      const cut = (ms: number): string => new Date(ms).toISOString();
+      // Never one another node is grounded on (it explains where that node came from).
+      const where = `type = 'episode' AND created_at < ?
+        AND id NOT IN (SELECT ground_id FROM mind_nodes WHERE ground_id IS NOT NULL)`;
+      const ids = [
+        ...db
+          .prepare<[string], { id: string }>(
+            `SELECT id FROM mind_nodes WHERE ${where} AND visibility_json = '{"kind":"public"}' LIMIT 5000`,
+          )
+          .all(cut(publicBeforeMs)),
+        ...(privateBeforeMs === undefined
+          ? []
+          : db
+              .prepare<[string], { id: string }>(
+                `SELECT id FROM mind_nodes WHERE ${where} AND visibility_json != '{"kind":"public"}' LIMIT 5000`,
+              )
+              .all(cut(privateBeforeMs))),
+      ].map((r) => r.id);
+      if (ids.length === 0) return 0;
+      db.transaction(() => {
+        for (const id of ids) {
+          db.prepare('DELETE FROM mind_events WHERE node_id = ?').run(id);
+          db.prepare('DELETE FROM mind_edges WHERE from_id = ? OR to_id = ?').run(id, id);
+          db.prepare('DELETE FROM mind_node_people WHERE node_id = ?').run(id);
+          db.prepare('DELETE FROM mind_refs WHERE node_id = ?').run(id);
+          db.prepare('DELETE FROM mind_node_vectors WHERE node_id = ?').run(id);
+          db.prepare('DELETE FROM mind_nodes WHERE id = ?').run(id);
+        }
+      })();
+      return ids.length;
+    },
+
     setEndsAt(id, endsAt, taint, meta = {}) {
       const label = runLabel(taint);
       if (!label.ok) return label;
@@ -305,9 +342,57 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
       const text = p.text.slice(0, 2000);
       const title = (text.trim() || `[${p.modality}]`).slice(0, 120);
       const ref = `percept:${p.id}`;
-      const existing = db
-        .prepare<[string], { id: string }>('SELECT id FROM mind_nodes WHERE legacy_ref = ?')
-        .get(ref);
+      const existing =
+        db
+          .prepare<[string], { id: string }>('SELECT id FROM mind_nodes WHERE legacy_ref = ?')
+          .get(ref) ??
+        db
+          .prepare<[string], { id: string }>(
+            "SELECT node_id AS id FROM mind_refs WHERE ref_type = 'event' AND ref_id = ? LIMIT 1",
+          )
+          .get(ref);
+      if (existing && existing.id !== '' && rawRow(existing.id)?.data.burst === true) {
+        // A message already folded into a channel burst: nothing to record again.
+        return ok({ episodeId: existing.id });
+      }
+      // Public channel chatter: a burst of messages in one lane is one episode, not one per message.
+      const burst =
+        label.value.kind === 'public' && p.lane !== null && p.final && p.modality === 'text'
+          ? db
+              .prepare<[string, string], { id: string }>(
+                `SELECT id FROM mind_nodes WHERE type = 'episode' AND visibility_json = '{"kind":"public"}'
+                 AND json_extract(data_json, '$.lane') = ? AND created_at >= ?
+                 AND length(body) < ${String(BURST_MAX_CHARS)}
+                 ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+              )
+              .get(p.lane, new Date(deps.clock.nowMs() - BURST_WINDOW_MS).toISOString())
+          : undefined;
+      if (!existing && burst) {
+        const n = rawRow(burst.id);
+        if (n) {
+          const who = p.personId ?? 'someone';
+          const u = repo.updateNode(
+            n.id,
+            {
+              body: `${n.body}\n${who}: ${text}`.slice(0, 2000),
+              data: { ...n.data, burst: true, count: (Number(n.data.count) || 1) + 1, last: p.at },
+            },
+            n.visibility,
+            at,
+            { event: 'perceived' },
+          );
+          if (!u.ok) return u;
+          addRefs(n.id, [{ type: 'event', id: ref }, ...p.refs]);
+          if (p.personId !== null) {
+            const anchor = ensurePerson(p.personId);
+            db.prepare(
+              'INSERT OR IGNORE INTO mind_node_people (node_id, person_id, role, created_at) VALUES (?, ?, ?, ?)',
+            ).run(n.id, p.personId, 'from', nowIso());
+            repo.link(n.id, anchor, 'concerns', at);
+          }
+          return ok({ episodeId: n.id });
+        }
+      }
       if (existing) {
         // A partial transcript followed by the final one: one episode.
         const n = rawRow(existing.id);

@@ -873,6 +873,32 @@ describe('daily upkeep without the tick', () => {
   });
 });
 
+describe('web work the loop starts', () => {
+  it('startWork tells how the job ended: done after it ran, dropped when it expired', async () => {
+    const web: { run: (signal: AbortSignal) => Promise<void>; dropped: () => void }[] = [];
+    const s = setup({
+      research: '{"today": "read", "research": {"outcome": "progress"}}',
+      scheduler: {
+        menu: () => [],
+        choose: () => undefined,
+        submitWeb: (input) => {
+          web.push(input);
+          return true;
+        },
+      },
+    });
+    const id = s.curiosity('Why do cats purr?', 0.8);
+    const ends: string[] = [];
+    expect(s.loop.startWork({ kind: 'research', nodeId: id }, PUBLIC, (o) => ends.push(o))).toBe(
+      'queued',
+    );
+    await web[0]?.run(new AbortController().signal);
+    expect(ends).toEqual(['done']);
+    web[0]?.dropped();
+    expect(ends).toEqual(['done', 'dropped']);
+  });
+});
+
 describe('sparks in the loop', () => {
   it('a research run that turns one of her opinions makes a strong contradiction spark', async () => {
     const s = setup({

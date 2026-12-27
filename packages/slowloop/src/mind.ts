@@ -1,6 +1,13 @@
 import { dataBlock } from '@yuki/context';
 import { visibilitySchema, type Visibility } from '@yuki/events';
-import { localDayKey, type Clock, type Config, type Logger, type PersonId } from '@yuki/kernel';
+import {
+  localDayKey,
+  toError,
+  type Clock,
+  type Config,
+  type Logger,
+  type PersonId,
+} from '@yuki/kernel';
 import { completeStructured, type LlmProvider } from '@yuki/llm';
 import {
   PUBLIC,
@@ -165,8 +172,14 @@ export interface MindLoop {
    * Start web work on one node the cognitive loop chose: research on a curiosity
    * or a step of a project, in this hour's web slot, through the runner. Returns
    * a short code: `queued`, or why not (`no_web_slot`, `unknown_node`, `wrong_type`).
+   * When it was queued, `onEnd` hears how it ended: `done`, `failed` or `dropped`
+   * (waited past its time to live), so the result comes back to the loop.
    */
-  startWork(work: { kind: 'research' | 'project'; nodeId: string }, audience: Audience): string;
+  startWork(
+    work: { kind: 'research' | 'project'; nodeId: string },
+    audience: Audience,
+    onEnd?: (outcome: 'done' | 'failed' | 'dropped') => void,
+  ): string;
 }
 
 const stateSchema = z.object({
@@ -1340,7 +1353,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
       return label;
     },
     spark: (input) => sparks.add(input),
-    startWork(work, audience) {
+    startWork(work, audience, onEnd) {
       const node = deps.mind.get(work.nodeId, audience);
       if (!node) return 'unknown_node';
       if (node.type !== (work.kind === 'research' ? 'curiosity' : 'project')) return 'wrong_type';
@@ -1355,10 +1368,29 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         work.kind === 'research'
           ? ({ kind: 'research', node } as const)
           : ({ kind: 'project', node } as const);
+      const ended = (outcome: 'done' | 'failed' | 'dropped'): void => {
+        try {
+          onEnd?.(outcome);
+        } catch (e) {
+          deps.logger.warn({ err: toError(e) }, 'web work end not reported');
+        }
+      };
+      const runReported = async (): Promise<void> => {
+        try {
+          await webRun(job, node.visibility, slot);
+        } catch (e) {
+          ended('failed');
+          throw e;
+        }
+        ended('done');
+      };
       if (!deps.scheduler) {
-        void webRun(job, node.visibility, slot);
+        void runReported().catch((e: unknown) => {
+          deps.logger.warn({ err: toError(e) }, 'web work failed');
+        });
         return 'started';
       }
+      let submitted = false;
       const ok = deps.scheduler.submitWeb({
         key: `${work.kind === 'research' ? 'web' : 'project'}:${node.id}`,
         kind: work.kind,
@@ -1369,11 +1401,14 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
               : `your project "${node.title.slice(0, 100)}"`,
           visibility: node.visibility,
         },
-        run: () => webRun(job, node.visibility, slot),
+        run: runReported,
         dropped: () => {
           deps.webSlot.giveBack(slot);
+          // Only a job that was queued and then expired ends here (not one refused at submit).
+          if (submitted) ended('dropped');
         },
       });
+      submitted = ok;
       return ok ? 'queued' : 'already_queued';
     },
   };

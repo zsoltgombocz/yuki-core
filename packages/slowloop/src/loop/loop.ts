@@ -202,6 +202,18 @@ export interface CognitiveLoop {
   turnFinished(t: { eventIds: readonly string[]; status: string; messageId?: string }): void;
   /** An outgoing message the orchestrator turned down at send: it comes back as a rejected action. */
   rejectedAtSend(r: { eventId: string; rule: string; retryAtMs: number }): void;
+  /**
+   * A background job started for a step: kept (across restarts) until it ends.
+   * Call the returned function once with its outcome; every end, a failure, an
+   * expiry or a job a restart lost, comes back as one `job_result` stimulus.
+   */
+  trackJob(j: {
+    key: string;
+    kind: string;
+    audience: Visibility;
+    nodeId?: string;
+    depth: number;
+  }): (outcome: string, error?: boolean) => void;
   /** Run every due stimulus now (tests, and the timer). */
   pump(): Promise<void>;
   /** Waiting stimuli and the next wake (for the monitor). */
@@ -223,12 +235,15 @@ export interface CognitiveLoop {
 }
 
 const STATE_JOB = 'mind_loop';
+const MINUTE_MS = 60_000;
 /** Refusals that will not change by waiting: the action is not tried again. */
 const NEVER_RETRY: ReadonlySet<string> = new Set(['outreach_disabled', 'quiet_mode']);
 /** Kinds that send a message to someone. */
 const OUTBOUND: ReadonlySet<string> = new Set(['deliver', 'reach_out', 'ask_owner']);
 /** Attempts of a failed step before it is given up. */
 const STEP_TRIES = 3;
+/** An outgoing request whose fate never came back is forgotten after this long. */
+const OUTBOUND_TTL_MS = 24 * 60 * MINUTE_MS;
 const STEPS_KEEP = 200;
 const MINUTE = 60_000;
 
@@ -242,6 +257,21 @@ const stateSchema = z.object({
         action: z.unknown(),
         audience: z.unknown(),
         depth: z.number().int().nonnegative(),
+        /** When it was requested (an entry with no fate after a day is dropped). */
+        atMs: z.number().optional(),
+      }),
+    )
+    .default({}),
+  /** Background jobs started for a step and not yet ended: key → what to report. */
+  jobs: z
+    .record(
+      z.string(),
+      z.object({
+        kind: z.string(),
+        audience: z.unknown(),
+        nodeId: z.string().optional(),
+        depth: z.number().int().nonnegative(),
+        startedMs: z.number(),
       }),
     )
     .default({}),
@@ -547,8 +577,41 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     }
   };
 
+  /** Outgoing requests whose fate never came back (a lost event) are forgotten after a day. */
+  const expireOutbound = (nowMs: number): void => {
+    let changed = false;
+    for (const [id, o] of Object.entries(state.outbound))
+      if (nowMs - (o.atMs ?? 0) > OUTBOUND_TTL_MS) {
+        Reflect.deleteProperty(state.outbound, id);
+        changed = true;
+        logger.info({ event_id: id }, 'outgoing request without a fate forgotten');
+      }
+    if (changed) save();
+  };
+
+  /** A tracked job ended: one `job_result` for it. */
+  const jobEnded = (key: string, outcome: string, error: boolean): void => {
+    const j = state.jobs[key];
+    if (!j) return;
+    Reflect.deleteProperty(state.jobs, key);
+    save();
+    add(
+      {
+        key: `job:${key}`,
+        kind: 'job_result',
+        priority: 2,
+        dueAt: iso(clock.nowMs()),
+        audience: asVisibility(j.audience) ?? ownerAudience,
+        ...(j.nodeId !== undefined ? { nodeId: j.nodeId } : {}),
+        payload: { job: j.kind, outcome: outcome.slice(0, 200), ...(error ? { error: true } : {}) },
+      },
+      j.depth + 1,
+    );
+  };
+
   const handle = async (s: QueuedStimulus): Promise<void> => {
     const nowMs = clock.nowMs();
+    expireOutbound(nowMs);
     // The night: only the owner's stimuli and urgent deadlines run; the rest waits for the morning.
     const night = nightUntil(nowMs);
     if (night !== undefined && night > nowMs && !runsAtNight(s)) {
@@ -734,7 +797,12 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       }
       state.lastAccepted[a.kind] = nowMs;
       if (out.eventId !== undefined)
-        state.outbound[out.eventId] = { action: a, audience: s.audience, depth: s.depth };
+        state.outbound[out.eventId] = {
+          action: a,
+          audience: s.audience,
+          depth: s.depth,
+          atMs: nowMs,
+        };
       actions.push(entry('accepted', verdict.note ?? out.code));
       rows.push({ raw: a, accepted: true, outcome: verdict.note ?? out.code });
     }
@@ -943,6 +1011,8 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       // Off: nothing runs (stimuli still queue and wait for the next start).
       if (!stopped || !cfg.enabled) return;
       stopped = false;
+      // Jobs a previous process started and never finished: their end comes back as an error.
+      for (const key of Object.keys(state.jobs)) jobEnded(key, 'interrupted', true);
       for (const lane of Object.keys(state.digests)) armDigest(lane);
       ensureWake();
       arm();
@@ -958,6 +1028,22 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       add(s, depth);
     },
     attend,
+    trackJob(j) {
+      state.jobs[j.key] = {
+        kind: j.kind,
+        audience: j.audience,
+        ...(j.nodeId !== undefined ? { nodeId: j.nodeId } : {}),
+        depth: j.depth,
+        startedMs: clock.nowMs(),
+      };
+      save();
+      let ended = false;
+      return (outcome, error = false) => {
+        if (ended) return;
+        ended = true;
+        jobEnded(j.key, outcome, error);
+      };
+    },
     perceive(p) {
       try {
         deps.perceive?.(p);

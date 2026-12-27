@@ -38,6 +38,8 @@ const loopConfig = (over: Partial<Config['loop']> = {}): Config['loop'] => ({
   working_set_k: 24,
   reject_backoff_minutes: 20,
   night_slowdown: true,
+  steps_keep_days: 30,
+  episodes: { public_keep_days: 14, private_keep_days: 0 },
   kinds: {},
   ...over,
 });
@@ -764,6 +766,71 @@ describe('replays', () => {
       personId: OWNER,
       dueAt: '2026-12-11T14:03:00.000Z',
     });
+  });
+});
+
+describe('background jobs report back', () => {
+  it('every end of a tracked job is one job_result: done, an error, or lost in a restart', async () => {
+    const storage = new Map<string, unknown>();
+    const w = setup({ storage });
+    w.loop.start();
+    const done = w.loop.trackJob({
+      key: 'web:c1',
+      kind: 'research',
+      audience: PUBLIC,
+      nodeId: 'c1',
+      depth: 1,
+    });
+    done('done');
+    done('again'); // once only
+    expect(w.queued().filter((q) => q.kind === 'job_result')).toMatchObject([
+      { key: 'job:web:c1', depth: 2, nodeId: 'c1', payload: { job: 'research', outcome: 'done' } },
+    ]);
+    const drop = w.loop.trackJob({ key: 'habit:h1', kind: 'habit', audience: PUBLIC, depth: 0 });
+    drop('dropped:expired', true);
+    expect(w.queued().find((q) => q.key === 'job:habit:h1')?.payload).toEqual({
+      job: 'habit',
+      outcome: 'dropped:expired',
+      error: true,
+    });
+    // A job running when the process stopped: the next start reports it as interrupted.
+    w.loop.trackJob({
+      key: 'commitment:c9',
+      kind: 'commitment_step',
+      audience: privateTo(OWNER),
+      nodeId: 'c9',
+      depth: 0,
+    });
+    w.loop.stop();
+    const v = setup({ storage, start: '2026-12-11T13:30:00.000Z' });
+    v.loop.start();
+    expect(v.queued().find((q) => q.key === 'job:commitment:c9')).toMatchObject({
+      audience: privateTo(OWNER),
+      payload: { job: 'commitment_step', outcome: 'interrupted', error: true },
+    });
+  });
+
+  it('an outgoing request whose fate never comes back is forgotten after a day', async () => {
+    const w = setup({
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'deliver', personId: OWNER, nodeIds: ['d1'] }] } : {},
+    });
+    w.m.node({
+      id: 'd1',
+      type: 'deliverable',
+      title: 'the list',
+      status: 'ready',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toHaveLength(1);
+    // A day later (steps ran meanwhile): a late fate for that event changes nothing.
+    await w.clock.advanceAsync(25 * 3_600_000);
+    w.loop.turnFinished({ eventIds: ['ev1'], status: 'replied', messageId: 'm1' });
+    expect(w.m.delivered).toEqual([]);
   });
 });
 
