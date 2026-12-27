@@ -364,6 +364,9 @@ importers:
 
   packages/orchestrator:
     dependencies:
+      '@yuki/agent':
+        specifier: workspace:*
+        version: link:../agent
       '@yuki/events':
         specifier: workspace:*
         version: link:../events

@@ -1,5 +1,6 @@
 import type { AppError, PERCEPT_SOURCES, Result } from '@yuki/kernel';
 import type { Modality, Percept } from '@yuki/memory';
+import type { ReplyDelta } from '@yuki/agent';
 import type { FrontSource, YukiEvent } from '@yuki/events';
 
 export type { LatencyClass, Modality, Percept } from '@yuki/memory';
@@ -11,11 +12,8 @@ export type { LatencyClass, Modality, Percept } from '@yuki/memory';
  */
 export type PerceptSource = (typeof PERCEPT_SOURCES)[number];
 
-/** A streamed piece of a reply: text, an inline mood, or a control signal. */
-export type ReplyDelta =
-  | { type: 'text'; text: string }
-  | { type: 'mood'; mood: string; intensity: number }
-  | { type: 'control'; value: 'end' | 'interrupt' };
+/** A streamed piece of a reply (the agent's type: one definition). */
+export type { ReplyDelta } from '@yuki/agent';
 
 /** A reply as a stream of deltas (the fast path streams; a whole text is one delta). */
 export type ReplyStream = AsyncIterable<ReplyDelta>;

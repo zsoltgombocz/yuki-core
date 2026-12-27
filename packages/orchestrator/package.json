@@ -18,6 +18,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
+    "@yuki/agent": "workspace:*",
     "@yuki/events": "workspace:*",
     "@yuki/kernel": "workspace:*",
     "@yuki/memory": "workspace:*",
