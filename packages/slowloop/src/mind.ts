@@ -151,6 +151,14 @@ export interface MindLoop {
   recover(): void;
   /** Delete old thoughts (the weekly job). */
   prune(): number;
+  /**
+   * The daily upkeep that used to ride on the thought tick, run by the nightly
+   * job now that the cognitive loop decides instead: on a new local day every
+   * open curiosity's itch decays one day and old thoughts are deleted (once per
+   * day, however often it is called), and opinions that changed a lot get their
+   * cascade. Returns a short label of what it did.
+   */
+  maintain(): Promise<string>;
   /** Something that does not fit the usual (a detector outside the loop found it). */
   spark: Sparks['add'];
   /**
@@ -419,6 +427,25 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
     // Old thoughts go once a day (node history keeps their events).
     deps.mind.pruneThoughts(deps.clock.nowMs() - cfg.thoughts.keep_days * 86_400_000);
     return { ...s, day, ticks: 0 };
+  };
+
+  /** Cascades of opinions that changed a lot: once a day each, and what they change starts none. */
+  const runCascades = async (): Promise<string> => {
+    let label = '';
+    const queue = readState().cascades;
+    if (queue.length === 0) return label;
+    const day = readState().day;
+    saveState({ ...readState(), cascades: [] });
+    for (const c of queue) {
+      if (readState().cascaded[c.id] === day) continue;
+      const aud = visibilitySchema.safeParse(c.audience);
+      if (!aud.success) continue;
+      const changed = await opinions.cascade(c.id, aud.data, createTaint(aud.data));
+      const st = readState();
+      saveState({ ...st, cascaded: { ...st.cascaded, [c.id]: day } });
+      if (changed > 0) label += `, cascade ${c.id} (${String(changed)})`;
+    }
+    return label;
   };
 
   /**
@@ -1251,21 +1278,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         }
       }
 
-      // Cascades of opinions that changed a lot: once a day each, and what they change starts none.
-      const queue = readState().cascades;
-      if (queue.length > 0) {
-        const day = readState().day;
-        saveState({ ...readState(), cascades: [] });
-        for (const c of queue) {
-          if (readState().cascaded[c.id] === day) continue;
-          const aud = visibilitySchema.safeParse(c.audience);
-          if (!aud.success) continue;
-          const changed = await opinions.cascade(c.id, aud.data, createTaint(aud.data));
-          const st = readState();
-          saveState({ ...st, cascaded: { ...st.cascaded, [c.id]: day } });
-          if (changed > 0) label += `, cascade ${c.id} (${String(changed)})`;
-        }
-      }
+      label += await runCascades();
       // What the tick was shown and what it chose, ids and codes only, so a later look at
       // the logs can tell a pick from a fallback (a pick outside the offer runs the first one).
       const pickedId =
@@ -1315,6 +1328,16 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
 
     prune() {
       return deps.mind.pruneThoughts(deps.clock.nowMs() - cfg.thoughts.keep_days * 86_400_000);
+    },
+    async maintain() {
+      if (!cfg.enabled) return 'disabled';
+      const before = readState();
+      const rolled = rollDay(before);
+      if (rolled !== before) saveState(rolled);
+      const cascades = await runCascades();
+      const label = `${rolled !== before ? 'day rolled over' : 'same day'}${cascades}`;
+      deps.logger.info({ label }, 'mind upkeep');
+      return label;
     },
     spark: (input) => sparks.add(input),
     startWork(work, audience) {

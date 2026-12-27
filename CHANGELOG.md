@@ -67,6 +67,10 @@ Contract **2.35.0** (additions only).
 - Admin content actions never restart the daemon.
 - Safer defaults for her own initiative: at least 180 minutes between two self-initiated messages to one person (`orchestrator.proactive_min_gap_minutes`, was 60), a wake she sets herself at least 20 minutes away (`loop.wake_min_minutes`, was 10), and chains of rejected actions stop after 2 (`loop.chain_depth_max`, was 3). The example configuration pauses background work when the daily budget is spent (`llm.budget.on_exceeded: pause_slow_loop`); replies go on.
 
+### Fixed
+
+- Her inner life's daily upkeep runs again now that the thought tick no longer runs on a schedule: the nightly job lets every open question's itch fade by one day, deletes thoughts older than `mind.thoughts.keep_days` and runs the waiting opinion cascades.
+
 ## [0.26.2] - 2026-12-27
 
 ### Added

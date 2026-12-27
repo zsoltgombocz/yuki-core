@@ -1198,6 +1198,11 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
           // Expired share pool items go at night.
           const purged = deps.sharePool.purgeExpired();
           if (purged > 0) log.info({ purged }, 'expired share pool items removed');
+          // The daily upkeep of her inner life (itch decay, old thoughts, opinion cascades).
+          if (mindLoop)
+            await mindLoop.maintain().catch((e: unknown) => {
+              log.warn({ err: toError(e) }, 'mind upkeep failed');
+            });
           const out = await nightly.run();
           // The day is closed: the loop gets one stimulus to look back and plan.
           loop?.enqueue({

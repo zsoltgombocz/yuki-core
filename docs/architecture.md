@@ -314,6 +314,8 @@ An in-process cron scheduler, in local time. A job never overlaps itself. Missed
 
   A compartment with nothing recorded is skipped, never invented.
 
+  Before the runs, the daily upkeep of her inner life (`MindLoop.maintain`): on a new local day every open curiosity's itch fades by one day and thoughts older than `mind.thoughts.keep_days` are deleted; waiting opinion cascades run. After them the loop gets a `day_closed` stimulus.
+
 - **Weekly** (Sunday 23:50).
   - Near-duplicate memories are proposed for merging (`yukictl merges`), or merged directly in `apply` mode.
   - Stale threads are archived.

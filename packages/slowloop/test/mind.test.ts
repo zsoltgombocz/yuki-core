@@ -825,6 +825,54 @@ describe('opinions and projects in the loop', () => {
   });
 });
 
+describe('daily upkeep without the tick', () => {
+  it('maintain() decays open curiosities once per day and prunes old thoughts, with no tick at all', async () => {
+    const s = setup();
+    const id = s.curiosity('Tides', 0.5);
+    // The first call only marks the day (nothing to decay yet).
+    await s.loop.maintain();
+    expect(s.mind.get(id, PUBLIC)?.score).toBeCloseTo(0.5, 3);
+    const old = s.mind.addThought({ text: 'an old thought about the sea' }, createTaint(PUBLIC));
+    expect(old.ok).toBe(true);
+    s.clock.advance(91 * 86_400_000);
+    expect(await s.loop.maintain()).toContain('day rolled over');
+    // One day's decay for the day roll-over, however long the gap.
+    expect(s.mind.get(id, PUBLIC)?.score).toBeCloseTo(0.465, 3);
+    expect(s.mind.recentThoughts(PUBLIC, 10)).toEqual([]);
+    // Called again the same day: no second decay.
+    expect(await s.loop.maintain()).toContain('same day');
+    expect(s.mind.get(id, PUBLIC)?.score).toBeCloseTo(0.465, 3);
+    expect(s.runs).toHaveLength(0);
+  });
+
+  it('maintain() runs waiting opinion cascades', async () => {
+    const s = setup();
+    const q = s.curiosity('Why do tide pools change so fast?', 0.8);
+    const op = s.mind.createNode(
+      {
+        type: 'opinion',
+        title: 'Tide pools are fascinating.',
+        body: 'Tide pools are fascinating.',
+        status: 'active',
+        score: 0.9,
+        origin: 'reading',
+      },
+      createTaint(PUBLIC),
+    );
+    if (!op.ok) throw new Error('no opinion');
+    s.mind.link(op.value.id, q, 'related_to', createTaint(PUBLIC));
+    s.jobs.saveState(MIND_JOB, {
+      ...(s.jobs.get(MIND_JOB)?.state ?? {}),
+      cascades: [{ id: op.value.id, audience: PUBLIC }],
+    });
+    s.answers.push(
+      JSON.stringify({ changes: [{ id: q, delta: 0.1, why: 'more interesting now' }] }),
+    );
+    expect(await s.loop.maintain()).toContain(`cascade ${op.value.id} (1)`);
+    expect((s.jobs.get(MIND_JOB)?.state as { cascades: unknown[] }).cascades).toEqual([]);
+  });
+});
+
 describe('sparks in the loop', () => {
   it('a research run that turns one of her opinions makes a strong contradiction spark', async () => {
     const s = setup({
