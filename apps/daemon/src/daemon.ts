@@ -65,6 +65,8 @@ import {
   type LogStore,
   createLogStore,
   createNaploRepository,
+  type MindStore,
+  type Percept,
 } from '@yuki/memory';
 import {
   contextLimitOf,
@@ -82,6 +84,7 @@ import {
 import {
   RECALL_KINDS,
   createContextBuilder,
+  createComprehender,
   dataBlock,
   createDmAwarenessSource,
   createFtsRecallIndex,
@@ -138,6 +141,7 @@ import {
 } from '@yuki/agent';
 import {
   createOrchestrator,
+  createPerceptBus,
   inQuietHours,
   namesHer,
   parseQuietHours,
@@ -224,6 +228,12 @@ export type DaemonOptions = {
   discordWhoAmI?: DiscordWhoAmI;
   /** The HTTP client of her voice (text to speech, transcription); tests use a fake. */
   voiceFetch?: typeof fetch;
+  /**
+   * The mind store (one mind: nodes, lifecycles, working set). With it the replies get
+   * the State block and the one cognitive loop runs; the composition root builds it
+   * from the database, tests may pass their own.
+   */
+  mindStore?: MindStore;
 };
 
 /** A composed daemon. */
@@ -601,6 +611,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const presenceStore =
     config.discord.enabled && config.discord.presence.enabled ? createPresenceStore() : undefined;
   const builder = createContextBuilder({
+    ...(opts.mindStore ? { mindState: opts.mindStore } : {}),
+    attachments,
     ...(presenceStore ? { presence: (id: PersonId) => presenceStore.describe(id) } : {}),
     modes: personaModes,
     ...(embedder
@@ -936,6 +948,10 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   /** The runner asks the orchestrator for the mode; both are created here. */
   const orchestratorRef: { current?: Orchestrator } = {};
   const runner = createTurnRunner({
+    // With the mind store the replies carry the State block; the comprehension step reads it first.
+    ...(opts.mindStore
+      ? { comprehender: { step: createComprehender({ llm }), timezone: config.timezone } }
+      : {}),
     ...(talk && stageHub
       ? {
           // Only a talk lane's own run shows on its page; no other conversation does.
@@ -1361,6 +1377,49 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         run: backupJobs.restoreTest,
       },
     ],
+    // The one cognitive loop: it needs the mind store.
+    ...(opts.mindStore
+      ? {
+          loop: {
+            mind: opts.mindStore,
+            perceive: (p: Percept) => {
+              const r = opts.mindStore?.perceive(p, createTaint(p.audience));
+              if (r && !r.ok) log('loop').warn({ code: r.error.code }, 'percept not recorded');
+            },
+            // A conversation counts as active for conversation_active_minutes after their last message.
+            conversationUntil: (person: PersonId, nowMs: number) => {
+              const lane = dmLaneFor(person);
+              const last = lane ? ms(messages.activitySummary(lane).lastUserAt) : undefined;
+              const until =
+                last === undefined
+                  ? undefined
+                  : last + config.orchestrator.conversation_active_minutes * 60_000;
+              return until !== undefined && until > nowMs ? until : undefined;
+            },
+            budgetStopped: () =>
+              budget.status().level === 'exceeded' && config.llm.budget.on_exceeded !== 'downgrade',
+            material: (
+              lane: string,
+              sinceMs: number,
+              who: { personId: PersonId; audience: Visibility },
+            ) => {
+              const rows = messages.listChannel(lane, who.audience, {
+                since: new Date(sinceMs).toISOString(),
+              });
+              if (rows.length === 0) return undefined;
+              return {
+                text: rows
+                  .map((m) => `${m.role === 'yuki' ? selfName : nameOf(m.personId)}: ${m.text}`)
+                  .join('\n')
+                  .slice(-8000),
+                audience: who.audience,
+                personId: who.personId,
+              };
+            },
+            ids,
+          },
+        }
+      : {}),
     config,
     builder,
     agent,
@@ -1389,10 +1448,39 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   busyRef.current = () => slowLoop.busy();
   if (slowLoop.habits) habitsRef.current = slowLoop.habits;
 
+  // Every sense's percepts meet here: the mind records them and the loop hears conversations pause.
+  const percepts = createPerceptBus((e) => {
+    log('loop').warn({ err: toError(e) }, 'a percept subscriber failed');
+  });
+  percepts.subscribe((p) => {
+    slowLoop.loop?.perceive(p);
+  });
   const orch = createOrchestrator({
     config,
     names: [selfName],
     bus,
+    percepts,
+    // A self-initiated message turned down at send goes back to the loop with its reason.
+    onSelfInitiatedRejected: (r) => {
+      slowLoop.loop?.rejectedAtSend(r);
+    },
+    onTurnFinished: (turn, outcome) => {
+      const loop = slowLoop.loop;
+      if (!loop) return;
+      loop.turnFinished({
+        eventIds: turn.eventIds,
+        status: outcome.status,
+        ...(outcome.messageId !== undefined ? { messageId: outcome.messageId } : {}),
+      });
+      // Her reply moved a private conversation: its pause (and digest) counts from now.
+      if (
+        turn.kind === 'message' &&
+        outcome.status === 'replied' &&
+        turn.person &&
+        turn.visibility.kind === 'private'
+      )
+        loop.noteActivity({ lane: turn.lane, personId: turn.person.id, audience: turn.visibility });
+    },
     runner,
     slowLoop,
     clock,

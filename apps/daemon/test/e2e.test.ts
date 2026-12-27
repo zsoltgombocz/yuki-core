@@ -371,7 +371,10 @@ describe('end to end with FakeLlm', () => {
     await s.daemon.stop();
   });
 
-  it('the slow loop: a missed nightly runs once at start, the heartbeat leaves an outreach decision (and no empty today line)', async () => {
+  // The heartbeat's outreach run, the mind tick, the promise check and the every-minute
+  // runner poll are retired: the one cognitive loop drives behaviour (covered in the
+  // slowloop package's loop tests). Here: the maintenance jobs still run, the old ones do not.
+  it('the slow loop: a missed nightly runs once at start; no behaviour cron is scheduled any more', async () => {
     const s = setup({ slowLoop: true });
     await s.daemon.start();
     await s.settle(1000);
@@ -384,22 +387,15 @@ describe('end to end with FakeLlm', () => {
     // On a loaded machine a job's async work may need more settle rounds than the clock step.
     await s.settleUntil(() => job('nightly') !== undefined);
     expect(job('nightly')).toBeDefined();
-    // 14:00 local → the 14:13 heartbeat.
-    await s.settle(14 * 60_000);
-    await s.settleUntil(() => job('heartbeat') !== undefined);
-    expect(job('heartbeat')).toBeDefined();
-    const today = s.daemon.db
-      .prepare<[], { content: string }>("SELECT content FROM memories WHERE kind = 'today'")
-      .all();
-    // The fake model uses no tool, so the outreach check did nothing worth a today line.
-    expect(today.filter((t) => t.content.includes('no tool used'))).toEqual([]);
+    await s.settle(60 * 60_000);
+    for (const retired of ['outreach_check', 'promise_check', 'runner', 'mind_tick', 'heartbeat'])
+      expect(job(retired)).toBeUndefined();
     const activityLog = s.daemon.db
       .prepare<[], { type: string }>('SELECT type FROM activity_log_entries ORDER BY id')
       .all()
       .map((r) => r.type);
-    expect(activityLog).toContain('outreach_decision');
-    expect(activityLog).toContain('heartbeat');
     expect(activityLog).toContain('job_run');
+    expect(activityLog).not.toContain('outreach_decision');
     await s.daemon.stop();
   });
 
@@ -497,43 +493,21 @@ describe('end to end with FakeLlm', () => {
     await s.daemon.stop();
   });
 
-  it('outreach: the owner with no outreach setting is offered, her heartbeat choice goes out as a DM (0.1.7)', async () => {
+  it('outreach no longer comes from a timer: hours after a chat no message goes out on its own without the loop', async () => {
     const s = setup({ slowLoop: true });
-    s.fake.enqueueFor('fake/chat', 'szia!', 'hey, how did the afternoon go?');
-    // The background model chooses a check-in whenever Morgan is offered.
-    s.fake.respond((req, model) => {
-      if (model !== 'fake/background') return undefined;
-      const text = JSON.stringify(req.messages);
-      return text.includes('- Morgan: last talked')
-        ? '{"today": "rested", "reason": "nothing found", "outreach": {"person": "Morgan", "kind": "check_in", "reason": "quiet afternoon"}}'
-        : '{"today": "rested", "reason": "nothing found", "outreach": null}';
-    });
+    s.fake.enqueueFor('fake/chat', 'szia!');
     const dms = () =>
       s.discord.sent.filter((m) => m.target.kind !== 'channel').map((m) => m.content);
     await s.daemon.start();
     s.discord.emit(s.discord.dm('szia yuki'));
     await s.settle(4000);
     expect(dms()).toEqual(['szia!']);
-    // 14:13 and 15:13: they talked too recently. 16:13: offered, she writes.
     for (let i = 0; i < 4 * 6; i++) await s.settle(10 * 60_000);
     const prompts = s.fake.requests
-      .filter((r) => r.model === 'fake/background')
       .map((r) => JSON.stringify(r.request.messages))
       .filter((t) => t.includes('Outreach: decide whether to write to someone now'));
-    expect(prompts.length).toBeGreaterThanOrEqual(3);
-    expect(prompts.some((t) => t.includes('- Morgan: last talked about 2 h ago'))).toBe(true);
-    expect(dms()).toEqual(['szia!', 'hey, how did the afternoon go?']);
-    const types = s.daemon.db
-      .prepare<[], { type: string; text: string }>(
-        'SELECT type, text FROM activity_log_entries ORDER BY id',
-      )
-      .all();
-    expect(
-      types.some((r) => r.type === 'outreach_decision' && r.text.includes('decision outreach')),
-    ).toBe(true);
-    expect(
-      types.some((r) => r.type === 'initiative_marked' && r.text.includes('kind check_in')),
-    ).toBe(true);
+    expect(prompts).toEqual([]);
+    expect(dms()).toEqual(['szia!']);
     await s.daemon.stop();
   });
 

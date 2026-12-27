@@ -14,7 +14,7 @@ import {
   type PersonId,
 } from '@yuki/kernel';
 import type { VideoFormats } from '@yuki/persona';
-import { inQuietHours, parseQuietHours } from '@yuki/orchestrator';
+import { inQuietHours, nextQuietEnd, parseQuietHours } from '@yuki/orchestrator';
 import {
   activityUntil,
   createTaint,
@@ -36,6 +36,7 @@ import {
   type MindRepository,
   type ProductionRepository,
   type ContentRepository,
+  type Percept,
 } from '@yuki/memory';
 import type { LlmProvider } from '@yuki/llm';
 import {
@@ -43,7 +44,6 @@ import {
   createInitiative,
   createMindLoop,
   createNightly,
-  createProductionWorker,
   createContentWorker,
   createContentIdeas,
   createHabits,
@@ -70,6 +70,15 @@ import {
   type ScheduledJob,
   type Scheduler,
   type SessionMaterial,
+  createCognitiveLoop,
+  createMindStep,
+  createTurnDigest,
+  type ActExecutor,
+  type CognitiveLoop,
+  type DigestMaterial,
+  type LoopMind,
+  type MindAction,
+  type QueuedStimulus,
 } from '@yuki/slowloop';
 
 /** Dependencies of {@link createSlowLoop}. */
@@ -131,6 +140,26 @@ export type SlowLoopDeps = {
     /** The owner's `mode-social.md` overlay, read fresh each time. */
     socialMode: () => string | undefined;
   };
+  /**
+   * The one cognitive loop (needs the mind store): stimuli → one decision step each →
+   * gated actions. Absent: no loop (only the maintenance jobs run).
+   */
+  loop?: {
+    mind: LoopMind;
+    /** Record a percept in the mind (the store's `perceive`). */
+    perceive?: (p: Percept) => void;
+    /** When the person's conversation stops counting as active, if it is active now. */
+    conversationUntil: (person: PersonId, nowMs: number) => number | undefined;
+    /** The budget guard stopped background spending. */
+    budgetStopped: () => boolean;
+    /** A lane's conversation since an instant, for the turn digest. */
+    material: (
+      lane: string,
+      sinceMs: number,
+      who: { personId: PersonId; audience: Visibility },
+    ) => DigestMaterial | undefined;
+    ids: IdGenerator;
+  };
   clock: Clock;
   logger: Logger;
   notify: (n: { type: string } & Record<string, unknown>) => void;
@@ -163,6 +192,8 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
   busy(): BusyWith | undefined;
   /** The runner's waiting and running jobs. */
   queue(): QueuedJob[];
+  /** The one cognitive loop (undefined without the mind store). */
+  loop: CognitiveLoop | undefined;
 } {
   const { config, clock } = deps;
   const tz = config.timezone;
@@ -823,23 +854,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     notify: deps.notify,
   });
 
-  const productionWorker =
-    deps.productions && deps.mind && config.productions.enabled
-      ? createProductionWorker({
-          productions: deps.productions.repo,
-          mind: deps.mind.store,
-          llm: deps.mind.llm,
-          run,
-          checks: deps.productions.checks,
-          config: { productions: config.productions },
-          formats: deps.productions.formats,
-          clock,
-          ids: deps.productions.ids,
-          logger: log,
-          notify: deps.notify,
-        })
-      : undefined;
-
+  // Short videos are content items now: the loop's content steps work on them (no own trigger).
   const contentWorker =
     deps.content && deps.mind && config.content.enabled
       ? createContentWorker({
@@ -856,35 +871,277 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         })
       : undefined;
 
+  // ------------------------------------------------------------ the one loop
+
+  /** A runner job whose end comes back to the loop as a `job_result` stimulus. */
+  const submitReported = (
+    stimulus: QueuedStimulus,
+    job: {
+      key: string;
+      kind: string;
+      class: 'deadline' | 'project' | 'inner';
+      describe?: { text: string; visibility: Visibility };
+      audience: Audience;
+      nodeId?: string;
+      run: () => Promise<string>;
+    },
+  ): boolean => {
+    const ok = runner.submit({
+      key: job.key,
+      kind: job.kind,
+      class: job.class,
+      ttlMs: 2 * 3_600_000,
+      ...(job.describe ? { describe: job.describe } : {}),
+      run: async () => {
+        let outcome = 'failed';
+        try {
+          outcome = await job.run();
+          return outcome;
+        } finally {
+          loop?.enqueue(
+            {
+              key: `job:${job.key}`,
+              kind: 'job_result',
+              priority: 2,
+              dueAt: clock.now().toISOString(),
+              audience: job.audience,
+              ...(job.nodeId !== undefined ? { nodeId: job.nodeId } : {}),
+              payload: { job: job.kind, outcome: outcome.slice(0, 200) },
+            },
+            stimulus.depth + 1,
+          );
+        }
+      },
+    });
+    if (ok) pump();
+    return ok;
+  };
+
+  /** An outgoing message request (a delivery, a reach-out, a question): the orchestrator's gates decide at send. */
+  const publishOutreach = (
+    person: PersonId,
+    reason: string,
+    extra: { outreach?: { kind: 'share'; share: { id: string; item: string; why: string } } },
+  ): string | undefined => {
+    const r = deps.bus.publish(
+      deps.events.make({
+        kind: 'proactive_request',
+        source: 'internal',
+        channel: 'internal:mind',
+        addressed: false,
+        visibility: privateTo(person),
+        meta: {
+          person,
+          reason,
+          origin: 'self',
+          initiative: true,
+          ...(extra.outreach ? { outreach: extra.outreach } : {}),
+        },
+      }),
+    );
+    if (!r.ok) {
+      log.warn({ person, code: r.error.code }, 'outreach request not published');
+      return undefined;
+    }
+    return r.value.id;
+  };
+
+  const loopDeps = deps.loop;
+  const loopMind = loopDeps?.mind;
+  const executors: Partial<Record<MindAction['kind'], ActExecutor>> = {};
+  if (loopMind) {
+    const fail = (code: string) => Promise.resolve({ ok: false as const, code });
+    const sent = (eventId: string | undefined) =>
+      Promise.resolve(
+        eventId === undefined
+          ? { ok: false as const, code: 'not_published' }
+          : { ok: true as const, code: 'requested', eventId },
+      );
+    executors.deliver = (a) => {
+      if (a.kind !== 'deliver') return fail('wrong_kind');
+      const nodes = a.nodeIds.flatMap((id) => {
+        const n = loopMind.get(id, privateTo(a.personId));
+        return n ? [n] : [];
+      });
+      if (nodes.length === 0) return fail('unknown_node');
+      // The message carries the finished work itself (as the recipient may see it).
+      return sent(
+        publishOutreach(a.personId, 'you finished something they asked for: hand it over', {
+          outreach: {
+            kind: 'share',
+            share: {
+              id: nodes.map((n) => n.id).join(','),
+              item: nodes
+                .map((n) => n.title)
+                .join('; ')
+                .slice(0, 300),
+              why:
+                nodes
+                  .map((n) => n.body)
+                  .join('\n')
+                  .slice(0, 1200) || 'what you promised them',
+            },
+          },
+        }),
+      );
+    };
+    executors.reach_out = (a) =>
+      a.kind === 'reach_out' ? sent(publishOutreach(a.personId, a.reason, {})) : fail('wrong_kind');
+    executors.ask_owner = (a) => {
+      if (a.kind !== 'ask_owner') return fail('wrong_kind');
+      const owner = config.owner.person_id;
+      const ask = loopMind.get(a.askId, privateTo(owner));
+      if (!ask) return fail('unknown_node');
+      return sent(
+        publishOutreach(owner, `a question you want to ask them: ${ask.title}`.slice(0, 400), {}),
+      );
+    };
+    executors.research = (a, s) => {
+      if (a.kind !== 'research' || !mindLoop) return fail('no_mind_loop');
+      const code = mindLoop.startWork({ kind: 'research', nodeId: a.nodeId }, s.audience);
+      return code === 'queued' || code === 'started'
+        ? Promise.resolve({ ok: true, code })
+        : fail(code);
+    };
+    executors.project_step = (a, s) => {
+      if (a.kind !== 'project_step' || !mindLoop) return fail('no_mind_loop');
+      const code = mindLoop.startWork({ kind: 'project', nodeId: a.nodeId }, s.audience);
+      return code === 'queued' || code === 'started'
+        ? Promise.resolve({ ok: true, code })
+        : fail(code);
+    };
+    executors.content_step = (a, s) => {
+      if (a.kind !== 'content_step' || !contentWorker) return fail('no_content_worker');
+      const ok = submitReported(s, {
+        key: 'content',
+        kind: 'content',
+        class: 'project',
+        describe: { text: 'write one of your posts', visibility: PUBLIC },
+        audience: PUBLIC,
+        nodeId: a.nodeId,
+        run: () => contentWorker.step(),
+      });
+      return ok ? Promise.resolve({ ok: true, code: 'queued' }) : fail('already_queued');
+    };
+    executors.habit = (a, s) => {
+      if (a.kind !== 'habit') return fail('wrong_kind');
+      const node = deps.mind?.store.get(a.nodeId, PUBLIC);
+      if (node?.type !== 'habit') return fail('unknown_node');
+      const ok = submitReported(s, {
+        key: `habit:${node.id}`,
+        kind: 'habit',
+        class: 'inner',
+        describe: { text: `your habit "${node.title}"`, visibility: node.visibility },
+        audience: node.visibility,
+        nodeId: node.id,
+        run: () => heartbeat.job({ kind: 'habit', habit: node }),
+      });
+      return ok ? Promise.resolve({ ok: true, code: 'queued' }) : fail('already_queued');
+    };
+    executors.commitment_step = (a, s) => {
+      if (a.kind !== 'commitment_step') return fail('wrong_kind');
+      const node = loopMind.get(a.nodeId, s.audience);
+      // A commitment mirrored from an old promise keeps its row id in the legacy ref.
+      const legacy =
+        node?.legacyRef?.startsWith('memories:') === true ? node.legacyRef.slice(9) : undefined;
+      const p = openPromises().find((x) => x.id === legacy || x.id === a.nodeId);
+      if (!p) return fail('no_promise');
+      const ok = submitReported(s, {
+        key: `promise:${p.id}`,
+        kind: 'promise_step',
+        class: 'deadline',
+        describe: {
+          text: `a step on your promise "${p.content.slice(0, 120)}"`,
+          visibility: p.person ? privateTo(p.person.id) : PUBLIC,
+        },
+        audience: p.person ? privateTo(p.person.id) : PUBLIC,
+        nodeId: a.nodeId,
+        run: () => heartbeat.job({ kind: 'promise', promise: p }),
+      });
+      return ok ? Promise.resolve({ ok: true, code: 'queued' }) : fail('already_queued');
+    };
+    const make = (kind: 'draw' | 'write') => (a: MindAction, s: QueuedStimulus) => {
+      if (a.kind !== kind) return fail('wrong_kind');
+      const ok = submitReported(s, {
+        key: `${kind}:${a.nodeId ?? deps.loop?.ids() ?? kind}`,
+        kind,
+        class: 'inner',
+        describe: {
+          text: kind === 'draw' ? 'drawing something' : 'writing something',
+          visibility: s.audience,
+        },
+        audience: s.audience,
+        ...(a.nodeId !== undefined ? { nodeId: a.nodeId } : {}),
+        run: async () =>
+          (
+            await run({
+              job: kind,
+              audience: s.audience,
+              origin: 'mind',
+              instruction:
+                kind === 'draw'
+                  ? `Make an image of your own, if a tool for it is offered to you: ${a.brief}`
+                  : `Write this in your notes (notes_write): ${a.brief}`,
+            })
+          ).outcome,
+      });
+      return ok ? Promise.resolve({ ok: true as const, code: 'queued' }) : fail('already_queued');
+    };
+    executors.draw = make('draw');
+    executors.write = make('write');
+  }
+  const loop: CognitiveLoop | undefined =
+    loopDeps && loopMind && deps.mind
+      ? createCognitiveLoop({
+          config: config.loop,
+          ownerId: config.owner.person_id,
+          mind: loopMind,
+          step: createMindStep({
+            llm: deps.mind.llm,
+            mind: loopMind,
+            k: config.loop.working_set_k,
+            timezone: tz,
+            ...(deps.selfName !== undefined ? { selfName: deps.selfName } : {}),
+            nameOf: (id) => deps.nameOf(id),
+          }),
+          digest: createTurnDigest({
+            llm: deps.mind.llm,
+            mind: loopMind,
+            clock,
+            defaultHours: config.loop.situation_default_hours,
+            material: loopDeps.material,
+            ...(deps.selfName !== undefined ? { selfName: deps.selfName } : {}),
+          }),
+          ...(loopDeps.perceive ? { perceive: loopDeps.perceive } : {}),
+          storage: deps.jobs,
+          gates: {
+            quietUntil: (nowMs) => {
+              const at = new Date(nowMs);
+              return inQuietHours(quietHours, at, tz)
+                ? nextQuietEnd(quietHours, at, tz).getTime()
+                : undefined;
+            },
+            busyUntil: (person, nowMs) =>
+              activityUntil(deps.memories, person, privateTo(person), nowMs),
+            conversationUntil: loopDeps.conversationUntil,
+            outreachAllowed: (person) =>
+              effectiveOutreach(
+                deps.persons.get(person)?.settings,
+                person,
+                config.owner.person_id,
+              ) !== 'disabled',
+            budgetStopped: loopDeps.budgetStopped,
+          },
+          executors,
+          clock,
+          ids: loopDeps.ids,
+          logger: log.child({ module: 'loop' }),
+          notify: deps.notify,
+        })
+      : undefined;
+
   const scheduler = createScheduler({
     jobs: [
-      ...[
-        {
-          // Whether to write to someone first: at most every min_interval_minutes.
-          name: 'outreach_check',
-          cron: '*/5 * * * *',
-          missed: 'skip' as const,
-          run: () => Promise.resolve(outreachDue() ? (submitOutreach() ?? 'not now') : 'not due'),
-        },
-        {
-          // An open promise she can act on now, within its share of the day.
-          name: 'promise_check',
-          cron: '35 * * * *',
-          missed: 'skip' as const,
-          run: () => {
-            if (inQuietHours(quietHours, clock.now(), tz)) return Promise.resolve('quiet hours');
-            const p = duePromise();
-            return Promise.resolve(p ? (submitPromise(p) ?? 'already queued') : 'none due');
-          },
-        },
-        {
-          // Starts waiting jobs once a conversation is over.
-          name: 'runner',
-          cron: '* * * * *',
-          missed: 'skip' as const,
-          run: async () => (await runner.pump()) ?? 'idle',
-        },
-      ],
       {
         name: 'nightly',
         cron: config.slowloop.nightly.cron,
@@ -893,7 +1150,17 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
           // Expired share pool items go at night.
           const purged = deps.sharePool.purgeExpired();
           if (purged > 0) log.info({ purged }, 'expired share pool items removed');
-          return nightly.run();
+          const out = await nightly.run();
+          // The day is closed: the loop gets one stimulus to look back and plan.
+          loop?.enqueue({
+            key: 'day_closed',
+            kind: 'day_closed',
+            priority: 2,
+            dueAt: clock.now().toISOString(),
+            audience: privateTo(config.owner.person_id),
+            payload: { nightly: out },
+          });
+          return out;
         },
       },
       {
@@ -902,64 +1169,6 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         missed: 'catch_up_12h',
         run: weekly.run,
       },
-      ...(mindLoop
-        ? [
-            {
-              name: 'mind_tick',
-              cron: `*/${String(config.mind.tick_minutes)} * * * *`,
-              missed: 'skip' as const,
-              run: () => mindLoop.tick(),
-            },
-          ]
-        : []),
-      ...(productionWorker
-        ? [
-            {
-              name: 'productions',
-              cron: `*/${String(config.productions.check_minutes)} * * * *`,
-              missed: 'skip' as const,
-              run: () => {
-                if (inQuietHours(quietHours, clock.now(), tz))
-                  return Promise.resolve('quiet hours');
-                // A project step of the runner: it yields to conversations like any job.
-                const ok = runner.submit({
-                  key: 'production',
-                  kind: 'production',
-                  class: 'project',
-                  describe: { text: 'work on one of your short videos', visibility: PUBLIC },
-                  ttlMs: 60 * 60_000,
-                  run: () => productionWorker.step(),
-                });
-                if (ok) pump();
-                return Promise.resolve(ok ? 'production step queued' : 'already queued');
-              },
-            },
-          ]
-        : []),
-      ...(contentWorker
-        ? [
-            {
-              name: 'content',
-              cron: `*/${String(config.content.check_minutes)} * * * *`,
-              missed: 'skip' as const,
-              run: () => {
-                if (inQuietHours(quietHours, clock.now(), tz))
-                  return Promise.resolve('quiet hours');
-                // One draft or check of the runner: it yields to conversations like any job.
-                const ok = runner.submit({
-                  key: 'content',
-                  kind: 'content',
-                  class: 'project',
-                  describe: { text: 'write one of your posts', visibility: PUBLIC },
-                  ttlMs: 60 * 60_000,
-                  run: () => contentWorker.step(),
-                });
-                if (ok) pump();
-                return Promise.resolve(ok ? 'content step queued' : 'already queued');
-              },
-            },
-          ]
-        : []),
       ...(deps.extraJobs ?? []),
     ],
     repo: deps.jobs,
@@ -976,7 +1185,13 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       mindLoop?.recover();
       habits?.seed();
       await scheduler.start();
+      loop?.start();
     },
+    stop() {
+      loop?.stop();
+      scheduler.stop();
+    },
+    loop,
     webSlot: () => (mindLoop ? webSlot.status() : null),
     spark: (input) => mindLoop?.spark(input),
     busy: () => runner.busy(),

@@ -112,6 +112,12 @@ function stubMind(clock: { now(): Date }) {
       });
       return ok({ id: n.id, merged: false });
     },
+    transition: (id, to) => {
+      const n = nodes.find((x) => x.id === id);
+      if (!n) return { ok: false, error: { code: 'not_found', message: id } };
+      n.status = to;
+      return ok(n);
+    },
     createNode: (input, taint) => {
       const label = taint.current();
       const n = node({
@@ -411,6 +417,9 @@ describe('actions and gates', () => {
     await w.clock.advanceAsync(0);
     expect(w.executed).toEqual([{ kind: 'ask_owner', askId: 'a1' }]);
     expect(w.steps()[0]?.actions[1]).toMatchObject({ outcome: 'rejected', code: 'already_asked' });
+    // Once the question went out it is marked asked: it is not sent again.
+    w.loop.turnFinished({ eventIds: ['ev1'], status: 'replied', messageId: 'm1' });
+    expect(w.m.nodes.find((n) => n.id === 'a1')?.status).toBe('asked');
   });
 });
 

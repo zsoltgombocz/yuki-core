@@ -153,6 +153,12 @@ export interface MindLoop {
   prune(): number;
   /** Something that does not fit the usual (a detector outside the loop found it). */
   spark: Sparks['add'];
+  /**
+   * Start web work on one node the cognitive loop chose: research on a curiosity
+   * or a step of a project, in this hour's web slot, through the runner. Returns
+   * a short code: `queued`, or why not (`no_web_slot`, `unknown_node`, `wrong_type`).
+   */
+  startWork(work: { kind: 'research' | 'project'; nodeId: string }, audience: Audience): string;
 }
 
 const stateSchema = z.object({
@@ -1261,5 +1267,41 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
       return deps.mind.pruneThoughts(deps.clock.nowMs() - cfg.thoughts.keep_days * 86_400_000);
     },
     spark: (input) => sparks.add(input),
+    startWork(work, audience) {
+      const node = deps.mind.get(work.nodeId, audience);
+      if (!node) return 'unknown_node';
+      if (node.type !== (work.kind === 'research' ? 'curiosity' : 'project')) return 'wrong_type';
+      const slot = deps.webSlot.take({
+        by: 'mind',
+        kind: 'research',
+        node: node.id,
+        title: (work.kind === 'project' ? `project: ${node.title}` : node.title).slice(0, 120),
+      });
+      if (slot === undefined) return 'no_web_slot';
+      const job =
+        work.kind === 'research'
+          ? ({ kind: 'research', node } as const)
+          : ({ kind: 'project', node } as const);
+      if (!deps.scheduler) {
+        void webRun(job, node.visibility, slot);
+        return 'started';
+      }
+      const ok = deps.scheduler.submitWeb({
+        key: `${work.kind === 'research' ? 'web' : 'project'}:${node.id}`,
+        kind: work.kind,
+        describe: {
+          text:
+            work.kind === 'research'
+              ? `reading about "${node.title.slice(0, 100)}"`
+              : `your project "${node.title.slice(0, 100)}"`,
+          visibility: node.visibility,
+        },
+        run: () => webRun(job, node.visibility, slot),
+        dropped: () => {
+          deps.webSlot.giveBack(slot);
+        },
+      });
+      return ok ? 'queued' : 'already_queued';
+    },
   };
 }

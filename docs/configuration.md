@@ -118,13 +118,24 @@ A public channel requires `output_guard.ngram: true`.
 | `browser.*`               |                      | socket, page timeout, size cap, restart interval               |
 | `shell.*`                 |                      | socket, command timeout, output cap                            |
 
-## The scheduler
+## The loop (`loop`)
 
-Her thought tick (`mind.tick_minutes`) is the one clock that starts her own work, and one runner runs it beside conversations. The outreach decision and promise steps are scheduled duties; without the mind only the duties run.
+One cognitive loop drives her own behaviour; there is no behaviour cron. Each stimulus (a conversation that paused and was digested, a finished job, a deadline, a wake she set herself, a rejected action, the closed day) gets one decision step; code gates every action it returns and sends a rejected one back to her with its reason. The maintenance jobs (embeddings, mind vectors, presence digest, backups, nightly, weekly) stay on the scheduler; the nightly ends with a `day_closed` stimulus.
 
-| Key                                                   | Default | Meaning                                       |
-| ----------------------------------------------------- | ------- | --------------------------------------------- |
-| `slowloop.duties.outreach_check.min_interval_minutes` | `30`    | the outreach decision runs at most this often |
+| Key                         | Default | Meaning                                                                             |
+| --------------------------- | ------- | ----------------------------------------------------------------------------------- |
+| `enabled`                   | `true`  | off: no decision steps                                                              |
+| `wake_min_minutes`          | `10`    | a wake she sets herself is clamped to at least this                                 |
+| `wake_max_minutes`          | `90`    | …and at most this                                                                   |
+| `idle_wake_minutes`         | `60`    | with nothing else waiting she wakes after this long                                 |
+| `chain_depth_max`           | `3`     | rejected actions (and job results) that may follow one another (then logged)        |
+| `queue_max`                 | `200`   | most stimuli waiting; the least urgent goes first (logged)                          |
+| `turn_digest_after_minutes` | `3`     | quiet after a private conversation before it is digested                            |
+| `situation_default_hours`   | `2`     | a situation without a known end lasts this long (marked estimated)                  |
+| `working_set_k`             | `24`    | nodes of her mind one step sees                                                     |
+| `kinds.<kind>.mode`         | normal  | the owner's say per action kind: `normal`, `slow` (with `min_gap_minutes`), `muted` |
+
+`slowloop.duties.outreach_check`, `mind.tick_minutes`, `productions.check_minutes` and `content.check_minutes` are still accepted but no longer start anything.
 
 ## `mind`
 

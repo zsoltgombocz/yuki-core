@@ -19,6 +19,7 @@ export type DigestMaterial = { text: string; audience: Visibility; personId: Per
 export type TurnDigest = (
   lane: string,
   sinceMs: number,
+  who: { personId: PersonId; audience: Visibility },
   signal?: AbortSignal,
 ) => Promise<Result<DigestResult, AppError>>;
 
@@ -55,7 +56,11 @@ export type TurnDigestDeps = {
   /** A situation without a known end lasts this long (marked estimated). */
   defaultHours: number;
   /** The conversation of a lane since an instant, or undefined when there is none. */
-  material: (lane: string, sinceMs: number) => DigestMaterial | undefined;
+  material: (
+    lane: string,
+    sinceMs: number,
+    who: { personId: PersonId; audience: Visibility },
+  ) => DigestMaterial | undefined;
   selfName?: string;
 };
 
@@ -67,8 +72,8 @@ export type TurnDigestDeps = {
  */
 export function createTurnDigest(deps: TurnDigestDeps): TurnDigest {
   const self = deps.selfName ?? 'Yuki';
-  return async (lane, sinceMs, signal) => {
-    const m = deps.material(lane, sinceMs);
+  return async (lane, sinceMs, who, signal) => {
+    const m = deps.material(lane, sinceMs, who);
     if (!m || m.text.trim() === '') return ok({ situations: [], commitments: [] });
     const r = await completeStructured(
       deps.llm,

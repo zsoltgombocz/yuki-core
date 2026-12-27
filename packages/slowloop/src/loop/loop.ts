@@ -106,8 +106,11 @@ export interface CognitiveLoop {
   /** Load and start: arms the timer for the earliest waiting stimulus (and a wake). */
   start(): void;
   stop(): void;
-  /** Add a stimulus; the loop runs it when due. */
-  enqueue(s: Stimulus): void;
+  /**
+   * Add a stimulus; the loop runs it when due. `depth` carries a chain on (a job's
+   * result after the step that started it), so endless work chains stop too.
+   */
+  enqueue(s: Stimulus, depth?: number): void;
   /** A percept from the bus: recorded in the mind; a conversation's pause starts its digest timer. */
   perceive(p: Percept): void;
   /** Her side of a conversation moved (a reply went out): the pause counts from now. */
@@ -521,7 +524,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     Reflect.deleteProperty(state.digests, lane);
     save();
     const audience = asVisibility(d.audience) ?? privateTo(d.personId);
-    const r = await digest(lane, d.sinceMs);
+    const r = await digest(lane, d.sinceMs, { personId: d.personId, audience });
     if (!r.ok) {
       logger.warn({ lane, code: r.error.code }, 'turn digest failed');
       deps.notify({ type: 'mind_digest', lane, situations: 0, commitments: 0, code: r.error.code });
@@ -592,8 +595,8 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       for (const t of digestTimers.values()) clock.clearTimeout(t);
       digestTimers.clear();
     },
-    enqueue: (s) => {
-      add(s);
+    enqueue: (s, depth) => {
+      add(s, depth);
     },
     perceive(p) {
       try {
@@ -614,7 +617,12 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         });
         return;
       }
-      if ((p.modality === 'text' || p.modality === 'speech') && p.final)
+      // Only private conversations are digested (a group chat is not one person's life).
+      if (
+        (p.modality === 'text' || p.modality === 'speech') &&
+        p.final &&
+        p.audience.kind === 'private'
+      )
         noteActivity({ lane: p.lane, personId: p.personId, audience: p.audience });
     },
     noteActivity,
@@ -632,6 +640,15 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
           );
           if (!w.ok) logger.warn({ code: w.error.code, event_id: id }, 'delivery not marked');
           else logger.info({ nodes: a.data.nodeIds, event_id: id }, 'delivered');
+        } else if (status === 'replied' && a.success && a.data.kind === 'ask_owner') {
+          // Asked: a pending question is never sent again.
+          const w = deps.mind.transition(
+            a.data.askId,
+            'asked',
+            { reason: 'asked the owner' },
+            createTaint(ownerAudience),
+          );
+          if (!w.ok) logger.warn({ code: w.error.code, event_id: id }, 'ask not marked asked');
         } else if (status !== 'replied' && a.success) {
           const audience = asVisibility(o.audience) ?? ownerAudience;
           reject(

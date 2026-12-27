@@ -11,6 +11,9 @@ import {
 import type { FrontSource, YukiEvent } from '@yuki/events';
 import {
   dataBlock,
+  imageMarker,
+  shouldComprehend,
+  type Comprehender,
   type BuiltContext,
   type ClosingVerdict,
   type ContextBuilder,
@@ -58,6 +61,11 @@ export const BUDGET_APOLOGY =
 /** Dependencies of {@link createTurnRunner}. */
 export type TurnRunnerDeps = {
   ownerId: PersonId;
+  /**
+   * The comprehension step: on private message turns that need it, a quick reading of
+   * the message against the State block, shown with the turn (absent: none).
+   */
+  comprehender?: { step: Comprehender; timezone: string };
   /** A tool is about to run in a lane's turn (the talk page shows her reading). */
   onToolCall?: (lane: ChannelId, name: string) => void;
   /**
@@ -166,11 +174,11 @@ export type DeliveryRecorderDeps = Pick<
  */
 export function createDeliveryRecorder(
   deps: DeliveryRecorderDeps,
-): (out: YukiOutput, delivered: Delivered) => void {
+): (out: YukiOutput, delivered: Delivered) => string | undefined {
   const laneText = deps.laneLabel ?? ((lane: ChannelId) => lane);
   return (out, delivered) => {
     const rec = out.record;
-    if (!rec) return;
+    if (!rec) return undefined;
     const { id } = deps.messages.append({
       sessionId: rec.sessionId,
       role: 'yuki',
@@ -203,6 +211,7 @@ export function createDeliveryRecorder(
         visibility: rec.label,
       });
     }
+    return id;
   };
 }
 
@@ -337,7 +346,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       }
       const m: MessageEvent = e;
       const notes = m.meta.attachmentNotes ?? [];
-      const text = [m.text ?? '', ...m.attachments.map(() => '[image]'), ...notes]
+      const text = [m.text ?? '', ...m.attachments.map((a) => imageMarker(a.caption)), ...notes]
         .filter((t) => t !== '')
         .join(' ');
       ids.push(
@@ -432,7 +441,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       guard,
       delivery: { status: 'delivered', text, platformMessageIds: r.value.platformMessageIds, at },
     });
-    recordDelivered(out, r.value);
+    const messageId = recordDelivered(out, r.value);
+    // The stored message and the text said: the orchestrator hands them on (deliveries are marked).
+    if (messageId !== undefined) turn.delivered = { messageId, text };
     return true;
   };
 
@@ -549,9 +560,37 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             input.kind === 'message' ? deps.presenceNamed?.(input.text) : undefined,
           ),
         };
+        // Comprehension: read the message against the State first (private turns that need it).
+        const pre =
+          deps.comprehender &&
+          input.kind === 'message' &&
+          shouldComprehend({ audience, text: input.text })
+            ? deps.builder.state(buildInput)
+            : undefined;
+        const comprehension =
+          pre && deps.comprehender && input.kind === 'message'
+            ? await deps.comprehender.step
+                .comprehend({
+                  text: input.text,
+                  speakerName: input.speaker.name,
+                  now: deps.clock.now(),
+                  tz: deps.comprehender.timezone,
+                  state: pre.state.text,
+                  stateIds: pre.state.items.map((i) => i.id),
+                  recent: deps.messages
+                    .listChannel(turn.lane, audience, { limit: 8 })
+                    .filter((m) => !stored.includes(m.id))
+                    .map((m) => `${m.role === 'yuki' ? 'You' : 'Them'}: ${m.text.slice(0, 300)}`),
+                  origin: 'utility',
+                  signal,
+                })
+                .then((r) => (r.ok ? r.value : undefined))
+            : undefined;
         const buildFor = (limit: number | undefined) =>
           deps.builder.build({
             ...buildInput,
+            ...(pre ? { state: pre } : {}),
+            ...(comprehension ? { comprehension } : {}),
             ...(limit !== undefined ? { maxTotalTokens: limit } : {}),
           });
         const built = buildFor(modelLimit);

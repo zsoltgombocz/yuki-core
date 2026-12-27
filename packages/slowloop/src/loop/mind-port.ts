@@ -7,7 +7,14 @@ import type { MindNode, MindStore } from '@yuki/memory';
  */
 export type LoopMind = Pick<
   MindStore,
-  'get' | 'workingSet' | 'personNow' | 'selfNow' | 'markDelivered' | 'commit' | 'createNode'
+  | 'get'
+  | 'workingSet'
+  | 'personNow'
+  | 'selfNow'
+  | 'markDelivered'
+  | 'commit'
+  | 'createNode'
+  | 'transition'
 >;
 
 /** Whether a node is finished work not yet handed over. */
