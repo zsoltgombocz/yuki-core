@@ -29,6 +29,7 @@ export const BUILTIN_TOOL_NAMES = [
   'person_page_update',
   'habit',
   'content_list',
+  'content_view',
   'content_propose',
   'content_draft',
   'forget',

@@ -32,7 +32,7 @@ const postsSchema = z
   .min(1)
   .max(25);
 
-/** `content_list`, `content_propose`, `content_draft`: her content hub. None can approve or publish. */
+/** `content_list`, `content_view`, `content_propose`, `content_draft`: her content hub. None can approve or publish. */
 export function contentTools(deps: BuiltinDeps): AnyTool[] {
   const content = deps.content;
   const ownerId = deps.config.owner.person_id;
@@ -90,6 +90,52 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
                 new: content.repo.isNew(i, ownerId),
               })),
             ),
+          ),
+        );
+      },
+    }),
+    defineTool({
+      name: 'content_view',
+      description:
+        "Look at one of your content items: its pitch, status, the owner's latest note, and the text of its newest version with what the checks said. Read-only.",
+      runKinds: ['chat', 'proactive', 'slow'],
+      schema: z.strictObject({ id: z.string().max(64) }),
+      timeoutMs: 5000,
+      resultCap: 8000,
+      execute(args, ctx) {
+        if (!content) return unavailable();
+        if (!contentAllowed(ownerId, ctx)) return refuse();
+        const item = content.repo.get(args.id, ctx.audience);
+        if (!item)
+          return Promise.resolve(err(toolError('not_found', `no content item ${args.id}`)));
+        const version = content.repo.currentVersion(args.id, ctx.audience);
+        if (!shown(ctx, [item]) || (version && !ctx.taint.join(version.visibility).ok))
+          return Promise.resolve(err(toolError('not_allowed', 'that item cannot be shown here')));
+        return Promise.resolve(
+          ok(
+            JSON.stringify({
+              id: item.id,
+              kind: item.kind,
+              status: item.status,
+              title: item.title,
+              pitch: item.pitch,
+              note: item.note,
+              version: version
+                ? {
+                    n: version.n,
+                    author: version.author,
+                    posts: version.body.posts.map((p) => p.text),
+                    imageBrief: version.body.imageBrief,
+                    checks: version.checks
+                      ? {
+                          filter: version.checks.filter.ok,
+                          privateGuard: version.checks.privateGuard.ok,
+                          length: version.checks.length.ok,
+                        }
+                      : null,
+                  }
+                : null,
+            }),
           ),
         );
       },

@@ -151,6 +151,51 @@ export function mediaType(header: string | undefined): string {
   return (header ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
 }
 
+/**
+ * The SSRF check of one URL: http(s) only, no credentials, and every address
+ * the host resolves to must be public. Answers the address to connect to.
+ */
+export async function guardUrl(
+  url: URL,
+  resolve: Resolver = defaultResolve,
+): Promise<Result<string, FetchError>> {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return err({
+      code: 'bad_url',
+      message: `only http and https are allowed, not ${url.protocol}`,
+    });
+  }
+  if (url.username !== '' || url.password !== '')
+    return err({ code: 'bad_url', message: 'credentials in URLs are not allowed' });
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  let addresses: string[];
+  if (isIP(host) !== 0) {
+    addresses = [host];
+  } else {
+    try {
+      const raw: unknown = await resolve(host);
+      // A resolver may answer with nothing or an unexpected shape: keep valid IPs only.
+      addresses = Array.isArray(raw)
+        ? raw.filter((a): a is string => typeof a === 'string' && isIP(a) !== 0)
+        : [];
+    } catch (e) {
+      return err({
+        code: 'dns_failed',
+        message: `could not resolve host ${host}`,
+        detail: rawMessage(e),
+      });
+    }
+  }
+  if (addresses.length === 0)
+    return err({ code: 'dns_failed', message: `could not resolve host ${host}` });
+  for (const a of addresses) {
+    const why = blockedAddressReason(a);
+    if (why !== undefined)
+      return err({ code: 'blocked_address', message: `refusing ${host}: ${a} is ${why}` });
+  }
+  return ok(addresses[0] ?? '');
+}
+
 /** Create a {@link WebFetcher}. */
 export function createWebFetcher(deps: WebFetcherDeps): WebFetcher {
   const resolve = deps.resolve ?? defaultResolve;
@@ -162,43 +207,7 @@ export function createWebFetcher(deps: WebFetcherDeps): WebFetcher {
   const capFor = (type: string): number =>
     type === 'application/pdf' ? maxPdfBytes : deps.maxBytes;
 
-  const guard = async (url: URL): Promise<Result<string, FetchError>> => {
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      return err({
-        code: 'bad_url',
-        message: `only http and https are allowed, not ${url.protocol}`,
-      });
-    }
-    if (url.username !== '' || url.password !== '')
-      return err({ code: 'bad_url', message: 'credentials in URLs are not allowed' });
-    const host = url.hostname.replace(/^\[|\]$/g, '');
-    let addresses: string[];
-    if (isIP(host) !== 0) {
-      addresses = [host];
-    } else {
-      try {
-        const raw: unknown = await resolve(host);
-        // A resolver may answer with nothing or an unexpected shape: keep valid IPs only.
-        addresses = Array.isArray(raw)
-          ? raw.filter((a): a is string => typeof a === 'string' && isIP(a) !== 0)
-          : [];
-      } catch (e) {
-        return err({
-          code: 'dns_failed',
-          message: `could not resolve host ${host}`,
-          detail: rawMessage(e),
-        });
-      }
-    }
-    if (addresses.length === 0)
-      return err({ code: 'dns_failed', message: `could not resolve host ${host}` });
-    for (const a of addresses) {
-      const why = blockedAddressReason(a);
-      if (why !== undefined)
-        return err({ code: 'blocked_address', message: `refusing ${host}: ${a} is ${why}` });
-    }
-    return ok(addresses[0] ?? '');
-  };
+  const guard = (url: URL): Promise<Result<string, FetchError>> => guardUrl(url, resolve);
 
   return {
     async fetch(raw, signal) {
@@ -297,6 +306,93 @@ export function createWebFetcher(deps: WebFetcherDeps): WebFetcher {
           code: 'unsupported_type',
           message: `cannot read ${contentType || 'unknown content'}`,
         });
+      }
+    },
+  };
+}
+
+/** A file fetched by {@link WebDownloader}. */
+export type DownloadedFile = { url: string; mime: string; body: Buffer };
+
+/** Fetches one file (picture, video, audio, document) with the same address rules as the page fetcher. */
+export interface WebDownloader {
+  download(
+    url: string,
+    opts: { maxBytes: number; allowedMime: readonly string[]; signal: AbortSignal },
+  ): Promise<Result<DownloadedFile, FetchError>>;
+}
+
+/**
+ * Create a {@link WebDownloader}: the SSRF guard on every hop (redirects
+ * included, the address pinned), only the allowed media types, and a size
+ * cap: a body over the cap is refused, never kept cut.
+ */
+export function createWebDownloader(
+  deps: Pick<WebFetcherDeps, 'resolve' | 'get' | 'maxRedirects'> = {},
+): WebDownloader {
+  const resolve = deps.resolve ?? defaultResolve;
+  const get = deps.get ?? pinnedGet;
+  const maxRedirects = deps.maxRedirects ?? 5;
+  return {
+    async download(raw, opts) {
+      let url: URL;
+      try {
+        url = new URL(raw);
+      } catch {
+        return err({ code: 'bad_url', message: `not a URL: ${raw}` });
+      }
+      const allowed = new Set(opts.allowedMime);
+      for (let hop = 0; ; hop++) {
+        const address = await guardUrl(url, resolve);
+        if (!address.ok) return address;
+        let res: RawResponse;
+        try {
+          // A type that is not allowed is not read at all (cap 0).
+          res = await get(url, address.value, {
+            maxBytes: (type) => (allowed.has(type) ? opts.maxBytes : 0),
+            signal: opts.signal,
+          });
+        } catch (e) {
+          return err({
+            code: 'network',
+            message: `could not connect to ${url.hostname}`,
+            detail: rawMessage(e),
+          });
+        }
+        if (res.status >= 300 && res.status < 400 && res.headers.location !== undefined) {
+          if (hop >= maxRedirects)
+            return err({
+              code: 'too_many_redirects',
+              message: `more than ${String(maxRedirects)} redirects`,
+            });
+          try {
+            url = new URL(res.headers.location, url);
+          } catch {
+            return err({
+              code: 'bad_url',
+              message: `bad redirect target: ${res.headers.location}`,
+            });
+          }
+          continue;
+        }
+        if (res.status >= 400)
+          return err({
+            code: 'http_error',
+            message: `HTTP ${String(res.status)} from ${url.href}`,
+          });
+        const mime = mediaType(res.headers['content-type']);
+        if (!allowed.has(mime))
+          return err({
+            code: 'unsupported_type',
+            message: `files of type ${mime || 'unknown'} are not downloaded`,
+          });
+        const declared = Number(res.headers['content-length'] ?? '0');
+        if (res.truncated || res.body.length > opts.maxBytes || declared > opts.maxBytes)
+          return err({
+            code: 'too_large',
+            message: `the file is larger than ${String(Math.round(opts.maxBytes / 1_000_000))} MB`,
+          });
+        return ok({ url: url.href, mime, body: res.body });
       }
     },
   };

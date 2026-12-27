@@ -18,6 +18,7 @@ import { detectEmptyPromise, emptyPromiseNote } from './empty-promise.js';
 import { TRUNCATED_MARKER, type ToolRegistry } from './registry.js';
 import type { RunKind, ToolContext } from './tool.js';
 import type { AgentNotice } from './tools/deps.js';
+import { createReplyStreamParser, type ReplyDelta } from './reply-stream.js';
 
 /**
  * Limits of one run: steps, wall time, and the cumulative token
@@ -114,6 +115,15 @@ export type AgentRunInput = {
   onlyTools?: readonly string[];
   /** Called with a tool's name before it runs (an avatar shows her reading). */
   onToolCall?: (name: string) => void;
+  /**
+   * Stream the reply: each model step is streamed and its text goes out as
+   * {@link ReplyDelta}s while it is written (mood tag as a mood delta, never as
+   * text). Tool-call steps still work; a step whose reply a guard rejects is
+   * followed by `control: interrupt` before it is written again; the run ends
+   * with `control: end`. When streaming fails before any text, the step falls
+   * back to a plain call. The final reply in the result is authoritative.
+   */
+  onDelta?: (delta: ReplyDelta) => void;
 };
 
 /** The agent loop. */
@@ -227,8 +237,11 @@ export function createAgent(deps: AgentDeps): Agent {
       const skipModels: string[] = [];
       const skip = (): { skipModels?: readonly string[] } =>
         skipModels.length > 0 ? { skipModels: [...skipModels] } : {};
-      const complete: typeof deps.llm.complete = async (req, opts) => {
-        const r = await deps.llm.complete(req, opts);
+      const note = (
+        req: Parameters<typeof deps.llm.complete>[0],
+        opts: Parameters<typeof deps.llm.complete>[1],
+        r: Awaited<ReturnType<typeof deps.llm.complete>>,
+      ): void => {
         const adjustments = r.ok ? r.value.contextAdjustments : r.error.contextAdjustments;
         const sent = r.ok ? r.value.sentMessages : undefined;
         exchanges.push({
@@ -272,7 +285,76 @@ export function createAgent(deps: AgentDeps): Agent {
           usage.cachedTokens += v.usage.cachedInputTokens;
           usage.costUsd += v.costUsd;
         }
+      };
+      const complete: typeof deps.llm.complete = async (req, opts) => {
+        const r = await deps.llm.complete(req, opts);
+        note(req, opts, r);
         return r;
+      };
+      const emit = (d: ReplyDelta): void => {
+        try {
+          input.onDelta?.(d);
+        } catch (e) {
+          deps.logger.warn({ run_id: runId, err: toError(e) }, 'reply delta listener failed');
+        }
+      };
+      /** Whether text of the current reply attempt has gone out (an interrupt is owed on retry). */
+      let streamedText = false;
+      /** Whether the last step's own text was streamed (else the final text goes out whole). */
+      // An object, not a `let`: the streamed step (a closure) sets it, and flow
+      // analysis would otherwise take the loop's reads for the initial value.
+      const streamed = { lastStep: false };
+      /** The reply's mood came from the classifier (sent at the end, not with the text). */
+      let moodClassified = false;
+      /**
+       * One streamed step: text goes out through the parser as it comes; the
+       * result is the same as {@link complete}'s. A stream that fails before
+       * any text falls back to a plain call.
+       */
+      const streamStep: typeof deps.llm.complete = async (req, opts) => {
+        const parser = createReplyStreamParser();
+        let failure: Awaited<ReturnType<typeof deps.llm.complete>> | undefined;
+        for await (const chunk of deps.llm.stream(req, opts)) {
+          if (chunk.type === 'text') {
+            for (const d of parser.feed(chunk.text)) emit(d);
+          } else if (chunk.type === 'done') {
+            const r = { ok: true as const, value: chunk.response };
+            if (chunk.response.toolCalls.length === 0) for (const d of parser.end()) emit(d);
+            streamedText ||= parser.emitted();
+            streamed.lastStep = parser.emitted();
+            note(req, opts, r);
+            return r;
+          } else {
+            failure = { ok: false as const, error: chunk.error };
+            break;
+          }
+        }
+        streamedText ||= parser.emitted();
+        streamed.lastStep = false;
+        if (failure && !failure.ok) {
+          note(req, opts, failure);
+          if (failure.error.code === 'aborted' || failure.error.code === 'budget_exceeded')
+            return failure;
+        }
+        if (streamedText) {
+          emit({ type: 'control', value: 'interrupt' });
+          streamedText = false;
+        }
+        deps.logger.warn({ run_id: runId }, 'streaming failed: plain call instead');
+        return complete(req, opts);
+      };
+      /** Text not streamed (a plain fallback call) goes out whole at the end. */
+      const interruptStream = (): void => {
+        if (!input.onDelta || !streamedText) return;
+        emit({ type: 'control', value: 'interrupt' });
+        streamedText = false;
+      };
+      const flushFinal = (parsed: ParsedReply): void => {
+        if (!input.onDelta) return;
+        if (!streamed.lastStep) {
+          if (parsed.mood !== undefined) emit({ type: 'mood', mood: parsed.mood, intensity: 1 });
+          emit({ type: 'text', text: parsed.text });
+        }
       };
 
       /**
@@ -333,6 +415,7 @@ export function createAgent(deps: AgentDeps): Agent {
       };
 
       const finish = (r: Omit<AgentResult, 'runId' | 'steps' | 'toolCalls'>): AgentResult => {
+        if (input.onDelta) emit({ type: 'control', value: 'end' });
         deps.clock.clearTimeout(timer);
         input.signal?.removeEventListener('abort', onAbort);
         const t = ctx.taint.current();
@@ -403,7 +486,8 @@ export function createAgent(deps: AgentDeps): Agent {
             });
           }
           steps++;
-          const res = await complete(
+          const step = input.onDelta ? streamStep : complete;
+          const res = await step(
             {
               messages,
               tools,
@@ -447,6 +531,7 @@ export function createAgent(deps: AgentDeps): Agent {
             // Parallel tool calls are executed sequentially in v1.
             for (const call of reply.toolCalls) {
               if (!excluded.has(call.name)) input.onToolCall?.(call.name);
+              else deps.registry.refused?.(call.name, ctx);
               const r = excluded.has(call.name)
                 ? {
                     ok: false,
@@ -491,6 +576,7 @@ export function createAgent(deps: AgentDeps): Agent {
               'tool call written as reply text',
             );
             if (action === 'dropped') {
+              interruptStream();
               return finish({
                 outcome: 'no_reply',
                 promise: { status: 'not_checked' },
@@ -502,6 +588,7 @@ export function createAgent(deps: AgentDeps): Agent {
               { role: 'assistant', content: reply.content },
               { role: 'user', content: toolLeakNote(leak) },
             );
+            interruptStream();
             continue;
           }
           // Empty promise guard: an announced action ("let me check") without its tool call
@@ -534,6 +621,7 @@ export function createAgent(deps: AgentDeps): Agent {
                 { role: 'assistant', content: reply.content },
                 { role: 'user', content: emptyPromiseNote(empty) },
               );
+              interruptStream();
               continue;
             }
           }
@@ -553,11 +641,18 @@ export function createAgent(deps: AgentDeps): Agent {
             );
             if (m.ok) {
               moodTrace = { source: 'classifier', value: m.value };
+              moodClassified = m.value !== null;
               if (m.value !== null) parsed = { ...parsed, mood: m.value };
             } else {
               deps.logger.warn({ run_id: runId, code: m.error.code }, 'mood classification failed');
               moodTrace = { source: 'classifier', value: null, error: m.error.code };
             }
+          }
+          if (input.onDelta) {
+            flushFinal(parsed);
+            // A mood the classifier found (not from a streamed tag) goes out at the end.
+            if (streamed.lastStep && parsed.mood !== undefined && moodClassified)
+              emit({ type: 'mood', mood: parsed.mood, intensity: 1 });
           }
           if (input.deferPromiseCheck === true && input.kind !== 'slow' && deps.promiseChecker) {
             const h = stopped();
