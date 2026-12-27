@@ -11,10 +11,11 @@ import {
   unwrap,
   type Config,
 } from '@yuki/kernel';
-import { createFakeLlm } from '@yuki/llm';
+import { createFakeLlm, type FakeResponder } from '@yuki/llm';
 import {
   PUBLIC,
   createMemoryRepository,
+  createMindStore,
   createTaint,
   createPersonRepository,
   createTalkAccessRepository,
@@ -120,6 +121,8 @@ function setup(
      * setting (`context.state_block: false`); tests of those layers use it.
      */
     legacyContext?: boolean;
+    /** Answers of the utility model consulted before the default ones (digest, steps). */
+    utility?: FakeResponder;
   } = {},
 ) {
   const base = unwrap(loadConfig(join(REPO, 'config', 'dev.yaml'), { env: {} })).config;
@@ -202,6 +205,7 @@ function setup(
   };
   const clock = createFakeClock('2026-12-11T13:00:00.000Z');
   const fake = createFakeLlm();
+  if (opts.utility) fake.respond(opts.utility);
   // The promise checker (utility role) finds no commitment unless told otherwise.
   fake.respond((_req, model) =>
     model === 'fake/utility' ? JSON.stringify({ commitment: false }) : undefined,
@@ -533,6 +537,119 @@ describe('end to end with FakeLlm', () => {
       JSON.stringify(r.request.messages).includes('Read a conversation between'),
     );
     expect(digests).toHaveLength(1);
+    await s.daemon.stop();
+  });
+
+  it('one mind end to end: a promised list becomes a commitment, its finished work is delivered by the loop and shown as given; a public turn sees nothing private', async () => {
+    const LIST_TITLE = 'Ten sci-fi books for the holidays';
+    const LIST_BODY = '1. Solaris 2. Dune 3. Hyperion 4. Blindsight 5. Ubik';
+    const steps: string[] = [];
+    const s = setup({
+      slowLoop: true,
+      utility: (req, model) => {
+        if (model !== 'fake/utility') return undefined;
+        const text = JSON.stringify(req.messages);
+        if (text.includes('Read a conversation between'))
+          return text.includes('sci-fi books')
+            ? JSON.stringify({
+                situations: [],
+                commitments: [{ what: 'a list of ten sci-fi books', due_in_minutes: 1440 }],
+              })
+            : JSON.stringify({ situations: [], commitments: [] });
+        if (text.includes('deciding part of')) {
+          steps.push(text);
+          // Finished work waiting for the owner, not yet handed over: deliver it.
+          const work = /\[([A-Za-z0-9_-]+)\] deliverable\/(?:ready|offered)/.exec(text);
+          return JSON.stringify(
+            work
+              ? {
+                  thought: 'the list is done',
+                  actions: [{ kind: 'deliver', personId: OWNER, nodeIds: [work[1]] }],
+                }
+              : { thought: 'nothing now', actions: [{ kind: 'rest' }] },
+          );
+        }
+        return undefined;
+      },
+    });
+    s.fake.enqueueFor(
+      'fake/chat',
+      'sure, you get it by tomorrow!',
+      'anytime',
+      `here it is, done: ${LIST_BODY}`,
+      'glad you like it',
+      'hi everyone!',
+    );
+    await s.daemon.start();
+    const mind = createMindStore(s.daemon.db, {
+      clock: s.clock,
+      ids: createIdGenerator({ clock: s.clock }),
+    });
+    const owner = privateTo(OWNER);
+    const commitments = () => mind.personNow(OWNER, owner, s.clock.nowMs()).commitments;
+
+    // 1. The owner asks for a list by tomorrow; after the pause the digest records the promise.
+    s.discord.emit(s.discord.dm('can you make me a list of ten sci-fi books by tomorrow?'));
+    await s.settle(4000);
+    await s.settle(4 * 60_000);
+    const promised = commitments().find((c) => c.title.includes('sci-fi books'));
+    expect(promised).toMatchObject({ type: 'commitment', visibility: owner });
+    if (!promised) throw new Error('no commitment');
+
+    // 2. A background step finishes the work (its promise step stood in by the store's fulfil).
+    unwrap(mind.fulfil(promised.id, { title: LIST_TITLE, body: LIST_BODY }, createTaint(owner)));
+
+    // 3. The next step after a conversation delivers it: the outreach carries the work itself.
+    s.discord.emit(s.discord.dm('ok thanks'));
+    await s.settle(4000);
+    const delivered = () =>
+      s.discord.sent.some((m) => m.content === `here it is, done: ${LIST_BODY}`);
+    // The conversation is still active: the loop is told when it may go and decides again then.
+    for (let i = 0; i < 8 && !delivered(); i++) await s.settle(5 * 60_000);
+    expect(steps.some((t) => t.includes(LIST_TITLE))).toBe(true);
+    const outreach = s.daemon.db
+      .prepare<[], { meta_json: string }>(
+        "SELECT meta_json FROM events WHERE kind = 'proactive_request'",
+      )
+      .all()
+      .map((r) => JSON.parse(r.meta_json) as { outreach?: { kind: string; deliver?: unknown } });
+    expect(outreach.map((m) => m.outreach?.kind)).toContain('deliver');
+    expect(outreach.find((m) => m.outreach?.kind === 'deliver')?.outreach?.deliver).toMatchObject({
+      title: LIST_TITLE,
+      body: LIST_BODY,
+    });
+    const proactive = s
+      .chatRequests()
+      .map((r) => JSON.stringify(r.request.messages))
+      .find((t) => t.includes('hand over the finished work'));
+    expect(proactive).toContain('1. Solaris');
+    expect(s.discord.sent.map((m) => m.content)).toContain(`here it is, done: ${LIST_BODY}`);
+    const work = mind
+      .personNow(OWNER, owner, s.clock.nowMs())
+      .deliverables.concat(mind.list(owner, { types: ['deliverable'] }))
+      .find((d) => d.title === LIST_TITLE);
+    expect(work?.deliveredAt).not.toBeNull();
+
+    // 4. The next chat turn's State shows the promise as done and given.
+    s.discord.emit(s.discord.dm('thank you so much'));
+    await s.settle(4000);
+    const last = JSON.stringify(s.chatRequests().at(-1)?.request.messages);
+    expect(last).toContain('## State');
+    expect(last).toMatch(/you promised: [^"]*sci-fi books[^"]*State: done and given/);
+
+    // 5. A public channel turn: nothing of the private promise or its work in the model input.
+    s.discord.emit(
+      s.discord.dm('hey @Yuki what are you up to?', {
+        isDm: false,
+        channelId: PUBLIC_CH,
+        mentionsBot: true,
+      }),
+    );
+    await s.settle(4000);
+    const pub = JSON.stringify(s.chatRequests().at(-1)?.request.messages);
+    expect(pub).toContain('what are you up to');
+    for (const secret of ['Solaris', 'sci-fi books', LIST_TITLE, promised.id])
+      expect(pub).not.toContain(secret);
     await s.daemon.stop();
   });
 
