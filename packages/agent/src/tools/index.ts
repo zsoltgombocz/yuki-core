@@ -7,11 +7,13 @@ import { scheduleTools } from './schedule-tools.js';
 import { webTools } from './web-tools.js';
 import { shellTools } from './shell-tools.js';
 import { habitTools } from './habit-tools.js';
+import { contentTools } from './content-tools.js';
 
 export * from './deps.js';
 export { CONVERSATION_LOOKUP_LIMIT, type ConversationDeps } from './conversation-tools.js';
 export { confineNotePath, notesSubdir } from './misc-tools.js';
 export { MAX_PENDING_REMINDERS } from './schedule-tools.js';
+export { contentAllowed } from './content-tools.js';
 
 /**
  * The names of every built-in tool, whether or not a deployment
@@ -26,6 +28,9 @@ export const BUILTIN_TOOL_NAMES = [
   'memory_update',
   'person_page_update',
   'habit',
+  'content_list',
+  'content_propose',
+  'content_draft',
   'forget',
   'promise_add',
   'promise_update',
@@ -57,6 +62,7 @@ export function createBuiltinTools(deps: BuiltinDeps): AnyTool[] {
     ...scheduleTools(deps),
     ...miscTools(deps),
     ...habitTools(deps),
+    ...contentTools(deps),
     ...shellTools(deps),
   ];
 }

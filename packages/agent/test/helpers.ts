@@ -12,6 +12,8 @@ import { createEventBus, createEventFactory, type YukiEvent } from '@yuki/events
 import { createBudgetGuard, createFakeLlm, createLlmClient } from '@yuki/llm';
 import {
   createLlmCallRepository,
+  createContentRepository,
+  createMindRepository,
   createMemoryRepository,
   createPromiseStateRepository,
   createMessageRepository,
@@ -148,6 +150,7 @@ export function setup(
       })
     : createNullLogger();
   const memories = createMemoryRepository(db, { clock, ids });
+  const content = createContentRepository(db, { clock, ids });
   const promiseStates = createPromiseStateRepository(db, { clock });
   const persons = createPersonRepository(db, { clock });
   persons.ensure(MORGAN.id, MORGAN.name);
@@ -224,6 +227,12 @@ export function setup(
     ...(opts.screenshots ? { screenshots: opts.screenshots } : {}),
     ...(opts.shell ? { shell: opts.shell } : {}),
     ...(opts.habits ? { habits: opts.habits } : {}),
+    content: {
+      repo: content,
+      mind: createMindRepository(db, { clock, ids }),
+      ideasPerDay: 3,
+      dayStart: () => '2026-12-10T23:00:00.000Z',
+    },
     ...(opts.userTools ? { userTools: opts.userTools } : {}),
     conversations: {
       messages,
@@ -303,6 +312,7 @@ export function setup(
     fake,
     llm,
     memories,
+    content,
     messages,
     sessions,
     persons,

@@ -1,0 +1,118 @@
+import { unwrap } from '@yuki/kernel';
+import { PUBLIC, createMindRepository, createTaint, privateTo } from '@yuki/memory';
+import { describe, expect, it } from 'vitest';
+import { BUILTIN_TOOL_NAMES } from '../src/index.js';
+import { MORGAN, TAYLOR, setup } from './helpers.js';
+
+const parse = (content: string) => JSON.parse(content) as Record<string, unknown>;
+
+describe('content tools', () => {
+  it('no tool can approve, withdraw or publish', () => {
+    const s = setup();
+    const names = (['chat', 'proactive', 'slow'] as const).flatMap((k) =>
+      s.registry.definitions(k).map((d) => ({
+        name: d.name,
+        params: Object.keys((d.parameters as { properties?: object }).properties ?? {}),
+      })),
+    );
+    for (const n of [...BUILTIN_TOOL_NAMES, ...names.map((x) => x.name)])
+      expect(n).not.toMatch(/approv|publish|withdraw|declassif/);
+    // The content tools take no approval, hash or publication URL (a list may filter by status).
+    for (const d of names.filter((x) => x.name.startsWith('content_')))
+      for (const p of d.params) expect(p).not.toMatch(/approv|publish|hash|^url$|version_id/);
+    expect(names.map((d) => d.name)).toEqual(
+      expect.arrayContaining(['content_list', 'content_propose', 'content_draft']),
+    );
+  });
+
+  it('in chat they answer only the owner in the owner DM', async () => {
+    const s = setup();
+    const asks = [
+      s.dmCtx(TAYLOR),
+      // The owner in a public channel: other people's lines are in that turn.
+      s.ctx(PUBLIC, { turnAuthor: MORGAN }),
+      // Someone else's turn in a group DM with the owner.
+      s.ctx(privateTo(MORGAN.id, TAYLOR.id), { turnAuthor: TAYLOR }),
+    ];
+    for (const c of asks) {
+      const list = await s.call('content_list', {}, c);
+      const propose = await s.call(
+        'content_propose',
+        { kind: 'post', title: 'Hello X', pitch: 'A first post' },
+        c,
+      );
+      const draft = await s.call('content_draft', { id: 'X', posts: [{ text: 'hi' }] }, c);
+      for (const r of [list, propose, draft]) expect(r.code).toBe('not_allowed');
+    }
+    expect(s.content.list(privateTo(MORGAN.id))).toEqual([]);
+  });
+
+  it("the owner's request in the DM goes straight to drafting, private to the owner, and her draft too", async () => {
+    const s = setup();
+    const dm = s.dmCtx(MORGAN);
+    const p = await s.call(
+      'content_propose',
+      { kind: 'post', title: 'Hello X', pitch: 'A first post for X' },
+      dm,
+    );
+    expect(p.ok).toBe(true);
+    const id = String(parse(p.content).id);
+    expect(parse(p.content).status).toBe('drafting');
+    const item = s.content.get(id, privateTo(MORGAN.id));
+    expect(item).toMatchObject({ visibility: privateTo(MORGAN.id), source: { type: 'chat' } });
+    const d = await s.call('content_draft', { id, posts: [{ text: 'Hi, I am new here.' }] }, dm);
+    expect(parse(d.content)).toMatchObject({ ok: true, version: 1, status: 'checking' });
+    const list = await s.call('content_list', {}, s.dmCtx(MORGAN));
+    expect(JSON.parse(list.content)).toEqual([
+      { id, kind: 'post', status: 'checking', title: 'Hello X', new: false },
+    ]);
+    // Public moments never see it.
+    expect(s.content.get(id, PUBLIC)).toBeUndefined();
+  });
+
+  it('her own ideas need a public moment and a project or curiosity, under the daily cap; drafts never touch an approved item', async () => {
+    const s = setup();
+    const mind = createMindRepository(s.db, { clock: s.clock, ids: s.ids });
+    const q = unwrap(
+      mind.createNode(
+        { type: 'curiosity', title: 'Tides', status: 'open', origin: 'own_thought' },
+        createTaint(PUBLIC),
+      ),
+    ).id;
+    const slow = s.ctx(PUBLIC, { runKind: 'slow' });
+    const none = await s.call(
+      'content_propose',
+      { kind: 'post', title: 'Tides', pitch: 'Why tides' },
+      slow,
+    );
+    expect(none.code).toBe('from_required');
+    const priv = await s.call(
+      'content_propose',
+      { kind: 'post', title: 'Tides', pitch: 'Why tides', from: [q] },
+      s.ctx(privateTo(TAYLOR.id), { runKind: 'slow' }),
+    );
+    expect(priv.code).toBe('private_run');
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await s.call(
+        'content_propose',
+        { kind: 'thread', title: `Tides ${String(i)}`, pitch: 'Why tides', from: [q] },
+        slow,
+      );
+      expect(parse(r.content)).toMatchObject({ ok: true, status: 'idea' });
+      ids.push(String(parse(r.content).id));
+    }
+    const fourth = await s.call(
+      'content_propose',
+      { kind: 'post', title: 'Tides 4', pitch: 'Why tides', from: [q] },
+      slow,
+    );
+    expect(fourth.code).toBe('too_many');
+    // An idea waits for the owner: she cannot draft it before it is accepted.
+    const early = await s.call('content_draft', { id: ids[0], posts: [{ text: 'x' }] }, slow);
+    expect(early.code).toBe('not_allowed');
+    s.db.prepare("UPDATE mind_nodes SET status = 'approved' WHERE id = ?").run(ids[1]);
+    const approved = await s.call('content_draft', { id: ids[1], posts: [{ text: 'x' }] }, slow);
+    expect(approved.code).toBe('not_allowed');
+  });
+});

@@ -9,6 +9,8 @@ import type {
   ReminderRepository,
   SharePoolRepository,
   PromiseStateRepository,
+  ContentRepository,
+  MindRepository,
 } from '@yuki/memory';
 import type { WebFetcher } from '../web/fetch.js';
 import type { WebSearchProvider } from '../web/search.js';
@@ -88,10 +90,25 @@ export type BuiltinDeps = {
   personaDir?: string;
   /** Called after a reminder is stored so the scheduler can re-arm. */
   onReminderCreated: () => void;
+  /** Her content hub, for the content tools; absent: they answer that it is not available. */
+  content?: ContentPort;
   /** Her habits, for the `habit` tool; absent: it answers that habits are not available. */
   habits?: HabitPort;
   notify: (n: AgentNotice) => void;
   logger: Logger;
+};
+
+/**
+ * The content hub as her tools see it: list, propose and draft. There is no
+ * way to approve, withdraw or publish here: that is the owner's desk alone.
+ */
+export type ContentPort = {
+  repo: Pick<ContentRepository, 'list' | 'create' | 'addVersion' | 'isNew' | 'ownIdeasSince'>;
+  mind: Pick<MindRepository, 'get'>;
+  /** New ideas of her own a day (`content.ideas_per_day`). */
+  ideasPerDay: number;
+  /** Start of the local day (ISO), for the daily cap. */
+  dayStart: () => string;
 };
 
 /** A habit as her tool asks for it. */

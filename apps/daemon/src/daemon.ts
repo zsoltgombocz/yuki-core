@@ -457,6 +457,16 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   // The habits live in the slow loop, built after the tools: the tool reaches them through this.
   const habitsRef: { current?: HabitPort } = {};
   const tools = createBuiltinTools({
+    ...(config.content.enabled
+      ? {
+          content: {
+            repo: contentRepo,
+            mind: createMindRepository(db, { clock, ids }),
+            ideasPerDay: config.content.ideas_per_day,
+            dayStart: () => startOfLocalDay(clock.now(), tz).toISOString(),
+          },
+        }
+      : {}),
     habits: {
       create: (input, taint, runId) =>
         habitsRef.current?.create(input, taint, runId) ?? { ok: false, code: 'not_available' },
