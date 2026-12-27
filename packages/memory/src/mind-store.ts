@@ -266,6 +266,35 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
       return ok(rawRow(id) ?? j.value);
     },
 
+    setEndsAt(id, endsAt, taint, meta = {}) {
+      const label = runLabel(taint);
+      if (!label.ok) return label;
+      const n = rawRow(id);
+      if (!n || !canSee(n.visibility, label.value)) return notFound(id);
+      const end = endsAt === null ? null : new Date(endsAt).toISOString();
+      if (end !== null && Number.isNaN(Date.parse(end)))
+        return err({ code: 'invalid_input', message: 'endsAt is not a time' });
+      const j = repo.updateNode(id, {}, label.value, taint);
+      if (!j.ok) return j;
+      if ((n.endsAt ?? null) === end) return ok(rawRow(id) ?? j.value);
+      db.prepare('UPDATE mind_nodes SET ends_at = ?, updated_at = ? WHERE id = ?').run(
+        end,
+        nowIso(),
+        id,
+      );
+      repo.logEvent(
+        id,
+        'rescheduled',
+        {
+          endsAt: end,
+          prev: { endsAt: n.endsAt ?? null },
+          ...(meta.reason ? { reason: meta.reason.slice(0, 300) } : {}),
+        },
+        meta.runId,
+      );
+      return ok(rawRow(id) ?? j.value);
+    },
+
     perceive(p, taint) {
       const run = runLabel(taint);
       if (!run.ok) return run;

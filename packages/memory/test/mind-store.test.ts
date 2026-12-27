@@ -244,6 +244,34 @@ describe('the X list, end to end', () => {
   });
 });
 
+describe('situations', () => {
+  it('setEndsAt moves when a situation ends, logs it, and refuses an audience that may not see it', () => {
+    const s = setup();
+    const c = unwrap(
+      s.mind.createNode(
+        {
+          type: 'situation',
+          title: 'baking bread',
+          status: 'ongoing',
+          origin: 'conversation',
+          personId: MORGAN,
+          endsAt: '2026-12-11T10:00:00.000Z',
+        },
+        taint(M),
+      ),
+    );
+    const r = s.mind.setEndsAt(c.id, '2026-12-11T10:30:00.000Z', taint(M), {
+      reason: 'said again',
+    });
+    expect(r.ok && r.value.endsAt).toBe('2026-12-11T10:30:00.000Z');
+    expect(s.mind.since(M, 0).map((e) => e.type)).toContain('rescheduled');
+    expect(s.mind.setEndsAt(c.id, null, taint(T))).toMatchObject({
+      ok: false,
+      error: { code: 'not_found' },
+    });
+  });
+});
+
 describe('leak canaries', () => {
   it("Morgan's private items never reach another audience", () => {
     const { db, memories, mind, clock } = setup();

@@ -481,6 +481,16 @@ export interface MindStore extends MindRepository {
     taint: Taint,
     meta?: MindChangeMeta,
   ): Result<MindNode, MindStoreError>;
+  /**
+   * Set or clear when a node ends (a situation said again with a new end; a write:
+   * the label joins the run's taint).
+   */
+  setEndsAt(
+    id: string,
+    endsAt: string | null,
+    taint: Taint,
+    meta?: MindChangeMeta,
+  ): Result<MindNode, MindStoreError>;
   /** The id of a person's anchor node (created once, public, holding only the person id). */
   ensurePerson(personId: PersonId): string;
   /**

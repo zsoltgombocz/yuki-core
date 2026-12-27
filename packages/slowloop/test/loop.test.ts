@@ -135,6 +135,12 @@ function stubMind(clock: { now(): Date }) {
       });
       return ok({ id: n.id });
     },
+    setEndsAt: (id, endsAt) => {
+      const n = nodes.find((x) => x.id === id);
+      if (!n) return { ok: false, error: { code: 'not_found', message: id } };
+      n.endsAt = endsAt;
+      return ok(n);
+    },
     answer: (askId, text) => {
       const n = nodes.find((x) => x.id === askId);
       if (n?.type !== 'ask') return { ok: false, error: { code: 'not_found', message: askId } };
@@ -166,6 +172,7 @@ function setup(
     mind?: ReturnType<typeof stubMind>;
     clock?: ReturnType<typeof createFakeClock>;
     digestReply?: string;
+    material?: Parameters<typeof createTurnDigest>[0]['material'];
     quietMode?: () => boolean;
     outreachAllowed?: (p: string) => boolean;
     onGiveUp?: (g: {
@@ -209,11 +216,13 @@ function setup(
       mind: m.mind,
       clock,
       defaultHours: 2,
-      material: (_lane, _since) => ({
-        text: 'Morgan: baking banana bread now, about an hour and a half',
-        audience: privateTo(OWNER),
-        personId: OWNER,
-      }),
+      material:
+        opts.material ??
+        ((_lane, _since) => ({
+          text: 'Morgan: baking banana bread now, about an hour and a half',
+          audience: privateTo(OWNER),
+          personId: OWNER,
+        })),
     }),
     storage: {
       get: (name) => (storage.has(name) ? { state: storage.get(name) } : undefined),
@@ -755,6 +764,123 @@ describe('replays', () => {
       personId: OWNER,
       dueAt: '2026-12-11T14:03:00.000Z',
     });
+  });
+});
+
+describe('the turn digest', () => {
+  /** A lane's messages: id, time, text. The material starts after the id it is given. */
+  const lane = (msgs: { id: string; ts: string; text: string }[]) => {
+    const calls: { since: number; afterId: string | undefined }[] = [];
+    const material: Parameters<typeof createTurnDigest>[0]['material'] = (
+      _lane,
+      since,
+      _who,
+      afterId,
+    ) => {
+      calls.push({ since, afterId });
+      let rows = msgs.filter((m) => Date.parse(m.ts) >= since);
+      const at = afterId === undefined ? -1 : rows.findIndex((m) => m.id === afterId);
+      if (at >= 0) rows = rows.slice(at + 1);
+      const last = rows.at(-1);
+      if (!last) return undefined;
+      return {
+        text: rows.map((m) => m.text).join('\n'),
+        audience: privateTo(OWNER),
+        personId: OWNER,
+        lastId: last.id,
+        lastMs: Date.parse(last.ts),
+      };
+    };
+    return { msgs, calls, material };
+  };
+  const reply = (situations: unknown[], commitments: unknown[] = []) =>
+    JSON.stringify({ situations, commitments });
+  const dm = { lane: 'discord:dm:1', personId: OWNER, audience: privateTo(OWNER) };
+
+  it('starts after the last message it read: a second pause digests only what is new, nothing new is no step', async () => {
+    const l = lane([{ id: 'm1', ts: START, text: 'Morgan: baking bread, about 90 minutes' }]);
+    const w = setup({ material: l.material });
+    w.llm.enqueue(reply([{ title: 'baking bread', ends_in_minutes: 90 }]));
+    w.loop.start();
+    w.loop.noteActivity(dm);
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(w.llm.requests).toHaveLength(1);
+    // A new message, then another pause: only m2 is read.
+    l.msgs.push({ id: 'm2', ts: '2026-12-11T13:10:00.000Z', text: 'Morgan: exam tomorrow' });
+    await w.clock.advanceAsync(7 * 60_000);
+    w.loop.noteActivity(dm);
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(l.calls.at(-1)).toMatchObject({ afterId: 'm1', since: Date.parse(START) });
+    expect(JSON.stringify(w.llm.lastRequest())).toContain('exam tomorrow');
+    expect(JSON.stringify(w.llm.lastRequest())).not.toContain('baking bread');
+    // A pause with nothing new: no model call, no digest step.
+    const digestSteps = w.seen.filter((s) => s.kind === 'turn_digest').length;
+    w.loop.noteActivity(dm);
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(w.llm.requests).toHaveLength(2);
+    expect(w.seen.filter((s) => s.kind === 'turn_digest')).toHaveLength(digestSteps);
+  });
+
+  it('times count from the last message, not from the digest; a situation said again is updated, not duplicated', async () => {
+    // The last message was 20 minutes before the digest runs.
+    const l = lane([
+      { id: 'm1', ts: '2026-12-11T12:40:00.000Z', text: 'Morgan: baking banana bread, 90 minutes' },
+    ]);
+    const w = setup({ material: l.material });
+    w.llm.enqueue(
+      reply(
+        [{ title: 'baking banana bread', ends_in_minutes: 90 }],
+        [{ what: 'send the recipe', due_in_minutes: 60 }],
+      ),
+    );
+    w.loop.start();
+    w.loop.noteActivity(dm);
+    await w.clock.advanceAsync(3 * 60_000);
+    const sits = () => w.m.nodes.filter((n) => n.type === 'situation');
+    expect(sits()).toHaveLength(1);
+    expect(sits()[0]?.endsAt).toBe('2026-12-11T14:10:00.000Z');
+    expect(w.m.nodes.find((n) => n.type === 'commitment')?.dueAt).toBe('2026-12-11T13:40:00.000Z');
+    // Later the same thing is said with a new end: the one situation moves.
+    l.msgs.push({
+      id: 'm2',
+      ts: '2026-12-11T13:30:00.000Z',
+      text: 'Morgan: the banana bread needs 30 more minutes',
+    });
+    w.llm.enqueue(reply([{ title: 'Baking the banana bread', ends_in_minutes: 30 }]));
+    await w.clock.advanceAsync(27 * 60_000);
+    w.loop.noteActivity(dm);
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(sits()).toHaveLength(1);
+    expect(sits()[0]?.endsAt).toBe('2026-12-11T14:00:00.000Z');
+  });
+
+  it('a failed digest is tried again once later; a spent budget up to three times', async () => {
+    const l = lane([{ id: 'm1', ts: START, text: 'Morgan: at the dentist' }]);
+    const w = setup({ material: l.material });
+    w.llm.enqueue({ error: 'server' });
+    w.llm.enqueue({ error: 'server' });
+    w.loop.start();
+    w.loop.noteActivity(dm);
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(w.notices.filter((n) => n.type === 'mind_digest')).toMatchObject([
+      { code: 'server', retry: true },
+    ]);
+    await w.clock.advanceAsync(10 * 60_000);
+    expect(w.llm.requests).toHaveLength(2);
+    expect(w.notices.filter((n) => n.type === 'mind_digest').at(-1)).toMatchObject({
+      code: 'server',
+      retry: false,
+    });
+    await w.clock.advanceAsync(60 * 60_000);
+    expect(w.llm.requests).toHaveLength(2);
+    const v = setup({ material: l.material });
+    for (let i = 0; i < 3; i++) v.llm.enqueue({ error: 'budget_exceeded' });
+    v.llm.enqueue(reply([{ title: 'at the dentist', ends_in_minutes: 60 }]));
+    v.loop.start();
+    v.loop.noteActivity(dm);
+    await v.clock.advanceAsync(3 * 60_000 + 3 * 60 * 60_000);
+    expect(v.llm.requests).toHaveLength(4);
+    expect(v.m.nodes.filter((n) => n.type === 'situation')).toHaveLength(1);
   });
 });
 

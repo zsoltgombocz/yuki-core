@@ -161,6 +161,7 @@ export type SlowLoopDeps = {
       lane: string,
       sinceMs: number,
       who: { personId: PersonId; audience: Visibility },
+      afterId?: string,
     ) => DigestMaterial | undefined;
     ids: IdGenerator;
     /** The persistent step log (the monitor's `mind_steps`). */
@@ -1158,6 +1159,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
             clock,
             defaultHours: config.loop.situation_default_hours,
             material: loopDeps.material,
+            logger: log.child({ module: 'digest' }),
             ...(deps.selfName !== undefined ? { selfName: deps.selfName } : {}),
           }),
           ...(loopDeps.perceive ? { perceive: loopDeps.perceive } : {}),

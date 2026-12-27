@@ -262,9 +262,13 @@ const stateSchema = z.object({
         lastMs: z.number(),
         /** Failed attempts so far (a failed digest is tried again later). */
         retries: z.number().int().nonnegative().optional(),
+        /** When the failed digest is tried again. */
+        retryAtMs: z.number().optional(),
       }),
     )
     .default({}),
+  /** Per lane, the last message a digest read: the next one starts after it (never twice). */
+  digested: z.record(z.string(), z.object({ lastId: z.string(), lastMs: z.number() })).default({}),
 });
 type LoopState = z.infer<typeof stateSchema>;
 
@@ -793,7 +797,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     if (!d || stopped || !deps.digest) return;
     const old = digestTimers.get(lane);
     if (old !== undefined) clock.clearTimeout(old);
-    const due = d.lastMs + cfg.turn_digest_after_minutes * MINUTE;
+    const due = d.retryAtMs ?? d.lastMs + cfg.turn_digest_after_minutes * MINUTE;
     digestTimers.set(
       lane,
       clock.setTimeout(
@@ -813,11 +817,51 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     Reflect.deleteProperty(state.digests, lane);
     save();
     const audience = asVisibility(d.audience) ?? privateTo(d.personId);
-    const r = await digest(lane, d.sinceMs, { personId: d.personId, audience });
+    // Start after the last message an earlier digest read: nothing is digested twice.
+    const done = state.digested[lane];
+    const sinceMs = done !== undefined ? Math.max(d.sinceMs, done.lastMs) : d.sinceMs;
+    const r = await digest(
+      lane,
+      sinceMs,
+      { personId: d.personId, audience },
+      undefined,
+      done?.lastId,
+    );
     if (!r.ok) {
-      logger.warn({ lane, code: r.error.code }, 'turn digest failed');
-      deps.notify({ type: 'mind_digest', lane, situations: 0, commitments: 0, code: r.error.code });
+      // Tried again later: once, or up to three times when the budget was spent.
+      const retries = (d.retries ?? 0) + 1;
+      const budget = r.error.code === 'budget_exceeded';
+      const retry = retries <= (budget ? 3 : 1);
+      logger.warn({ lane, code: r.error.code, retries, retry }, 'turn digest failed');
+      deps.notify({
+        type: 'mind_digest',
+        lane,
+        situations: 0,
+        commitments: 0,
+        code: r.error.code,
+        retry,
+      });
+      if (retry) {
+        // A conversation that moved meanwhile keeps its own (later) timer.
+        const now = state.digests[lane];
+        if (now === undefined) {
+          state.digests[lane] = {
+            ...d,
+            retries,
+            retryAtMs: clock.nowMs() + (budget ? 60 : 10) * MINUTE,
+          };
+          save();
+          armDigest(lane);
+        }
+        return;
+      }
     } else {
+      // Nothing new since the last digest: no step for it.
+      if (r.value.empty === true) return;
+      if (r.value.cursor) {
+        state.digested[lane] = r.value.cursor;
+        save();
+      }
       deps.notify({
         type: 'mind_digest',
         lane,
@@ -882,11 +926,13 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
   const noteActivity: CognitiveLoop['noteActivity'] = ({ lane, personId, audience }) => {
     const nowMs = clock.nowMs();
     const d = state.digests[lane];
+    // New activity: the digest waits for the pause again (a pending retry is folded in).
     state.digests[lane] = {
       personId,
       audience,
       sinceMs: d?.sinceMs ?? nowMs - 60 * MINUTE,
       lastMs: nowMs,
+      ...(d?.retries !== undefined ? { retries: d.retries } : {}),
     };
     save();
     armDigest(lane);

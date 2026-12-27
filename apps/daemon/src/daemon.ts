@@ -1533,18 +1533,30 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         lane: string,
         sinceMs: number,
         who: { personId: PersonId; audience: Visibility },
+        afterId?: string,
       ) => {
-        const rows = messages.listChannel(lane, who.audience, {
+        let rows = messages.listChannel(lane, who.audience, {
           since: new Date(sinceMs).toISOString(),
         });
-        if (rows.length === 0) return undefined;
+        // Messages up to the last one an earlier digest read are left out (never digested twice).
+        if (afterId !== undefined) {
+          const at = rows.findIndex((m) => m.id === afterId);
+          if (at >= 0) rows = rows.slice(at + 1);
+        }
+        const last = rows.at(-1);
+        if (!last) return undefined;
         return {
           text: rows
-            .map((m) => `${m.role === 'yuki' ? selfName : nameOf(m.personId)}: ${m.text}`)
+            .map(
+              (m) =>
+                `[${formatHhMm(new Date(m.ts), tz)}] ${m.role === 'yuki' ? selfName : nameOf(m.personId)}: ${m.text}`,
+            )
             .join('\n')
             .slice(-8000),
           audience: who.audience,
           personId: who.personId,
+          lastId: last.id,
+          lastMs: Date.parse(last.ts),
         };
       },
       ids,

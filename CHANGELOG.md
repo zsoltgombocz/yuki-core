@@ -75,6 +75,7 @@ Contract **2.35.0** (additions only).
 - A stimulus whose step failed every retry is no longer let go silently: an activity log alert (`mind_gave_up`), and a commitment it was about shows in the owner's attention list ("background work gave up").
 - `wake_at` later than a wake already set is reported as `wake_kept` instead of `wake_set`; with `replace: true` she moves the wake later (`wake_moved`).
 - Loop steps and digests are no longer filed as alerts in the activity log (decision and memory lines).
+- The turn digest no longer reads the same conversation twice: each lane's digest starts after the last message the previous one read (kept across restarts), and a pause with nothing new costs no call and no step. Times said in the conversation ("in 90 minutes") count from its last message, not from when it is digested, so due times no longer drift. A situation said again (same person, same meaning) is updated with its new end instead of written twice. A write that fails is logged, and a failed digest is tried again later (once; up to three times when the budget was spent).
 
 ## [0.26.2] - 2026-12-27
 
