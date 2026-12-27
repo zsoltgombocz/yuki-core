@@ -137,6 +137,8 @@ export type MindChangeMeta = {
   event?: string;
   /** A major change for the timeline (an opinion changed, a project finished): what happened, briefly. */
   timeline?: string;
+  /** More fields for the event (e.g. who made a content move); ids and codes, never secrets. */
+  detail?: Record<string, unknown>;
 };
 
 /** Errors of the mind store. */
@@ -159,6 +161,16 @@ export interface MindRepository {
     meta?: MindChangeMeta,
   ): Result<MindNode, MindError>;
   get(id: string, audience: Audience): MindNode | undefined;
+  /**
+   * Append an event to a node's log without changing the node (e.g. an approval
+   * recorded beside it). The event carries the node's own label.
+   */
+  logEvent(
+    id: string,
+    type: string,
+    data: Record<string, unknown>,
+    runId?: string,
+  ): Result<{ id: number }, MindError>;
   /**
    * Only the node's visibility label, never its content: lets a run write back to
    * its own node after the node's label narrowed while the run was away (the write
@@ -443,6 +455,7 @@ export function createMindRepository(
               prev,
               ...(meta.reason ? { reason: meta.reason.slice(0, 300) } : {}),
               ...(meta.timeline !== undefined ? { timeline: meta.timeline.slice(0, 200) } : {}),
+              ...(meta.detail ?? {}),
             }),
             meta.runId ?? null,
             vis,
@@ -451,6 +464,22 @@ export function createMindRepository(
       const after = rowOf.get(id);
       if (!after) return err({ code: 'not_found', message: `node ${id} vanished` });
       return ok(toNode(after));
+    },
+
+    logEvent(id, type, data, runId) {
+      const row = rowOf.get(id);
+      if (!row) return err({ code: 'not_found', message: `no node ${id}` });
+      const t = now();
+      const r = event.run(
+        t.iso,
+        t.ms,
+        id,
+        type,
+        JSON.stringify(data),
+        runId ?? null,
+        row.visibility_json,
+      );
+      return ok({ id: Number(r.lastInsertRowid) });
     },
 
     labelOf(id) {

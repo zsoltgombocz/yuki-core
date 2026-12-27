@@ -45,6 +45,27 @@ export const PRODUCTION_MOVES: Readonly<Record<ProductionState, readonly Product
   failed: ['revising', 'researching', 'rejected'],
 };
 
+/**
+ * The status of a production's video item (a content node of kind
+ * `short_video`) for each production state: the item follows its production.
+ */
+export const PRODUCTION_CONTENT_STATUS: Readonly<Record<ProductionState, string>> = {
+  idea_accepted: 'drafting',
+  researching: 'drafting',
+  scripting: 'drafting',
+  fact_check: 'checking',
+  revising: 'revising',
+  script_review: 'review',
+  // The owner approved the script; the video itself is not made yet.
+  producing: 'approved',
+  video_review: 'review',
+  approved: 'approved',
+  published: 'published',
+  deferred: 'deferred',
+  rejected: 'rejected',
+  failed: 'failed',
+};
+
 /** A source a production read. */
 export const productionSourceSchema = z.object({
   id: z.string().min(1).max(20),
@@ -184,6 +205,11 @@ export interface ProductionRepository {
     origin: Record<string, unknown>;
     /** Why it was created (default: the owner accepted the video idea). */
     reason?: string;
+    /**
+     * The video item it belongs to. Absent: an open video idea of the project
+     * is linked, or a new video item is made, so every production has one.
+     */
+    contentId?: string;
   }): Result<Production, ProductionError>;
   get(id: string): Production | undefined;
   /** The live one of a project (not rejected or failed). */
@@ -300,6 +326,142 @@ export function createProductionRepository(
   >(
     'INSERT INTO production_events (production_id, ts, actor, from_state, to_state, reason, run_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
   );
+  const mindEvent = db.prepare(
+    'INSERT INTO mind_events (ts, ts_ms, node_id, type, data_json, run_id, visibility_json) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  );
+  type ItemRow = { id: string; status: string; data_json: string; visibility_json: string };
+  const itemOf = (productionId: string): ItemRow | undefined =>
+    db
+      .prepare<[string], ItemRow>(
+        "SELECT id, status, data_json, visibility_json FROM mind_nodes WHERE type = 'content' AND json_extract(data_json, '$.productionId') = ?",
+      )
+      .get(productionId);
+  /** The video item follows its production: same move, recorded in the item's history. */
+  const followItem = (
+    productionId: string,
+    to: ProductionState,
+    actor: ProductionActor,
+    ts: string,
+    reason: string | null,
+    runId: string | null,
+  ): void => {
+    const item = itemOf(productionId);
+    const status = PRODUCTION_CONTENT_STATUS[to];
+    if (!item || item.status === status) return;
+    db.prepare(
+      'UPDATE mind_nodes SET status = ?, updated_at = ?, last_touched_at = ? WHERE id = ?',
+    ).run(status, ts, ts, item.id);
+    mindEvent.run(
+      ts,
+      Date.parse(ts),
+      item.id,
+      'status',
+      JSON.stringify({
+        status,
+        prev: { status: item.status },
+        actor,
+        production: to,
+        ...(reason !== null ? { reason: reason.slice(0, 300) } : {}),
+      }),
+      runId,
+      item.visibility_json,
+    );
+  };
+  /** Link the production to its video item, or make one. */
+  const linkItem = (
+    p: { id: string; projectId: string; title: string; pitch: string; owner: boolean },
+    contentId: string | undefined,
+    ts: string,
+  ): void => {
+    const status = PRODUCTION_CONTENT_STATUS.idea_accepted;
+    const open =
+      contentId !== undefined
+        ? db
+            .prepare<[string], ItemRow>(
+              "SELECT id, status, data_json, visibility_json FROM mind_nodes WHERE id = ? AND type = 'content'",
+            )
+            .get(contentId)
+        : db
+            .prepare<[string], ItemRow>(
+              `SELECT id, status, data_json, visibility_json FROM mind_nodes WHERE type = 'content'
+                 AND json_extract(data_json, '$.kind') = 'short_video'
+                 AND json_extract(data_json, '$.source.ref') = ?
+                 AND json_extract(data_json, '$.productionId') IS NULL
+                 AND status IN ('idea', 'deferred') ORDER BY created_at LIMIT 1`,
+            )
+            .get(p.projectId);
+    if (open) {
+      let data: Record<string, unknown> = {};
+      try {
+        const parsed: unknown = JSON.parse(open.data_json);
+        if (parsed !== null && typeof parsed === 'object') data = parsed as Record<string, unknown>;
+      } catch {
+        // A broken data column is replaced by the link.
+      }
+      db.prepare(
+        'UPDATE mind_nodes SET status = ?, data_json = ?, updated_at = ?, last_touched_at = ? WHERE id = ?',
+      ).run(status, JSON.stringify({ ...data, productionId: p.id }), ts, ts, open.id);
+      mindEvent.run(
+        ts,
+        Date.parse(ts),
+        open.id,
+        'status',
+        JSON.stringify({
+          status,
+          prev: { status: open.status },
+          actor: 'owner',
+          production: 'idea_accepted',
+        }),
+        null,
+        open.visibility_json,
+      );
+      return;
+    }
+    const id = `cp_${p.id}`;
+    const vis = JSON.stringify({ kind: 'public' });
+    db.prepare(
+      `INSERT INTO mind_nodes (id, type, title, body, status, score, data_json, visibility_json, origin,
+         person_id, run_id, created_at, updated_at, last_touched_at)
+       VALUES (?, 'content', ?, ?, ?, NULL, ?, ?, ?, NULL, NULL, ?, ?, ?)`,
+    ).run(
+      id,
+      p.title.slice(0, 120),
+      p.pitch.slice(0, 2000),
+      status,
+      JSON.stringify({
+        kind: 'short_video',
+        platforms: [],
+        source: { type: p.owner ? 'owner' : 'mind_project', ref: p.projectId },
+        productionId: p.id,
+        currentVersion: 0,
+        attentionAt: null,
+        notifiedAt: null,
+      }),
+      vis,
+      p.owner ? 'owner' : 'own_thought',
+      ts,
+      ts,
+      ts,
+    );
+    mindEvent.run(
+      ts,
+      Date.parse(ts),
+      id,
+      'created',
+      JSON.stringify({ type: 'content', title: p.title.slice(0, 120), status, actor: 'owner' }),
+      null,
+      vis,
+    );
+    if (
+      db
+        .prepare<[string], { id: string }>('SELECT id FROM mind_nodes WHERE id = ?')
+        .get(p.projectId)
+    )
+      db.prepare(
+        `INSERT OR IGNORE INTO mind_edges (id, from_id, to_id, kind, uses, visibility_json, created_at, last_used_at)
+         VALUES (?, ?, ?, 'spawned_from', 0, ?, ?, ?)`,
+      ).run(`ce_${id}`, id, p.projectId, vis, ts, ts);
+  };
 
   return {
     create(input) {
@@ -336,6 +498,17 @@ export function createProductionRepository(
           'idea_accepted',
           input.reason ?? 'the owner accepted the video idea',
           null,
+        );
+        linkItem(
+          {
+            id,
+            projectId: input.projectId,
+            title: input.title,
+            pitch: input.pitch,
+            owner: input.origin.owner === true,
+          },
+          input.contentId,
+          ts,
         );
       })();
       const p = get(id);
@@ -399,6 +572,7 @@ export function createProductionRepository(
           by.reason?.slice(0, 600) ?? null,
           by.runId ?? null,
         );
+        followItem(id, to, by.actor, ts, by.reason ?? null, by.runId ?? null);
       })();
       const after = get(id);
       return after ? ok(after) : err({ code: 'unknown_production', message: id });

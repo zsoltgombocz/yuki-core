@@ -20,7 +20,8 @@
     },
     "url": {
       "type": "string",
-      "maxLength": 2000
+      "maxLength": 2048,
+      "pattern": "^https:\\/\\/(?:x\\.com|twitter\\.com)\\/\\S+$"
     }
   },
   "required": [

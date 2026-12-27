@@ -205,16 +205,31 @@ Short videos: an accepted video idea becomes a production (research, a script pa
 
 Formats come from the owner-only `persona_dir/formats.yaml` (names, descriptions, structure, typical length, do/don't lines, an optional `target_mix` hint); without it she picks a free form.
 
+## `content`
+
+The content hub: her posts, threads and replies for X (and the video items of productions) in one place. She drafts a version, it is checked (filter profile `social_x`, the private-text guard, at most 280 characters per post) and revised by her when a check fails; then it waits for the owner. The owner approves exactly one version (bound to its hash), posts it by hand and records the URL. Nothing is published by her; no tool of hers can approve, publish or withdraw.
+
+| Key                  | Default | Meaning                                                                                  |
+| -------------------- | ------- | ---------------------------------------------------------------------------------------- |
+| `enabled`            | `true`  | work on content items (one step at a time, outside quiet hours, never mid-chat)          |
+| `ideas_per_day`      | `3`     | new ideas of her own a local day (the owner's items and chat requests do not count)      |
+| `max_waiting`        | `5`     | no new drafting while this many items wait for the owner's review                        |
+| `max_usd_per_item`   | `0.5`   | model spend cap per item, all its runs; beyond it the item fails                         |
+| `max_self_revisions` | `2`     | revisions she makes on her own after failed checks; then the owner sees it with the hits |
+| `check_minutes`      | `10`    | minutes between checks for content work                                                  |
+
+A draft written in the owner's DM is private to the owner until the owner approves it. Drafting reads only the item, the public mind nodes it comes from, `formats.yaml` and `mode-social.md` (when present): never her memories or conversations.
+
 ## `content_filter`
 
 One output filter every outgoing text passes: chat replies, her own messages and video scripts (later voice and stream), all driven by data you keep.
 
-| Key               | Default                                  | Meaning                                                                                                                                                                |
-| ----------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `avoid_topics`    | `[]`                                     | topics to stay away from (`topic`, optional `keywords`), checked where a profile has `topics`                                                                          |
-| `deflections`     | one neutral line                         | lines in her voice sent instead of a reply that kept hitting a rule                                                                                                    |
-| `profiles.<kind>` | `discord_dm`, `discord_channel`, `video` | per kind of output: `topics` (true/false), `platform_rules` (list), `on_hit` (`rewrite` once then deflect, `deflect`, `hold`, `log`); a kind left out gets the default |
-| `blocklist_file`  | none                                     | an older text blocklist (one term per line, `[category]` headers), still read when set                                                                                 |
+| Key               | Default                                              | Meaning                                                                                                                                                                |
+| ----------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `avoid_topics`    | `[]`                                                 | topics to stay away from (`topic`, optional `keywords`), checked where a profile has `topics`                                                                          |
+| `deflections`     | one neutral line                                     | lines in her voice sent instead of a reply that kept hitting a rule                                                                                                    |
+| `profiles.<kind>` | `discord_dm`, `discord_channel`, `video`, `social_x` | per kind of output: `topics` (true/false), `platform_rules` (list), `on_hit` (`rewrite` once then deflect, `deflect`, `hold`, `log`); a kind left out gets the default |
+| `blocklist_file`  | none                                                 | an older text blocklist (one term per line, `[category]` headers), still read when set                                                                                 |
 
 The blocklist is the owner-only persona file `blocklist.yaml` (`category: [terms]`, `word*` for word starts), edited in the web persona editor and read again when it changes. It is always checked, costs nothing, and folds case, diacritics, common substitutions (`4→a`, `0→o`, `$→s`, …) and repeated letters before matching whole words. Topics and platform rules are one small model call (`content_check`) where a profile asks for them; a failed call lets the text through as unchecked. Records (the run trace, the activity log `content_filter` line) keep the front, layer, category and action, never the matched text. A video script that hits a rule goes back to her to revise.
 

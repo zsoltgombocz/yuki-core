@@ -447,7 +447,7 @@
           },
           "type": {
             "type": "string",
-            "description": "created | status | version | checked | approved | revoked | published | …"
+            "description": "status (a move: from and to are set) | created | declassified | published (one platform of several) | notified | linked | …"
           },
           "from": {
             "anyOf": [

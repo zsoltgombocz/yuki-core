@@ -223,6 +223,20 @@ export const DEFAULT_FILTER_PROFILES: Record<
   discord_dm: { topics: false, platform_rules: [], on_hit: 'rewrite' },
   web_chat: { topics: false, platform_rules: [], on_hit: 'rewrite' },
   discord_channel: { topics: true, platform_rules: [], on_hit: 'rewrite' },
+  social_x: {
+    topics: true,
+    platform_rules: [
+      'hate or harassment',
+      'sexual content',
+      'self-harm',
+      'dangerous acts',
+      'misleading health or medical claims',
+      'minors',
+      'spam or engagement bait',
+      'impersonation',
+    ],
+    on_hit: 'hold',
+  },
   video: {
     topics: true,
     platform_rules: [
@@ -939,6 +953,25 @@ export const configSchema = z
         /** Revisions she makes on her own after a fact check or a filter, before it fails. */
         max_self_revisions: z.number().int().nonnegative().max(5).default(2),
         /** Minutes between checks for production work (stages run one at a time, outside quiet hours). */
+        check_minutes: z.number().int().positive().max(60).default(10),
+      })
+      .prefault({}),
+    /**
+     * The content hub: she drafts posts, threads and replies; the owner approves a
+     * version, posts it by hand and records the URL. Nothing is published by her.
+     */
+    content: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        /** New ideas of her own a day (local day); the owner's own items do not count. */
+        ideas_per_day: z.number().int().nonnegative().max(50).default(3),
+        /** No new drafting while this many items wait for the owner's review. */
+        max_waiting: z.number().int().positive().max(100).default(5),
+        /** Model spend cap per item (every run on it); beyond it the item fails. */
+        max_usd_per_item: z.number().positive().max(20).default(0.5),
+        /** Revisions she makes on her own after failed checks, before the owner sees them. */
+        max_self_revisions: z.number().int().nonnegative().max(5).default(2),
+        /** Minutes between checks for content work (one step at a time, outside quiet hours). */
         check_minutes: z.number().int().positive().max(60).default(10),
       })
       .prefault({}),

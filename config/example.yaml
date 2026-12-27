@@ -710,6 +710,21 @@ productions:
   # Minutes between checks for production work.
   check_minutes: 10
 
+# The content hub: she drafts posts, threads and replies for X; you approve a version, post
+# it by hand and record the URL. Nothing is published by her.
+content:
+  enabled: true
+  # New ideas of her own a day (your own items and chat requests do not count).
+  ideas_per_day: 3
+  # No new drafting while this many items wait for your review.
+  max_waiting: 5
+  # Model spend cap per item, all its runs together (USD).
+  max_usd_per_item: 0.5
+  # Revisions she makes on her own after failed checks, before you see them.
+  max_self_revisions: 2
+  # Minutes between checks for content work.
+  check_minutes: 10
+
 # The output content filter: one layer every outgoing text passes (chat replies, her own
 # messages, video scripts), driven by data you keep. The blocklist is the owner-only
 # persona file blocklist.yaml (category: [terms], `word*` for word starts), edited in the

@@ -43,3 +43,4 @@ export * from './embeddings.js';
 export * from './mind-exposure.js';
 export * from './mind-vectors.js';
 export * from './talk-access.js';
+export * from './content.js';

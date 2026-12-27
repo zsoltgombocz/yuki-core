@@ -1,0 +1,404 @@
+import { createFakeClock, createIdGenerator, unwrap } from '@yuki/kernel';
+import { describe, expect, it } from 'vitest';
+import {
+  CONTENT_MOVES,
+  CONTENT_STATUSES,
+  PUBLIC,
+  YUKI_CONTENT_MOVES,
+  contentHash,
+  contentMoveAllowed,
+  createContentOwnerDesk,
+  createContentRepository,
+  createMindExposureStore,
+  createMindRepository,
+  createProductionRepository,
+  createTaint,
+  isXUrl,
+  lengthCheck,
+  migrate,
+  openDatabase,
+  privateTo,
+  type ContentStatus,
+} from '../src/index.js';
+
+const OWNER = 'discord:1000000000000000001';
+const OTHER = 'discord:222222222222222222';
+const never = (): boolean => false;
+
+function setup() {
+  const clock = createFakeClock('2026-12-27T10:00:00.000Z');
+  const db = openDatabase(':memory:');
+  unwrap(migrate(db, { clock }));
+  const ids = createIdGenerator({ clock });
+  return {
+    clock,
+    db,
+    ids,
+    repo: createContentRepository(db, { clock, ids }),
+    desk: createContentOwnerDesk(db, { clock, ids }),
+    mind: createMindRepository(db, { clock, ids }),
+  };
+}
+
+type S = ReturnType<typeof setup>;
+
+/** A public post of hers in review, with one version. */
+function inReview(s: S, text = 'Tide pools are tiny oceans.') {
+  const item = unwrap(
+    s.repo.create(
+      {
+        kind: 'post',
+        platforms: ['x'],
+        title: 'Tide pools',
+        pitch: 'Why tide pools are tiny oceans',
+        status: 'drafting',
+        origin: 'own_thought',
+        source: { type: 'mind_curiosity', ref: null },
+      },
+      createTaint(PUBLIC),
+    ),
+  );
+  const { version } = unwrap(
+    s.repo.addVersion(item.id, { posts: [{ text }] }, PUBLIC, createTaint(PUBLIC)),
+  );
+  unwrap(
+    s.repo.move(
+      item.id,
+      'review',
+      { actor: 'system', reason: 'checked' },
+      PUBLIC,
+      createTaint(PUBLIC),
+    ),
+  );
+  return { id: item.id, version };
+}
+
+describe('content move table', () => {
+  // The move table of the spec, written out once more: anything not listed is refused.
+  const SPEC: Record<ContentStatus, ContentStatus[]> = {
+    idea: ['drafting', 'deferred', 'rejected'],
+    deferred: ['drafting', 'rejected'],
+    drafting: ['checking', 'failed', 'rejected'],
+    checking: ['review', 'revising', 'failed'],
+    revising: ['checking', 'failed', 'rejected'],
+    review: ['approved', 'revising', 'rejected', 'checking'],
+    approved: ['published', 'review'],
+    failed: ['revising', 'rejected'],
+    published: [],
+    rejected: [],
+  };
+
+  it('allows exactly the listed moves and refuses every other one', () => {
+    for (const from of CONTENT_STATUSES)
+      for (const to of CONTENT_STATUSES) {
+        if (from === to) continue;
+        expect(contentMoveAllowed(from, to), `${from} → ${to}`).toBe(SPEC[from].includes(to));
+      }
+    expect(CONTENT_MOVES).toEqual(SPEC);
+  });
+
+  it('her own moves are a subset and refuse everything else (no accept, approve, publish or reject)', () => {
+    const s = setup();
+    for (const from of CONTENT_STATUSES) {
+      for (const [to, allowed] of CONTENT_STATUSES.map(
+        (t) => [t, (YUKI_CONTENT_MOVES[from] ?? []).includes(t)] as const,
+      )) {
+        if (from === to) continue;
+        if (allowed) expect(contentMoveAllowed(from, to), `${from} → ${to}`).toBe(true);
+        const item = unwrap(
+          s.repo.create(
+            {
+              kind: 'post',
+              platforms: ['x'],
+              title: 't',
+              pitch: 'p',
+              status: 'idea',
+              origin: 'own_thought',
+              source: { type: 'mind_curiosity', ref: null },
+            },
+            createTaint(PUBLIC),
+          ),
+        );
+        s.db.prepare('UPDATE mind_nodes SET status = ? WHERE id = ?').run(from, item.id);
+        const r = s.repo.move(
+          item.id,
+          to,
+          { actor: 'yuki', reason: 'r' },
+          PUBLIC,
+          createTaint(PUBLIC),
+        );
+        expect(r.ok, `${from} → ${to}`).toBe(allowed);
+      }
+    }
+    for (const owner of ['approved', 'published', 'rejected', 'deferred'] as const)
+      expect(Object.values(YUKI_CONTENT_MOVES).flat()).not.toContain(owner);
+  });
+});
+
+describe('content repository', () => {
+  it('a draft written in the owner DM is private to the owner and cannot be published before approval', () => {
+    const s = setup();
+    const dm = privateTo(OWNER);
+    const item = unwrap(
+      s.repo.create(
+        {
+          kind: 'post',
+          platforms: ['x'],
+          title: 'Debut post',
+          pitch: 'Say hello to X',
+          status: 'drafting',
+          origin: 'conversation',
+          source: { type: 'chat', ref: null },
+        },
+        createTaint(dm),
+      ),
+    );
+    const { version } = unwrap(
+      s.repo.addVersion(item.id, { posts: [{ text: 'Hello, X!' }] }, dm, createTaint(dm)),
+    );
+    expect(version.visibility).toEqual(dm);
+    expect(s.repo.get(item.id, PUBLIC)).toBeUndefined();
+    expect(s.repo.get(item.id, privateTo(OTHER))).toBeUndefined();
+    expect(s.repo.list(PUBLIC)).toEqual([]);
+    // Not approved: no approval to publish with, and the status does not allow it.
+    const pub = s.desk.publish(item.id, 'A1', 'x', 'https://x.com/yuki/status/1');
+    expect(pub.ok ? 'ok' : pub.error.code).toBe('not_allowed');
+    unwrap(
+      s.repo.move(item.id, 'review', { actor: 'system', reason: 'checked' }, dm, createTaint(dm)),
+    );
+    // The owner's approval is the only thing that declassifies.
+    const a = unwrap(s.desk.approve(item.id, version.id, version.hash, never));
+    expect(a.item.visibility).toEqual(PUBLIC);
+    const v = s.repo.currentVersion(item.id, PUBLIC);
+    expect(v).toMatchObject({ visibility: PUBLIC, declassifiedBy: 'owner' });
+    unwrap(s.desk.publish(item.id, a.approval.id, 'x', 'https://x.com/yuki/status/1'));
+    expect(s.repo.get(item.id, PUBLIC)?.status).toBe('published');
+  });
+
+  it('a wrong hash or an older version is stale; a guard hit or a too long post is refused', () => {
+    const s = setup();
+    const { id, version } = inReview(s);
+    const wrong = s.desk.approve(id, version.id, '0'.repeat(64), never);
+    expect(wrong.ok ? 'ok' : wrong.error.code).toBe('stale');
+    const guarded = s.desk.approve(id, version.id, version.hash, (t) => t.includes('tiny'));
+    expect(guarded.ok ? 'ok' : guarded.error.code).toBe('not_allowed');
+    expect(s.repo.get(id, PUBLIC)?.status).toBe('review');
+    // A newer version makes the shown one stale.
+    const next = unwrap(
+      s.repo.addVersion(id, { posts: [{ text: 'x'.repeat(281) }] }, PUBLIC, createTaint(PUBLIC)),
+    );
+    unwrap(
+      s.repo.move(id, 'review', { actor: 'system', reason: 'r' }, PUBLIC, createTaint(PUBLIC)),
+    );
+    const old = s.desk.approve(id, version.id, version.hash, never);
+    expect(old.ok ? 'ok' : old.error.code).toBe('stale');
+    const long = s.desk.approve(id, next.version.id, next.version.hash, never);
+    expect(long.ok ? 'ok' : long.error.code).toBe('not_allowed');
+    expect(s.desk.allowed(id)).not.toContain('approve');
+    // A tampered stored body no longer matches its hash.
+    s.db
+      .prepare('UPDATE content_versions SET body_json = ? WHERE id = ?')
+      .run(JSON.stringify({ ...next.version.body, posts: [{ text: 'changed' }] }), next.version.id);
+    const tampered = s.desk.approve(id, next.version.id, next.version.hash, never);
+    expect(tampered.ok ? 'ok' : tampered.error.code).toBe('stale');
+  });
+
+  it('an edit after approval revokes it and the item is checked again', () => {
+    const s = setup();
+    const { id, version } = inReview(s);
+    const a = unwrap(s.desk.approve(id, version.id, version.hash, never));
+    expect(s.desk.allowed(id)).toEqual(['publish', 'withdraw', 'edit']);
+    const stale = s.desk.edit(id, 'OLD', { posts: [{ text: 'mine' }] });
+    expect(stale.ok ? 'ok' : stale.error.code).toBe('stale');
+    const e = unwrap(
+      s.desk.edit(id, version.id, { posts: [{ text: 'Tide pools: tiny oceans.' }] }),
+    );
+    expect(e.item.status).toBe('checking');
+    expect(e.version).toMatchObject({ n: 2, author: 'owner' });
+    expect(s.repo.approvals(id, PUBLIC)[0]).toMatchObject({ id: a.approval.id });
+    expect(s.repo.approvals(id, PUBLIC)[0]?.revokedAt).not.toBeNull();
+    // The revoked approval cannot be published with.
+    s.db.prepare("UPDATE mind_nodes SET status = 'approved' WHERE id = ?").run(id);
+    const r = s.desk.publish(id, a.approval.id, 'x', 'https://x.com/yuki/status/2');
+    expect(r.ok ? 'ok' : r.error.code).toBe('stale');
+    const events = s.repo.events(id, PUBLIC).map((x) => [x.type, x.from, x.to, x.actor]);
+    expect(events).toContainEqual(['status', 'review', 'approved', 'owner']);
+    expect(events).toContainEqual(['status', 'approved', 'review', 'owner']);
+    expect(events).toContainEqual(['status', 'review', 'checking', 'owner']);
+    expect(events).toContainEqual(['created', null, null, 'yuki']);
+  });
+
+  it('withdrawing returns an approved item to review', () => {
+    const s = setup();
+    const { id, version } = inReview(s);
+    unwrap(s.desk.approve(id, version.id, version.hash, never));
+    expect(unwrap(s.desk.decide(id, 'withdraw')).status).toBe('review');
+    expect(s.repo.approvals(id, PUBLIC).every((x) => x.revokedAt !== null)).toBe(true);
+  });
+
+  it('recording the same publication twice returns the first; a non-X host is refused', () => {
+    const s = setup();
+    const { id, version } = inReview(s);
+    const a = unwrap(s.desk.approve(id, version.id, version.hash, never));
+    for (const bad of [
+      'https://evil.example/x.com/status/1',
+      'http://x.com/yuki/status/1',
+      'https://x.com.evil.example/1',
+      'https://user:pw@x.com/1',
+      'not a url',
+    ]) {
+      const r = s.desk.publish(id, a.approval.id, 'x', bad);
+      expect(r.ok ? 'ok' : r.error.code, bad).toBe('invalid');
+    }
+    const first = unwrap(
+      s.desk.publish(id, a.approval.id, 'x', 'https://twitter.com/yuki/status/9'),
+    );
+    const again = unwrap(s.desk.publish(id, a.approval.id, 'x', 'https://x.com/yuki/status/10'));
+    expect(again.existing).toBe(true);
+    expect(again.publication).toEqual(first.publication);
+    expect(s.repo.publications(id, PUBLIC)).toHaveLength(1);
+    expect(s.repo.get(id, PUBLIC)?.status).toBe('published');
+  });
+
+  it('the owner decides ideas; changes need a note', () => {
+    const s = setup();
+    const idea = unwrap(
+      s.repo.create(
+        {
+          kind: 'thread',
+          platforms: ['x'],
+          title: 'Moon',
+          pitch: 'A thread on the moon',
+          status: 'idea',
+          origin: 'own_thought',
+          source: { type: 'mind_curiosity', ref: null },
+        },
+        createTaint(PUBLIC),
+      ),
+    );
+    expect(s.desk.allowed(idea.id)).toEqual(['accept', 'defer', 'reject']);
+    expect(unwrap(s.desk.decide(idea.id, 'defer')).status).toBe('deferred');
+    expect(unwrap(s.desk.decide(idea.id, 'accept')).status).toBe('drafting');
+    const { id } = inReview(s);
+    const noNote = s.desk.decide(id, 'changes');
+    expect(noNote.ok ? 'ok' : noNote.error.code).toBe('invalid');
+    const c = unwrap(s.desk.decide(id, 'changes', 'shorter please'));
+    expect(c).toMatchObject({ status: 'revising', note: 'shorter please' });
+  });
+
+  it('an item is new until a delivered reply to the owner alone carried it; outreach marks it', () => {
+    const s = setup();
+    const exposure = createMindExposureStore(s.db, { clock: s.clock });
+    const idea = unwrap(
+      s.repo.create(
+        {
+          kind: 'post',
+          platforms: ['x'],
+          title: 'Rain',
+          pitch: 'Rain sounds',
+          status: 'idea',
+          origin: 'own_thought',
+          source: { type: 'mind_curiosity', ref: null },
+        },
+        createTaint(PUBLIC),
+      ),
+    );
+    expect(s.repo.isNew(idea, OWNER)).toBe(true);
+    s.clock.advance(60_000);
+    // A public reply carrying it does not count; one to the owner alone does.
+    exposure.record({
+      runId: 'R1',
+      lane: 'discord:ch:1',
+      visibility: PUBLIC,
+      thoughtId: null,
+      thoughtSimilarity: null,
+      findingId: null,
+      findingSimilarity: null,
+      nodeIds: [idea.id],
+    });
+    expect(s.repo.isNew(idea, OWNER)).toBe(true);
+    exposure.record({
+      runId: 'R2',
+      lane: 'discord:dm:1',
+      visibility: privateTo(OWNER),
+      thoughtId: null,
+      thoughtSimilarity: null,
+      findingId: null,
+      findingSimilarity: null,
+      nodeIds: [idea.id],
+    });
+    expect(s.repo.isNew(idea, OWNER)).toBe(false);
+    s.repo.markNotified(idea.id);
+    expect(s.repo.get(idea.id, PUBLIC)?.notifiedAt).toBe(s.clock.now().toISOString());
+  });
+
+  it('every production has a video item that follows it; accepting a video idea starts its production', () => {
+    const s = setup();
+    const project = unwrap(
+      s.mind.createNode(
+        { type: 'project', title: 'Tides', status: 'active', origin: 'own_thought' },
+        createTaint(PUBLIC),
+      ),
+    ).id;
+    const productions = createProductionRepository(s.db, { clock: s.clock, ids: s.ids });
+    const p = unwrap(
+      productions.create({
+        projectId: project,
+        title: 'Tides',
+        pitch: 'p',
+        origin: { owner: true },
+      }),
+    );
+    const item = s.repo.list(PUBLIC).find((x) => x.productionId === p.id);
+    expect(item).toMatchObject({ kind: 'short_video', status: 'drafting', origin: 'owner' });
+    unwrap(productions.move(p.id, 'researching', { actor: 'owner' }));
+    unwrap(productions.move(p.id, 'scripting', { actor: 'yuki' }));
+    unwrap(productions.move(p.id, 'fact_check', { actor: 'yuki' }));
+    expect(s.repo.get(item?.id ?? '', PUBLIC)?.status).toBe('checking');
+    expect(s.desk.allowed(item?.id ?? '')).toEqual([]);
+    unwrap(productions.move(p.id, 'rejected', { actor: 'owner' }));
+    // A video idea of the hub (as migrated) becomes a production when the owner accepts it.
+    const idea = unwrap(
+      s.repo.create(
+        {
+          kind: 'short_video',
+          platforms: [],
+          title: 'Tides again',
+          pitch: 'Why tides',
+          status: 'idea',
+          origin: 'own_thought',
+          source: { type: 'mind_project', ref: project },
+        },
+        createTaint(PUBLIC),
+      ),
+    );
+    const accepted = unwrap(s.desk.decide(idea.id, 'accept'));
+    expect(accepted.productionId).not.toBeNull();
+    expect(accepted.status).toBe('drafting');
+    expect(s.repo.list(PUBLIC, { kinds: ['short_video'] })).toHaveLength(2);
+  });
+
+  it('hashes canonical JSON; length and URL rules', () => {
+    const body = {
+      kind: 'post' as const,
+      platforms: ['x' as const],
+      posts: [{ text: 'a' }],
+      targetUrl: null,
+      imageBrief: null,
+    };
+    const reordered = JSON.parse(
+      '{"imageBrief":null,"targetUrl":null,"posts":[{"text":"a"}],"platforms":["x"],"kind":"post"}',
+    ) as typeof body;
+    expect(contentHash(reordered)).toBe(contentHash(body));
+    expect(contentHash({ ...body, posts: [{ text: 'b' }] })).not.toBe(contentHash(body));
+    expect(lengthCheck({ kind: 'post', posts: [{ text: '😀'.repeat(280) }] }).ok).toBe(true);
+    expect(lengthCheck({ kind: 'post', posts: [{ text: 'a' }, { text: 'b' }] }).ok).toBe(false);
+    expect(lengthCheck({ kind: 'thread', posts: [{ text: 'a' }, { text: 'b' }] }).ok).toBe(true);
+    expect(isXUrl('https://twitter.com/a/status/1')).toBe(true);
+    expect(isXUrl('https://mobile.twitter.com/a/status/1')).toBe(false);
+    expect(isXUrl('https://www.x.com/a/status/1')).toBe(false);
+    expect(isXUrl('https://x.com:8443/a/status/1')).toBe(false);
+    expect(isXUrl('https://x.com/')).toBe(false);
+    expect(isXUrl('https://x.co/a')).toBe(false);
+  });
+});

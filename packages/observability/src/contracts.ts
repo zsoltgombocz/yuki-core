@@ -1827,7 +1827,8 @@ export const contentDetailSchema = z
         id: z.number().int(),
         ts: iso,
         type: z.string().meta({
-          description: 'created | status | version | checked | approved | revoked | published | …',
+          description:
+            'status (a move: from and to are set) | created | declassified | published (one platform of several) | notified | linked | …',
         }),
         from: contentStatusSchema.nullable(),
         to: contentStatusSchema.nullable(),
@@ -1892,8 +1893,8 @@ export const contentEditParamsSchema = z
       .array(z.strictObject({ text: z.string().trim().min(1).max(4000) }))
       .min(1)
       .max(25),
-    targetUrl: z.string().max(2000).optional(),
-    imageBrief: z.string().max(600).optional(),
+    targetUrl: z.string().max(2048).optional(),
+    imageBrief: z.string().max(1000).optional(),
   })
   .meta({ title: 'ContentEditParams' });
 
@@ -1903,7 +1904,10 @@ export const contentPublishParamsSchema = z
     id: contentId,
     approvalId: contentId,
     platform: z.enum(['x']),
-    url: z.string().max(2000),
+    url: z
+      .string()
+      .max(2048)
+      .regex(/^https:\/\/(?:x\.com|twitter\.com)\/\S+$/),
   })
   .meta({ title: 'ContentPublishParams' });
 
