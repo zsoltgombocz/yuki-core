@@ -1,5 +1,5 @@
 import type { Config, Logger, PersonId } from '@yuki/kernel';
-import type { EventFactory, EventPublisher } from '@yuki/events';
+import type { EventFactory, EventPublisher, Visibility } from '@yuki/events';
 import type {
   Audience,
   MemoryRepository,
@@ -11,6 +11,7 @@ import type {
   PromiseStateRepository,
   ContentRepository,
   MindRepository,
+  MindStore,
 } from '@yuki/memory';
 import type { WebFetcher } from '../web/fetch.js';
 import type { WebSearchProvider } from '../web/search.js';
@@ -82,6 +83,16 @@ export type BuiltinDeps = {
   conversations?: ConversationDeps;
   /** How far each promise can go on its own (`promise_update`, `promise_add`); absent: only dropping works. */
   promiseStates?: Pick<PromiseStateRepository, 'update'>;
+  /**
+   * Her commitments in the mind: `commitment_fulfil`, `commitment_update` and
+   * `promise_done` with a result; absent: they answer that it is not available.
+   */
+  commitments?: Pick<MindStore, 'get' | 'byLegacyRef' | 'fulfil' | 'transition' | 'markDelivered'>;
+  /**
+   * A promise was recorded in a conversation (`promise_add`, new, not a repeat):
+   * her loop is told, so the work starts soon and not only at its due time.
+   */
+  onCommitted?: (c: { id: string; personId: PersonId; visibility: Visibility }) => void;
   /** Enables `share_later`: the per-person share pool and its expiry in days. */
   sharePool?: Pick<SharePoolRepository, 'add'> & { days: number };
   /** `{workspace_dir}/notes`. */

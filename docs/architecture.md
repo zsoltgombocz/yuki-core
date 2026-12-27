@@ -241,6 +241,7 @@ Yuki behaves like a discreet person. She may know that something was said privat
   | `memory_search`, `remember`, `memory_update`, `forget`                         | memory                                                                    |
   | `conversation_lookup`                                                          | read another conversation the speaker took part in                        |
   | `promise_add`, `promise_update`, `promise_done`, `today_log`, `journal_write`  | promises (waiting, due, kept, dropped), today and the journal             |
+  | `commitment_fulfil`, `commitment_update`                                       | finish a promise with its result (handed over by the loop), or move it    |
   | `notes_list`, `notes_read`, `notes_write`                                      | her notes (list, read, write); public, so private runs cannot write them  |
   | `schedule_once`, `schedule_list`, `schedule_cancel`                            | reminders and wake-ups                                                    |
   | `send_message`                                                                 | ask the orchestrator to message someone                                   |

@@ -64,17 +64,19 @@ export const BUILTIN_MANIFESTS: readonly CapabilityManifest[] = [
     name: 'your promises and reminders',
     purpose: 'record what you promised, follow where it stands, and set reminders',
     introduction:
-      'When you say you will do something, record it with promise_add right away: your background self works on it and you will see what is done. promise_update and promise_done move it on; task_status shows where your promises to the person stand; schedule_once, schedule_list and schedule_cancel are reminders and wake-ups.',
+      'When you say you will do something, record it with promise_add right away: your background self starts on it soon and you will see what is done. When you finish the work for someone, call commitment_fulfil with the promise id and the finished result itself (the list, the text, the answer): that is what they get. commitment_update says it is in progress or waiting; promise_update and promise_done move older promises on (promise_done with a result keeps the work too); task_status shows where your promises to the person stand; schedule_once, schedule_list and schedule_cancel are reminders and wake-ups.',
     tools: [
       'promise_add',
       'promise_update',
       'promise_done',
+      'commitment_fulfil',
+      'commitment_update',
       'task_status',
       'schedule_once',
       'schedule_list',
       'schedule_cancel',
     ],
-    version: '1',
+    version: '2',
   },
   {
     id: 'messages',

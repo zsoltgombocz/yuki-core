@@ -14,6 +14,7 @@ import {
   createLlmCallRepository,
   createContentRepository,
   createMindRepository,
+  createMindStore,
   createMemoryRepository,
   createPromiseStateRepository,
   createMessageRepository,
@@ -195,7 +196,11 @@ export function setup(
     notify: (n) => notices.push(n),
   });
   const notesDir = join(mkdtempSync(join(tmpdir(), 'yuki-ws-')), 'notes');
+  const mind = createMindStore(db, { clock, ids });
+  const committed: { id: string; personId: string }[] = [];
   const tools = createBuiltinTools({
+    commitments: mind,
+    onCommitted: (c) => committed.push({ id: c.id, personId: c.personId }),
     config: {
       timezone: TZ,
       owner: { person_id: MORGAN.id, display_name: 'Morgan' },
@@ -306,6 +311,8 @@ export function setup(
     clock,
     ids,
     db,
+    mind,
+    committed,
     promiseStates,
     bus,
     published,

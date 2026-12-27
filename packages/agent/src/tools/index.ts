@@ -2,6 +2,7 @@ import type { AnyTool } from '../tool.js';
 import type { BuiltinDeps } from './deps.js';
 import { conversationTools } from './conversation-tools.js';
 import { memoryTools } from './memory-tools.js';
+import { commitmentTools } from './commitment-tools.js';
 import { miscTools } from './misc-tools.js';
 import { scheduleTools } from './schedule-tools.js';
 import { webTools } from './web-tools.js';
@@ -36,6 +37,8 @@ export const BUILTIN_TOOL_NAMES = [
   'promise_add',
   'promise_update',
   'promise_done',
+  'commitment_fulfil',
+  'commitment_update',
   'today_log',
   'journal_write',
   'conversation_lookup',
@@ -60,6 +63,7 @@ export function createBuiltinTools(deps: BuiltinDeps): AnyTool[] {
   return [
     ...webTools(deps),
     ...memoryTools(deps),
+    ...commitmentTools(deps),
     ...conversationTools(deps),
     ...scheduleTools(deps),
     ...miscTools(deps),

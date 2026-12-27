@@ -24,6 +24,7 @@ import {
   type ToolFailure,
 } from '../tool.js';
 import { resolvePerson, type BuiltinDeps } from './deps.js';
+import { cleanId, fulfilCommitment, mayWork } from './commitment-tools.js';
 
 /** Most entries one forget call may remove. */
 export const FORGET_LIMIT = 20;
@@ -372,6 +373,17 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
             ...(args.waiting_on_other === true ? { waitingOnOther: true } : {}),
             ...(args.due !== undefined ? { dueAt: new Date(args.due).toISOString() } : {}),
           });
+        // Her loop hears of it at once: work she can do on her own starts soon.
+        if (args.waiting_on_other !== true)
+          try {
+            deps.onCommitted?.({
+              id: r.value.id,
+              personId: p.value.id,
+              visibility: r.value.storedAs,
+            });
+          } catch (e) {
+            deps.logger.warn({ err: e }, 'the loop was not told of a new promise');
+          }
         return Promise.resolve(ok(`Promise to ${p.value.name} recorded (${r.value.id}).`));
       },
     }),
@@ -431,13 +443,26 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
 
     defineTool({
       name: 'promise_done',
-      description: 'Mark a promise as done by its id.',
-      schema: z.strictObject({ id: z.string().min(1) }),
+      description:
+        'Mark a promise as done by its id. When you made something for it (a list, a text, an answer), give it in result (and a short title): it is kept as the finished work and handed over, like commitment_fulfil.',
+      schema: z.strictObject({
+        id: z.string().min(1),
+        title: z.string().trim().min(1).max(120).optional(),
+        result: z.string().trim().min(1).max(4000).optional(),
+      }),
       timeoutMs: 5000,
       resultCap: 300,
       execute(args, ctx) {
         // Models sometimes pass the id with its brackets, as the context shows it.
-        const id = args.id.trim().replace(/^\[|\]$/g, '');
+        const id = cleanId(args.id);
+        if (args.result !== undefined && deps.commitments && mayWork(deps, ctx)) {
+          const existing = deps.memories.get(id, ctx.audience);
+          const work = {
+            title: args.title ?? existing?.content.slice(0, 120) ?? 'what you promised',
+            body: args.result,
+          };
+          return Promise.resolve(fulfilCommitment(deps, ctx, id, work));
+        }
         const existing = deps.memories.get(id, ctx.audience);
         if (existing?.kind !== 'promise') return Promise.resolve(err(noPromise(deps, ctx, id)));
         const r = deps.memories.update(id, { status: 'done' }, ctx.audience, ctx.taint, {
