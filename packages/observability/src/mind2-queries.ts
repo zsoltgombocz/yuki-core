@@ -521,6 +521,10 @@ export function readFronts(db: Db, providers: MindApiProviders, nowMs: number): 
 
 // ── conversations ──
 
+/** Messages each conversation carries by default, and the characters kept of each. */
+const RECENT_MESSAGES = 5;
+const EXCERPT_CHARS = 200;
+
 /** A conversation counts as active with a message in this window. */
 export const ACTIVE_CONVERSATION_MS = 15 * 60_000;
 const DAY_MS = 86_400_000;
@@ -538,9 +542,22 @@ const laneKind = (lane: string): ConversationItem['kind'] =>
 export function readConversations(
   db: Db,
   laneName: LaneNamer,
-  q: { active?: boolean; audience?: Audience; limit: number },
+  q: { active?: boolean; audience?: Audience; limit: number; messages?: number },
   nowMs: number,
 ): ConversationItem[] {
+  const recentN = q.messages ?? RECENT_MESSAGES;
+  const recent = db.prepare<
+    [string, number],
+    {
+      ts: string;
+      role: 'user' | 'yuki';
+      person_id: string | null;
+      text: string;
+      visibility_json: string;
+    }
+  >(
+    'SELECT ts, role, person_id, text, visibility_json FROM messages WHERE channel = ? ORDER BY ts DESC, rowid DESC LIMIT ?',
+  );
   const since = new Date(nowMs - DAY_MS).toISOString();
   const lanes = db
     .prepare<[string], { channel: string; last: string }>(
@@ -584,6 +601,20 @@ export function readConversations(
       messages24h: count.get(l.channel, since)?.n ?? 0,
       lastRunId: mood?.run_id ?? null,
       lastMood: mood?.mood ?? null,
+      ...(recentN > 0
+        ? {
+            recent: recent
+              .all(l.channel, recentN)
+              .filter((m) => visibleTo(label(m.visibility_json), q.audience))
+              .reverse()
+              .map((m) => ({
+                at: new Date(m.ts).toISOString(),
+                role: m.role,
+                personId: m.person_id,
+                text: m.text.slice(0, EXCERPT_CHARS),
+              })),
+          }
+        : {}),
       visibility,
     });
     if (out.length >= q.limit) break;

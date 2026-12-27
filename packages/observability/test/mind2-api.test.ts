@@ -676,4 +676,51 @@ describe('what the admin web reads besides the node ids', () => {
       `find the spare key photo ${CANARY}`,
     );
   });
+
+  it('active conversations carry their last messages, each through the audience', async () => {
+    const s = await start();
+    const put = (id: string, ts: string, role: string, text: string, vis: string): void => {
+      s.db
+        .prepare(
+          `INSERT INTO messages (id, session_id, ts, role, person_id, channel, text, visibility_json)
+           VALUES (?, 's1', ?, ?, ?, 'discord:ch:300', ?, ?)`,
+        )
+        .run(id, ts, role, role === 'user' ? OWNER : null, text, vis);
+    };
+    put('M90', '2026-12-12T11:50:00.000Z', 'user', `a private aside ${CANARY}`, priv);
+    put('M91', '2026-12-12T11:55:00.000Z', 'yuki', 'x'.repeat(300), pub);
+    const ownerRes = (await (await s.get('/api/v1/conversations?active=true')).json()) as z.infer<
+      typeof conversationsSchema
+    >;
+    const v = contractValidator().compile(published('conversations'));
+    expect(v(ownerRes)).toBe(true);
+    expect(ownerRes.items).toHaveLength(1);
+    const recent = ownerRes.items[0]?.recent ?? [];
+    expect(recent.map((m) => m.text.slice(0, 16))).toEqual([
+      'when does the al',
+      'friday!',
+      'a private aside ',
+      'x'.repeat(16),
+    ]);
+    expect(recent[3]?.text).toHaveLength(200);
+    expect(recent[2]).toMatchObject({ role: 'user', personId: OWNER });
+
+    const pubText = await (await s.get('/api/v1/conversations?active=true&audience=public')).text();
+    expect(pubText).not.toContain(CANARY);
+    const pubRes = JSON.parse(pubText) as z.infer<typeof conversationsSchema>;
+    expect(pubRes.items[0]?.recent?.map((m) => m.text.slice(0, 7))).toEqual([
+      'when do',
+      'friday!',
+      'xxxxxxx',
+    ]);
+
+    const two = (await (
+      await s.get('/api/v1/conversations?active=true&messages=2')
+    ).json()) as z.infer<typeof conversationsSchema>;
+    expect(two.items[0]?.recent).toHaveLength(2);
+    const none = (await (await s.get('/api/v1/conversations?messages=0')).json()) as z.infer<
+      typeof conversationsSchema
+    >;
+    expect(none.items.every((c) => c.recent === undefined)).toBe(true);
+  });
 });

@@ -330,6 +330,20 @@ export const conversationItemSchema = z.strictObject({
   messages24h: z.number().int(),
   lastRunId: z.string().nullable(),
   lastMood: z.string().nullable(),
+  recent: z
+    .array(
+      z.strictObject({
+        at: iso,
+        role: z.enum(['user', 'yuki']),
+        personId: z.string().nullable(),
+        text: z.string().meta({ description: 'The message text, at most 200 characters.' }),
+      }),
+    )
+    .optional()
+    .meta({
+      description:
+        'The last messages (`messages` of the query, default 5), oldest first, each one only when the audience may see it.',
+    }),
   visibility: visibilitySchema,
 });
 
@@ -341,6 +355,13 @@ export const conversationsQuerySchema = z.strictObject({
     .meta({ description: '`true`: only conversations with a message in the last 15 minutes.' }),
   audience: audienceQuery,
   limit: limitQuery,
+  messages: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(20)
+    .optional()
+    .meta({ description: 'How many of the last messages each item carries (default 5, 0: none).' }),
 });
 
 /** `GET /conversations`, the most recent first. */

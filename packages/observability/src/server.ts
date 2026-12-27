@@ -1097,6 +1097,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
           {
             ...(q.active !== undefined ? { active: q.active === 'true' } : {}),
             ...(audience ? { audience } : {}),
+            ...(q.messages !== undefined ? { messages: q.messages } : {}),
             limit: limitOf(q.limit),
           },
           deps.clock.nowMs(),
