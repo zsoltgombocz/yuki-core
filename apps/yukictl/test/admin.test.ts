@@ -47,6 +47,7 @@ function world(
     talk?: AdminSystem['talk'];
     productionReview?: AdminSystem['productionReview'];
     mindRevert?: AdminSystem['mindRevert'];
+    mindAction?: AdminSystem['mindAction'];
     productionNew?: AdminSystem['productionNew'];
     doctor?: AdminSystem['doctor'];
     content?: AdminSystem['content'];
@@ -80,6 +81,7 @@ function world(
     ...(opts.influenceLabel ? { influenceLabel: opts.influenceLabel } : {}),
     ...(opts.productionReview ? { productionReview: opts.productionReview } : {}),
     ...(opts.mindRevert ? { mindRevert: opts.mindRevert } : {}),
+    ...(opts.mindAction ? { mindAction: opts.mindAction } : {}),
     ...(opts.productionNew ? { productionNew: opts.productionNew } : {}),
     ...(opts.doctor ? { doctor: opts.doctor } : {}),
     ...(opts.content ? { content: opts.content } : {}),
@@ -910,6 +912,44 @@ describe('undoing a mind change from the web', () => {
     expect(w.result(c)).toMatchObject({ status: 'refused', code: 'unknown_event' });
     expect(w.result(bad)).toMatchObject({ status: 'refused', code: 'invalid_request' });
     expect(w.restarts()).toBe(0);
+  });
+});
+
+describe('owner actions on the one mind from the web', () => {
+  it('runs `mind apply` as yuki with the params; only a mode change restarts the daemon', async () => {
+    const calls: [string, unknown][] = [];
+    const w = world({
+      mindAction: (action, params) => {
+        calls.push([action, params]);
+        return action === 'ask_answer'
+          ? { status: 'refused', code: 'not_found', message: 'no node A9' }
+          : { status: 'applied', code: 'ok', message: `${action} done` };
+      },
+    });
+    const a = w.insert('mind_transition', { nodeId: 'C1', to: 'dropped' });
+    const b = w.insert('capability_decide', { id: 'G1', decision: 'grant' });
+    const c = w.insert('ask_answer', { askId: 'A9', text: 'Budapest' });
+    await w.run();
+    expect(w.result(a)).toMatchObject({ status: 'applied', code: 'ok' });
+    expect(w.result(b)).toMatchObject({ status: 'applied', message: 'capability_decide done' });
+    expect(w.result(c)).toMatchObject({ status: 'refused', code: 'not_found' });
+    expect(calls.map((x) => x[0]).sort()).toEqual([
+      'ask_answer',
+      'capability_decide',
+      'mind_transition',
+    ]);
+    expect(calls).toContainEqual(['ask_answer', { askId: 'A9', text: 'Budapest' }]);
+    expect(w.restarts()).toBe(0);
+    w.insert('mode_set', { mode: 'quiet' });
+    await w.run();
+    expect(w.restarts()).toBe(1);
+  });
+
+  it('is not supported where the mind command cannot run', async () => {
+    const w = world();
+    const a = w.insert('mind_transition', { nodeId: 'C1', to: 'dropped' });
+    await w.run();
+    expect(w.result(a)).toMatchObject({ status: 'refused', code: 'not_supported' });
   });
 });
 

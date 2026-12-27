@@ -48,7 +48,13 @@ import { formatDoctor, realSystem, runDoctor } from './doctor.js';
 import { epochOutcomeSchema, personaEpochCommand } from './persona-epoch.js';
 import { personaSync } from './persona-sync.js';
 import { talkCommand, talkOutcomeSchema } from './talk.js';
-import { ideaOutcomeSchema, labelOutcomeSchema, mindCommand, revertOutcomeSchema } from './mind.js';
+import {
+  ideaOutcomeSchema,
+  labelOutcomeSchema,
+  mindApplyOutcomeSchema,
+  mindCommand,
+  revertOutcomeSchema,
+} from './mind.js';
 import { productionsCommand, reviewOutcomeSchema } from './productions.js';
 import { contentCommand, contentOutcomeSchema } from './content.js';
 import { mindExportCommand } from './mind-export.js';
@@ -118,6 +124,10 @@ usage:
       the version shown), edits and records the URL once you posted it by hand.
   yukictl content apply new|decide|approve|edit|publish --json [--config <file>]
       One owner action with its params as JSON on stdin (what the web's admin requests run).
+  yukictl mind apply mind_transition|capability_decide|ask_answer|mode_set --json [--config <file>]
+      One owner action on her mind with its params as JSON on stdin (what the web's admin
+      requests run): move a node, grant or decline what she lacks, answer her question, or set
+      the mode the daemon starts with.
   yukictl mind revert <event id> [--json] [--config <file>]
       Undo one change of her mind (a node's previous values come back; a new node is archived).
       The undo is itself an event. The web's Mind page does the same.
@@ -650,6 +660,34 @@ function main(): number | Promise<number> {
             return undefined;
           }
         },
+        // Owner actions on the one mind from the web: the mind command as yuki, the params on stdin.
+        mindAction: (action, params) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'mind',
+            'apply',
+            action,
+            '--json',
+            '--config',
+            file,
+          ];
+          const input = JSON.stringify(params);
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+                input,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000, input });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = mindApplyOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
         // Undoing a mind change from the web: the mind command as yuki (on a server), else as this user.
         mindRevert: (eventId) => {
           const args = [
@@ -1033,6 +1071,7 @@ function main(): number | Promise<number> {
         out: (l) => {
           console.log(l);
         },
+        readInput: () => readFileSync(0, 'utf8'),
       },
     );
   if (cmd === 'memory')

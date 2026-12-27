@@ -4,7 +4,9 @@ import {
   cosine,
   createInfluenceLabelStore,
   createJobRepository,
+  createMindAdminPorts,
   createMindRepository,
+  createMindStore,
   readMindVectors,
   createProductionRepository,
   createTaint,
@@ -12,13 +14,24 @@ import {
 } from '@yuki/memory';
 import { visibilitySchema } from '@yuki/events';
 import { z } from 'zod';
-import { mindGraph, mindNodeDetail, mindThoughts } from '@yuki/observability';
+import {
+  applyMindAdminAction,
+  isMindAdminAction,
+  mindGraph,
+  mindNodeDetail,
+  mindThoughts,
+  type MindAdminOutcome,
+  type MindAdminPortResult,
+  type MindAdminPorts,
+} from '@yuki/observability';
 import { MIND_JOB, WEB_SLOT_JOB, videoIdeaOf } from '@yuki/slowloop';
 
 /** Dependencies of {@link mindCommand}. */
 export type MindCommandDeps = {
   clock: Clock;
   out: (line: string) => void;
+  /** The params of an admin action (`mind apply`), as JSON text. */
+  readInput?: () => string;
   /** The database file; defaults to `{data_dir}/yuki.db`. */
   dbFile?: string;
 };
@@ -224,6 +237,110 @@ export function revertMindEvent(
     : { ok: false, code: r.error.code, message: r.error.message.slice(0, 300) };
 }
 
+/** What `mind apply <action> --json` did (the admin processor reads it). */
+export const mindApplyOutcomeSchema = z.strictObject({
+  status: z.enum(['applied', 'refused', 'failed']),
+  code: z.enum([
+    'ok',
+    'invalid_request',
+    'unknown_action',
+    'not_supported',
+    'not_found',
+    'stale',
+    'invalid_transition',
+    'not_allowed',
+    'mind_failed',
+  ]),
+  message: z.string(),
+});
+
+/** The orchestrator's job state key (its persisted mode lives there). */
+const ORCHESTRATOR_STATE = 'orchestrator';
+
+/** A mind store error as an admin refusal. */
+const refusal = (e: { code: string; message: string }): MindAdminPortResult => ({
+  ok: false,
+  error: {
+    code:
+      e.code === 'not_found'
+        ? 'not_found'
+        : e.code === 'invalid_move' ||
+            e.code === 'invalid_status' ||
+            e.code === 'no_move_table' ||
+            e.code === 'invalid_state'
+          ? 'invalid_transition'
+          : e.code === 'not_allowed' || e.code === 'taint_violation'
+            ? 'not_allowed'
+            : 'failed',
+    message: e.message,
+  },
+});
+
+/**
+ * The owner's admin actions on the one mind (`mind_transition`, `capability_decide`,
+ * `ask_answer`, `mode_set`), run against the database as the owner: the node keeps its
+ * own label, the change is recorded with `actor: owner`. `mode_set` writes the mode the
+ * daemon starts with (the admin processor restarts it); pausing her initiative or a
+ * timed change needs the running daemon (`!pause` in the owner's DM) and is refused here.
+ */
+export function applyMindAction(
+  db: ReturnType<typeof openDatabase>,
+  clock: Clock,
+  action: string,
+  params: unknown,
+): MindAdminOutcome {
+  const store = createMindStore(db, { clock, ids: createIdGenerator({ clock }) });
+  const admin = createMindAdminPorts(store);
+  const ports: MindAdminPorts = {
+    transition(p) {
+      const label = store.labelOf(p.nodeId);
+      const node = label === undefined ? undefined : store.get(p.nodeId, label);
+      if (!node) return { ok: false, error: { code: 'not_found', message: `no node ${p.nodeId}` } };
+      if (p.from !== undefined && node.status !== p.from)
+        return {
+          ok: false,
+          error: { code: 'stale', message: `${p.nodeId} is ${node.status} now, not ${p.from}` },
+        };
+      const r = admin.transition(p.nodeId, p.to, p.reason);
+      return r.ok
+        ? { ok: true, message: `${p.nodeId}: ${node.status} → ${r.value.status}` }
+        : refusal(r.error);
+    },
+    decideCapability(p) {
+      if (p.decision === 'defer') {
+        const label = store.labelOf(p.id);
+        return label !== undefined && store.get(p.id, label)
+          ? { ok: true, message: `${p.id}: left for later` }
+          : { ok: false, error: { code: 'not_found', message: `no node ${p.id}` } };
+      }
+      const r = admin.decideCapability(p.id, p.decision, p.note);
+      return r.ok ? { ok: true, message: `${p.id}: ${r.value.status}` } : refusal(r.error);
+    },
+    answerAsk(p) {
+      const r = admin.answerAsk(p.askId, p.text);
+      return r.ok ? { ok: true, message: `${p.askId}: answered` } : refusal(r.error);
+    },
+    setMode(p) {
+      if (p.paused !== undefined || p.minutes !== undefined)
+        return {
+          ok: false,
+          error: {
+            code: 'not_allowed',
+            message: 'pausing her initiative or a timed change needs the running daemon',
+          },
+        };
+      if (p.mode === undefined)
+        return { ok: false, error: { code: 'not_allowed', message: 'no mode given' } };
+      const jobs = createJobRepository(db, { clock });
+      const before = jobs.get(ORCHESTRATOR_STATE)?.state;
+      const state = typeof before === 'object' && before !== null ? before : {};
+      jobs.saveState(ORCHESTRATOR_STATE, { ...state, mode: p.mode });
+      return { ok: true, message: `mode ${p.mode} (from the next start)` };
+    },
+  };
+  return applyMindAdminAction(ports, action, params);
+}
+
 export function mindCommand(
   config: Config,
   sub: string | undefined,
@@ -335,6 +452,23 @@ export function mindCommand(
       );
       return o.ok ? 0 : 1;
     }
+    if (sub === 'apply' && arg !== undefined && isMindAdminAction(arg)) {
+      let params: unknown;
+      try {
+        params = JSON.parse(deps.readInput?.() ?? '');
+      } catch {
+        const o: MindAdminOutcome = {
+          status: 'refused',
+          code: 'invalid_request',
+          message: 'params are not JSON',
+        };
+        deps.out(opts.json ? JSON.stringify(o) : o.message);
+        return 1;
+      }
+      const o = applyMindAction(db, deps.clock, arg, params);
+      deps.out(opts.json ? JSON.stringify(o) : `${arg}: ${o.message}`);
+      return o.status === 'applied' ? 0 : 1;
+    }
     if (sub === 'label') {
       const [runId, itemId, value] = opts.rest ?? [];
       const kind = influenceKindSchema.safeParse(arg);
@@ -356,7 +490,7 @@ export function mindCommand(
       return o.ok ? 0 : 1;
     }
     deps.out(
-      'usage: yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] | idea <id> accept|defer|decline | revert <event id> | label <kind> <run id> <item id> uses|no|unsure | export [--from] [--to] [--out]',
+      'usage: yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] | idea <id> accept|defer|decline | revert <event id> | label <kind> <run id> <item id> uses|no|unsure | apply mind_transition|capability_decide|ask_answer|mode_set --json (params as JSON on stdin) | export [--from] [--to] [--out]',
     );
     return 2;
   } finally {

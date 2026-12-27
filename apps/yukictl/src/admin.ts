@@ -41,7 +41,10 @@ import {
   talkRevokeParamsSchema,
   productionReviewParamsSchema,
   productionNewParamsSchema,
+  isMindAdminAction,
   mindRevertParamsSchema,
+  type MindAdminAction,
+  type MindAdminOutcome,
   contentApproveParamsSchema,
   contentDecideParamsSchema,
   contentEditParamsSchema,
@@ -141,6 +144,12 @@ export type AdminSystem = {
    * --json` as yuki, the params as JSON on stdin (post texts never become arguments).
    */
   content?: (action: ContentAction, params: unknown) => ContentOutcome | undefined;
+  /**
+   * An owner action on the one mind from the web (`mind_transition`, `capability_decide`,
+   * `ask_answer`, `mode_set`): `yukictl mind apply <action> --json` as yuki, the params
+   * as JSON on stdin.
+   */
+  mindAction?: (action: MindAdminAction, params: unknown) => MindAdminOutcome | undefined;
   /** Undoing a mind change from the web: `yukictl mind revert <event id> --json` as yuki. */
   mindRevert?: (eventId: number) => RevertOutcome | undefined;
   /** Deciding a video idea from the web: `yukictl mind idea <id> <decision> --json` as yuki. */
@@ -701,6 +710,8 @@ export async function processAdminRequests(deps: {
         action !== 'production_review' &&
         action !== 'production_new' &&
         action !== 'mind_revert' &&
+        // A mind change needs no restart; a mode change is read when the daemon starts.
+        (!isMindAdminAction(action) || action === 'mode_set') &&
         !(action in BACKUP_ACTIONS)
       )
         installed = true;
@@ -989,6 +1000,7 @@ function handle(
     action !== 'production_review' &&
     action !== 'production_new' &&
     action !== 'mind_revert' &&
+    !isMindAdminAction(action) &&
     !(action in CONTENT_REQUESTS)
   )
     return refused('unknown_action', 'unknown action');
@@ -1114,6 +1126,13 @@ function handle(
       code: 'ok',
       message: `content ${o.id}: ${o.status} (${o.message})`,
     };
+  }
+  if (isMindAdminAction(action)) {
+    const run = ctx.sys.mindAction;
+    if (!run) return refused('not_supported', 'her mind cannot be changed from the web here');
+    const o = run(action, params);
+    if (!o) return { status: 'failed', code: 'mind_failed', message: 'the mind command failed' };
+    return { status: o.status, code: o.code, message: o.message.slice(0, 300) };
   }
   if (action === 'mind_revert') {
     const p = mindRevertParamsSchema.safeParse(params);
