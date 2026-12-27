@@ -175,6 +175,41 @@ describe('content repository', () => {
     expect(s.repo.get(item.id, PUBLIC)?.status).toBe('published');
   });
 
+  it('approving a private item guards its title and pitch too: a hit is refused and nothing goes public', () => {
+    const s = setup();
+    const dm = privateTo(OWNER);
+    const item = unwrap(
+      s.repo.create(
+        {
+          kind: 'post',
+          platforms: ['x'],
+          title: 'About PRIVATE-CANARY-TITLE',
+          pitch: 'Say hello, mention PRIVATE-CANARY-PITCH',
+          status: 'drafting',
+          origin: 'conversation',
+          source: { type: 'chat', ref: null },
+        },
+        createTaint(dm),
+      ),
+    );
+    const { version } = unwrap(
+      s.repo.addVersion(item.id, { posts: [{ text: 'Hello, X!' }] }, dm, createTaint(dm)),
+    );
+    unwrap(
+      s.repo.move(item.id, 'review', { actor: 'system', reason: 'checked' }, dm, createTaint(dm)),
+    );
+    for (const canary of ['PRIVATE-CANARY-TITLE', 'PRIVATE-CANARY-PITCH']) {
+      const r = s.desk.approve(item.id, version.id, version.hash, (t) => t.includes(canary));
+      expect(r.ok ? 'ok' : r.error.code, canary).toBe('not_allowed');
+    }
+    expect(s.repo.get(item.id, PUBLIC)).toBeUndefined();
+    expect(s.repo.currentVersion(item.id, dm)?.visibility).toEqual(dm);
+    // Without a hit it is approved and goes public.
+    expect(
+      unwrap(s.desk.approve(item.id, version.id, version.hash, never)).item.visibility,
+    ).toEqual(PUBLIC);
+  });
+
   it('a wrong hash or an older version is stale; a guard hit or a too long post is refused', () => {
     const s = setup();
     const { id, version } = inReview(s);
