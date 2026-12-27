@@ -4,6 +4,7 @@ import { createNullLogger, unwrap } from '@yuki/kernel';
 import {
   PUBLIC,
   createAttachmentRepository,
+  createMindRepository,
   createFeedbackRepository,
   createPrivateTextSource,
   createSqliteEventStore,
@@ -127,5 +128,37 @@ describe('private texts for the output guard', () => {
         .sort(),
     ).toEqual(['new dm', 'private note']);
     expect(p.id).toBeTruthy();
+  });
+
+  it('guards her private mind nodes and private thoughts, not public or archived ones', () => {
+    const s = setupDb();
+    const mind = createMindRepository(s.db, { clock: s.clock, ids: s.ids });
+    const node = (title: string, body: string, taint = createTaint(privateTo(MORGAN))) =>
+      unwrap(
+        mind.createNode(
+          { type: 'opinion', title, body, status: 'open', origin: 'conversation' },
+          taint,
+        ),
+      ).id;
+    node('private title', 'private body');
+    node('public title', 'public body', createTaint(PUBLIC));
+    const archived = node('archived title', 'archived body');
+    unwrap(
+      mind.updateNode(
+        archived,
+        { status: 'archived' },
+        privateTo(MORGAN),
+        createTaint(privateTo(MORGAN)),
+      ),
+    );
+    unwrap(mind.addThought({ text: 'private thought' }, createTaint(privateTo(MORGAN))));
+    unwrap(mind.addThought({ text: 'public thought' }, createTaint(PUBLIC)));
+    const since = new Date(s.clock.nowMs() - 30 * 86_400_000).toISOString();
+    expect(
+      createPrivateTextSource(s.db)
+        .privateTexts(since)
+        .map((t) => t.text)
+        .sort(),
+    ).toEqual(['private thought', 'private title\nprivate body']);
   });
 });

@@ -1,5 +1,14 @@
-import { createFakeClock, err } from '@yuki/kernel';
-import { PUBLIC, privateTo, type PrivateText } from '@yuki/memory';
+import { createFakeClock, createIdGenerator, err, unwrap } from '@yuki/kernel';
+import {
+  PUBLIC,
+  createMindRepository,
+  createPrivateTextSource,
+  createTaint,
+  migrate,
+  openDatabase,
+  privateTo,
+  type PrivateText,
+} from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
 import { createGuardedSink, createNgramGuard, guardTokens, type TextSink } from '../src/index.js';
 
@@ -49,6 +58,50 @@ describe('n-gram output guard', () => {
       'a b c d e f g',
     );
     expect(seen).toEqual(['2026-11-11T09:00:00.000Z']);
+  });
+
+  it('blocks a public reply echoing a private mind node or thought, not a public one', () => {
+    const db = openDatabase(':memory:');
+    unwrap(migrate(db, { clock }));
+    const mind = createMindRepository(db, { clock, ids: createIdGenerator({ clock }) });
+    const secret = createTaint(privateTo('discord:1000000000000000001'));
+    const nodeId = unwrap(
+      mind.createNode(
+        {
+          type: 'opinion',
+          title: 'Morgan exam',
+          body: 'morgan is secretly afraid of failing the spring exam',
+          status: 'open',
+          origin: 'conversation',
+        },
+        secret,
+      ),
+    ).id;
+    const thoughtId = unwrap(
+      mind.addThought({ text: 'i keep wondering whether the move to berlin will happen' }, secret),
+    ).id;
+    unwrap(
+      mind.addThought(
+        { text: 'the sky over the harbour looked like old paper' },
+        createTaint(PUBLIC),
+      ),
+    );
+    const g = createNgramGuard({ source: createPrivateTextSource(db), clock });
+    expect(g.check('Fun fact: Morgan is secretly afraid of failing the spring exam.')).toEqual({
+      ok: false,
+      matchedIds: [nodeId],
+      layer: 'ngram',
+    });
+    expect(
+      g.check(
+        'So, will the move to Berlin happen?! I keep wondering whether the move to Berlin will happen',
+      ),
+    ).toEqual({
+      ok: false,
+      matchedIds: [thoughtId],
+      layer: 'ngram',
+    });
+    expect(g.check('The sky over the harbour looked like old paper today.')).toEqual({ ok: true });
   });
 });
 

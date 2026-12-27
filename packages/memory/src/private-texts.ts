@@ -9,7 +9,10 @@ export type PrivateText = { id: string; text: string };
  * public output, and it carries no visibility label.
  */
 export interface PrivateTextSource {
-  /** Every live private memory, and private messages since `sinceIso`. */
+  /**
+   * Every live private memory, every live private mind node (title and body),
+   * every private thought still kept, and private messages since `sinceIso`.
+   */
   privateTexts(sinceIso: string): PrivateText[];
 }
 
@@ -29,7 +32,23 @@ export function createPrivateTextSource(db: Db): PrivateTextSource {
            WHERE json_extract(visibility_json, '$.kind') = 'private' AND ts >= ?`,
         )
         .all(sinceIso);
-      return [...memories, ...messages];
+      // Her own private questions, opinions and notes are as private as a
+      // memory: a public reply must not repeat them either.
+      const nodes = db
+        .prepare<[], PrivateText>(
+          `SELECT id, title || '\n' || body AS text FROM mind_nodes
+           WHERE json_extract(visibility_json, '$.kind') = 'private'
+             AND status NOT IN ('archived', 'deleted')`,
+        )
+        .all();
+      // Thoughts are pruned after their keep window, so all kept ones count.
+      const thoughts = db
+        .prepare<[], PrivateText>(
+          `SELECT id, text FROM thoughts
+           WHERE json_extract(visibility_json, '$.kind') = 'private'`,
+        )
+        .all();
+      return [...memories, ...messages, ...nodes, ...thoughts];
     },
   };
 }

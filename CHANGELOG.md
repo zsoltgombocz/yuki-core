@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- A public reply can no longer repeat her private thoughts or the title and text of a private mind node (a question, opinion or note kept for one person): the output guard now compares public outputs against them too, as it did for private memories and messages.
+
 ## [0.26.1] - 2026-12-25
 
 ### Fixed
