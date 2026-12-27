@@ -336,6 +336,62 @@ export function withStepRefs(
 
 const stringList = z.array(z.string());
 
+/**
+ * Of the given nodes, those that block an open node the audience may see (an active or waiting
+ * node linked to them `blocked_by`).
+ */
+function blockingOpenNodes(
+  db: Db,
+  ids: readonly string[],
+  audience: Audience | undefined,
+): Set<string> {
+  const out = new Set<string>();
+  if (ids.length === 0 || !hasTable(db, 'mind_edges') || !hasColumn(db, 'mind_nodes', 'phase'))
+    return out;
+  const v = audience ? visibilitySql('b.visibility_json', audience) : undefined;
+  const rows = db
+    .prepare<string[], { id: string }>(
+      `SELECT DISTINCT e.to_id AS id FROM mind_edges e JOIN mind_nodes b ON b.id = e.from_id
+       WHERE e.kind = 'blocked_by' AND e.to_id IN (SELECT value FROM json_each(?))
+         AND b.phase IN ('active', 'waiting')${v ? ` AND ${v.sql}` : ''}`,
+    )
+    .all(JSON.stringify(ids), ...(v?.params ?? []));
+  for (const r of rows) out.add(r.id);
+  return out;
+}
+
+/** Of the given nodes, those whose last status change was the owner's decision. */
+function ownerDecided(db: Db, ids: readonly string[]): Set<string> {
+  const out = new Set<string>();
+  if (ids.length === 0 || !hasTable(db, 'mind_events')) return out;
+  const rows = db
+    .prepare<[string], { node_id: string; actor: unknown }>(
+      `SELECT node_id, json_extract(data_json, '$.actor') AS actor FROM mind_events e
+       WHERE node_id IN (SELECT value FROM json_each(?)) AND type = 'status'
+         AND id = (SELECT max(id) FROM mind_events WHERE node_id = e.node_id AND type = 'status')`,
+    )
+    .all(JSON.stringify(ids));
+  for (const r of rows) if (r.actor === 'owner') out.add(r.node_id);
+  return out;
+}
+
+/**
+ * Whether a capability or gap waits for the owner: a capability she asked for or lacks, a
+ * gap she raised, or either one blocking an open node; not once the owner has decided it and
+ * nothing has moved since.
+ */
+function needsDecisionOf(
+  n: { id: string; type: string; status: string },
+  blocking: Set<string>,
+  decided: Set<string>,
+): boolean {
+  if (decided.has(n.id)) return false;
+  if (n.type === 'capability')
+    return n.status === 'requested' || n.status === 'missing' || blocking.has(n.id);
+  if (n.status === 'resolved' || n.status === 'wontfix') return false;
+  return n.status === 'raised' || blocking.has(n.id);
+}
+
 /** Her capabilities and gaps from their mind nodes. */
 export function readCapabilities(db: Db, audience: Audience | undefined): MindCapabilities {
   const nodes = readMindNodes(
@@ -343,10 +399,14 @@ export function readCapabilities(db: Db, audience: Audience | undefined): MindCa
     { types: ['capability', 'gap'], ...(audience ? { audience } : {}) },
     1000,
   );
+  const ids = nodes.map((n) => n.id);
+  const blocking = blockingOpenNodes(db, ids, audience);
+  const decided = ownerDecided(db, ids);
   const items: CapabilityItem[] = [];
   const gaps: GapItem[] = [];
   for (const n of nodes) {
     const d = n.data;
+    const needsDecision = needsDecisionOf(n, blocking, decided);
     if (n.type === 'capability') {
       items.push({
         id: n.id,
@@ -360,6 +420,7 @@ export function readCapabilities(db: Db, audience: Audience | undefined): MindCa
         failCount: int(d.failCount ?? d.fail),
         lastError: str(d.lastError),
         lastUsedAt: str(d.lastUsedAt),
+        needsDecision,
         visibility: n.visibility,
       });
     } else {
@@ -371,6 +432,7 @@ export function readCapabilities(db: Db, audience: Audience | undefined): MindCa
         count: Math.max(1, int(d.count)),
         firstAt: n.createdAt,
         lastAt: n.updatedAt,
+        needsDecision,
         visibility: n.visibility,
       });
     }

@@ -723,4 +723,55 @@ describe('what the admin web reads besides the node ids', () => {
     >;
     expect(none.items.every((c) => c.recent === undefined)).toBe(true);
   });
+
+  it('capabilities and gaps say whether they wait for the owner', async () => {
+    const s = await start();
+    seedMind(s);
+    node(s.db, { id: 'GAP2', type: 'gap', title: 'calendar', status: 'observed', vis: pub });
+    node(s.db, { id: 'GAP3', type: 'gap', title: 'maps', status: 'observed', vis: pub });
+    node(s.db, { id: 'CAP3', type: 'capability', title: 'voice', status: 'missing', vis: pub });
+    // GAP2 blocks the owner's private open promise C2.
+    s.db
+      .prepare(
+        `INSERT INTO mind_edges (id, from_id, to_id, kind, uses, visibility_json, created_at, last_used_at)
+         VALUES ('EDGE_GAP2', 'C2', 'GAP2', 'blocked_by', 0, ?, '2026-12-12T08:00:00.000Z', '2026-12-12T08:00:00.000Z')`,
+      )
+      .run(priv);
+    // The owner already declined CAP3.
+    event(
+      s.db,
+      'CAP3',
+      '2026-12-12T09:00:00.000Z',
+      { status: 'missing', actor: 'owner', decision: 'decline' },
+      pub,
+    );
+    const read = async (q = ''): Promise<z.infer<typeof mindCapabilitiesSchema>> => {
+      const body = (await (await s.get(`/api/v1/mind/capabilities${q}`)).json()) as z.infer<
+        typeof mindCapabilitiesSchema
+      >;
+      const v = contractValidator().compile(published('mind-capabilities'));
+      expect(v(body)).toBe(true);
+      return body;
+    };
+    const flags = (
+      b: z.infer<typeof mindCapabilitiesSchema>,
+    ): Record<string, boolean | undefined> =>
+      Object.fromEntries([...b.items, ...b.gaps].map((x) => [x.id, x.needsDecision]));
+    expect(flags(await read())).toEqual({
+      CAP1: false,
+      CAP2: true,
+      CAP3: false,
+      GAP1: true,
+      GAP2: true,
+      GAP3: false,
+    });
+    // The public does not learn that a private promise is blocked.
+    expect(flags(await read('?audience=public'))).toEqual({
+      CAP1: false,
+      CAP2: true,
+      CAP3: false,
+      GAP2: false,
+      GAP3: false,
+    });
+  });
 });

@@ -255,6 +255,10 @@ export const capabilityItemSchema = z.strictObject({
   failCount: z.number().int(),
   lastError: z.string().nullable().meta({ description: 'An error code, never tool output.' }),
   lastUsedAt: iso.nullable(),
+  needsDecision: z.boolean().optional().meta({
+    description:
+      'Waits for the owner: she asked for it or lacks it (requested, missing), raised it, or it blocks an open node; false once the owner decided and nothing moved since.',
+  }),
   visibility: visibilitySchema,
 });
 
@@ -267,6 +271,10 @@ export const gapItemSchema = z.strictObject({
   count: z.number().int(),
   firstAt: iso,
   lastAt: iso,
+  needsDecision: z.boolean().optional().meta({
+    description:
+      'Waits for the owner: she asked for it or lacks it (requested, missing), raised it, or it blocks an open node; false once the owner decided and nothing moved since.',
+  }),
   visibility: visibilitySchema,
 });
 
