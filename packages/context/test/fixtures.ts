@@ -23,6 +23,7 @@ import {
   createContextBuilder,
   createDmAwarenessSource,
   type ContextRequest,
+  type ContextBuilderDeps,
 } from '../src/index.js';
 
 export const TZ = 'Europe/Budapest';
@@ -129,6 +130,8 @@ export function setup(
     presence?: (personId: string) => string | undefined;
     /** The background job running now. */
     busy?: () => { text: string; visibility: Visibility; sinceMs: number } | undefined;
+    /** Her content hub, as the daemon passes it. */
+    content?: ContextBuilderDeps['content'];
   } = {},
 ) {
   const clock = createFakeClock('2026-09-01T00:00:00Z');
@@ -185,6 +188,7 @@ export function setup(
       : {}),
     ...(opts.moodTags !== undefined ? { moodTags: opts.moodTags } : {}),
     ...(opts.busy ? { busy: opts.busy } : {}),
+    ...(opts.content ? { content: opts.content } : {}),
     ...(opts.modes ? { modes: opts.modes } : {}),
     ...(opts.presence ? { presence: opts.presence } : {}),
     toolInstructions: '## Tools\n\nUse tools when they help.',

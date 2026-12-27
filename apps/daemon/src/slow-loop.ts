@@ -645,6 +645,32 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       },
     },
     outreach: config.slowloop.outreach,
+    ...(deps.content && config.content.enabled
+      ? {
+          content: {
+            // Only the owner hears about her content hub; each item once (until it waits again).
+            offer: (person: PersonId) => {
+              const repo = deps.content?.repo;
+              if (!repo || person !== config.owner.person_id) return undefined;
+              const item = repo
+                .list(privateTo(person), {
+                  statuses: ['idea', 'review', 'approved', 'failed'],
+                  limit: 50,
+                })
+                .find(
+                  (i) =>
+                    i.attentionAt !== null &&
+                    (i.notifiedAt === null || i.notifiedAt < i.attentionAt) &&
+                    repo.isNew(i, person),
+                );
+              return item ? { id: item.id, title: item.title, status: item.status } : undefined;
+            },
+            notified: (id: string) => {
+              deps.content?.repo.markNotified(id);
+            },
+          },
+        }
+      : {}),
     proactive: {
       inQuietHours: () => inQuietHours(quietHours, clock.now(), tz),
       conversationActiveMinutes: config.orchestrator.conversation_active_minutes,

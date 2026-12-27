@@ -43,6 +43,7 @@ function harness(opts: {
   quiet?: boolean;
   taint?: Audience;
   habits?: HeartbeatDeps['habits'];
+  content?: HeartbeatDeps['content'];
 }) {
   const clock = createFakeClock('2026-12-12T09:13:00Z');
   const db = openDatabase(':memory:');
@@ -77,6 +78,7 @@ function harness(opts: {
     openPromises: () => opts.promises ?? [],
     markPromiseHeartbeat: (id) => marked.push(id),
     ...(opts.habits ? { habits: opts.habits } : {}),
+    ...(opts.content ? { content: opts.content } : {}),
     initiative,
     openThreads: () => opts.threads ?? [],
     sharePool: {
@@ -195,6 +197,36 @@ describe('the outreach check', () => {
       count: 1,
     });
     expect(h.submitted).toEqual([]);
+  });
+
+  it('names an item of her content hub to the owner once, through the content kind', async () => {
+    const notified: string[] = [];
+    const item = { id: 'C1', title: 'Low tide post', status: 'review' };
+    const content = {
+      offer: (person: string) =>
+        person === 'discord:1' && !notified.includes(item.id) ? item : undefined,
+      notified: (id: string) => {
+        notified.push(id);
+      },
+    };
+    const reply =
+      '{"today": "-", "reason": "r", "outreach": {"person": "Morgan", "kind": "content", "reason": "my draft is ready"}}';
+    const h = harness({
+      reply,
+      content,
+      people: [{ id: 'discord:1', name: 'Morgan', hoursSinceLastMessage: 5 }],
+    });
+    await h.hb.job({ kind: 'outreach' });
+    // The public run sees only that something waits; the item travels with the request.
+    expect(h.runs[0]?.instruction).toContain('something in your content hub waits for them');
+    expect(h.runs[0]?.instruction).not.toContain('Low tide post');
+    expect(h.plans).toEqual([{ kind: 'content', content: item }]);
+    expect(notified).toEqual(['C1']);
+    // Named once: the next check has nothing to name and falls back to a check-in.
+    h.clock.advance(3 * 3_600_000);
+    await h.hb.job({ kind: 'outreach' });
+    expect(h.runs[1]?.instruction).not.toContain('content hub waits');
+    expect(h.plans.at(-1)).toEqual({ kind: 'check_in' });
   });
 
   it('never records an activity without a tool record: a run without tools leaves no today line', async () => {

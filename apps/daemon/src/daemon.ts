@@ -618,6 +618,36 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     persona: persona.value,
     // The slow loop is built after the builder: its runner is reached through this.
     busy: () => busyRef.current?.(),
+    ...(config.content.enabled
+      ? {
+          // Her content hub, for the owner's own turns in the owner's DM (the builder decides).
+          content: (audience: Visibility) => {
+            const items = contentRepo.list(audience, {
+              statuses: [
+                'idea',
+                'drafting',
+                'checking',
+                'review',
+                'revising',
+                'approved',
+                'failed',
+              ],
+              limit: 20,
+            });
+            return {
+              counts: contentRepo.counts(audience),
+              items: items.map((i) => ({
+                id: i.id,
+                title: i.title,
+                status: i.status,
+                kind: i.kind,
+                isNew: contentRepo.isNew(i, config.owner.person_id),
+                visibility: i.visibility,
+              })),
+            };
+          },
+        }
+      : {}),
     epoch,
     promises: {
       states: (ids) => promiseStates.get(ids),
@@ -979,6 +1009,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
             ...new Set([
               ...(inner.finding ? [inner.finding.id] : []),
               ...(inner.thought?.nodeIds ?? []),
+              // The content items the inner state named: a reply to the owner clears their "new".
+              ...(inner.content?.nodeIds ?? []),
             ]),
           ],
         });

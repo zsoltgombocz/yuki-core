@@ -111,7 +111,7 @@ export const presenceMetaSchema = z.looseObject({
 
 /** What one outreach is about. */
 export const outreachMetaSchema = z.strictObject({
-  kind: z.enum(['follow_up', 'check_in', 'ask_opinion', 'share']),
+  kind: z.enum(['follow_up', 'check_in', 'ask_opinion', 'share', 'content']),
   thread: z.strictObject({ id: z.string().min(1), text: z.string().min(1) }).optional(),
   share: z
     .strictObject({
@@ -120,6 +120,10 @@ export const outreachMetaSchema = z.strictObject({
       why: z.string().min(1),
       url: z.string().optional(),
     })
+    .optional(),
+  /** content: the item of her content hub that waits for the owner. */
+  content: z
+    .strictObject({ id: z.string().min(1), title: z.string().min(1), status: z.string().min(1) })
     .optional(),
 });
 /** What one outreach is about. */

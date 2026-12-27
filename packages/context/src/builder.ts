@@ -173,7 +173,12 @@ export type BuiltContext = {
    * Present when the turn carried the inner state: the thought and the
    * finding of her mind it showed, if any, to measure whether replies use them.
    */
-  inner?: { thought?: MindShown; finding?: MindShown };
+  inner?: {
+    thought?: MindShown;
+    finding?: MindShown;
+    /** The content items the line about her content hub named (their ids). */
+    content?: { nodeIds: string[] };
+  };
 };
 
 /** A thought or finding of her mind shown in the inner state. */
@@ -258,6 +263,22 @@ export type ContextBuilderDeps = {
    * see what it is about, otherwise "something of your own".
    */
   busy?: () => { text: string; visibility: Visibility; sinceMs: number } | undefined;
+  /**
+   * Her content hub, for one line of the inner state on the owner's own turns in
+   * the owner's DM (never elsewhere): counts by status and a few items, new ones
+   * (not yet carried by a reply to the owner) first. Read through the audience.
+   */
+  content?: (audience: Audience) => {
+    counts: Readonly<Record<string, number>>;
+    items: readonly {
+      id: string;
+      title: string;
+      status: string;
+      kind: string;
+      isNew: boolean;
+      visibility: Visibility;
+    }[];
+  };
   mind?: {
     latestThought: (audience: Audience) =>
       | {
@@ -864,6 +885,24 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           const one = t.replace(/\s+/g, ' ').trim();
           return one.length > 100 ? `${one.slice(0, 100)}…` : one;
         };
+        // Her content hub: only on the owner's own turn in the owner's DM.
+        const owner = deps.config.owner.person_id;
+        const hub =
+          deps.content &&
+          req.turn.kind === 'message' &&
+          req.turn.speaker.id === owner &&
+          req.audience.kind === 'private' &&
+          req.audience.audience.length === 1 &&
+          req.audience.audience[0] === owner
+            ? deps.content(req.audience)
+            : undefined;
+        const hubItems = hub
+          ? [...hub.items]
+              .filter((i) => canSee(i.visibility, req.audience))
+              .sort((a, b) => Number(b.isNew) - Number(a.isNew))
+              .slice(0, 3)
+          : [];
+        const hubLine = hub ? contentHubLine(hub.counts, hubItems) : undefined;
         const lines = [
           mood?.mood
             ? `Your mood: ${mood.mood} (${laneMood ? 'your last message here' : 'earlier today'})`
@@ -884,6 +923,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           ...(selfItems.length > 0
             ? [`About you lately: ${selfItems.map((m) => short(m.content)).join('; ')}`]
             : []),
+          ...(hubLine !== undefined ? [hubLine] : []),
           ...(busy
             ? [
                 `Right now you are also busy with ${busyShown ? busy.text : 'something of your own'} (for ${String(Math.max(1, Math.round((now.getTime() - busy.sinceMs) / 60_000)))} min). It does not stop you from answering; if you were slow to reply, you can say what you were doing.`,
@@ -891,6 +931,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
             : []),
         ];
         if (busy && busyShown) innerLabels.push(busy.visibility);
+        if (hubLine !== undefined) for (const i of hubItems) innerLabels.push(i.visibility);
         const shown = !leaving
           ? [mood, mind, relation, ...selfItems]
           : [mood, relation, ...selfItems];
@@ -909,6 +950,9 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
               }
             : {}),
           ...(!leaving && finding ? { finding: { id: finding.id, text: finding.text } } : {}),
+          ...(hubLine !== undefined && hubItems.length > 0
+            ? { content: { nodeIds: hubItems.map((i) => i.id) } }
+            : {}),
         };
         innerText = [
           dataBlock('inner_state', {}, lines.join('\n')),
@@ -1437,6 +1481,42 @@ function repliedAfterOutreach(name: string, u: Unanswered): string {
   ].join('\n');
 }
 
+const HUB_STATUS: Readonly<Record<string, string>> = {
+  idea: 'idea',
+  drafting: 'being drafted',
+  checking: 'being checked',
+  review: "waiting for the owner's review",
+  revising: 'being revised',
+  approved: 'approved, for the owner to post',
+  failed: 'stuck',
+};
+
+/**
+ * The inner-state line about her content hub: counts of what is moving and a
+ * few items, the new ones marked. Empty hub: no line.
+ */
+function contentHubLine(
+  counts: Readonly<Record<string, number>>,
+  items: readonly { title: string; status: string; kind: string; isNew: boolean }[],
+): string | undefined {
+  const parts = Object.entries(HUB_STATUS).flatMap(([s, label]) => {
+    const n = counts[s] ?? 0;
+    return n > 0 ? [`${String(n)} ${label}`] : [];
+  });
+  if (parts.length === 0) return undefined;
+  const named = items.map(
+    (i) =>
+      `"${i.title.replace(/\s+/g, ' ').slice(0, 80)}" (${i.kind}, ${HUB_STATUS[i.status] ?? i.status}${i.isNew ? ', new since you last mentioned it' : ''})`,
+  );
+  return [
+    `Your content hub (posts you draft; the owner approves and posts them): ${parts.join(', ')}.`,
+    ...(named.length > 0 ? [` ${named.join('; ')}.`] : []),
+    ...(items.some((i) => i.isNew)
+      ? [" Bring a new one up yourself when it fits, once; it is the owner's to decide."]
+      : []),
+  ].join('');
+}
+
 /** Proactive reasons as the chat model reads them. */
 /** The kind-specific instruction of one outreach; thread and item as data. */
 function outreachLines(o: OutreachMeta): string[] {
@@ -1465,6 +1545,13 @@ function outreachLines(o: OutreachMeta): string[] {
       return [
         'What to write: ask their opinion on something from your own day, notes or curiosities (from your context, nothing invented). A real question you want their take on.',
       ];
+    case 'content':
+      return [
+        'What to write: tell them, briefly and in your own words, about this item of your content hub that waits for them, and ask whether they want to look at it (they decide; nothing is posted by you):',
+        o.content
+          ? dataBlock('memory', { kind: 'content' }, `${o.content.title} (${o.content.status})`)
+          : '',
+      ].filter((l) => l !== '');
   }
 }
 

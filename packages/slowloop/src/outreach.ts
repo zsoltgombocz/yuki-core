@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** The kinds of outreach. */
-export const OUTREACH_KINDS = ['follow_up', 'check_in', 'ask_opinion', 'share'] as const;
+export const OUTREACH_KINDS = ['follow_up', 'check_in', 'ask_opinion', 'share', 'content'] as const;
 /** An outreach kind. */
 export type OutreachKind = (typeof OUTREACH_KINDS)[number];
 
@@ -12,6 +12,8 @@ export type OutreachPlan = {
   thread?: { id: string; text: string };
   /** share: the share pool item. */
   share?: { id: string; item: string; why: string; url?: string };
+  /** content (the owner only): the item of her content hub that waits for them. */
+  content?: { id: string; title: string; status: string };
 };
 
 /** One past outreach to a person, kept in the heartbeat state (last {@link KEEP_OUTREACH_HISTORY}). */
@@ -55,6 +57,8 @@ export type OutreachOptions = {
   share?: { id: string; item: string; why: string; url?: string };
   /** Open threads not followed up yet. */
   openThreads: number;
+  /** An item of her content hub not named to them yet (content; the owner only). */
+  content?: { id: string; title: string; status: string };
 };
 
 /**
@@ -69,6 +73,8 @@ export function outreachOptions(input: {
   threads: readonly { id: string; text: string }[];
   /** The next share pool item, if any. */
   share?: { id: string; item: string; why: string; url?: string };
+  /** An item of her content hub waiting for this person (the owner), not named to them yet. */
+  content?: { id: string; title: string; status: string };
   config: OutreachConfig;
 }): OutreachOptions {
   const followed = new Set(
@@ -83,15 +89,17 @@ export function outreachOptions(input: {
       'check_in',
       'ask_opinion',
       ...(share ? (['share'] as const) : []),
+      ...(input.content ? (['content'] as const) : []),
     ],
     ...(thread ? { thread } : {}),
     ...(share ? { share } : {}),
+    ...(input.content ? { content: input.content } : {}),
     openThreads: open.length,
   };
 }
 
 /** Why a chosen kind was not taken as it was. */
-export type OutreachKindRule = 'no_open_thread' | 'share_rule';
+export type OutreachKindRule = 'no_open_thread' | 'share_rule' | 'no_content';
 
 /**
  * Code's check of the kind Yuki chose: an allowed kind is kept
@@ -110,5 +118,9 @@ export function planOutreach(
     return options.share
       ? { plan: { kind, share: options.share } }
       : { plan: { kind: 'check_in' }, rule: 'share_rule' };
+  if (kind === 'content')
+    return options.content
+      ? { plan: { kind, content: options.content } }
+      : { plan: { kind: 'check_in' }, rule: 'no_content' };
   return { plan: { kind } };
 }

@@ -217,6 +217,15 @@ export type HeartbeatDeps = {
   /** The share rule and the gentle check-in pressure (`slowloop.outreach`). */
   outreach: OutreachConfig & { checkin_after_hours: number };
   /**
+   * Her content hub as outreach sees it (absent: no content outreach): the item
+   * waiting for a person (only ever the owner) that was not named to them yet,
+   * and the note that outreach named it (so it is named once).
+   */
+  content?: {
+    offer: (person: PersonId) => { id: string; title: string; status: string } | undefined;
+    notified: (id: string) => void;
+  };
+  /**
    * The proactive rules as far as the offer is concerned: who is not offered
    * now. The orchestrator still enforces them on the request.
    */
@@ -260,7 +269,8 @@ const KIND_TEXT = [
   'Kinds: follow_up = ask how something going on in their life went or is going (one of their open threads; code picks it);',
   'check_in = a light hello, how they are or what they are up to;',
   'ask_opinion = ask what they think about something from your own day, notes or curiosities;',
-  'share = send them something you kept for them with share_later (code picks it).',
+  'share = send them something you kept for them with share_later (code picks it);',
+  'content = tell them about something in your content hub that waits for them, an idea or a draft (code picks it).',
 ].join(' ');
 
 const UNANSWERED_TEXT =
@@ -328,6 +338,7 @@ export function outreachStep(
             ]
           : ['no open threads']),
         ...(p.options.share ? ['something kept to share'] : []),
+        ...(p.options.content ? ['something in your content hub waits for them'] : []),
         ...(p.last
           ? [
               `your last message to them (${p.last.kind}, ${sinceText(p.last.at, nowMs)}) ${p.unanswered > 0 ? 'is still unanswered' : 'was answered'}`,
@@ -352,7 +363,7 @@ export function outreachStep(
 function finalJson(extra?: string, outreach = true): string {
   return [
     `${outreach ? '3' : '2'}. Finish with one JSON object on the last line, nothing after it:`,
-    `{"today": "<one or two sentences: what you did in this run with your tools and what you thought>", "reason": "<why you kept something for someone or did not>"${outreach ? ', "outreach": {"person": "<a name from the list>", "kind": "follow_up|check_in|ask_opinion|share", "reason": "<why you want to write to them now>"} or null' : ''}${extra ? `, ${extra}` : ''}}`,
+    `{"today": "<one or two sentences: what you did in this run with your tools and what you thought>", "reason": "<why you kept something for someone or did not>"${outreach ? ', "outreach": {"person": "<a name from the list>", "kind": "follow_up|check_in|ask_opinion|share|content", "reason": "<why you want to write to them now>"} or null' : ''}${extra ? `, ${extra}` : ''}}`,
     'Never describe an activity you did not do in this run with a tool: no reading, writing, walks, habits or plans that no tool call shows. Your today line is written by code from this.',
   ].join('\n');
 }
@@ -436,8 +447,9 @@ export function createHeartbeat(deps: HeartbeatDeps): {
   /** Keep the kind (and the thread or item it used) so it is not offered twice. */
   const recordOutreach = (person: PersonId, plan: OutreachPlan): void => {
     if (plan.share) deps.sharePool.markUsed(plan.share.id);
+    if (plan.content) deps.content?.notified(plan.content.id);
     const all = historyState();
-    const ref = plan.thread?.id ?? plan.share?.id;
+    const ref = plan.thread?.id ?? plan.share?.id ?? plan.content?.id;
     all[person] = [
       ...(all[person] ?? []),
       { kind: plan.kind, at: deps.clock.now().toISOString(), ...(ref ? { ref } : {}) },
@@ -452,11 +464,13 @@ export function createHeartbeat(deps: HeartbeatDeps): {
     const nowMs = deps.clock.nowMs();
     return deps.people().map((p) => {
       const share = deps.sharePool.next(p.id);
+      const content = deps.content?.offer(p.id);
       const past = history[p.id] ?? [];
       const options = outreachOptions({
         history: past,
         threads: deps.openThreads(p.id),
         ...(share ? { share } : {}),
+        ...(content ? { content } : {}),
         config: deps.outreach,
       });
       const lastAt = past.at(-1)?.at;
