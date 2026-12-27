@@ -235,20 +235,25 @@ Yuki behaves like a discreet person. She may know that something was said privat
   - A near-copy of her previous reply in the lane is regenerated once.
 - **Built-in tools:**
 
-  | Tools                                                                         | Purpose                                                                   |
-  | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-  | `web_search`, `web_fetch`                                                     | the web: HTML, PDF, and JavaScript pages through the browser; screenshots |
-  | `memory_search`, `remember`, `memory_update`, `forget`                        | memory                                                                    |
-  | `conversation_lookup`                                                         | read another conversation the speaker took part in                        |
-  | `promise_add`, `promise_update`, `promise_done`, `today_log`, `journal_write` | promises (waiting, due, kept, dropped), today and the journal             |
-  | `notes_list`, `notes_read`, `notes_write`                                     | her notes (list, read, write); public, so private runs cannot write them  |
-  | `schedule_once`, `schedule_list`, `schedule_cancel`                           | reminders and wake-ups                                                    |
-  | `send_message`                                                                | ask the orchestrator to message someone                                   |
-  | `share_later`                                                                 | keep something for a person's share pool (slow loop only)                 |
-  | `propose_change`                                                              | propose exact edits to a persona file                                     |
-  | `shell`, `run_user_tool`, `tools_reload`                                      | the shell runner and her own tools                                        |
-  | `time_now`                                                                    | the current local time                                                    |
-  | `my_appearance`                                                               | her appearance notes (`appearance.md`), read from disk on each call       |
+  | Tools                                                                          | Purpose                                                                   |
+  | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+  | `web_search`, `web_fetch`                                                      | the web: HTML, PDF, and JavaScript pages through the browser; screenshots |
+  | `memory_search`, `remember`, `memory_update`, `forget`                         | memory                                                                    |
+  | `conversation_lookup`                                                          | read another conversation the speaker took part in                        |
+  | `promise_add`, `promise_update`, `promise_done`, `today_log`, `journal_write`  | promises (waiting, due, kept, dropped), today and the journal             |
+  | `notes_list`, `notes_read`, `notes_write`                                      | her notes (list, read, write); public, so private runs cannot write them  |
+  | `schedule_once`, `schedule_list`, `schedule_cancel`                            | reminders and wake-ups                                                    |
+  | `send_message`                                                                 | ask the orchestrator to message someone                                   |
+  | `share_later`                                                                  | keep something for a person's share pool (slow loop only)                 |
+  | `propose_change`                                                               | propose exact edits to a persona file                                     |
+  | `shell`, `run_user_tool`, `tools_reload`                                       | the shell runner and her own tools                                        |
+  | `time_now`                                                                     | the current local time                                                    |
+  | `my_appearance`                                                                | her appearance notes (`appearance.md`), read from disk on each call       |
+  | `ask_owner`, `task_status`, `my_mind`                                          | a question to the owner; her promises to a person; her own mind           |
+  | `content_list`, `content_view`, `content_propose`, `content_draft`, `download` | her content hub, and files from the web into her media folder             |
+  | `image_generate`                                                               | a picture from the image model (off by default, budget-guarded)           |
+
+- **Capability modules** (`packages/capabilities`). The tools are grouped into modules, each with a manifest (what it is for, an introduction in plain words, its tools, the lanes it may be used in for safety, a version). A new module or version writes a capability node and one introduction episode into the mind; the registry learns from every tool outcome (counts, "failing" after the same error code twice in seven days, gaps for unknown tools or impossible requests, a question to the owner when a gap keeps blocking a promise), from codes only, never from tool output. The tool guidance of the prompt is built from the manifests.
 
 - **Tool calls.** Arguments are validated with zod (JSON Schema is sent to the model). Results are capped and wrapped as data. Every call is recorded in `tool_calls` with redacted arguments, duration and outcome.
 - **User tools.** Yuki can extend herself with `workspace/tools/<name>/manifest.json` and an entry script. The manifest holds a name, a description and a JSON Schema for the arguments. Tools run through the shell runner with the arguments as JSON on stdin. New or changed tools are posted to the activity log, and the core is never modified.
