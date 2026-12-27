@@ -17,6 +17,7 @@ const PHRASES: Readonly<Record<string, string>> = {
   http_error: 'the site answered with an error',
   blocked_address: 'the address is not allowed',
   bad_url: 'the address was not valid',
+  too_many_redirects: 'it was sent on too many times',
   too_large: 'it was too large',
   unsupported_type: 'that kind of file is not accepted',
   budget_exceeded: "today's budget did not allow it",

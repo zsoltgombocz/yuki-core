@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { err, ok } from '@yuki/kernel';
 import { defineTool, toolError, type AnyTool, type WebDownloader } from '@yuki/agent';
 import type { WorkspaceMedia } from '../media.js';
+import { errorText } from '../error-text.js';
 
 /** Settings of `download` (`tools.download`). */
 export type DownloadToolConfig = { maxBytes: number; allowedMime: readonly string[] };
@@ -29,10 +30,15 @@ export function downloadTool(deps: {
         allowedMime: deps.config.allowedMime,
         signal: ctx.signal,
       });
+      // What the model reads is built from the code alone: the server's words
+      // (a redirect target, an address, a content type) go to the logs only.
       if (!r.ok)
         return err({
-          ...toolError(r.error.code, r.error.message),
-          ...(r.error.detail !== undefined ? { internal: r.error.detail } : {}),
+          ...toolError(r.error.code, errorText('download', r.error.code)),
+          internal: [r.error.message, r.error.detail]
+            .filter((x) => x !== undefined)
+            .join(' | ')
+            .slice(0, 500),
         });
       const saved = deps.media.save(
         { bytes: r.value.body, mime: r.value.mime, source: 'download', origin: r.value.url },

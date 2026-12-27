@@ -242,9 +242,11 @@ export function createWebFetcher(deps: WebFetcherDeps): WebFetcher {
           try {
             url = new URL(res.headers.location, url);
           } catch {
+            // The redirect target is the server's text: logs only.
             return err({
               code: 'bad_url',
-              message: `bad redirect target: ${res.headers.location}`,
+              message: 'bad redirect target',
+              detail: `location: ${res.headers.location.slice(0, 300)}`,
             });
           }
           continue;
@@ -368,9 +370,11 @@ export function createWebDownloader(
           try {
             url = new URL(res.headers.location, url);
           } catch {
+            // The redirect target is the server's text: logs only.
             return err({
               code: 'bad_url',
-              message: `bad redirect target: ${res.headers.location}`,
+              message: 'bad redirect target',
+              detail: `location: ${res.headers.location.slice(0, 300)}`,
             });
           }
           continue;
@@ -378,13 +382,15 @@ export function createWebDownloader(
         if (res.status >= 400)
           return err({
             code: 'http_error',
-            message: `HTTP ${String(res.status)} from ${url.href}`,
+            message: `HTTP ${String(res.status)}`,
+            detail: `HTTP ${String(res.status)} from ${url.href.slice(0, 300)}`,
           });
         const mime = mediaType(res.headers['content-type']);
         if (!allowed.has(mime))
           return err({
             code: 'unsupported_type',
-            message: `files of type ${mime || 'unknown'} are not downloaded`,
+            message: 'files of this type are not downloaded',
+            detail: `content-type: ${(mime || 'unknown').slice(0, 100)}`,
           });
         const declared = Number(res.headers['content-length'] ?? '0');
         if (res.truncated || res.body.length > opts.maxBytes || declared > opts.maxBytes)
