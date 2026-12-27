@@ -15,7 +15,7 @@ import { stageEventSchema } from '@yuki/stage';
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.33.0';
+export const CONTRACT_VERSION = '2.34.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -936,6 +936,11 @@ export const adminActionSchema = z.enum([
   'production_new',
   'mind_revert',
   'talk_revoke',
+  'content_new',
+  'content_decide',
+  'content_approve',
+  'content_edit',
+  'content_publish',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -993,6 +998,9 @@ export const adminResultCodeSchema = z.enum([
   'unknown_person',
   'not_found',
   'talk_failed',
+  'unknown_content',
+  'not_allowed',
+  'content_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -1260,7 +1268,15 @@ export const configHistorySchema = z
 
 // ── mind ──
 
-const mindNodeType = z.enum(['curiosity', 'opinion', 'project', 'habit', 'spark', 'note']);
+const mindNodeType = z.enum([
+  'curiosity',
+  'opinion',
+  'project',
+  'habit',
+  'spark',
+  'note',
+  'content',
+]);
 const mindEdgeKind = z.enum([
   'spawned_from',
   'related_to',
@@ -1647,6 +1663,249 @@ export const productionNewParamsSchema = z
     pitch: z.string().trim().min(1).max(600).meta({ description: 'What it should be about.' }),
   })
   .meta({ title: 'ProductionNewParams' });
+
+// ── content ──
+
+/** Kinds of a content item (`short_video`: migrated video ideas and productions). */
+export const contentKindSchema = z.enum(['post', 'thread', 'reply', 'short_video']);
+/** Platforms a content item is made for. */
+export const contentPlatformSchema = z.enum([
+  'x',
+  'tiktok',
+  'instagram',
+  'youtube_shorts',
+  'youtube',
+]);
+/** Statuses of a content item. */
+export const contentStatusSchema = z.enum([
+  'idea',
+  'drafting',
+  'checking',
+  'review',
+  'revising',
+  'approved',
+  'published',
+  'deferred',
+  'rejected',
+  'failed',
+]);
+const contentLabelSchema = z.enum(['public', 'private']);
+const contentId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+
+/** One content item as the Content page lists it. */
+export const contentSummarySchema = z
+  .strictObject({
+    id: z.string(),
+    kind: contentKindSchema,
+    platforms: z.array(contentPlatformSchema),
+    title: z.string(),
+    pitch: z.string(),
+    status: contentStatusSchema,
+    origin: z.string().meta({
+      description: 'Where the idea came from: own_thought | owner | conversation | migrated | …',
+    }),
+    source: z.strictObject({
+      type: z.enum(['mind_project', 'mind_curiosity', 'owner', 'chat', 'migrated']),
+      nodeId: z.string().nullable().meta({ description: 'The mind node it came from, if any.' }),
+    }),
+    label: contentLabelSchema.meta({
+      description:
+        "The item's label: private while it holds text written in the owner's DM and not yet approved.",
+    }),
+    currentVersion: z
+      .number()
+      .int()
+      .meta({ description: 'Number of the newest version; 0 before the first one.' }),
+    attention: z.boolean().meta({
+      description:
+        'It waits for the owner: an idea, a version in review, ready to post, or failed.',
+    }),
+    costUsd: z.number().meta({ description: 'Model spend of every run that worked on it.' }),
+    productionId: z
+      .string()
+      .nullable()
+      .meta({ description: 'The production behind a video item (the Productions page).' }),
+    publications: z.array(
+      z.strictObject({ platform: contentPlatformSchema, url: z.string(), at: iso }),
+    ),
+    createdAt: iso,
+    updatedAt: iso,
+  })
+  .meta({ title: 'ContentSummary' });
+
+/** `GET /api/v1/content`: her content items, newest change first, with counts per status. */
+export const contentListSchema = z
+  .strictObject({
+    items: z.array(contentSummarySchema),
+    counts: z
+      .strictObject({
+        idea: z.number().int(),
+        drafting: z.number().int(),
+        checking: z.number().int(),
+        review: z.number().int(),
+        revising: z.number().int(),
+        approved: z.number().int(),
+        published: z.number().int(),
+        deferred: z.number().int(),
+        rejected: z.number().int(),
+        failed: z.number().int(),
+      })
+      .meta({ description: 'Items per status (every item, whatever the filters).' }),
+  })
+  .meta({ title: 'ContentList' });
+
+/** What the checks said about one version (categories only, never matched text). */
+const contentChecksSchema = z.strictObject({
+  filter: z.strictObject({
+    ok: z.boolean(),
+    hits: z.array(
+      z.strictObject({
+        layer: z.enum(['blocklist', 'topic', 'private']),
+        category: z.string(),
+      }),
+    ),
+    unchecked: z
+      .boolean()
+      .meta({ description: 'The topic check could not run: the owner sees it unchecked.' }),
+  }),
+  privateGuard: z
+    .strictObject({ ok: z.boolean() })
+    .meta({ description: 'false: the text repeats words of a private conversation or memory.' }),
+  length: z
+    .strictObject({ ok: z.boolean(), max: z.number().int() })
+    .meta({ description: 'Every post within `max` characters (280 on X).' }),
+});
+
+/** `GET /api/v1/content/{id}`: one item, every version with its checks, approvals and history. */
+export const contentDetailSchema = z
+  .strictObject({
+    item: contentSummarySchema.extend({
+      links: z.array(
+        z.strictObject({
+          nodeId: z.string(),
+          type: z
+            .string()
+            .meta({ description: 'The linked mind node type (curiosity, project, …).' }),
+          title: z.string(),
+          edge: z.string().meta({ description: 'The edge kind, e.g. spawned_from.' }),
+        }),
+      ),
+    }),
+    versions: z.array(
+      z.strictObject({
+        id: z.string(),
+        n: z.number().int(),
+        author: z.enum(['yuki', 'owner']),
+        label: contentLabelSchema.meta({
+          description: 'A private version becomes public only when the owner approves it.',
+        }),
+        posts: z.array(z.strictObject({ text: z.string() })),
+        targetUrl: z.string().nullable().meta({ description: 'The post a reply answers.' }),
+        imageBrief: z
+          .string()
+          .nullable()
+          .meta({ description: 'The picture the owner should make for it, if any.' }),
+        hash: z
+          .string()
+          .meta({ description: 'SHA-256 (hex) of the version: approve sends it back unchanged.' }),
+        checks: contentChecksSchema.nullable().meta({ description: 'null before the checks ran.' }),
+        createdAt: iso,
+        runId: z.string().nullable(),
+      }),
+    ),
+    approvals: z.array(
+      z.strictObject({
+        id: z.string(),
+        versionId: z.string(),
+        hash: z.string(),
+        at: iso,
+        revokedAt: iso.nullable(),
+      }),
+    ),
+    events: z.array(
+      z.strictObject({
+        id: z.number().int(),
+        ts: iso,
+        type: z.string().meta({
+          description: 'created | status | version | checked | approved | revoked | published | …',
+        }),
+        from: contentStatusSchema.nullable(),
+        to: contentStatusSchema.nullable(),
+        actor: z.enum(['owner', 'yuki', 'system']),
+        reason: z.string().nullable(),
+      }),
+    ),
+    allowed: z
+      .array(
+        z.enum(['accept', 'defer', 'approve', 'changes', 'reject', 'edit', 'withdraw', 'publish']),
+      )
+      .meta({
+        description: 'What the owner may do now (the admin actions that would be accepted).',
+      }),
+  })
+  .meta({ title: 'ContentDetail' });
+
+/** Query of `GET /api/v1/content`. */
+export const contentQuerySchema = z.strictObject({
+  status: contentStatusSchema.optional(),
+  kind: contentKindSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+});
+
+/** `content_new` params: an item on the owner's own topic; she starts drafting it at once. */
+export const contentNewParamsSchema = z
+  .strictObject({
+    kind: z.enum(['post', 'thread', 'reply']),
+    platforms: z
+      .array(z.enum(['x']))
+      .min(1)
+      .max(1),
+    title: z.string().trim().min(1).max(120),
+    pitch: z.string().trim().min(1).max(600).meta({ description: 'What it should be about.' }),
+  })
+  .meta({ title: 'ContentNewParams' });
+
+/** `content_decide` params: accept, defer or reject an idea; ask for changes (note required); withdraw an approval. */
+export const contentDecideParamsSchema = z
+  .strictObject({
+    id: contentId,
+    decision: z.enum(['accept', 'defer', 'reject', 'changes', 'withdraw']),
+    note: z.string().max(2000).optional(),
+  })
+  .meta({ title: 'ContentDecideParams' });
+
+/** `content_approve` params: exactly the version and hash the owner was shown (`stale` otherwise). */
+export const contentApproveParamsSchema = z
+  .strictObject({
+    id: contentId,
+    versionId: contentId,
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+  })
+  .meta({ title: 'ContentApproveParams' });
+
+/** `content_edit` params: the owner's own text as a new version on top of `baseVersionId`. */
+export const contentEditParamsSchema = z
+  .strictObject({
+    id: contentId,
+    baseVersionId: contentId,
+    posts: z
+      .array(z.strictObject({ text: z.string().trim().min(1).max(4000) }))
+      .min(1)
+      .max(25),
+    targetUrl: z.string().max(2000).optional(),
+    imageBrief: z.string().max(600).optional(),
+  })
+  .meta({ title: 'ContentEditParams' });
+
+/** `content_publish` params: the URL of the post the owner put out by hand (host x.com or twitter.com). */
+export const contentPublishParamsSchema = z
+  .strictObject({
+    id: contentId,
+    approvalId: contentId,
+    platform: z.enum(['x']),
+    url: z.string().max(2000),
+  })
+  .meta({ title: 'ContentPublishParams' });
 
 /** `mind_revert` params: the mind event to undo (its id from the node's history or the event log). */
 export const mindRevertParamsSchema = z
@@ -2809,6 +3068,13 @@ export const CONTRACTS = {
   'production-review-params': productionReviewParamsSchema,
   'production-new-params': productionNewParamsSchema,
   'mind-revert-params': mindRevertParamsSchema,
+  'content-list': contentListSchema,
+  'content-detail': contentDetailSchema,
+  'content-new-params': contentNewParamsSchema,
+  'content-decide-params': contentDecideParamsSchema,
+  'content-approve-params': contentApproveParamsSchema,
+  'content-edit-params': contentEditParamsSchema,
+  'content-publish-params': contentPublishParamsSchema,
   'merge-action-params': mergeActionParamsSchema,
   'open-promises': openPromiseListSchema,
   'closed-promise': closedPromiseSchema,
@@ -2938,5 +3204,11 @@ export type MindIdeas = z.infer<typeof mindIdeasSchema>;
 export type ProductionList = z.infer<typeof productionListSchema>;
 /** `GET /api/v1/productions/{id}`. */
 export type ProductionDetail = z.infer<typeof productionDetailSchema>;
+/** `GET /api/v1/content`. */
+export type ContentList = z.infer<typeof contentListSchema>;
+/** One item of `GET /api/v1/content`. */
+export type ContentSummary = z.infer<typeof contentSummarySchema>;
+/** `GET /api/v1/content/{id}`. */
+export type ContentDetail = z.infer<typeof contentDetailSchema>;
 export type MindImpact = z.infer<typeof mindImpactSchema>;
 export type MindExposureItem = z.infer<typeof mindExposureSchema>;

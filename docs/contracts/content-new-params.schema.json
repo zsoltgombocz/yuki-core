@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/content-new-params.schema.json",
+  "x-contract-version": "2.34.0",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "post",
+        "thread",
+        "reply"
+      ]
+    },
+    "platforms": {
+      "minItems": 1,
+      "maxItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "x"
+        ]
+      }
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "pitch": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 600,
+      "description": "What it should be about."
+    }
+  },
+  "required": [
+    "kind",
+    "platforms",
+    "title",
+    "pitch"
+  ],
+  "additionalProperties": false,
+  "title": "ContentNewParams"
+}

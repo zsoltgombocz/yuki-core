@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+Contract **2.34.0** (additions only).
+
+### Added
+
+- Contract schemas for the content hub: `content-list` and `content-detail` (her posts, threads, replies and video items with every version, its checks and hash, the approvals and the history) and the admin actions `content_new`, `content_decide`, `content_approve`, `content_edit` and `content_publish` with their result codes (`unknown_content`, `not_allowed`, `content_failed`; `stale` when the approved hash or the base version is no longer current). Mind nodes may now be of type `content`.
+
 ## [0.26.1] - 2026-12-25
 
 ### Fixed
