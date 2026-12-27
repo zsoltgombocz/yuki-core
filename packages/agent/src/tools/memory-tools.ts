@@ -347,6 +347,16 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
           return Promise.resolve(
             ok(`Already promised to ${p.value.name} (${same.id}); not recorded again.`),
           );
+        // Her mind also knows it in other words, and when it is done but not handed over yet.
+        const known = deps.memories.sameCommitment(p.value.id, args.what, ctx.audience);
+        if (known !== undefined)
+          return Promise.resolve(
+            ok(
+              known.status === 'fulfilled'
+                ? `You already did this for ${p.value.name} (${known.memoryId ?? known.id}); the finished work is waiting to be handed over. Not recorded again.`
+                : `Already promised to ${p.value.name} (${known.memoryId ?? known.id}); not recorded again.`,
+            ),
+          );
         const r = deps.memories.write(
           {
             kind: 'promise',

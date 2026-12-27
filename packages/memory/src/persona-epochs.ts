@@ -1,5 +1,6 @@
 import type { Clock, IdGenerator } from '@yuki/kernel';
 import type { Db } from './db.js';
+import { phaseOf, type MindNodeType } from './mind-v2.js';
 import type { MemoryKind } from './memories.js';
 
 /** A persona epoch: from `startedAt` on, a new persona speaks. */
@@ -114,18 +115,22 @@ export function createPersonaEpochRepository(
           item.run(id, 'memory', m.id, m.status);
           archive.run(now, m.id);
         }
-        // Her mind goes too, except curiosities about a person (they belong to that person's
-        // thread) and content items (the owner's work queue, approvals and publications).
+        // Her own inner life goes too, except curiosities about a person (they belong to that
+        // person's thread). Content items (the owner's work queue), what concerns people
+        // (commitments, work, situations, facts, asks, anchors) and nodes that mirror an old
+        // row (they follow that row) stay.
         const nodes = db
           .prepare<[], { id: string; status: string; visibility_json: string }>(
-            "SELECT id, status, visibility_json FROM mind_nodes WHERE status <> 'archived' AND type <> 'content' AND NOT (type = 'curiosity' AND person_id IS NOT NULL)",
+            `SELECT id, status, visibility_json FROM mind_nodes WHERE status <> 'archived'
+               AND type IN ('curiosity', 'opinion', 'project', 'habit', 'spark', 'note', 'result')
+               AND legacy_ref IS NULL AND NOT (type = 'curiosity' AND person_id IS NOT NULL)`,
           )
           .all();
         const mindItem = db.prepare(
           'INSERT INTO persona_epoch_mind (epoch_id, node_id, prev) VALUES (?, ?, ?)',
         );
         const mindArchive = db.prepare(
-          "UPDATE mind_nodes SET status = 'archived', updated_at = ? WHERE id = ?",
+          "UPDATE mind_nodes SET status = 'archived', phase = 'closed', updated_at = ? WHERE id = ?",
         );
         const mindEvent = db.prepare(
           "INSERT INTO mind_events (ts, ts_ms, node_id, type, data_json, run_id, visibility_json) VALUES (?, ?, ?, 'status', ?, NULL, ?)",
@@ -209,6 +214,16 @@ export function createPersonaEpochRepository(
               "UPDATE mind_nodes SET status = ?, updated_at = ? WHERE id = ? AND status = 'archived' AND updated_at = ?",
             )
             .run(m.prev, now, m.node_id, epoch.started_at).changes;
+          if (changed > 0) {
+            const t = db
+              .prepare<[string], { type: MindNodeType }>('SELECT type FROM mind_nodes WHERE id = ?')
+              .get(m.node_id);
+            if (t)
+              db.prepare('UPDATE mind_nodes SET phase = ? WHERE id = ?').run(
+                phaseOf(t.type, m.prev),
+                m.node_id,
+              );
+          }
           if (changed > 0)
             db.prepare(
               "INSERT INTO mind_events (ts, ts_ms, node_id, type, data_json, run_id, visibility_json) SELECT ?, ?, id, 'status', ?, NULL, visibility_json FROM mind_nodes WHERE id = ?",

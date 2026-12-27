@@ -153,7 +153,8 @@
                   "today",
                   "recall",
                   "history",
-                  "turn"
+                  "turn",
+                  "state"
                 ]
               },
               "tokens": {
@@ -212,6 +213,115 @@
         "layers",
         "totalTokens",
         "overBudget"
+      ],
+      "additionalProperties": false
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "tokens": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "section": {
+                "type": "string",
+                "enum": [
+                  "with_you",
+                  "since",
+                  "me",
+                  "abilities"
+                ]
+              },
+              "score": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "section",
+              "score"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "leftOut": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "score": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "score"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "personId": {
+          "type": "string"
+        },
+        "label": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "public"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "private"
+                },
+                "audience": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z]+:[^\\s:]+$"
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "audience"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "tokens",
+        "items",
+        "leftOut"
       ],
       "additionalProperties": false
     },

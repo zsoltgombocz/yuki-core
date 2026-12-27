@@ -26,7 +26,18 @@
               "habit",
               "spark",
               "note",
-              "content"
+              "content",
+              "commitment",
+              "deliverable",
+              "situation",
+              "fact",
+              "impression",
+              "ask",
+              "result",
+              "capability",
+              "gap",
+              "episode",
+              "person"
             ]
           },
           "title": {
@@ -159,7 +170,13 @@
               "revised_by",
               "triggered_by",
               "answered_by",
-              "about_person"
+              "about_person",
+              "fulfils",
+              "produced",
+              "supersedes",
+              "blocked_by",
+              "concerns",
+              "derived_from"
             ]
           },
           "uses": {

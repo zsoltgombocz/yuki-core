@@ -554,7 +554,8 @@ export function buildAnalysis(
   }
   const created = db
     .prepare<[string, string], { type: string; n: number }>(
-      'SELECT type, count(*) AS n FROM mind_nodes WHERE created_at >= ? AND created_at < ? GROUP BY type',
+      // Her own creations: not nodes copied from the old stores, nor person anchors.
+      "SELECT type, count(*) AS n FROM mind_nodes WHERE created_at >= ? AND created_at < ? AND legacy_ref IS NULL AND type != 'person' GROUP BY type",
     )
     .all(since, until);
   const relatedLinks =

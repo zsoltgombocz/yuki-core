@@ -21,7 +21,7 @@ export type TraceItem = z.infer<typeof traceItemSchema>;
 
 /** One context layer as assembled. */
 export const layerTraceSchema = z.strictObject({
-  layer: z.enum(['core', 'now', 'person', 'today', 'recall', 'history', 'turn']),
+  layer: z.enum(['core', 'now', 'person', 'today', 'recall', 'history', 'turn', 'state']),
   tokens: z.number().int(),
   items: z.array(traceItemSchema),
   /** Items left out by the budget. */
@@ -124,6 +124,28 @@ export const runTraceSchema = z.strictObject({
       /** The total budget: the role's, or the model clamp when lower. */
       limitTokens: z.number().int().optional(),
       overBudget: z.boolean(),
+    })
+    .optional(),
+  /**
+   * The State block the run was given (where things stand with the person,
+   * what happened since, herself): its items with their scores, what the
+   * budget left out, and the label it carried.
+   */
+  state: z
+    .strictObject({
+      text: z.string().optional(),
+      tokens: z.number().int(),
+      items: z.array(
+        z.strictObject({
+          id: z.string(),
+          section: z.enum(['with_you', 'since', 'me', 'abilities']),
+          score: z.number(),
+        }),
+      ),
+      leftOut: z.array(z.strictObject({ id: z.string(), score: z.number() })),
+      /** The person the State was about, if any. */
+      personId: z.string().optional(),
+      label: visibilitySchema.optional(),
     })
     .optional(),
   llm: z.array(llmExchangeSchema),

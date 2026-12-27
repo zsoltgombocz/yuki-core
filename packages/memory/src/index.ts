@@ -38,6 +38,7 @@ export * from './persona-epochs.js';
 export * from './promise-states.js';
 export * from './mind.js';
 export * from './mind-v2.js';
+export * from './mind-store.js';
 export * from './person-pages.js';
 export * from './productions.js';
 export * from './embeddings.js';

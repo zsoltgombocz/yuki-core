@@ -4,6 +4,8 @@ import {
   LOG_LEVELS,
   ACTIVITY_LOG_CATEGORIES,
   MEMORY_KINDS,
+  MIND_EDGE_KINDS,
+  MIND_NODE_TYPES,
   OUTREACH_LEVELS,
   runTraceSchema,
 } from '@yuki/memory';
@@ -1268,23 +1270,8 @@ export const configHistorySchema = z
 
 // ── mind ──
 
-const mindNodeType = z.enum([
-  'curiosity',
-  'opinion',
-  'project',
-  'habit',
-  'spark',
-  'note',
-  'content',
-]);
-const mindEdgeKind = z.enum([
-  'spawned_from',
-  'related_to',
-  'revised_by',
-  'triggered_by',
-  'answered_by',
-  'about_person',
-]);
+const mindNodeType = z.enum(MIND_NODE_TYPES);
+const mindEdgeKind = z.enum(MIND_EDGE_KINDS);
 
 /** One node of her mind (a curiosity for now; opinions, projects, habits, sparks later). */
 export const mindNodeSchema = z

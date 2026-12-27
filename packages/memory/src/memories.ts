@@ -12,6 +12,8 @@ import {
 } from '@yuki/kernel';
 import { visibilitySchema, type Visibility } from '@yuki/events';
 import type { Db } from './db.js';
+import { createMindStore } from './mind-store.js';
+import type { MindStore } from './mind-v2.js';
 import { parseJsonColumn } from './json.js';
 import {
   canSee,
@@ -260,6 +262,16 @@ export interface MemoryRepository {
    * are overwritten and the rows are marked deleted. Returns the purged ids.
    */
   purge(ids: readonly MemoryId[]): MemoryId[];
+  /**
+   * The commitment in her mind to `personId` that says the same as `what`
+   * (also in other words, also one done but not handed over yet), among those
+   * `audience` may see. `memoryId`: the promise entry it mirrors, if any.
+   */
+  sameCommitment(
+    personId: PersonId,
+    what: string,
+    audience: Audience,
+  ): { id: string; status: string; memoryId: MemoryId | null } | undefined;
 }
 
 type Row = {
@@ -361,7 +373,15 @@ export function createMemoryRepository(
     return row ? guard([toRecord(row)], audience)[0] : undefined;
   };
 
+  let mind: MindStore | undefined;
   return {
+    sameCommitment(personId, what, audience) {
+      mind ??= createMindStore(db, deps);
+      const c = mind.findCommitment(personId, what, audience);
+      if (!c) return undefined;
+      const ref = c.legacyRef?.startsWith('memories:') === true ? c.legacyRef.slice(9) : null;
+      return { id: c.id, status: c.status, memoryId: ref };
+    },
     write(input, taint) {
       if (input.content.trim() === '')
         return err({ code: 'memory_empty', message: 'memory content is empty' });
