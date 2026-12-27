@@ -69,6 +69,7 @@ Contract **2.35.0** (additions only).
 ### Fixed
 
 - A self-initiated message can no longer carry one person's private matters to someone else: the loop may write first to a person only from a moment that is public or already shared with them; the request names only things that person may see (written by code, never the loop's own words) and carries the stricter of both labels.
+- Stimuli waiting for the loop merge only when they carry the same label, so the details of one person's private moment never ride along in another compartment's step. A stimulus is removed only after it was handled: one in progress when the process stopped runs again after the restart.
 
 ## [0.26.2] - 2026-12-27
 
