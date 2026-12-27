@@ -65,6 +65,7 @@ export function createCapabilityMindAdapter(store: MindStore): CapabilityMind {
         label: p.label,
       };
     },
+    capabilityStatus: (capabilityId) => find(capabilityId)?.status,
     putCapability(c: CapabilityNodeInput, taint): Result<{ nodeId: string }, AppError> {
       const data = {
         capabilityId: c.capabilityId,

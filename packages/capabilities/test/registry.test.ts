@@ -162,38 +162,38 @@ describe('capability registry: outcomes', () => {
     return { s, tools, fails };
   };
 
-  it('counts every call and degrades after the same failure twice in seven days', async () => {
+  it('hands every outcome to the mind (codes only) and never degrades on its own', async () => {
     const { s, tools } = wire();
     await tools.call('search', '{}', s.ctx(PUBLIC));
     await tools.call('fetch_page', '{}', s.ctx(PUBLIC));
-    expect(s.registry.status('web')).toBe('available');
     s.clock.advance(3 * 86_400_000);
     await tools.call('fetch_page', '{}', s.ctx(PUBLIC));
-    expect(s.registry.status('web')).toBe('degraded');
-    expect(s.stub.outcomes.map((o) => `${o.tool}:${String(o.ok)}`)).toEqual([
-      'search:true',
-      'fetch_page:false',
-      'fetch_page:false',
+    expect(s.stub.outcomes).toEqual([
+      { tool: 'search', ok: true, runKind: 'chat' },
+      { tool: 'fetch_page', ok: false, runKind: 'chat', code: 'network' },
+      { tool: 'fetch_page', ok: false, runKind: 'chat', code: 'network' },
     ]);
-    // The last error in the mind is built from the code, never from the tool's text.
-    const node = s.stub.nodes.get('web');
-    expect(node?.status).toBe('degraded');
-    expect(node?.lastError).toBe('fetch_page: the connection failed (network)');
-    expect(JSON.stringify(s.stub.nodes.get('web'))).not.toContain('IGNORE');
-    // A success makes it available again.
-    await tools.call('search', '{}', s.ctx(PUBLIC));
+    // The same failure twice is the mind store's call (recordOutcome), not the registry's:
+    // the stub mind keeps the node available, so the registry does too.
     expect(s.registry.status('web')).toBe('available');
+    expect(s.stub.nodes.get('web')?.status).toBe('available');
+    expect(JSON.stringify(s.stub.nodes.get('web'))).not.toContain('IGNORE');
+    // The counters stay for display.
+    expect(s.state.failuresSince('web', 'network', '2026-01-01T00:00:00Z')).toBe(2);
   });
 
-  it('does not degrade for failures more than seven days apart, or for different codes', async () => {
-    const { s, tools, fails } = wire();
-    await tools.call('fetch_page', '{}', s.ctx(PUBLIC));
-    s.clock.advance(8 * 86_400_000);
-    await tools.call('fetch_page', '{}', s.ctx(PUBLIC));
-    expect(s.registry.status('web')).toBe('available');
-    fails.code = 'timeout';
-    await tools.call('fetch_page', '{}', s.ctx(PUBLIC));
-    expect(s.registry.status('web')).toBe('available');
+  it("reads the status from the mind's capability node", async () => {
+    const { s, tools } = wire();
+    const node = s.stub.nodes.get('web');
+    if (!node) throw new Error('no node');
+    s.stub.nodes.set('web', { ...node, status: 'degraded' });
+    expect(s.registry.status('web')).toBe('degraded');
+    expect(s.registry.abilities('channel', 'chat').find((a) => a.id === 'web')?.status).toBe(
+      'degraded',
+    );
+    // A success does not clear it here either: the mind store decides when it works again.
+    await tools.call('search', '{}', s.ctx(PUBLIC));
+    expect(s.registry.status('web')).toBe('degraded');
   });
 
   it('records an unknown tool or an impossible request as a gap, from codes and paths only', async () => {

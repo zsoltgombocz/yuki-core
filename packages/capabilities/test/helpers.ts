@@ -57,6 +57,7 @@ export function createStubMind() {
       asks: [],
       label: PUBLIC,
     }),
+    capabilityStatus: (id) => nodes.get(id)?.status,
     putCapability(c) {
       const nodeId = nodes.get(c.capabilityId)?.nodeId ?? `cap-${c.capabilityId}`;
       nodes.set(c.capabilityId, { ...c, nodeId });

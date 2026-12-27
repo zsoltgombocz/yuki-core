@@ -77,6 +77,12 @@ export interface CapabilityMind {
   selfNow(audience: Audience, nowMs: number): SelfNowView;
   /** What is going on with a person, through an audience. */
   personNow(personId: PersonId, audience: Audience, nowMs: number): PersonNowView;
+  /**
+   * The status of a module's capability node (`available`, `degraded`, `missing`), or
+   * undefined when it has none yet. The mind store's `recordOutcome` is the only place
+   * that degrades or recovers it; the registry reads it from here.
+   */
+  capabilityStatus(capabilityId: string): string | undefined;
   /** Create or update the capability node of a module (keyed by `capabilityId`). */
   putCapability(c: CapabilityNodeInput, taint: Taint): Result<{ nodeId: string }, AppError>;
   /**

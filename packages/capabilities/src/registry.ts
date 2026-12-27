@@ -13,10 +13,6 @@ import type { CapabilityMind } from './mind-port.js';
 import type { CapabilityStateStore } from './state-store.js';
 import { errorText } from './error-text.js';
 
-/** The same failure this many times within {@link DEGRADED_WINDOW_MS} makes a capability degraded. */
-export const DEGRADED_AFTER = 2;
-/** The window of {@link DEGRADED_AFTER}: seven days. */
-export const DEGRADED_WINDOW_MS = 7 * 86_400_000;
 /** A gap seen this many times while it blocks a commitment becomes a question to the owner. */
 export const GAP_ASK_AFTER = 2;
 
@@ -63,7 +59,7 @@ export interface CapabilityRegistry {
   capabilityOf(tool: string): CapabilityManifest | undefined;
   /** Current status of a capability. */
   status(id: string): CapabilityStatus;
-  /** The tool registry's outcome listener: counts, degradation, gaps and asks. */
+  /** The tool registry's outcome listener: the mind's counts and status, gaps and asks. */
   onOutcome(outcome: ToolOutcome, ctx: ToolContext): void;
 }
 
@@ -88,10 +84,18 @@ export function createCapabilityRegistry(deps: CapabilityRegistryDeps): Capabili
   // anyone, so it is written public whatever run it came from.
   const bookkeeping = () => createTaint(PUBLIC);
 
+  /** A status as the mind keeps it, narrowed to the registry's three. */
+  const asStatus = (s: string | undefined): CapabilityStatus | undefined =>
+    s === 'available' || s === 'degraded' || s === 'missing' ? s : undefined;
+
+  /**
+   * The status: `missing` for a module not configured, else the mind's capability node
+   * (degraded and recovered only by the mind store's recordOutcome).
+   */
   const statusOf = (id: string): CapabilityStatus => {
     const m = modules.get(id);
     if (m?.manifest.status === 'missing') return 'missing';
-    return deps.state.get(id)?.status ?? 'available';
+    return asStatus(deps.mind.capabilityStatus(id)) ?? 'available';
   };
 
   const nodeInput = (m: CapabilityManifest, status: CapabilityStatus, lastError?: string) => ({
@@ -108,8 +112,13 @@ export function createCapabilityRegistry(deps: CapabilityRegistryDeps): Capabili
     const hash = hashOf(m);
     const prev = deps.state.get(m.id);
     if (prev?.manifestHash === hash && prev.nodeId !== null) return;
+    // A new version starts available; the same version keeps what the mind holds.
     const status: CapabilityStatus =
-      m.status === 'missing' ? 'missing' : prev?.version === m.version ? prev.status : 'available';
+      m.status === 'missing'
+        ? 'missing'
+        : prev?.version === m.version
+          ? (asStatus(deps.mind.capabilityStatus(m.id)) ?? prev.status)
+          : 'available';
     const put = deps.mind.putCapability(nodeInput(m, status), bookkeeping());
     if (!put.ok) {
       // Not recorded: the next start tries again.
@@ -168,35 +177,6 @@ export function createCapabilityRegistry(deps: CapabilityRegistryDeps): Capabili
     return mod.tools.filter(
       (t) => runAllows(t, runKind) && !(audience?.kind === 'private' && publicOnly.has(t.name)),
     );
-  };
-
-  const degrade = (id: string, tool: string, code: string): void => {
-    const sinceIso = new Date(deps.clock.nowMs() - DEGRADED_WINDOW_MS).toISOString();
-    const n = deps.state.failuresSince(id, code, sinceIso);
-    const row = deps.state.get(id);
-    const mod = modules.get(id);
-    if (!row || !mod) return;
-    if (n >= DEGRADED_AFTER && row.status === 'available') {
-      deps.state.setStatus(id, 'degraded', code);
-      const put = deps.mind.putCapability(
-        nodeInput(mod.manifest, 'degraded', errorText(tool, code)),
-        bookkeeping(),
-      );
-      if (!put.ok)
-        deps.logger.warn({ capability: id, code: put.error.code }, 'capability status not written');
-      deps.logger.warn({ capability: id, code, failures: n }, 'capability degraded');
-    }
-  };
-
-  const recover = (id: string): void => {
-    const row = deps.state.get(id);
-    const mod = modules.get(id);
-    if (!row || !mod || row.status !== 'degraded') return;
-    deps.state.setStatus(id, 'available', null);
-    const put = deps.mind.putCapability(nodeInput(mod.manifest, 'available'), bookkeeping());
-    if (!put.ok)
-      deps.logger.warn({ capability: id, code: put.error.code }, 'capability status not written');
-    deps.logger.info({ capability: id }, 'capability available again');
   };
 
   const gap = (outcome: ToolOutcome, ctx: ToolContext, capabilityId: string | undefined): void => {
@@ -292,6 +272,8 @@ export function createCapabilityRegistry(deps: CapabilityRegistryDeps): Capabili
         return;
       }
       if (capabilityId === undefined) return;
+      // Counters for display only: whether the ability is failing is decided by the mind
+      // store's recordOutcome above (the same failure twice in seven days), nowhere else.
       deps.state.recordOutcome({
         capabilityId,
         tool: outcome.tool,
@@ -300,8 +282,6 @@ export function createCapabilityRegistry(deps: CapabilityRegistryDeps): Capabili
         runId: ctx.runId,
         runKind: ctx.runKind,
       });
-      if (outcome.ok) recover(capabilityId);
-      else degrade(capabilityId, outcome.tool, outcome.code ?? 'failed');
     },
   };
 }
