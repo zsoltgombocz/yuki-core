@@ -38,6 +38,7 @@ export const CONTEXT_CONFIG: Pick<Config, 'timezone' | 'owner' | 'context'> = {
   timezone: TZ,
   owner: { person_id: MORGAN.id, display_name: 'Morgan' },
   context: {
+    comprehension_timeout_ms: 1800,
     budgets_tokens: {
       chat: { now: 500, person: 800, today: 1500, recall: 1500, history_min: 2000, total: 24000 },
       background: {

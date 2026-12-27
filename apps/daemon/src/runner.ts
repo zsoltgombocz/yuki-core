@@ -4,6 +4,7 @@ import {
   toError,
   type ChannelId,
   type Clock,
+  type TimerHandle,
   type Logger,
   type Mode,
   type PersonId,
@@ -14,6 +15,7 @@ import {
   imageMarker,
   shouldComprehend,
   type Comprehender,
+  type Comprehension,
   type BuiltContext,
   type ClosingVerdict,
   type ContextBuilder,
@@ -71,6 +73,42 @@ export type RunnerNotice =
 export const BUDGET_APOLOGY =
   "(i'm out of budget for today, so i'm going quiet until tomorrow. sorry!)";
 
+/**
+ * Run the comprehension step with a hard time limit (the run's own signal still aborts
+ * it): past `timeoutMs` the step is aborted and the reply goes on without it.
+ */
+export async function comprehendWithin(
+  c: { step: Comprehender },
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
+  input: Omit<Parameters<Comprehender['comprehend']>[0], 'signal'>,
+  clock: Pick<Clock, 'setTimeout' | 'clearTimeout'>,
+): Promise<{ value: Comprehension | undefined; timedOut: boolean }> {
+  const ctl = new AbortController();
+  const onAbort = (): void => {
+    ctl.abort();
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+  let handle: TimerHandle | undefined;
+  const late = new Promise<{ value: undefined; timedOut: true }>((resolve) => {
+    handle = clock.setTimeout(() => {
+      ctl.abort();
+      resolve({ value: undefined, timedOut: true });
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([
+      c.step
+        .comprehend({ ...input, signal: ctl.signal })
+        .then((r) => ({ value: r.ok ? r.value : undefined, timedOut: false })),
+      late,
+    ]);
+  } finally {
+    if (handle !== undefined) clock.clearTimeout(handle);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
 /** Dependencies of {@link createTurnRunner}. */
 export type TurnRunnerDeps = {
   ownerId: PersonId;
@@ -78,7 +116,12 @@ export type TurnRunnerDeps = {
    * The comprehension step: on private message turns that need it, a quick reading of
    * the message against the State block, shown with the turn (absent: none).
    */
-  comprehender?: { step: Comprehender; timezone: string };
+  comprehender?: {
+    step: Comprehender;
+    timezone: string;
+    /** The longest the step may take; past it the reply goes on without it (default 1800). */
+    timeoutMs?: number;
+  };
   /**
    * The tools a turn may be offered (the capability registry: the same set everywhere
    * except for safety and privacy). Absent or undefined: the registry's own run-kind rules.
@@ -710,6 +753,48 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             : undefined;
         const input = await turnInput(turn, audience, taint, signal);
         if (!input) return { status: 'failed', error: 'turn without a person' };
+        // Comprehension: read the message against the State (private turns that need it). It
+        // starts now, beside the room check, the turn's vector and the closing check, and has a
+        // hard time limit: past it the reply is written without it.
+        const stateInput = {
+          audience,
+          taint,
+          lane: turn.lane,
+          sessionId: session.id,
+          front: frontOf(turn.source),
+          mode: deps.mode(),
+          foreground: true,
+          turn: input,
+          excludeMessageIds: stored,
+        };
+        const pre =
+          deps.comprehender &&
+          input.kind === 'message' &&
+          shouldComprehend({ audience, text: input.text })
+            ? deps.builder.state(stateInput)
+            : undefined;
+        const comprehensionRun =
+          pre && deps.comprehender && input.kind === 'message'
+            ? comprehendWithin(
+                deps.comprehender,
+                deps.comprehender.timeoutMs ?? 1800,
+                signal,
+                {
+                  text: input.text,
+                  speakerName: input.speaker.name,
+                  now: deps.clock.now(),
+                  tz: deps.comprehender.timezone,
+                  state: pre.state.text,
+                  stateIds: pre.state.items.map((i) => i.id),
+                  recent: deps.messages
+                    .listChannel(turn.lane, audience, { limit: 8 })
+                    .filter((m) => !stored.includes(m.id))
+                    .map((m) => `${m.role === 'yuki' ? 'You' : 'Them'}: ${m.text.slice(0, 300)}`),
+                  origin: 'utility',
+                },
+                deps.clock,
+              )
+            : undefined;
         // A room turn on a topic: a cheap check decides whether she has something to add.
         if (turn.room?.trigger === 'topic' && deps.roomCheck) {
           const join = await deps.roomCheck(turn.text);
@@ -727,15 +812,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         // Built for the model that will be called; the client rebuilds for a smaller fallback.
         const modelLimit = deps.contextLimit?.();
         const buildInput = {
-          audience,
-          taint,
-          lane: turn.lane,
-          sessionId: session.id,
-          front: frontOf(turn.source),
-          mode: deps.mode(),
-          foreground: true,
-          turn: input,
-          excludeMessageIds: stored,
+          ...stateInput,
           ...(turn.room
             ? { participants: turn.room.participants }
             : audience.kind === 'public' && turn.person
@@ -748,32 +825,13 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             input.kind === 'message' ? deps.presenceNamed?.(input.text) : undefined,
           ),
         };
-        // Comprehension: read the message against the State first (private turns that need it).
-        const pre =
-          deps.comprehender &&
-          input.kind === 'message' &&
-          shouldComprehend({ audience, text: input.text })
-            ? deps.builder.state(buildInput)
-            : undefined;
-        const comprehension =
-          pre && deps.comprehender && input.kind === 'message'
-            ? await deps.comprehender.step
-                .comprehend({
-                  text: input.text,
-                  speakerName: input.speaker.name,
-                  now: deps.clock.now(),
-                  tz: deps.comprehender.timezone,
-                  state: pre.state.text,
-                  stateIds: pre.state.items.map((i) => i.id),
-                  recent: deps.messages
-                    .listChannel(turn.lane, audience, { limit: 8 })
-                    .filter((m) => !stored.includes(m.id))
-                    .map((m) => `${m.role === 'yuki' ? 'You' : 'Them'}: ${m.text.slice(0, 300)}`),
-                  origin: 'utility',
-                  signal,
-                })
-                .then((r) => (r.ok ? r.value : undefined))
-            : undefined;
+        const read = comprehensionRun ? await comprehensionRun : undefined;
+        if (read?.timedOut === true)
+          deps.logger.info(
+            { lane: turn.lane, timeout_ms: deps.comprehender?.timeoutMs ?? 1800 },
+            'comprehension took too long: the reply goes on without it',
+          );
+        const comprehension = read?.value;
         const buildFor = (limit: number | undefined) =>
           deps.builder.build({
             ...buildInput,

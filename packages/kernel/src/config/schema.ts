@@ -515,6 +515,11 @@ export const configSchema = z
             window_hours: z.number().positive().max(168).default(6),
           })
           .prefault({}),
+        /**
+         * The comprehension step (a quick reading of a private message against the State)
+         * may take at most this long; past it the reply is written without it.
+         */
+        comprehension_timeout_ms: z.number().int().min(100).max(10_000).default(1800),
         /** Inner state block before the final user turn; never trimmed. */
         inner_state: z.boolean().default(true),
         /**

@@ -308,6 +308,9 @@ orchestrator:
 
 # Context builder.
 context:
+  # The comprehension step (a quick reading of a private message) may take at most this long
+  # (ms); past it the reply is written without it.
+  comprehension_timeout_ms: 1800
   # Token budgets per layer and role; total caps the whole input (tool schemas count as core).
   budgets_tokens:
     # Replies and proactive messages.

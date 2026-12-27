@@ -1056,7 +1056,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         )
         .map((t) => t.name),
     // With the mind store the replies carry the State block; the comprehension step reads it first.
-    comprehender: { step: createComprehender({ llm }), timezone: config.timezone },
+    comprehender: {
+      step: createComprehender({ llm }),
+      timezone: config.timezone,
+      timeoutMs: config.context.comprehension_timeout_ms,
+    },
     ...(talk && stageHub
       ? {
           // Only a talk lane's own run shows on its page; no other conversation does.

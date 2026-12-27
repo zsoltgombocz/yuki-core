@@ -82,6 +82,7 @@ Contract **2.35.0** (additions only).
 - The phase of mind nodes that existed before the one mind (an answered question or curiosity, a recorded episode) now matches what the code sets (migration 0034).
 - An answer to her question given from the admin (`yukictl mind apply ask_answer`) now reaches the running daemon: within a minute every promise the answer opened again gets worked on, instead of waiting for its due time.
 - `!pause slow` in the owner's DM now pauses the cognitive loop too (it only paused the scheduled jobs).
+- The comprehension step before a private reply has a hard time limit (`context.comprehension_timeout_ms`, 1800): past it the reply is written without it. It starts at once, beside the turn's vector and the closing check, instead of after them.
 
 ## [0.26.2] - 2026-12-27
 
