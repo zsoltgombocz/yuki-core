@@ -23,7 +23,9 @@ export function dataBlock(
     | 'today'
     | 'conversation'
     | 'inner_state'
-    | 'presence',
+    | 'presence'
+    | 'state'
+    | 'comprehension',
   attrs: Record<string, string | undefined>,
   body: string,
 ): string {

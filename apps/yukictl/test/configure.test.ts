@@ -53,7 +53,8 @@ describe('install.sh first settings (deploy/configure.mjs)', () => {
     expect(c.tools.web_search.provider).toBe('none');
     expect(c.slowloop.backup.targets).toEqual([]);
     expect(c.paths.persona_dir).toBe('/etc/yuki/persona');
-    expect(c.llm.roles.chat.model).toBe('google/gemma-4-31b-it');
+    // The example's reply model (Haiku-class, Gemma as fallback).
+    expect(c.llm.roles.chat.model).toBe('anthropic/claude-haiku-5.5');
   });
 
   it('adds a restic target and keeps web search when keys were given', async () => {

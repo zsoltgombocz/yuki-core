@@ -25,6 +25,11 @@ Contract **2.34.0** (additions only).
 - `my_mind` and `task_status`: read-only views of her own mind (focus, results, gaps, abilities) and of where her promises to the person she talks to stand.
 - Streaming replies: a reply can be streamed as it is written (text in clauses, the leading mood tag as a mood signal and never as text); tool steps still work, a reply a guard rejects is marked interrupted before it is written again, and a stream that fails falls back to a plain call.
 - Tool guidance built from the installed modules ("what you can do"), with the rule that saying she will do something means calling the tool in the same turn.
+- One State block for every reply: what she promised and its state (a finished piece of work is shown with its content until it is given), work not yet handed over, questions she is waiting on, what is going on with the person ("going on now", "upcoming", "already happened"), what happened since they last talked, her own focus, results and failures, and what she can do in this conversation (the rest she hands to her background self). Code reconciles it first: replaced and finished lines are hidden, the same promise shows once, each deadline has one time, and every time is written relative with the local clock ("due in 2 h 53 min (21:49 today)"), never as a raw date. Every item is checked against who will read it. It replaces Today, the separate promise and thread lists, "You and …" and "About you lately"; `context.state_block: false` switches back.
+- Reply budgets around the State: about 12k tokens (20k at most), a byte-stable cached core, at least 5k tokens of verbatim conversation (the previous session's last 20 messages when it is under 36 hours old), her impression of the person in 500 tokens, and recall only when the turn or the reading of it asks for memory.
+- A short reading of the turn before a private reply (one utility-model call, budget-guarded and recorded): what was said literally, negations and corrections kept, which State items it is about, the times it names worked out, and whether older memories are needed. Public conversations never run it.
+- Images in earlier messages show their one-line caption (`[image: …]`) instead of a bare `[image]`.
+- The inline mood tag can be split off a streamed reply from its first line.
 
 ### Fixed
 
@@ -33,6 +38,7 @@ Contract **2.34.0** (additions only).
 
 ### Changed
 
+- The example configurations use the Haiku-class model for replies and her own first messages (its mood comes inline, so no separate mood call delays the delivery), with Gemma 4 31B as the fallback.
 - The thought tick and a project step propose a `content_idea` (from a public project or curiosity; a post, a thread, or a short video of a project) instead of a video idea. Existing open video ideas and every production became content items; `GET /api/v1/mind/ideas` and the listing of `GET /api/v1/productions` still work and are marked deprecated.
 - Mind node types and edge kinds are checked by the code instead of the database (the tables were rebuilt without the lists; every row kept). A mind undo refuses events of content items, and a new persona epoch leaves content items alone.
 - Admin content actions never restart the daemon.

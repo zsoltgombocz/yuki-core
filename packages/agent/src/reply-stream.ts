@@ -1,4 +1,4 @@
-import { isMood } from '@yuki/persona';
+import { createMoodTagSplitter } from '@yuki/context';
 import { stripSpeakerPrefix } from './speaker-prefix.js';
 
 /**
@@ -23,13 +23,12 @@ export interface ReplyStreamParser {
   emitted(): boolean;
 }
 
-/** Text held at the start until the mood tag and a copied speaker label can be told apart. */
-const HEAD_CHARS = 40;
+/** Text held at the start until a copied speaker label (`[21:06] Yuki:`) can be told apart. */
+const HEAD_CHARS = 24;
 /** The rationale marker (see `RATIONALE_TAG` in the loop). */
 const RATIONALE_TAG = '[rationale:';
 /** A held-back piece goes out at a clause end or at this length. */
 const CLAUSE_CHARS = 80;
-const LEADING_TAG = /^\s*[[<]\s*mood\s*:\s*([^\]>\n]*)[\]>][ \t]*\n?/i;
 const CLOSED_TAG = /[[<]\s*mood\s*:[^\]>\n]*[\]>]/gi;
 const CLAUSE_END = /[.!?…,;:\n](?=\s)|\n/g;
 
@@ -42,6 +41,8 @@ const CLAUSE_END = /[.!?…,;:\n](?=\s)|\n/g;
  * block ends the text: the rest is for the trace only.
  */
 export function createReplyStreamParser(): ReplyStreamParser {
+  // The leading mood tag is the context package's splitter (the same rule as the final parse).
+  const moods = createMoodTagSplitter();
   let head = true;
   let buffer = '';
   let stopped = false;
@@ -56,19 +57,10 @@ export function createReplyStreamParser(): ReplyStreamParser {
 
   /** The head's deltas once it is decided; `undefined` while it is still held. */
   const takeHead = (final: boolean): ReplyDelta[] | undefined => {
-    const out: ReplyDelta[] = [];
-    const trimmed = buffer.trimStart();
-    if (!final && /^[[<]/.test(trimmed) && !/[\]>]/.test(trimmed)) return undefined; // tag still open
     if (!final && buffer.length < HEAD_CHARS && !buffer.includes('\n')) return undefined;
-    const m = LEADING_TAG.exec(buffer);
-    if (m) {
-      const mood = (m[1] ?? '').trim().toLowerCase();
-      if (isMood(mood)) out.push({ type: 'mood', mood, intensity: 1 });
-      buffer = buffer.slice(m[0].length);
-    }
     buffer = stripSpeakerPrefix(buffer.trimStart());
     head = false;
-    return out;
+    return [];
   };
 
   const release = (final: boolean): ReplyDelta[] => {
@@ -100,8 +92,10 @@ export function createReplyStreamParser(): ReplyStreamParser {
   return {
     feed(chunk) {
       if (stopped) return [];
-      buffer += chunk;
+      const split = moods.push(chunk);
       const out: ReplyDelta[] = [];
+      if (split.mood !== undefined) out.push({ type: 'mood', mood: split.mood, intensity: 1 });
+      buffer += split.text;
       if (head) {
         const h = takeHead(false);
         if (h === undefined) return out;
@@ -112,6 +106,9 @@ export function createReplyStreamParser(): ReplyStreamParser {
     },
     end() {
       const out: ReplyDelta[] = [];
+      const split = moods.end();
+      if (split.mood !== undefined) out.push({ type: 'mood', mood: split.mood, intensity: 1 });
+      buffer += split.text;
       if (head) out.push(...(takeHead(true) ?? []));
       out.push(...release(true));
       return out;

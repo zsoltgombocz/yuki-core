@@ -24,7 +24,7 @@ llm:
   base_url: https://openrouter.ai/api/v1
   # Check current model ids on openrouter.ai/models.
   roles:
-    chat: { model: google/gemma-4-31b-it, fallback: [anthropic/claude-haiku-5.5] }
+    chat: { model: anthropic/claude-haiku-5.5, fallback: [google/gemma-4-31b-it] }
     background: { model: anthropic/claude-haiku-5.5 }
     utility: { model: anthropic/claude-haiku-5.5 }
     vision: { model: anthropic/claude-haiku-5.5 }
