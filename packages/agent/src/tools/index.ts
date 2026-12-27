@@ -11,7 +11,7 @@ import { contentTools } from './content-tools.js';
 
 export * from './deps.js';
 export { CONVERSATION_LOOKUP_LIMIT, type ConversationDeps } from './conversation-tools.js';
-export { confineNotePath, notesSubdir } from './misc-tools.js';
+export { NOTES_LIST_MAX, confineNotePath, listNotes, notesSubdir } from './misc-tools.js';
 export { MAX_PENDING_REMINDERS } from './schedule-tools.js';
 export { contentAllowed } from './content-tools.js';
 
@@ -41,6 +41,7 @@ export const BUILTIN_TOOL_NAMES = [
   'schedule_once',
   'schedule_list',
   'schedule_cancel',
+  'notes_list',
   'notes_read',
   'notes_write',
   'send_message',

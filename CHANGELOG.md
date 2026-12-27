@@ -9,10 +9,12 @@ Contract **2.34.0** (additions only).
 ### Added
 
 - Contract schemas for the content hub: `content-list` and `content-detail` (her posts, threads, replies and video items with every version, its checks and hash, the approvals and the history) and the admin actions `content_new`, `content_decide`, `content_approve`, `content_edit` and `content_publish` with their result codes (`unknown_content`, `not_allowed`, `content_failed`; `stale` when the approved hash or the base version is no longer current). Mind nodes may now be of type `content`.
+- `notes_list` lists her notes: the files and folders in her notes folder (relative paths, folders end in `/`, sorted, at most 200 entries), the whole folder or one folder inside it, confined to the notes folder like the other notes tools (symbolic links are left out). It is offered wherever `notes_read` is.
 
 ### Fixed
 
 - A tool that fails at once (before it starts its work, for example reading a folder as a note) no longer ends the whole reply or background run: it is a `tool_failed` result she sees and can recover from, like any other tool failure.
+- `notes_read` on a folder answers `is_directory` with what is in the folder, instead of failing unexpectedly.
 
 ## [0.26.1] - 2026-12-25
 
