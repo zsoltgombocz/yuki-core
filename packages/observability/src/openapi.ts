@@ -119,6 +119,7 @@ export function buildOpenApi(): Json {
         operationId: route.id,
         summary: route.summary,
         ...(route.description !== undefined ? { description: route.description } : {}),
+        ...(route.deprecated === true ? { deprecated: true } : {}),
         parameters,
         ...(route.body !== undefined
           ? {
