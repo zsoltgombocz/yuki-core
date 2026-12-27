@@ -15,6 +15,7 @@ export * from './migrate.js';
 export * from './visibility.js';
 export * from './persons.js';
 export * from './memories.js';
+export * from './mind-forget.js';
 export * from './sessions.js';
 export * from './messages.js';
 export * from './event-store.js';

@@ -28,6 +28,7 @@ import type {
 } from './mind2-contracts.js';
 import type { MindApiProviders, MindNodeLike } from './mind2-providers.js';
 import { label, parse, record } from './mind-rows.js';
+import { redactForgottenStates } from './forgotten-states.js';
 
 /** The audience of an `audience` query value; undefined: the owner (everything). */
 export function audienceOf(value: string | undefined): Audience | undefined {
@@ -634,7 +635,7 @@ export function readMindState(
   for (const r of rows) {
     const key = `${r.lane ?? ''}|${r.person_id ?? ''}`;
     if (seen.has(key)) continue;
-    const [s] = statesOfRuns([r], traces, laneName);
+    const [s] = redactForgottenStates(db, statesOfRuns([r], traces, laneName));
     if (!s || !visibleTo(s.visibility, q.audience)) continue;
     seen.add(key);
     items.push(s);
