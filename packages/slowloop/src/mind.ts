@@ -182,6 +182,20 @@ const stateSchema = z.object({
    * once no job runs.
    */
   researching: z.string().nullable().default(null),
+  /**
+   * Ticks of the local `day` that ended without a model call (quiet hours,
+   * a conversation in the foreground, the daily cap) or whose thought was
+   * dropped as a repeat, counted apart from the ticks that thought.
+   */
+  skipped: z
+    .object({
+      day: z.string().default(''),
+      quiet: z.number().int().default(0),
+      foreground: z.number().int().default(0),
+      cap: z.number().int().default(0),
+      repeated: z.number().int().default(0),
+    })
+    .default({ day: '', quiet: 0, foreground: 0, cap: 0, repeated: 0 }),
 });
 type MindState = z.infer<typeof stateSchema>;
 
@@ -372,6 +386,16 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
     deps.jobs.saveState(MIND_JOB, s);
   };
   const today = (): string => localDayKey(deps.clock.now(), deps.config.timezone);
+  type SkipKind = 'quiet' | 'foreground' | 'cap' | 'repeated';
+  /** Count a tick that did not think, in today's counters (a new day starts at zero). */
+  const countSkip = (st: MindState, kind: SkipKind): MindState => {
+    const day = today();
+    const base =
+      st.skipped.day === day ? st.skipped : { day, quiet: 0, foreground: 0, cap: 0, repeated: 0 };
+    const skipped = { ...base, [kind]: base[kind] + 1 };
+    deps.logger.debug({ reason: kind, skippedToday: skipped }, 'thought tick skipped');
+    return { ...st, skipped };
+  };
 
   /** A new day: reset the counters and let every open curiosity decay one day. */
   const rollDay = (s: MindState): MindState => {
@@ -815,13 +839,17 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
   return {
     async tick() {
       if (!cfg.enabled) return 'disabled';
-      if (deps.inQuietHours()) return 'quiet hours';
+      if (deps.inQuietHours()) {
+        // Counted without the day's roll-over: that waits for the first real tick.
+        saveState(countSkip(readState(), 'quiet'));
+        return 'quiet hours';
+      }
       let s = rollDay(readState());
       const nowMs = deps.clock.nowMs();
       if (deps.foreground()) {
         const every = cfg.foreground_tick_minutes;
         if (every === 0 || nowMs - s.lastTickMs < every * 60_000) {
-          saveState(s);
+          saveState(countSkip(s, 'foreground'));
           return 'foreground';
         }
       }
@@ -835,7 +863,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
           });
           s = { ...s, capNotified: s.day };
         }
-        saveState(s);
+        saveState(countSkip(s, 'cap'));
         return 'cap';
       }
 
@@ -1035,6 +1063,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         capNotified: s.capNotified,
         ...(ended ? { afterConv: { ...s.afterConv, [ended.person.id]: ended.lastAt } } : {}),
       };
+      if (repeated) s = countSkip(s, 'repeated');
       saveState(s);
 
       const taint = createTaint(audience);
@@ -1042,6 +1071,8 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
       if (!r.ok) deps.logger.info({ code: r.error.code }, 'thought tick wrote nothing');
       let label: string;
       let started: string | undefined;
+      /** The tick chose an action the menu did not offer (it starts nothing). */
+      let offMenu = false;
       if (t) {
         const pick =
           t.research === null
@@ -1105,6 +1136,17 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
             (m) => m.action === t.action?.kind && (m.id === undefined || m.id === t.action.id),
           );
           started = picked ? deps.scheduler.choose(picked) : undefined;
+          if (!picked) {
+            offMenu = true;
+            deps.logger.warn(
+              {
+                action: t.action.kind,
+                id: t.action.id ?? null,
+                menu: menu.map((m) => (m.id !== undefined ? `${m.action}:${m.id}` : m.action)),
+              },
+              'tick action not on the menu',
+            );
+          }
         }
         if (t.spark && openSparks.some((n) => n.id === t.spark?.id)) {
           const ledTo =
@@ -1248,8 +1290,10 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
                 ? `${t.action.kind}:${t.action.id}`
                 : t.action.kind
               : null,
+            offMenu,
             rest: t === undefined,
           },
+          skippedToday: readState().skipped,
           outcome: r.ok ? 'ok' : r.error.code,
         },
         'thought tick choice',

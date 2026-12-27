@@ -721,6 +721,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       states: (ids) => promiseStates.get(ids),
       staleDays: config.slowloop.promises.stale_days,
     },
+    // What she kept for a person and has not told yet, in their person layer.
+    sharePool,
     // Her inner life in the chat inner state: off until the owner turns it on.
     ...(config.mind.enabled && config.mind.inner_state
       ? {

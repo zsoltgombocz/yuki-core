@@ -11,6 +11,7 @@ import {
   createMessageRepository,
   createPersonRepository,
   createSessionRepository,
+  createSharePoolRepository,
   createTaint,
   migrate,
   openDatabase,
@@ -165,8 +166,10 @@ export function setup(
   const dayEvents = createDayEventRepository(db, { clock, ids });
   const promiseStates = createPromiseStateRepository(db, { clock });
   const mind = createMindRepository(db, { clock, ids });
+  const sharePool = createSharePoolRepository(db, { clock, ids });
   const builder = createContextBuilder({
     config,
+    sharePool,
     segments,
     dayEvents,
     laneName: (ch) =>
@@ -266,6 +269,7 @@ export function setup(
     dayEvents,
     promiseStates,
     mind,
+    sharePool,
     builder,
     remember,
     say,

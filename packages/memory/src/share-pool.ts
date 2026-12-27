@@ -39,6 +39,12 @@ export interface SharePoolRepository {
    * (an item written from content private to someone else is never offered).
    */
   nextFor(personId: PersonId): ShareItem | undefined;
+  /**
+   * Up to `limit` unused, unexpired items for a person that the person may
+   * see, oldest first. The caller still checks each item against its own
+   * audience and joins the item's label.
+   */
+  pendingFor(personId: PersonId, limit: number): ShareItem[];
   /** Unused, unexpired items of a person (content-free count). */
   countFor(personId: PersonId): number;
   markUsed(id: string): void;
@@ -107,6 +113,9 @@ export function createSharePoolRepository(
     },
     nextFor(personId) {
       return live(personId)[0];
+    },
+    pendingFor(personId, limit) {
+      return live(personId).slice(0, Math.max(0, limit));
     },
     countFor(personId) {
       return live(personId).length;

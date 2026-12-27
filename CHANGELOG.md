@@ -24,7 +24,6 @@ Contract **2.35.0** (additions only).
 - The step log of the loop (migration 0040, table `mind_steps`) and the admin actions `mind_transition`, `capability_decide`, `ask_answer` and `mode_set` (contract schemas and validation; result codes `invalid_transition`, `mind_failed`).
 - `GET /api/v1/people` gives each person's live mind nodes by type (`liveNodes`). Mind nodes and links may be of the new types and kinds of the one-mind store (commitment, deliverable, situation, fact, impression, ask, result, capability, gap, episode, person; fulfils, produced, supersedes, blocked_by, concerns, derived_from).
 - Contract schemas for the content hub: `content-list` and `content-detail` (her posts, threads, replies and video items with every version, its checks and hash, the approvals and the history) and the admin actions `content_new`, `content_decide`, `content_approve`, `content_edit` and `content_publish` with their result codes (`unknown_content`, `not_allowed`, `content_failed`; `stale` when the approved hash or the base version is no longer current). Mind nodes may now be of type `content`.
-- `notes_list` lists her notes: the files and folders in her notes folder (relative paths, folders end in `/`, sorted, at most 200 entries), the whole folder or one folder inside it, confined to the notes folder like the other notes tools (symbolic links are left out). It is offered wherever `notes_read` is.
 - Capability modules: everything she can do is grouped into modules (notes, the web, memory, people, promises and reminders, reaching people, the content hub, drawing pictures, herself, the shell). Each module says in plain words what it is for and how to use it; when a module is new or its version changes she gets an introduction once (a restart does not repeat it), and her mind keeps a node per ability with how it has been going.
 - The same tools in every lane, except for safety and privacy: the shell and her own tools only in the owner's DM, tools that write something public not in private moments. What a lane cannot do is told to her in an "abilities" line, with the advice to hand it on as a promise.
 - She learns from tool outcomes: every call is counted on its ability; the same failure twice within seven days marks the ability as failing (a success clears it); a tool that does not exist or a request no tool can take is recorded as something she lacks, and when that keeps blocking one of her promises she asks the owner for it. What her mind keeps about a failure is built from the error code only, never from what a tool returned.
@@ -40,11 +39,6 @@ Contract **2.35.0** (additions only).
 - A short reading of the turn before a private reply (one utility-model call, budget-guarded and recorded): what was said literally, negations and corrections kept, which State items it is about, the times it names worked out, and whether older memories are needed. Public conversations never run it.
 - Images in earlier messages show their one-line caption (`[image: …]`) instead of a bare `[image]`.
 - The inline mood tag can be split off a streamed reply from its first line.
-
-### Fixed
-
-- A tool that fails at once (before it starts its work, for example reading a folder as a note) no longer ends the whole reply or background run: it is a `tool_failed` result she sees and can recover from, like any other tool failure.
-- `notes_read` on a folder answers `is_directory` with what is in the folder, instead of failing unexpectedly.
 - Her mind now holds everything that has a lifecycle, not only her own questions and ideas: what she promised someone (commitments), finished work waiting to be handed over, situations in people's lives with their times, facts about people and her picture of each person, questions she wants to ask, research results, her abilities with how they have been going, what she lacks, episodes of what she heard, and one anchor per person. Each kind moves only along its own allowed steps (a commitment goes open → in progress → waiting → fulfilled → delivered → closed, or dropped or merged).
 - Existing promises (with their due times and waiting state), threads (with their end times), facts about people, curiosities, notes, her notes about herself, person pages and unshared share items are copied into the mind once, one for one, with the same id, text and visibility; the old entries stay where they are. Until the old tools are retired, every new or changed entry in the old stores is copied into the mind as well, and forgetting an entry removes its copy with all its history.
 - Recording a commitment that is already known (also when it is said in other words, also when the work is done but not handed over yet) does not create a second one; fulfilling a commitment records the finished work, links it, and closes what was waiting on it; handing it over is recorded with the message. A question that is still pending is not asked twice. The same tool failure twice in seven days marks the ability as degraded; its last error is built from the error code only, never from what the tool returned.
@@ -53,17 +47,31 @@ Contract **2.35.0** (additions only).
 
 ### Changed
 
-- The output guard also compares public replies with private mind nodes and private thoughts.
 - A new persona epoch archives only her own inner life (questions, opinions, projects, habits, sparks, notes, results); what concerns people and copies of old entries stay.
-
-### Changed
-
 - The example configurations use the Haiku-class model for replies and her own first messages (its mood comes inline, so no separate mood call delays the delivery), with Gemma 4 31B as the fallback.
 - Self-initiated messages no longer wait inside the orchestrator: its gates turn a request down with the reason and when it could go, and the loop decides again then (also when a conversation started just before sending).
 - The talk page answers faster: a message is gathered for 300 ms instead of 4 s.
 - The thought tick and a project step propose a `content_idea` (from a public project or curiosity; a post, a thread, or a short video of a project) instead of a video idea. Existing open video ideas and every production became content items; `GET /api/v1/mind/ideas` and the listing of `GET /api/v1/productions` still work and are marked deprecated.
 - Mind node types and edge kinds are checked by the code instead of the database (the tables were rebuilt without the lists; every row kept). A mind undo refuses events of content items, and a new persona epoch leaves content items alone.
 - Admin content actions never restart the daemon.
+
+## [0.26.2] - 2026-12-27
+
+### Added
+
+- `notes_list` lists her notes: the files and folders in her notes folder (relative paths, folders end in `/`, sorted, at most 200 entries), the whole folder or one folder inside it, confined to the notes folder like the other notes tools (symbolic links are left out). It is offered wherever `notes_read` is, research runs included, and the "connect two notes" habit points her to it.
+- Thought ticks that do not think (quiet hours, a conversation in the foreground, the daily cap, a thought dropped as a repeat) are counted per day apart from the ticks that do (`skipped` in the mind job's state, `skippedToday` in the "thought tick choice" log line).
+
+### Changed
+
+- She knows her finished work in chat: the person layer also shows the promises to that person she kept in the last 72 hours, with when (`[done 06:00 today]`), and up to three things she kept for them in the share pool and has not told yet ("kept for them, not told yet: …"). Both are read through the audience of the conversation, and what is shown joins the conversation's label like any other item, so another person's promise or a private item never reaches the wrong place.
+
+### Fixed
+
+- A public reply can no longer repeat her private thoughts or the title and text of a private mind node (a question, opinion or note kept for one person): the output guard now compares public outputs against them too, as it did for private memories and messages.
+- A tool that fails at once (before it starts its work, for example reading a folder as a note) no longer ends the whole reply or background run: it is a `tool_failed` result she sees and can recover from, like any other tool failure.
+- A thought tick that picks an action the menu did not offer is no longer dropped without a trace: it is a warning ("tick action not on the menu", ids only) and `offMenu: true` in the "thought tick choice" log line.
+- `notes_read` on a folder answers `is_directory` with what is in the folder, instead of failing unexpectedly.
 
 ## [0.26.1] - 2026-12-25
 
@@ -926,7 +934,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.2...HEAD
+[0.26.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.1...v0.26.2
 [0.26.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.5...v0.26.0
 [0.25.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.25.4...v0.25.5

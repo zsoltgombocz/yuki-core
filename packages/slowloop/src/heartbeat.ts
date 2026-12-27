@@ -257,7 +257,7 @@ const ACTIVITY_TEXT: Record<Activity, string> = {
   voice_check:
     'Look at a few of your recent messages and check them against how you want to sound.',
   connect_two_notes:
-    'Pick two of your notes and find a real connection between them; write it down as a note.',
+    'Pick two of your notes (notes_list shows them, notes_read opens one) and find a real connection between them; write it down as a note.',
   my_day:
     'Look at what your Today and logs show about your own day so far and say what you think of it. Only what they show: no activities they do not record.',
   own_question:

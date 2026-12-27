@@ -260,6 +260,106 @@ describe('layers and rules', () => {
     expect(later.included.stalePromiseIds).toEqual([]);
   });
 
+  it('shows promises kept in the last 72 hours with when, and items kept for them', () => {
+    const s = setup();
+    s.clock.set('2026-12-08T08:00:00Z');
+    const old = s.remember(audiences.morgan, {
+      kind: 'promise',
+      personId: MORGAN.id,
+      content: 'look up the ferry times',
+    });
+    unwrap(
+      s.memories.update(old, { status: 'done' }, audiences.morgan, createTaint(audiences.morgan)),
+    );
+    s.clock.set('2026-12-10T08:00:00Z');
+    const kept = s.remember(audiences.morgan, {
+      kind: 'promise',
+      personId: MORGAN.id,
+      content: 'read the tide table article',
+    });
+    s.clock.set('2026-12-11T05:00:00Z');
+    unwrap(
+      s.memories.update(kept, { status: 'done' }, audiences.morgan, createTaint(audiences.morgan)),
+    );
+    s.sharePool.add({
+      personId: MORGAN.id,
+      item: 'a video about lighthouse keepers',
+      why: 'he likes the sea',
+      visibility: privateTo(MORGAN.id),
+      days: 7,
+    });
+    s.clock.set('2026-12-11T09:00:00Z');
+    const built = build(s, dmRequest(s, 'hi'));
+    const text = render(built.messages);
+    expect(text).toContain('Promises you kept lately (done):');
+    expect(text).toContain(`- [${kept}] `);
+    expect(text).toContain('read the tide table article [done 06:00 today]');
+    // Done more than 72 hours ago: no longer shown as kept.
+    expect(text).not.toContain('look up the ferry times');
+    expect(text).toContain('- kept for them, not told yet: a video about lighthouse keepers');
+    expect(built.taint).toEqual(privateTo(MORGAN.id));
+    const person = built.layers.find((l) => l.layer === 'person');
+    expect(person?.items).toEqual(
+      expect.arrayContaining([
+        { id: kept, kind: 'promise' },
+        expect.objectContaining({ kind: 'share_item' }),
+      ]),
+    );
+  });
+
+  it("never shows another person's kept promise or share item, nor a private one in public", () => {
+    const s = setup();
+    s.clock.set('2026-12-11T05:00:00Z');
+    const taylors = s.remember(privateTo(TAYLOR.id), {
+      kind: 'promise',
+      personId: TAYLOR.id,
+      content: 'taylor canary bluequartz77 promise',
+    });
+    unwrap(
+      s.memories.update(
+        taylors,
+        { status: 'done' },
+        privateTo(TAYLOR.id),
+        createTaint(privateTo(TAYLOR.id)),
+      ),
+    );
+    // Kept for Morgan, but written from Taylor's private content.
+    s.sharePool.add({
+      personId: MORGAN.id,
+      item: 'share canary redmarble55 from taylor',
+      why: 'x',
+      visibility: privateTo(TAYLOR.id),
+      days: 7,
+    });
+    s.sharePool.add({
+      personId: TAYLOR.id,
+      item: 'share canary greenslate31 for taylor',
+      why: 'x',
+      visibility: privateTo(TAYLOR.id),
+      days: 7,
+    });
+    // Kept for Taylor privately: not in a public channel where Taylor speaks.
+    s.sharePool.add({
+      personId: TAYLOR.id,
+      item: 'public share for taylor about comets',
+      why: 'x',
+      visibility: { kind: 'public' },
+      days: 7,
+    });
+    s.clock.set('2026-12-11T09:00:00Z');
+    const dm = render(build(s, dmRequest(s, 'hi')).messages);
+    for (const w of ['bluequartz77', 'redmarble55', 'greenslate31', 'about comets'])
+      expect(dm).not.toContain(w);
+    const pub = build(s, publicRequest(s, '@Yuki hi'));
+    const pubText = render(pub.messages);
+    for (const w of ['bluequartz77', 'redmarble55', 'greenslate31'])
+      expect(pubText).not.toContain(w);
+    expect(pubText).toContain(
+      '- kept for them, not told yet: public share for taylor about comets',
+    );
+    expect(pub.taint).toEqual({ kind: 'public' });
+  });
+
   it('with the inner life on, her latest thought replaces "on your mind today" only where its audience may see it', () => {
     const s = setup({ mind: true });
     s.clock.set('2026-12-11T08:30:00Z');
