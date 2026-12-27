@@ -114,10 +114,11 @@ export function createPersonaEpochRepository(
           item.run(id, 'memory', m.id, m.status);
           archive.run(now, m.id);
         }
-        // Her mind goes too, except curiosities about a person (they belong to that person's thread).
+        // Her mind goes too, except curiosities about a person (they belong to that person's
+        // thread) and content items (the owner's work queue, approvals and publications).
         const nodes = db
           .prepare<[], { id: string; status: string; visibility_json: string }>(
-            "SELECT id, status, visibility_json FROM mind_nodes WHERE status <> 'archived' AND NOT (type = 'curiosity' AND person_id IS NOT NULL)",
+            "SELECT id, status, visibility_json FROM mind_nodes WHERE status <> 'archived' AND type <> 'content' AND NOT (type = 'curiosity' AND person_id IS NOT NULL)",
           )
           .all();
         const mindItem = db.prepare(

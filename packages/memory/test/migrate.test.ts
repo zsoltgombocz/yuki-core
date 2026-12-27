@@ -23,7 +23,7 @@ describe('migrations', () => {
     const first = unwrap(migrate(db, { clock }));
     expect(first).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-      27,
+      27, 28,
     ]);
     expect(unwrap(migrate(db, { clock }))).toEqual([]);
     const tables = db
@@ -56,6 +56,9 @@ describe('migrations', () => {
       'mind_exposure',
       'mind_vectors',
       'influence_labels',
+      'content_versions',
+      'content_approvals',
+      'content_publications',
     ]) {
       expect(tables).toContain(t);
     }
@@ -160,5 +163,140 @@ describe('migration 0018', () => {
       { category: 'backup', type: 'restore_test_failed' },
       { category: 'alert', type: 'run_failed' },
     ]);
+  });
+});
+
+describe('migration 0028', () => {
+  const T = '2026-12-20T10:00:00.000Z';
+  const pub = '{"kind":"public"}';
+  const before = () => {
+    const dir = tempDir();
+    for (const f of readdirSync(DEFAULT_MIGRATIONS_DIR))
+      if (f < '0028') copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(dir, f));
+    const db = openDatabase(':memory:');
+    unwrap(migrate(db, { clock, dir }));
+    const node = db.prepare(
+      `INSERT INTO mind_nodes (id, type, title, body, status, score, data_json, visibility_json, origin,
+         person_id, run_id, created_at, updated_at, last_touched_at)
+       VALUES (?, ?, ?, '', ?, 0.5, ?, ?, 'own_thought', NULL, 'RUN1', ?, ?, ?)`,
+    );
+    const video = (status: string) =>
+      JSON.stringify({
+        goal: 'g',
+        notes: [],
+        video: { status, pitch: `pitch ${status}`, proposedAt: T },
+      });
+    node.run('C1', 'curiosity', 'Why tides?', 'open', '{"question":"q"}', pub, T, T, T);
+    node.run(
+      'O1',
+      'opinion',
+      'Tea',
+      'active',
+      '{}',
+      '{"kind":"private","audience":["discord:1"]}',
+      T,
+      T,
+      T,
+    );
+    node.run('P1', 'project', 'Proposed', 'active', video('proposed'), pub, T, T, T);
+    node.run('P2', 'project', 'Deferred', 'active', video('deferred'), pub, T, T, T);
+    node.run('P3', 'project', 'Declined', 'active', video('declined'), pub, T, T, T);
+    node.run('P4', 'project', 'Accepted', 'active', video('accepted'), pub, T, T, T);
+    node.run(
+      'P5',
+      'project',
+      'Private',
+      'active',
+      video('proposed'),
+      '{"kind":"private","audience":["discord:1"]}',
+      T,
+      T,
+      T,
+    );
+    const edge = db.prepare(
+      `INSERT INTO mind_edges (id, from_id, to_id, kind, uses, visibility_json, created_at, last_used_at)
+       VALUES (?, ?, ?, ?, 2, ?, ?, ?)`,
+    );
+    edge.run('E1', 'C1', 'P1', 'related_to', pub, T, T);
+    edge.run('E2', 'O1', 'C1', 'revised_by', pub, T, T);
+    db.prepare(
+      `INSERT INTO productions (id, project_id, title, pitch, state, created_at, updated_at)
+       VALUES ('PR1', 'P4', 'Accepted video', 'pitch accepted', 'script_review', ?, ?)`,
+    ).run(T, T);
+    db.prepare(
+      `INSERT INTO productions (id, project_id, title, pitch, state, created_at, updated_at)
+       VALUES ('PR2', 'P9', 'Owner video', 'pitch owner', 'producing', ?, ?)`,
+    ).run(T, T);
+    return db;
+  };
+  type Row = Record<string, unknown>;
+  const all = (db: ReturnType<typeof openDatabase>, sql: string): Row[] =>
+    db.prepare<[], Row>(sql).all();
+
+  it('keeps every node and edge unchanged and drops the type and kind lists', () => {
+    const db = before();
+    const nodes = all(db, 'SELECT * FROM mind_nodes ORDER BY id');
+    const edges = all(db, 'SELECT * FROM mind_edges ORDER BY id');
+    unwrap(migrate(db, { clock }));
+    const kept = all(db, "SELECT * FROM mind_nodes WHERE type <> 'content' ORDER BY id");
+    expect(kept).toEqual(nodes);
+    expect(all(db, "SELECT * FROM mind_edges WHERE id NOT LIKE 'ce_%' ORDER BY id")).toEqual(edges);
+    // The type and kind lists are the code's now: the table takes any text.
+    const ddl = all(db, "SELECT sql FROM sqlite_master WHERE name IN ('mind_nodes', 'mind_edges')");
+    expect(JSON.stringify(ddl)).not.toContain('CHECK');
+    const indexes = all(
+      db,
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name LIKE 'mind_%'",
+    ).map((r) => r.name);
+    expect(indexes).toEqual(
+      expect.arrayContaining(['mind_nodes_type', 'mind_nodes_type_updated', 'mind_edges_to']),
+    );
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
+
+  it('turns open video ideas into idea items with their link, and each production into one item', () => {
+    const db = before();
+    unwrap(migrate(db, { clock }));
+    const items = all(
+      db,
+      "SELECT id, title, body, status, origin, visibility_json, data_json FROM mind_nodes WHERE type = 'content' ORDER BY id",
+    );
+    expect(items.map((r) => [r.id, r.status])).toEqual([
+      ['ci_P1', 'idea'],
+      ['ci_P2', 'deferred'],
+      ['cp_PR1', 'review'],
+      ['cp_PR2', 'approved'],
+    ]);
+    const p1 = items[0] ?? {};
+    expect(p1).toMatchObject({
+      title: 'Proposed',
+      body: 'pitch proposed',
+      origin: 'migrated',
+      visibility_json: pub,
+    });
+    expect(JSON.parse(String(p1.data_json))).toEqual({
+      kind: 'short_video',
+      platforms: [],
+      source: { type: 'migrated', ref: 'P1' },
+      currentVersion: 0,
+      attentionAt: null,
+      notifiedAt: null,
+    });
+    expect(JSON.parse(String(items[2]?.data_json))).toMatchObject({ productionId: 'PR1' });
+    // Declined, accepted (it has a production) and private ideas are not ideas of the hub.
+    const links = all(
+      db,
+      "SELECT from_id, to_id, kind FROM mind_edges WHERE id LIKE 'ce_%' ORDER BY from_id",
+    );
+    expect(links).toEqual([
+      { from_id: 'ci_P1', to_id: 'P1', kind: 'spawned_from' },
+      { from_id: 'ci_P2', to_id: 'P2', kind: 'spawned_from' },
+      { from_id: 'cp_PR1', to_id: 'P4', kind: 'spawned_from' },
+    ]);
+    const created = all(
+      db,
+      "SELECT node_id FROM mind_events WHERE type = 'created' AND node_id LIKE 'c%_%' ORDER BY node_id",
+    ).map((r) => r.node_id);
+    expect(created).toEqual(['ci_P1', 'ci_P2', 'cp_PR1', 'cp_PR2']);
   });
 });

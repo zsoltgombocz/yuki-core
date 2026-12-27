@@ -21,7 +21,11 @@ import {
 } from './visibility.js';
 import { z } from 'zod';
 
-/** Node types of the mind graph. */
+/**
+ * Node types of the mind graph. The database does not restrict them (no CHECK):
+ * this list and {@link mindNodeTypeSchema} are the only place they are decided,
+ * so a new type needs no table rebuild. `content`: an item of her content hub.
+ */
 export const MIND_NODE_TYPES = [
   'curiosity',
   'opinion',
@@ -29,11 +33,14 @@ export const MIND_NODE_TYPES = [
   'habit',
   'spark',
   'note',
+  'content',
 ] as const;
 /** A node type. */
 export type MindNodeType = (typeof MIND_NODE_TYPES)[number];
+/** Validates a node type before it is written. */
+export const mindNodeTypeSchema = z.enum(MIND_NODE_TYPES);
 
-/** Edge kinds of the mind graph. */
+/** Edge kinds of the mind graph (validated in code, like the node types). */
 export const MIND_EDGE_KINDS = [
   'spawned_from',
   'related_to',
@@ -44,6 +51,8 @@ export const MIND_EDGE_KINDS = [
 ] as const;
 /** An edge kind. */
 export type MindEdgeKind = (typeof MIND_EDGE_KINDS)[number];
+/** Validates an edge kind before it is written. */
+export const mindEdgeKindSchema = z.enum(MIND_EDGE_KINDS);
 
 /** Where a node came from. */
 export type MindOrigin =
@@ -326,6 +335,8 @@ export function createMindRepository(
 
   return {
     createNode(input, taint) {
+      // The table takes any text: the type is decided here.
+      mindNodeTypeSchema.parse(input.type);
       const label = taint.current();
       if (!label.ok) return label;
       const t = now();
@@ -489,6 +500,7 @@ export function createMindRepository(
     },
 
     link(fromId, toId, kind, taint, runId) {
+      mindEdgeKindSchema.parse(kind);
       const t = now();
       const existing = edgeRow.get(fromId, toId, kind);
       if (existing) {
@@ -607,6 +619,13 @@ export function createMindRepository(
       const row = rowOf.get(e.node_id);
       if (!row) return err({ code: 'not_found', message: `no node ${e.node_id}` });
       const node = toNode(row);
+      // A content item changes only through its own moves (versions, approvals,
+      // publications): an undo here could bring back a revoked approval's state.
+      if (node.type === 'content')
+        return err({
+          code: 'not_revertible',
+          message: `event ${String(eventId)} belongs to a content item: change it on the content page`,
+        });
       let data: Record<string, unknown>;
       try {
         data = z.record(z.string(), z.unknown()).parse(JSON.parse(e.data_json));

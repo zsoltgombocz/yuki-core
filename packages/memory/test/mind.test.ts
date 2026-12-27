@@ -8,6 +8,7 @@ import {
   PUBLIC,
   createMemoryRepository,
   createMindRepository,
+  createPersonaEpochRepository,
   createTaint,
   migrate,
   openDatabase,
@@ -123,6 +124,60 @@ describe('mind store', () => {
     ]);
     clock.advance(86_400_000);
     expect(mind.pruneThoughts(clock.nowMs() - 3_600_000)).toBe(2);
+  });
+});
+
+describe('content nodes in the mind', () => {
+  it('an owner undo refuses events of a content item; other nodes still undo', () => {
+    const { mind, db } = setup();
+    const { id } = unwrap(
+      mind.createNode(
+        { type: 'content', title: 'A post', status: 'idea', origin: 'owner' },
+        createTaint(PUBLIC),
+      ),
+    );
+    unwrap(mind.updateNode(id, { status: 'drafting' }, PUBLIC, createTaint(PUBLIC)));
+    const events = db
+      .prepare<[string], { id: number }>('SELECT id FROM mind_events WHERE node_id = ? ORDER BY id')
+      .all(id);
+    for (const e of events) {
+      const r = mind.revertEvent(e.id);
+      expect(r.ok ? 'ok' : r.error.code).toBe('not_revertible');
+    }
+    expect(mind.get(id, PUBLIC)?.status).toBe('drafting');
+  });
+
+  it('a new persona epoch archives her mind but leaves content items alone', () => {
+    const { mind, db, clock } = setup();
+    const content = unwrap(
+      mind.createNode(
+        { type: 'content', title: 'A post', status: 'review', origin: 'owner' },
+        createTaint(PUBLIC),
+      ),
+    ).id;
+    const thought = unwrap(
+      mind.createNode(
+        { type: 'curiosity', title: 'Why?', status: 'open', origin: 'own_thought' },
+        createTaint(PUBLIC),
+      ),
+    ).id;
+    createPersonaEpochRepository(db, { clock, ids: createIdGenerator({ clock }) }).start({
+      name: 'Next',
+      notesArchive: null,
+    });
+    expect(mind.get(content, PUBLIC)?.status).toBe('review');
+    expect(mind.get(thought, PUBLIC)?.status).toBe('archived');
+  });
+
+  it('an unknown node type or edge kind is refused by the code (the table takes any text)', () => {
+    const { mind } = setup();
+    expect(() =>
+      mind.createNode(
+        { type: 'bogus' as 'note', title: 't', status: 'open', origin: 'owner' },
+        createTaint(PUBLIC),
+      ),
+    ).toThrow();
+    expect(() => mind.link('a', 'b', 'bogus' as 'related_to', createTaint(PUBLIC))).toThrow();
   });
 });
 
