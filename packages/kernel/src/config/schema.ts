@@ -470,7 +470,7 @@ export const configSchema = z
       quiet_hours: z
         .strictObject({ start: hhmm, end: hhmm })
         .default({ start: '00:00', end: '06:00' }),
-      proactive_min_gap_minutes: z.number().int().min(0).default(60),
+      proactive_min_gap_minutes: z.number().int().min(0).default(180),
       max_concurrent_lanes: z.number().int().positive().default(3),
       default_mode: z.enum(MODES).default('private'),
       ttl_seconds: z
@@ -908,12 +908,12 @@ export const configSchema = z
       .strictObject({
         enabled: z.boolean().default(true),
         /** A wake she sets herself is clamped to this range (minutes). */
-        wake_min_minutes: z.number().int().positive().default(10),
+        wake_min_minutes: z.number().int().positive().default(20),
         wake_max_minutes: z.number().int().positive().default(90),
         /** With nothing else waiting, she wakes after this many minutes. */
         idle_wake_minutes: z.number().int().positive().default(60),
         /** How many rejected actions may follow one another before the chain stops (logged). */
-        chain_depth_max: z.number().int().min(1).max(10).default(3),
+        chain_depth_max: z.number().int().min(1).max(10).default(2),
         /** Most stimuli kept waiting; the lowest priority, latest due go first (logged). */
         queue_max: z.number().int().positive().default(200),
         /** Minutes of quiet after a conversation before it is digested. */

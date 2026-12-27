@@ -35,19 +35,19 @@ A public channel requires `output_guard.ngram: true`.
 
 ## `llm`
 
-| Key                                         | Default              | Meaning                                                                                                       |
-| ------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `provider`                                  | `openrouter`         | `openrouter` or `fake` (development)                                                                          |
-| `api_key_env`                               | `OPENROUTER_API_KEY` | env var with the key                                                                                          |
-| `request_timeout_ms`                        | `60000`              | how long one model call may take; 5000–600000 (a smaller number would fail every call at once)                |
-| `roles.<chat\|background\|utility\|vision>` |                      | `model`, `fallback` chain, `temperature`, optional `top_p`, `min_p`, penalties                                |
-| `capabilities.<model>`                      |                      | `images`, `max_context_tokens`, `max_output_tokens`, `reasoning`, `sampling`, `mood_mode`, `provider` routing |
-| `reasoning`                                 | chat `none`          | reasoning effort per role                                                                                     |
-| `prices.<model>`                            |                      | USD per million tokens, used when the provider reports no cost                                                |
-| `budget.daily_usd`                          | `2.50`               | hard daily limit (local day)                                                                                  |
-| `budget.soft_ratio`                         | `0.8`                | warning and slow-loop throttling                                                                              |
-| `budget.on_exceeded`                        | `downgrade`          | `downgrade`, `pause_slow_loop` or `stop`                                                                      |
-| `budget.inner_life_share`                   | `0.3`                | the inner life (thought ticks, research, heartbeats) uses at most this share of `daily_usd`; replies go on    |
+| Key                                         | Default              | Meaning                                                                                                                    |
+| ------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `provider`                                  | `openrouter`         | `openrouter` or `fake` (development)                                                                                       |
+| `api_key_env`                               | `OPENROUTER_API_KEY` | env var with the key                                                                                                       |
+| `request_timeout_ms`                        | `60000`              | how long one model call may take; 5000–600000 (a smaller number would fail every call at once)                             |
+| `roles.<chat\|background\|utility\|vision>` |                      | `model`, `fallback` chain, `temperature`, optional `top_p`, `min_p`, penalties                                             |
+| `capabilities.<model>`                      |                      | `images`, `max_context_tokens`, `max_output_tokens`, `reasoning`, `sampling`, `mood_mode`, `provider` routing              |
+| `reasoning`                                 | chat `none`          | reasoning effort per role                                                                                                  |
+| `prices.<model>`                            |                      | USD per million tokens, used when the provider reports no cost                                                             |
+| `budget.daily_usd`                          | `2.50`               | hard daily limit (local day)                                                                                               |
+| `budget.soft_ratio`                         | `0.8`                | warning and slow-loop throttling                                                                                           |
+| `budget.on_exceeded`                        | `downgrade`          | `downgrade`, `pause_slow_loop` or `stop` (the example config uses `pause_slow_loop`: background work stops, replies go on) |
+| `budget.inner_life_share`                   | `0.3`                | the inner life (thought ticks, research, heartbeats) uses at most this share of `daily_usd`; replies go on                 |
 
 ## `orchestrator`
 
@@ -62,7 +62,7 @@ A public channel requires `output_guard.ngram: true`.
 | `max_concurrent_lanes`        | `3`              | lanes running at once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `quiet_hours`                 | `00:00`–`06:00`  | self-initiated messages wait for its end (the loop decides again then)                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `conversation_active_minutes` | `15`             | no self-initiated message right after conversation activity                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `proactive_min_gap_minutes`   | `60`             | minimum gap between two self-initiated messages to one person                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `proactive_min_gap_minutes`   | `180`            | minimum gap between two self-initiated messages to one person                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `default_mode`                | `private`        | `private`, `quiet` (`stream` later)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `ttl_seconds.<source>`        | DMs never expire | turn expiry per source                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
@@ -129,10 +129,10 @@ One cognitive loop drives her own behaviour; there is no behaviour cron. Each st
 | Key                         | Default | Meaning                                                                             |
 | --------------------------- | ------- | ----------------------------------------------------------------------------------- |
 | `enabled`                   | `true`  | off: no decision steps                                                              |
-| `wake_min_minutes`          | `10`    | a wake she sets herself is clamped to at least this                                 |
+| `wake_min_minutes`          | `20`    | a wake she sets herself is clamped to at least this                                 |
 | `wake_max_minutes`          | `90`    | …and at most this                                                                   |
 | `idle_wake_minutes`         | `60`    | with nothing else waiting she wakes after this long                                 |
-| `chain_depth_max`           | `3`     | rejected actions (and job results) that may follow one another (then logged)        |
+| `chain_depth_max`           | `2`     | rejected actions (and job results) that may follow one another (then logged)        |
 | `queue_max`                 | `200`   | most stimuli waiting; the least urgent goes first (logged)                          |
 | `turn_digest_after_minutes` | `3`     | quiet after a private conversation before it is digested                            |
 | `situation_default_hours`   | `2`     | a situation without a known end lasts this long (marked estimated)                  |
