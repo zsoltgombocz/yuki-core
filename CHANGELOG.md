@@ -7,6 +7,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 ### Fixed
 
 - **The anonymized AI analysis export is valid JSON again.** Anonymizing (`yukictl export analysis --anonymize` and the admin download with `anonymize=true`) replaced long digit runs anywhere in the document, so the fraction of a decimal number (`"score":0.7178670000000001`) could turn into `0.id1` and the file no longer parsed. It now rewrites only text: names, person and platform ids and Discord ids inside strings (and ids used as keys) are replaced as before, while numbers and the shape of the document are left exactly as they were.
+- **Images sent to a Claude chat model no longer fail the whole reply.** An image is now declared with the type its bytes really are rather than the one its file name suggests (Anthropic rejects a JPEG saved as `.png`, and the reply then fell back to another model). An image Anthropic cannot take (a type it does not support, or over its 5 MB limit) goes to it as the image's description instead; a large photo gets that description made by the vision model when it arrives. Other models still receive the image itself.
+- **Provider errors say what went wrong.** When OpenRouter answers only "Provider returned error", the upstream provider's own error (shortened) is now kept in the error message and the log, so a rejected request shows its cause.
 
 ## [0.27.0] - 2026-12-28
 

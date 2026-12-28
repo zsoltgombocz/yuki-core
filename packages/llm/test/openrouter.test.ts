@@ -2,8 +2,10 @@ import { createFakeClock } from '@yuki/kernel';
 import { describe, expect, it } from 'vitest';
 import {
   createOpenRouterBackend,
+  ANTHROPIC_MAX_IMAGE_BASE64,
   errorForStatus,
   parseRetryAfter,
+  sniffImageMime,
   toWireBody,
   toWireReasoning,
 } from '../src/index.js';
@@ -307,5 +309,123 @@ describe('reasoning on the wire', () => {
         reasoning: 'He asked about coffee, I should react first.',
       },
     });
+  });
+});
+
+describe('images on the wire', () => {
+  const b64 = (bytes: number[], pad = 16): string =>
+    Buffer.from([...bytes, ...new Array<number>(pad).fill(0)]).toString('base64');
+  const JPEG = b64([0xff, 0xd8, 0xff, 0xe0]);
+  const PNG = b64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const GIF = b64([...Buffer.from('GIF89a')]);
+  const WEBP = b64([...Buffer.from('RIFF'), 0, 0, 0, 0, ...Buffer.from('WEBP')]);
+  const HEIC = b64([0, 0, 0, 0x18, ...Buffer.from('ftypheic')]);
+  type Wire = { messages: { content: Record<string, unknown>[] }[] };
+  const send = (
+    model: string,
+    images: { mime: string; dataBase64: string; fallbackText?: string }[],
+  ): Record<string, unknown>[] =>
+    (
+      toWireBody(
+        model,
+        {
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: 'look' },
+                ...images.map((i) => ({ type: 'image' as const, ...i })),
+              ],
+            },
+          ],
+        },
+        'none',
+        false,
+      ) as Wire
+    ).messages[0]?.content ?? [];
+
+  it('reads the real image type from the bytes', () => {
+    expect(sniffImageMime(JPEG)).toBe('image/jpeg');
+    expect(sniffImageMime(PNG)).toBe('image/png');
+    expect(sniffImageMime(GIF)).toBe('image/gif');
+    expect(sniffImageMime(WEBP)).toBe('image/webp');
+    expect(sniffImageMime(HEIC)).toBeUndefined();
+    expect(sniffImageMime('')).toBeUndefined();
+  });
+
+  it('declares the type the bytes are, not the one the file name gave (two images in one turn)', () => {
+    const parts = send('anthropic/claude-haiku-5.5', [
+      { mime: 'image/png', dataBase64: JPEG },
+      { mime: 'image/jpeg', dataBase64: WEBP },
+    ]);
+    expect(parts).toEqual([
+      { type: 'text', text: 'look' },
+      { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${JPEG}` } },
+      { type: 'image_url', image_url: { url: `data:image/webp;base64,${WEBP}` } },
+    ]);
+  });
+
+  it('an image Anthropic would reject goes as its text stand-in; other models still get it', () => {
+    const big = PNG + 'A'.repeat(ANTHROPIC_MAX_IMAGE_BASE64);
+    const images = [
+      { mime: 'image/heic', dataBase64: HEIC, fallbackText: '[image: a cat]' },
+      { mime: 'image/png', dataBase64: big },
+      { mime: 'image/png', dataBase64: PNG },
+    ];
+    const parts = send('anthropic/claude-haiku-5.5', images);
+    expect(parts.slice(1)).toEqual([
+      { type: 'text', text: '[image: a cat]' },
+      { type: 'text', text: '[image: too large to show to this model]' },
+      { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } },
+    ]);
+    const other = send('google/gemma-4', images);
+    expect(other.slice(1).map((p) => p.type)).toEqual(['image_url', 'image_url', 'image_url']);
+    expect(other[1]).toEqual({
+      type: 'image_url',
+      image_url: { url: `data:image/heic;base64,${HEIC}` },
+    });
+  });
+
+  it('keeps the upstream provider\'s own error behind "Provider returned error"', async () => {
+    const raw = JSON.stringify({
+      type: 'error',
+      error: { type: 'invalid_request_error', message: 'messages.0.content.1.image: bad' },
+    });
+    const { f } = stubFetch([
+      () =>
+        json(
+          {
+            error: {
+              code: 400,
+              message: 'Provider returned error',
+              metadata: { raw, provider_name: 'Anthropic' },
+            },
+          },
+          400,
+        ),
+      () =>
+        json({
+          choices: [
+            {
+              finish_reason: 'error',
+              error: {
+                code: 400,
+                message: 'Provider returned error',
+                metadata: { raw: { detail: 'x'.repeat(2000) } },
+              },
+            },
+          ],
+        }),
+    ]);
+    const b = createOpenRouterBackend({ apiKey: 'k', baseUrl: 'https://x', clock, fetch: f });
+    const r1 = await b.complete('anthropic/claude-haiku-5.5', { messages: [] }, opts());
+    expect(r1.ok ? undefined : r1.error).toMatchObject({
+      code: 'bad_request',
+      message: `Provider returned error (Anthropic: ${raw})`,
+    });
+    const r2 = await b.complete('anthropic/claude-haiku-5.5', { messages: [] }, opts());
+    const m2 = r2.ok ? '' : r2.error.message;
+    expect(m2.startsWith('Provider returned error (provider: {"detail":"xxx')).toBe(true);
+    expect(m2.length).toBeLessThan(700);
   });
 });

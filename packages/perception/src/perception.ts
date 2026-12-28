@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { toError, type Config, type Logger } from '@yuki/kernel';
 import type { YukiEvent } from '@yuki/events';
 import type { TurnAttachment } from '@yuki/context';
-import { completeStructured, type LlmProvider } from '@yuki/llm';
+import { ANTHROPIC_MAX_IMAGE_BASE64, completeStructured, type LlmProvider } from '@yuki/llm';
 import type { AttachmentRecord, AttachmentRepository, Audience, Taint } from '@yuki/memory';
 
 /** Structured caption from the `vision` role. */
@@ -161,12 +161,19 @@ export function createPerception(deps: PerceptionDeps): Perception {
             continue;
           }
           if (native) {
-            const cached = deps.attachments.captionFor(a.sha256, input.audience);
+            const dataBase64 = bytes.toString('base64');
+            // An image larger than some providers accept (Anthropic: 5 MB of base64) is sent
+            // there as its caption, so a large photo gets one made now rather than a bare note.
+            const fallback =
+              deps.attachments.captionFor(a.sha256, input.audience)?.caption ??
+              (dataBase64.length > ANTHROPIC_MAX_IMAGE_BASE64
+                ? await caption(a, input, bytes)
+                : undefined);
             out.push({
               kind: 'image',
               mime: a.mime,
-              dataBase64: bytes.toString('base64'),
-              ...(cached ? { fallbackText: cached.caption } : {}),
+              dataBase64,
+              ...(fallback !== undefined ? { fallbackText: fallback } : {}),
             });
           } else {
             const text = await caption(a, input, bytes);

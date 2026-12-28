@@ -1,6 +1,11 @@
 import { createFakeClock, createIdGenerator, createNullLogger, unwrap } from '@yuki/kernel';
 import { createEventBus, createEventFactory, type Visibility } from '@yuki/events';
-import { createBudgetGuard, createFakeLlm, createLlmClient } from '@yuki/llm';
+import {
+  ANTHROPIC_MAX_IMAGE_BASE64,
+  createBudgetGuard,
+  createFakeLlm,
+  createLlmClient,
+} from '@yuki/llm';
 import {
   PUBLIC,
   createAttachmentRepository,
@@ -18,7 +23,7 @@ const MORGAN = 'discord:1000000000000000001';
 const SHA = 'b'.repeat(64);
 const PNG = Buffer.from('fake-png-bytes');
 
-function setup(chatImages: boolean) {
+function setup(chatImages: boolean, bytes: Buffer = PNG) {
   const clock = createFakeClock('2026-12-11T09:00:00Z');
   const ids = createIdGenerator({ clock });
   const db = openDatabase(':memory:');
@@ -103,7 +108,7 @@ function setup(chatImages: boolean) {
     llm,
     attachments,
     logger,
-    read: (p) => (reads.push(p), Promise.resolve(PNG)),
+    read: (p) => (reads.push(p), Promise.resolve(bytes)),
   });
   const imageEvent = (visibility: Visibility, notes: string[] = []) => {
     const e = unwrap(
@@ -120,7 +125,7 @@ function setup(chatImages: boolean) {
               id: ids(),
               kind: 'image',
               mime: 'image/png',
-              bytes: PNG.length,
+              bytes: bytes.length,
               sha256: SHA,
               storagePath: `/data/attachments/${SHA}`,
             },
@@ -153,6 +158,25 @@ describe('perception', () => {
     const out = await s.prepare([e], privateTo(MORGAN));
     expect(out).toEqual([{ kind: 'image', mime: 'image/png', dataBase64: PNG.toString('base64') }]);
     expect(s.fake.requests).toHaveLength(0);
+  });
+
+  it('a photo too large for some providers goes natively with a caption made as its stand-in', async () => {
+    const big = Buffer.alloc(Math.ceil((ANTHROPIC_MAX_IMAGE_BASE64 * 3) / 4) + 3, 1);
+    const s = setup(true, big);
+    s.fake.enqueueFor('vision/model', JSON.stringify({ description: 'A mountain lake.' }));
+    const e = s.imageEvent(privateTo(MORGAN));
+    const out = await s.prepare([e], privateTo(MORGAN));
+    expect(out).toEqual([
+      {
+        kind: 'image',
+        mime: 'image/png',
+        dataBase64: big.toString('base64'),
+        fallbackText: 'A mountain lake.',
+      },
+    ]);
+    expect(s.fake.requests.map((r) => r.model)).toEqual(['vision/model']);
+    await s.prepare([s.imageEvent(privateTo(MORGAN))], privateTo(MORGAN));
+    expect(s.fake.requests).toHaveLength(1); // the caption is reused by hash
   });
 
   it('captions once with the vision role for a text-only chat model and reuses the caption by hash', async () => {

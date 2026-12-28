@@ -4,6 +4,7 @@ import {
   llmError,
   type BackendResponse,
   type FinishReason,
+  type ImagePart,
   type LlmError,
   type LlmMessage,
   type LlmRequest,
@@ -12,6 +13,7 @@ import {
   type ModelBackend,
   type ToolCall,
 } from './types.js';
+import { ANTHROPIC_IMAGE_MIMES, ANTHROPIC_MAX_IMAGE_BASE64, sniffImageMime } from './image-mime.js';
 
 /** Dependencies of {@link createOpenRouterBackend}. */
 export type OpenRouterDeps = {
@@ -31,7 +33,31 @@ const toolCallSchema = z.object({
 const errorSchema = z.object({
   code: z.union([z.number(), z.string()]).optional(),
   message: z.string().default(''),
+  /** OpenRouter: the upstream provider's own error, behind a generic "Provider returned error". */
+  metadata: z
+    .object({ raw: z.unknown().optional(), provider_name: z.string().nullish() })
+    .nullish()
+    .catch(undefined),
 });
+
+/** Characters of the upstream provider's error kept in the message. */
+const RAW_ERROR_CHARS = 600;
+
+/**
+ * The error message with the upstream provider's own error appended when OpenRouter passes
+ * it along (it holds the actual cause, e.g. an image the provider rejected; it never holds
+ * the API key, which is sent only in a request header).
+ */
+export function errorMessageOf(e: z.infer<typeof errorSchema>, fallback: string): string {
+  const base = e.message || fallback;
+  const rawValue = e.metadata?.raw;
+  if (rawValue === undefined || rawValue === null) return base;
+  const raw = (typeof rawValue === 'string' ? rawValue : JSON.stringify(rawValue)).trim();
+  if (raw === '' || raw === base) return base;
+  const who = e.metadata?.provider_name ?? 'provider';
+  const cut = raw.length > RAW_ERROR_CHARS ? `${raw.slice(0, RAW_ERROR_CHARS)}…` : raw;
+  return `${base} (${who}: ${cut})`;
+}
 
 const usageSchema = z
   .object({
@@ -89,12 +115,31 @@ type Completion = z.infer<typeof completionSchema>;
 
 /** Map our messages to the OpenAI-compatible wire format. */
 export function toWireMessages(messages: LlmMessage[], model: string): unknown[] {
-  const cache = model.startsWith('anthropic/');
+  const anthropic = model.startsWith('anthropic/');
+  const cache = anthropic;
   const textPart = (p: { text: string; cacheBreakpoint?: boolean }): Record<string, unknown> => ({
     type: 'text',
     text: p.text,
     ...(cache && p.cacheBreakpoint === true ? { cache_control: { type: 'ephemeral' } } : {}),
   });
+  const imagePart = (p: ImagePart): Record<string, unknown> => {
+    // The type the bytes really are: a platform names it from the file name, and Anthropic
+    // rejects an image whose declared type does not match its bytes.
+    const mime = sniffImageMime(p.dataBase64) ?? p.mime;
+    if (anthropic) {
+      // An image Anthropic would reject fails the whole call: send its text stand-in instead.
+      const unsupported = !ANTHROPIC_IMAGE_MIMES.includes(mime);
+      if (unsupported || p.dataBase64.length > ANTHROPIC_MAX_IMAGE_BASE64)
+        return textPart({
+          text:
+            p.fallbackText ??
+            (unsupported
+              ? '[image: this kind of image cannot be shown to this model]'
+              : '[image: too large to show to this model]'),
+        });
+    }
+    return { type: 'image_url', image_url: { url: `data:${mime};base64,${p.dataBase64}` } };
+  };
   return messages.map((m) => {
     switch (m.role) {
       case 'system':
@@ -108,14 +153,7 @@ export function toWireMessages(messages: LlmMessage[], model: string): unknown[]
           content:
             typeof m.content === 'string'
               ? m.content
-              : m.content.map((p) =>
-                  p.type === 'text'
-                    ? textPart(p)
-                    : {
-                        type: 'image_url',
-                        image_url: { url: `data:${p.mime};base64,${p.dataBase64}` },
-                      },
-                ),
+              : m.content.map((p) => (p.type === 'text' ? textPart(p) : imagePart(p))),
         };
       case 'assistant':
         return {
@@ -270,7 +308,7 @@ function errorInBody(c: Completion): LlmError | undefined {
   const e = c.error ?? c.choices[0]?.error;
   if (!e) return undefined;
   const status = typeof e.code === 'number' ? e.code : 502;
-  return errorForStatus(status, e.message || 'provider error');
+  return errorForStatus(status, errorMessageOf(e, 'provider error'));
 }
 
 function toResponse(c: Completion, requested: string): BackendResponse {
@@ -343,7 +381,7 @@ export function createOpenRouterBackend(deps: OpenRouterDeps): ModelBackend {
     try {
       const body: unknown = await res.json();
       const parsed = z.object({ error: errorSchema }).safeParse(body);
-      if (parsed.success && parsed.data.error.message) message = parsed.data.error.message;
+      if (parsed.success) message = errorMessageOf(parsed.data.error, message);
     } catch {
       // body was not JSON; keep the status message
     }
