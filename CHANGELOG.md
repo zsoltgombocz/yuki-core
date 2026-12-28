@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+Contract **2.37.0** (additions only).
+
+### Added
+
+- The analysis export (`yukictl export analysis`, `GET /api/v1/export/analysis`, and the anonymized variant) has a new `prompts` section: for every chat and proactive run with a trace, the prompt exactly as the model got it (the system core kept once per version, then the rest in order), with the model, the input tokens the provider counted, the estimated tokens per context layer and the tools offered. Long texts are cut; a prompt whose State named something since forgotten is redacted, as its State block is. The anonymizer covers it like every other section.
+- Chat and proactive run traces now keep the State block as sent (`state`), so `stateBlocks` in the analysis export and `GET /api/v1/mind/state` are no longer empty for replies.
+
 ### Changed
 
 - Replies fit the message they answer. Every message turn now carries a short guide sized to what the person wrote ("their message is short: answer in one or two short sentences"; more room for a question or a long message), and the rule against winding the conversation down no longer pushes her to add a question or a new topic. A reply longer than 3× the message and longer than 250 characters, or a message she starts herself longer than 600 characters, is written again once, shorter; the shorter one goes out. New settings `output_guard.length_ratio` (3), `output_guard.length_min_chars` (250) and `output_guard.proactive_max_chars` (600); 0 turns a check off. A streamed reply (the talk page, voice) is never rewritten. The run trace records the check (`length`).

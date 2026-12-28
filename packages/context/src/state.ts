@@ -394,7 +394,7 @@ export function renderState(input: RenderStateInput): StateBlock {
     const missed = input.missed;
     if (missed && missed.text.trim() !== '' && visible(missed))
       add({
-        id: 'missed',
+        id: 'missed:last',
         section: 'me',
         base: 0.9,
         order: -1,

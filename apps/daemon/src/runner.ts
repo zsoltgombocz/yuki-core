@@ -916,6 +916,20 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           limitTokens: built.value.limitTokens,
           overBudget: built.value.overBudget,
         };
+        // The State block as the model saw it (the full prompt is in the trace's model calls).
+        const sb = built.value.state;
+        const stateTrace = sb
+          ? {
+              state: {
+                text: sb.text,
+                tokens: sb.tokens,
+                items: sb.items,
+                leftOut: sb.leftOut,
+                ...(turn.person ? { personId: turn.person.id } : {}),
+                label: sb.label,
+              },
+            }
+          : {};
         const turnTrace = describeTurn(turn, deps.clock.nowMs());
         // debug.rationale: ask for a private rationale; the agent splits it off into the trace.
         const finish = (m: LlmMessage[]): LlmMessage[] =>
@@ -993,6 +1007,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
               trace(runId, {
                 turn: turnTrace,
                 context: contextTrace,
+                ...stateTrace,
                 ...(closing ? { closing: closing.trace } : {}),
               });
             },
@@ -1007,6 +1022,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         trace(result.runId, {
           turn: turnTrace,
           context: contextTrace,
+          ...stateTrace,
           ...(closing ? { closing: closing.trace } : {}),
         });
 
@@ -1069,6 +1085,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             trace(retry.runId, {
               turn: turnTrace,
               context: contextTrace,
+              ...stateTrace,
               repetition: {
                 similarity: rounded,
                 threshold,
@@ -1135,6 +1152,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             trace(retry.runId, {
               turn: turnTrace,
               context: contextTrace,
+              ...stateTrace,
               length: {
                 chars,
                 limit,

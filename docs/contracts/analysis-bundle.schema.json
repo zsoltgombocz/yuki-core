@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/analysis-bundle.schema.json",
-  "x-contract-version": "2.36.0",
+  "x-contract-version": "2.37.0",
   "type": "object",
   "properties": {
     "readme": {
@@ -1309,6 +1309,214 @@
         "title": "StateBlockRecord"
       }
     },
+    "prompts": {
+      "type": "object",
+      "properties": {
+        "systems": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The cached cores of the system prompts, each kept once."
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "kind": {
+                "type": "string",
+                "description": "The run kind: chat | proactive."
+              },
+              "purpose": {
+                "type": "string"
+              },
+              "lane": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "laneName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "personId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "model": {
+                "description": "The model that answered the call.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "inputTokens": {
+                "description": "Input tokens as the provider counted them.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "contextTokens": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The builder's estimate of the assembled context."
+              },
+              "layers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "layer": {
+                      "type": "string"
+                    },
+                    "tokens": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "layer",
+                    "tokens"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Estimated tokens per context layer."
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The tools offered with the call."
+              },
+              "systemId": {
+                "description": "Key into `prompts.systems`: the cached core of the system prompt.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "messages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "system",
+                        "user",
+                        "assistant",
+                        "tool"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "The rest of the prompt in order: the system parts after the core (now, style examples, the person, the State), then the conversation and the turn. Long texts are cut."
+              },
+              "visibility": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "public"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "private"
+                      },
+                      "audience": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z]+:[^\\s:]+$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "audience"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "runId",
+              "at",
+              "kind",
+              "purpose",
+              "lane",
+              "laneName",
+              "personId",
+              "model",
+              "inputTokens",
+              "contextTokens",
+              "layers",
+              "tools",
+              "systemId",
+              "messages",
+              "visibility"
+            ],
+            "additionalProperties": false,
+            "title": "PromptRecord"
+          }
+        }
+      },
+      "required": [
+        "systems",
+        "items"
+      ],
+      "additionalProperties": false
+    },
     "conversations": {
       "type": "array",
       "items": {
@@ -2393,6 +2601,7 @@
     "mind",
     "steps",
     "stateBlocks",
+    "prompts",
     "conversations",
     "commitments",
     "capabilities",

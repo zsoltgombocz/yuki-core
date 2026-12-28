@@ -1377,6 +1377,23 @@ describe('end to end with FakeLlm', () => {
     await s.daemon.stop();
   });
 
+  it('the trace keeps the State block and the full prompt of a reply', async () => {
+    const s = setup();
+    await s.daemon.start();
+    s.fake.enqueueFor('fake/chat', 'hey you');
+    s.discord.emit(s.discord.dm('hi'));
+    await s.settle(4000);
+    const t = s.traces.read(s.lastRunId(), { kind: 'operator' });
+    expect(t?.state?.text).toContain('## State');
+    expect(t?.state?.tokens).toBeGreaterThan(0);
+    expect(t?.state?.label).toBeDefined();
+    // The prompt as sent: the system message and the turn.
+    const sent = JSON.stringify(t?.llm[0]?.request);
+    expect(sent).toContain('## State');
+    expect(sent).toContain('Morgan: hi');
+    await s.daemon.stop();
+  });
+
   it('the repetition guard retries at most once', async () => {
     const s = setup();
     await s.daemon.start();
@@ -2290,7 +2307,7 @@ describe('observability API end to end', () => {
 
     const status = await get('/api/v1/status');
     expect(status).toMatchObject({
-      contractVersion: '2.36.0',
+      contractVersion: '2.37.0',
       logStore: true,
       traces: true,
       persona: { name: 'Yuki', epoch: null },

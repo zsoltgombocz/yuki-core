@@ -282,7 +282,7 @@ describe('State: what went wrong last time', () => {
   it('shows one line under You, first', () => {
     const s = missedState(forMorgan);
     expect(s.text).toContain('You:\n- last time here: a tool you tried did not work (web_fetch)');
-    expect(s.items).toContainEqual(expect.objectContaining({ id: 'missed', section: 'me' }));
+    expect(s.items).toContainEqual(expect.objectContaining({ id: 'missed:last', section: 'me' }));
     expect(s.label).toEqual(forMorgan);
   });
 

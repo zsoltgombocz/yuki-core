@@ -36,7 +36,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.36.0';
+export const CONTRACT_VERSION = '2.37.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
