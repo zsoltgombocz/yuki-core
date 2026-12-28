@@ -246,6 +246,37 @@ The content hub: her posts, threads and replies for X (and the video items of pr
 
 A draft written in the owner's DM is private to the owner until the owner approves it; one the owner asks for in a public channel is public from the start (nobody else can ask for one). Drafting reads only the item, the public mind nodes it comes from, `formats.yaml` and `mode-social.md` (when present), and may search and read the web (`web_search`, `web_fetch`): never her memories or conversations.
 
+## `x`
+
+Reading X, read-only, with your developer app's bearer token (`X_BEARER_TOKEN`). Off by default: every read costs money (X bills per resource read).
+
+| Key                         | Default          | Meaning                                                                                                           |
+| --------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `enabled`                   | `false`          | read X (needs `handle`; without the token the ability stays "missing")                                            |
+| `bearer_token_env`          | `X_BEARER_TOKEN` | environment variable holding the app's bearer token                                                               |
+| `handle`                    | none             | her account's handle, without the @                                                                               |
+| `poll_minutes`              | `30`             | minutes between polls for mentions and replies; nothing is read in quiet hours                                    |
+| `read_replies`              | `true`           | also read replies to her posts that do not name her (one recent search per poll)                                  |
+| `max_per_poll`              | `20`             | most posts one poll reads per timeline                                                                            |
+| `monthly_usd_cap`           | `10`             | the month's cap for X reads (calendar month, UTC); reached, reading stops until the next month                    |
+| `unit_prices.post_read_usd` | `0.005`          | estimate per post read; set it to what your developer console says                                                |
+| `unit_prices.user_read_usd` | `0.01`           | estimate per user read (her own id is looked up once; authors come with the posts and are counted too)            |
+| `metrics_hours`             | `24`             | hours between readings of her published posts' public numbers                                                     |
+| `metrics_days`              | `30`             | published items are read back this many days after publication                                                    |
+| `recheck_hours`             | `24`             | hours between checks that read-in posts still exist                                                               |
+| `retention_days`            | `30`             | days a read-in post's text is kept (then only its id and status)                                                  |
+| `replies_per_day`           | `5`              | reply drafts she may start from mentions in a local day                                                           |
+| `opt_out`                   | `[]`             | X user ids (digits) or handles never read into her mind or answered; their posts are dropped, only the id is kept |
+
+How it works:
+
+- **Mentions and replies** come in as percepts of the public lane `x:<handle>` (source `x`), one episode each in her mind, with no person and no identity: whatever a post says, it carries no owner authority and is shown to her only as data. Posts are deduplicated by post id and read with `since_id`.
+- **Replies:** the loop gets one stimulus naming the mentions that wait (node ids only). When she decides one deserves an answer, it becomes a content item of kind `reply` (source `x_mention`, the post as `targetUrl`) and is drafted and checked like any post; you approve it, post it by hand and record the URL. Nothing is ever posted, liked, followed or sent from the core.
+- **Deleted posts:** read-in posts are checked again every `recheck_hours` (and whenever a read finds one gone). A deleted or no longer visible post loses its text, its episode is removed from her mind, and an unfinished reply draft to it fails.
+- **Numbers:** published items with an X URL get their public numbers (views, likes, reposts, replies, quotes, bookmarks) every `metrics_hours`, shown with the item's publication on the Content page. They are audience data for you only: they never reach her habits, opinions or persona.
+- **Tools:** `x_search`, `x_read` and `x_my_posts` read public posts in her background runs and on your own turns; results are untrusted data.
+- **Cost:** each request is recorded in `api_calls` with its estimate (resources × unit price), counts toward the daily budget (shown as `x` in the budget's breakdown) and stops at `monthly_usd_cap`; then the ability shows as degraded, the activity log has an `x_cap_reached` line and the owner's attention list a `budget:x_month` item. The estimate is conservative: X does not bill the same post twice within a UTC day, and owned reads may be cheaper.
+
 ## `content_filter`
 
 One output filter every outgoing text passes: chat replies, her own messages and video scripts (later voice and stream), all driven by data you keep.
@@ -280,5 +311,6 @@ The blocklist is the owner-only persona file `blocklist.yaml` (`category: [terms
 | `DISCORD_BOT_TOKEN`                          | the bot                             |
 | `OPENROUTER_API_KEY`                         | models                              |
 | `WEB_SEARCH_API_KEY`                         | web search (optional)               |
+| `X_BEARER_TOKEN`                             | reading X (optional, `x.enabled`)   |
 | `YUKI_API_TOKEN`                             | the read-only API (≥ 32 characters) |
 | `RESTIC_PASSWORD`, `RESTIC_REST_CREDENTIALS` | backups                             |

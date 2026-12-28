@@ -42,6 +42,7 @@ Yuki-core is one long-running Node.js service with two sandboxed helpers. It run
 - **Keeps her promises.** "I'll remind you at 23:30" becomes a real reminder, and "let me check" becomes a real search. A reply that announces an action without taking it is retried.
 - **Uses tools.** Web search, page and PDF reading (a sandboxed headless browser for JavaScript pages), memory tools, notes, reminders, and a full shell as an unprivileged user without secrets (only in the owner's DM). She can write her own tools in her workspace.
 - **Draws and saves media.** With `tools.image` on (and the provider key set) she makes pictures with an OpenRouter image model (`image_generate`, budget-guarded, a few cents each), and `download` saves pictures, clips and documents from the web; both go to her workspace `media/` folder with the label of the moment, within the daily limits of `tools.media`. In a conversation only your own turn can ask for them; her background work may use them.
+- **Reads X (optional, read-only).** With `x.enabled` and an X developer app's bearer token, posts that mention her or answer her posts come in as things she noticed on X (a public lane, untrusted data, no owner authority whatever they say). When one deserves an answer she drafts a reply in the content hub; you approve it, post it by hand and record the URL. `x_search`, `x_read` and `x_my_posts` read public posts; her published posts' numbers show on the Content page as audience data for you. Deleted posts are removed from her mind, people on `x.opt_out` are never read, nothing is read in quiet hours, and every read is costed under the daily budget and stops at `x.monthly_usd_cap`. Nothing is ever posted, liked, followed or sent.
 - **Expresses herself.** Kaomoji and emoji come from the owner's per-mood pool. Code picks them and never repeats a recent one.
 - **Shows her work.** Every decision, tool call and cost goes to an activity log channel. Every reply has a full debug trace. A read-only API serves everything to a viewer.
 
@@ -226,6 +227,7 @@ Settings are in `/etc/yuki/config.yaml`. [`config/example.yaml`](config/example.
 | `context`       | token budgets per role, style examples, inner state, segments                      |
 | `slowloop`      | heartbeat, nightly, weekly, outreach (share pool), backup targets and schedules    |
 | `tools`         | web search provider, web fetch and browser limits, shell limits                    |
+| `x`             | reading X: handle, poll interval, monthly cap, unit prices, opt-out list           |
 | `expressions`   | on/off, position, how many recent messages block a repeat                          |
 | `output_guard`  | the n-gram guard (required for public channels) and the meaning check              |
 | `observability` | the read-only API, log retention, viewer link                                      |
@@ -240,6 +242,7 @@ Secrets go in `/etc/yuki/env`, as named by the `*_env` keys:
 | `OPENROUTER_API_KEY`                         | models                                                          |
 | `WEB_SEARCH_API_KEY`                         | Tavily or Brave (optional; without it there is no `web_search`) |
 | `YUKI_API_TOKEN`                             | the read-only API (≥ 32 characters)                             |
+| `X_BEARER_TOKEN`                             | reading X (optional; only with `x.enabled`)                     |
 | `RESTIC_PASSWORD`, `RESTIC_REST_CREDENTIALS` | backups                                                         |
 
 Set `llm.budget.daily_usd` (default $2.50) deliberately before going live.

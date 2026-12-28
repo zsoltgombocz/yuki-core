@@ -4,6 +4,22 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+Contract **2.36.0** (additions only). New migration 0051 runs at the first start.
+
+### Added
+
+- **Reading X (read-only, off by default).** A new `x` section and capability (`reading X`) with the developer app's bearer token from `X_BEARER_TOKEN`. Every `x.poll_minutes` (30, never in quiet hours) the X sense reads posts that mention her and replies to her posts (`since_id`, deduplicated by post id) and hands each new one to her mind as a percept of the public lane `x:<handle>`: one episode per post, no person, no identity, so nothing on X carries owner authority. The loop gets one stimulus naming the mentions that wait (ids only); when she decides to answer one, it becomes a content item of kind `reply` (source `x_mention`, the post as target URL), drafted and checked like any post, which you approve and post by hand. Nothing is ever posted, liked, followed or sent.
+- Tools `x_search`, `x_read` and `x_my_posts` (her background runs and your own turns): public posts with their numbers, wrapped as untrusted data.
+- The public numbers of published items with an X URL (views, likes, reposts, replies, quotes, bookmarks) are read every `x.metrics_hours` and shown with the publication (`publications[].metrics` in the content API): audience data for you, never fed into her habits, opinions or persona.
+- Deleted posts: read-in posts are checked again every `x.recheck_hours`, and a read that finds one gone removes it at once: its text is dropped, its episode is removed from her mind and an unfinished reply draft to it fails. Text is kept `x.retention_days` (30) at most. Authors on `x.opt_out` (ids or handles) are never read into her mind or answered; posts read before they were added are removed.
+- Costs: every X request is recorded in a new `api_calls` table with its estimate (resources × `x.unit_prices`), counts toward the daily budget (shown as `x` in its breakdown) and stops at `x.monthly_usd_cap` (10 USD, calendar month): the ability then shows as degraded, the activity log gets `x_cap_reached` and the attention list a `budget:x_month` item.
+- `/fronts` lists the X sense (`@handle`, last poll, mentions waiting, a detail such as `monthly cap reached` or `quiet hours`).
+
+### Changed
+
+- Contract 2.36.0: content `source.type` may be `x_mention`; publications may carry `metrics`.
+- The daily budget counts paid API reads (X) besides model calls.
+
 ## [0.27.0] - 2026-12-28
 
 ### Upgrade notes
