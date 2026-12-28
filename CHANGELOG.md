@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-29
+
+### Changed
+
+- Pins yuki-web 0.22.1: the Mind graph and list show only what is live in her mind by default (finished, answered and dropped nodes behind a switch).
+
 ## [0.30.0] - 2026-12-29
 
 Contract **2.38.0** (additions only). Pins yuki-web 0.22.0; needs a yuki-web that shows these (the Content page's planned day, picture, "Post on X" and numbers); an older yuki-web keeps working without them.
@@ -1159,7 +1165,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.1...HEAD
+[0.30.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.0...v0.30.1
 [0.30.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.7...v0.30.0
 [0.29.7]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.6...v0.29.7
 [0.29.6]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.5...v0.29.6
