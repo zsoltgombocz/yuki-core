@@ -1797,6 +1797,48 @@
             ],
             "additionalProperties": false
           },
+          "length": {
+            "type": "object",
+            "properties": {
+              "chars": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "regenerated": {
+                "type": "boolean"
+              },
+              "retryChars": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "kept": {
+                "type": "string",
+                "enum": [
+                  "first",
+                  "shorter"
+                ]
+              },
+              "shortenRunId": {
+                "type": "string"
+              },
+              "shortenOf": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "chars",
+              "limit",
+              "regenerated"
+            ],
+            "additionalProperties": false
+          },
           "contentFilter": {
             "type": "array",
             "items": {

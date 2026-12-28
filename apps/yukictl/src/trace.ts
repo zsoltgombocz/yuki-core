@@ -109,6 +109,13 @@ export function formatTrace(
       '',
     );
   }
+  if (t.length) {
+    const l = t.length;
+    out.push(
+      `== Length check: ${String(l.chars)} chars vs limit ${String(l.limit)} → ${l.regenerated ? `written again, ${l.kept === 'shorter' ? 'the shorter one went out' : 'the first one went out'}${l.retryChars !== undefined ? ` (retry ${String(l.retryChars)} chars)` : ''}` : 'kept'}${l.shortenRunId !== undefined ? ` (retry: run ${l.shortenRunId})` : ''}${l.shortenOf !== undefined ? ` (retry of run ${l.shortenOf})` : ''}`,
+      '',
+    );
+  }
   if (t.guard)
     out.push(
       `== Output guard: ${t.guard.decision}${t.guard.reason !== undefined ? ` (${t.guard.reason})` : ''}`,

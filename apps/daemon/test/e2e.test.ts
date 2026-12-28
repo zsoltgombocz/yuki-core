@@ -655,11 +655,14 @@ describe('end to end with FakeLlm', () => {
     await s.settle(4000);
     const chats = s.chatRequests().map((r) => JSON.stringify(r.request.messages));
     expect(chats).toHaveLength(2);
-    expect(chats[0]).toContain('Keep the conversation open');
+    expect(chats[0]).toContain('Do not wrap the conversation up');
+    expect(chats[0]).toContain('Their message is short');
     expect(chats[0]).not.toContain('is leaving the conversation now');
     expect(chats[1]).toContain('Morgan is leaving the conversation now.');
     expect(chats[1]).toContain('shower and GTA');
     expect(chats[1]).not.toContain('On your mind today');
+    // Leaving: the closing instruction says how to answer, no length guide on top.
+    expect(chats[1]).not.toContain('Their message is short');
     // The classifier reads the local time now and each line's time.
     const closingAsk = JSON.stringify(
       s.fake.requests.find((r) => r.model === 'fake/utility')?.request.messages,
@@ -1294,6 +1297,59 @@ describe('end to end with FakeLlm', () => {
     expect(lines).toHaveLength(2);
     expect(lines.join(' ')).not.toMatch(/grobnak|gr0bnak|blorf/);
     expect(lines.join(' ')).toContain('deflected');
+    await s.daemon.stop();
+  });
+
+  it('a reply far longer than the message is written again once, shorter (length check)', async () => {
+    const s = setup();
+    await s.daemon.start();
+    const long = `omg yes!! ${'i have so many thoughts about this, honestly. '.repeat(8)}`;
+    s.fake.enqueueFor('fake/chat', long, 'yesss ❤️ same');
+    s.discord.emit(s.discord.dm('Yess yess'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['yesss ❤️ same']);
+    const purposes = s.daemon.db
+      .prepare<[], { purpose: string }>("SELECT purpose FROM llm_calls WHERE model = 'fake/chat'")
+      .all()
+      .map((r) => r.purpose);
+    expect(purposes).toEqual(['reply', 'reply_shorten']);
+    const retry = s.traces.read(s.lastRunId(), { kind: 'operator' });
+    expect(retry?.length).toMatchObject({
+      chars: long.trim().length,
+      limit: 250,
+      regenerated: true,
+      kept: 'shorter',
+    });
+    const first = s.traces.read(retry?.length?.shortenOf ?? '', { kind: 'operator' });
+    expect(first?.delivery).toMatchObject({ status: 'not_sent' });
+    await s.daemon.stop();
+  });
+
+  it('the length check keeps the first draft when the retry is not shorter', async () => {
+    const s = setup();
+    await s.daemon.start();
+    const long = 'a'.repeat(300);
+    s.fake.enqueueFor('fake/chat', long, 'b'.repeat(320));
+    s.discord.emit(s.discord.dm('ok'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual([long]);
+    expect(s.chatRequests()).toHaveLength(2);
+    await s.daemon.stop();
+  });
+
+  it('a reply within the length limit is kept as written', async () => {
+    const s = setup();
+    await s.daemon.start();
+    const reply = 'x'.repeat(240);
+    s.fake.enqueueFor('fake/chat', reply);
+    s.discord.emit(s.discord.dm('ok'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual([reply]);
+    expect(s.traces.read(s.lastRunId(), { kind: 'operator' })?.length).toEqual({
+      chars: 240,
+      limit: 250,
+      regenerated: false,
+    });
     await s.daemon.stop();
   });
 

@@ -1402,6 +1402,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     notify,
     dayEvents,
     repetitionThreshold: config.output_guard.repetition_threshold,
+    length: {
+      ratio: config.output_guard.length_ratio,
+      minChars: config.output_guard.length_min_chars,
+      proactiveMaxChars: config.output_guard.proactive_max_chars,
+    },
     ...(traces ? { traces } : {}),
     rationale: config.debug.rationale,
     contextLimit: () => contextLimitOf(config.llm.capabilities[config.llm.roles.chat.model]),

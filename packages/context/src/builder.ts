@@ -60,6 +60,7 @@ import { defaultLaneNamer, TALK_LANE_PREFIX, type LaneNamer } from './lanes.js';
 import { collectToday, renderToday, selectToday, type TodayItem } from './today.js';
 import { defaultEstimator, type TokenEstimator } from './tokens.js';
 import { closingInstruction, NO_SELF_CLOSING, type ClosingVerdict } from './closing.js';
+import { lengthGuide } from './length.js';
 import { localDate, relativeDay, relativeLocalDay } from './when.js';
 import { dataBlock, escapeData, visibilityAttr } from './wrap.js';
 import { assembleWorkingSet, type AssembledWorkingSet, type AssemblyPurpose } from './assembler.js';
@@ -127,6 +128,12 @@ export type ContextRequest = {
    * the turn carries {@link NO_SELF_CLOSING}.
    */
   closing?: ClosingVerdict;
+  /**
+   * What the person wrote in this turn, for the length guide of a message turn
+   * (default: the turn's text; a group turn passes the lines alone, without
+   * the notes about the room).
+   */
+  said?: string;
   /** Which budget set to use; default `chat`. */
   budgetRole?: 'chat' | 'background';
   /**
@@ -1258,9 +1265,13 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           ? renderComprehensionNote(req.comprehension)
           : '';
       const momentText = useState && innerText !== '' ? `## This moment\n${innerText}` : '';
+      // Not leaving: how long to answer, sized to what they wrote; right with the turn.
+      const guide =
+        req.turn.kind === 'message' && !leaving ? lengthGuide(req.said ?? req.turn.text) : '';
+      const withGuide = (t: string): string => [t, guide].filter((x) => x !== '').join('\n');
       const turnMessage = prependText(
         renderTurn(req.turn, tz, unanswered),
-        useState ? comprehensionNote : innerText,
+        withGuide(useState ? comprehensionNote : innerText),
       );
       const turnTokens = messageTokens(turnMessage, est);
       let awarenessText = '';

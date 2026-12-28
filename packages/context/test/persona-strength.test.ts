@@ -2,7 +2,7 @@ import { MOODS, parseStyleExamples, situationTags } from '@yuki/persona';
 import { createTaint, privateTo, PUBLIC } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
 import { createStyleExampleSelector } from '../src/style-examples.js';
-import { APPEARANCE_POINTER, NO_SELF_CLOSING, renderCore } from '../src/index.js';
+import { APPEARANCE_POINTER, NO_SELF_CLOSING, lengthGuide, renderCore } from '../src/index.js';
 import {
   DM_Z,
   NOW,
@@ -66,7 +66,7 @@ describe('inner state block', () => {
     yukiSays(s, DM_Z, 'ooh nice', 'excited');
     const text = lastUser(build(s, dm(s, 'hey')));
     expect(text).toMatch(
-      /^<data source="inner_state">\nOn your mind today: 08:13 roamed: JWST exomoons article, wrote a note\nYou and Morgan, from yesterday \(Thursday\): gold reserve project: Working on the gold reserve project at work\.\n<\/data>\nVoice: React first with feeling, then say something real\.\nKeep the conversation open: do not wrap it up or say goodbye yourself/,
+      /^<data source="inner_state">\nOn your mind today: 08:13 roamed: JWST exomoons article, wrote a note\nYou and Morgan, from yesterday \(Thursday\): gold reserve project: Working on the gold reserve project at work\.\n<\/data>\nVoice: React first with feeling, then say something real\.\nDo not wrap the conversation up or say goodbye yourself/,
     );
     expect(text.endsWith('hey')).toBe(true);
   });
@@ -145,7 +145,7 @@ describe('inner state block', () => {
     seedWorld(off);
     // Without the block the turn still carries the rule against winding down.
     expect(lastUser(build(off, dm(off, 'hey')))).toBe(
-      `${NO_SELF_CLOSING}\n\n[10:00, now] Morgan: hey`,
+      `${NO_SELF_CLOSING}\n${lengthGuide('hey')}\n\n[10:00, now] Morgan: hey`,
     );
     const s = setup();
     seedWorld(s);

@@ -3,8 +3,8 @@
  * leaving the conversation is decided by a utility-model classifier (in
  * `@yuki/agent`), not by keywords. The builder only applies the verdict: a
  * leaving person gets a short, warm reply with no new topic and no "on your
- * mind" item; otherwise Yuki keeps the conversation open and never winds it
- * down herself.
+ * mind" item; otherwise Yuki never winds the conversation down herself (and
+ * is not pushed to add a question or a topic to keep it going).
  */
 
 import { dataBlock } from './wrap.js';
@@ -39,4 +39,4 @@ export function closingInstruction(name: string, activity?: string): string {
  * with no goodbye from the person).
  */
 export const NO_SELF_CLOSING =
-  'Keep the conversation open: do not wrap it up or say goodbye yourself ("I\'ll let you get back to…", "catch you later", "talk soon") unless they say they are leaving. A short reply is fine; ending the conversation is theirs.';
+  'Do not wrap the conversation up or say goodbye yourself ("I\'ll let you get back to…", "catch you later", "talk soon") unless they say they are leaving: ending it is theirs. You do not need a question or a new topic to keep it going; a short answer is enough.';

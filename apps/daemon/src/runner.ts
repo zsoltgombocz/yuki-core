@@ -13,6 +13,7 @@ import type { FrontSource, YukiEvent } from '@yuki/events';
 import {
   dataBlock,
   imageMarker,
+  messageLength,
   shouldComprehend,
   type Comprehender,
   type Comprehension,
@@ -184,6 +185,13 @@ export type TurnRunnerDeps = {
   rationale?: boolean;
   /** Regenerate once when a reply is more similar than this to the previous one (1 disables). */
   repetitionThreshold?: number;
+  /**
+   * The length check: a reply longer than `ratio` times the message it answers and longer
+   * than `minChars`, or a message she starts herself longer than `proactiveMaxChars`, is
+   * written again once, shorter; the shorter one goes out. Absent or 0: off. Streamed
+   * replies are never rewritten.
+   */
+  length?: { ratio: number; minChars: number; proactiveMaxChars: number };
   /** Human lane name for event lines, e.g. `discord #general`. */
   laneLabel?: (lane: ChannelId) => string;
   /** Code-chosen expressions; absent: replies go out as written. */
@@ -826,6 +834,8 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         const modelLimit = deps.contextLimit?.();
         const buildInput = {
           ...stateInput,
+          // A group turn's text carries notes about the room: the length guide reads the lines alone.
+          ...(turn.room && turn.text !== '' ? { said: turn.text } : {}),
           ...(turn.room
             ? { participants: turn.room.participants }
             : audience.kind === 'public' && turn.person
@@ -1026,6 +1036,79 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
                 { run_id: retry.runId, outcome: retry.outcome },
                 'rephrase failed; sending the first draft',
               );
+          }
+        }
+
+        // Length check: a reply far longer than the moment needs is written again once, shorter.
+        const longDraft = result.outcome === 'replied' ? result.reply : undefined;
+        const limit = longDraft ? lengthLimit(turn, deps.length) : undefined;
+        if (longDraft && limit !== undefined) {
+          const chars = longDraft.text.length;
+          if (chars <= limit) trace(result.runId, { length: { chars, limit, regenerated: false } });
+          else {
+            deps.logger.info(
+              { run_id: result.runId, lane: turn.lane, chars, limit },
+              'reply too long; writing it again shorter',
+            );
+            const first = result;
+            const note: LlmMessage[] = [
+              { role: 'assistant', content: longDraft.text },
+              { role: 'user', content: shortenNote(turn.kind === 'proactive') },
+            ];
+            const retry = await runAgent(
+              turn.kind === 'proactive' ? 'proactive_shorten' : 'reply_shorten',
+              [...messages0, ...note],
+              (l) => [...rebuildContext(l), ...note],
+            );
+            const shorter =
+              retry.outcome === 'replied' &&
+              retry.reply !== undefined &&
+              retry.reply.text.length < chars;
+            const retryChars = retry.reply?.text.length;
+            const at = deps.clock.now().toISOString();
+            trace(first.runId, {
+              length: {
+                chars,
+                limit,
+                regenerated: true,
+                kept: shorter ? 'shorter' : 'first',
+                shortenRunId: retry.runId,
+                ...(retryChars !== undefined ? { retryChars } : {}),
+              },
+              ...(shorter
+                ? {
+                    delivery: {
+                      status: 'not_sent' as const,
+                      text: longDraft.text,
+                      reason: 'replaced by the shorter version',
+                      at,
+                    },
+                  }
+                : {}),
+            });
+            trace(retry.runId, {
+              turn: turnTrace,
+              context: contextTrace,
+              length: {
+                chars,
+                limit,
+                regenerated: true,
+                kept: shorter ? 'shorter' : 'first',
+                shortenOf: first.runId,
+                ...(retryChars !== undefined ? { retryChars } : {}),
+              },
+              ...(!shorter && retry.reply
+                ? {
+                    delivery: {
+                      status: 'not_sent' as const,
+                      text: retry.reply.text,
+                      reason: 'not shorter than the first draft',
+                      at,
+                    },
+                  }
+                : {}),
+            });
+            if (shorter) result = retry;
           }
         }
 
@@ -1242,6 +1325,36 @@ function roomText(turn: Turn): string {
         : '') +
       ']',
   ].join('\n');
+}
+
+/**
+ * The most characters a reply of this turn may have before it is written again shorter:
+ * for a message, `ratio` times what the person wrote and at least `minChars`; for a message
+ * she starts herself, `proactiveMaxChars`. Undefined: no check for this turn.
+ */
+export function lengthLimit(
+  turn: Pick<Turn, 'kind' | 'text'>,
+  cfg: TurnRunnerDeps['length'],
+): number | undefined {
+  if (!cfg) return undefined;
+  if (turn.kind === 'message')
+    return cfg.ratio > 0
+      ? Math.max(cfg.minChars, Math.round(cfg.ratio * messageLength(turn.text)))
+      : undefined;
+  if (turn.kind === 'proactive')
+    return cfg.proactiveMaxChars > 0 ? cfg.proactiveMaxChars : undefined;
+  return undefined;
+}
+
+/** The note sent with the one retry of an over-long draft. */
+function shortenNote(proactive: boolean): string {
+  return (
+    '[system check] This draft is much longer than this moment needs. Say it again shorter, in your own words: ' +
+    (proactive
+      ? 'a message you start yourself is at most two short paragraphs; keep only what matters most. '
+      : 'keep only what matters most and match the length of what they wrote. ') +
+    'Write only the new message.'
+  );
 }
 
 /**

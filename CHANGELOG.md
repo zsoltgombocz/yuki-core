@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Changed
+
+- Replies fit the message they answer. Every message turn now carries a short guide sized to what the person wrote ("their message is short: answer in one or two short sentences"; more room for a question or a long message), and the rule against winding the conversation down no longer pushes her to add a question or a new topic. A reply longer than 3× the message and longer than 250 characters, or a message she starts herself longer than 600 characters, is written again once, shorter; the shorter one goes out. New settings `output_guard.length_ratio` (3), `output_guard.length_min_chars` (250) and `output_guard.proactive_max_chars` (600); 0 turns a check off. A streamed reply (the talk page, voice) is never rewritten. The run trace records the check (`length`).
+
 ### Fixed
 
 - A promise she makes in a reply without recording it is now recorded for her by code, as her own commitment to the person she was talking to (the same way `promise_add` keeps it, so an equal open promise is never recorded twice). Before, the chat model was asked in an extra call to record it, which some models (Gemma) never did, so promises went unrecorded. The "promise not recorded" alert now means the recording itself failed.

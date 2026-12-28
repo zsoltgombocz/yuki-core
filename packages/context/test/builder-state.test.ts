@@ -100,9 +100,11 @@ describe('State path of the builder', () => {
     expect(all).not.toContain('You and Morgan');
     expect(all).not.toContain('About you lately');
     expect(all).toContain('Your impression of them');
-    // The user message is the turn alone.
+    // The user message is the turn, with only how long to answer before it.
     const turn = lastUser(ctx.messages);
-    expect(turn).toMatch(/^\[\d{2}:\d{2}, now\] Morgan: did you finish the list\?$/);
+    expect(turn).toMatch(
+      /^Their message is short: answer in two or three short sentences at most\.\n\n\[\d{2}:\d{2}, now\] Morgan: did you finish the list\?$/,
+    );
     expect(turn).not.toContain('inner_state');
     // The moment's notes sit with the State, before History.
     expect(parts.some((t) => t.startsWith('## This moment'))).toBe(true);
