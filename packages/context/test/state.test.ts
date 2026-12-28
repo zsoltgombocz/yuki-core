@@ -267,6 +267,31 @@ describe('State block', () => {
   });
 });
 
+describe('State: what went wrong last time', () => {
+  const missedState = (audience: typeof PUBLIC) =>
+    renderState({
+      self: emptySelf,
+      since: [],
+      nowMs: Date.parse('2026-12-26T17:00:00Z'),
+      tz: TZ,
+      budgetTokens: 1200,
+      audience,
+      missed: { text: 'a tool you tried did not work (web_fetch)', visibility: forMorgan },
+    });
+
+  it('shows one line under You, first', () => {
+    const s = missedState(forMorgan);
+    expect(s.text).toContain('You:\n- last time here: a tool you tried did not work (web_fetch)');
+    expect(s.items).toContainEqual(expect.objectContaining({ id: 'missed', section: 'me' }));
+    expect(s.label).toEqual(forMorgan);
+  });
+
+  it('never reaches an audience that may not see its label', () => {
+    const s = missedState(PUBLIC);
+    expect(s.text).not.toContain('last time here');
+  });
+});
+
 describe('State visibility', () => {
   const nodes: MindNodeView[] = [
     // Morgan told her something private about Taylor.

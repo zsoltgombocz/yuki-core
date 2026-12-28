@@ -47,6 +47,12 @@ export type RenderStateInput = {
   audience?: Audience;
   /** The lane, for the abilities section (what she may do here). */
   lane?: string;
+  /**
+   * What went wrong in her last turn in this lane (a tool that failed, a promise that
+   * could not be recorded), written by code: one short line under "You", shown when the
+   * audience may see its label.
+   */
+  missed?: { text: string; visibility: Visibility };
   /** Relevance to the conversation's focus by node id (0–1), from the store's working set. */
   relevance?: ReadonlyMap<string, number>;
   weights?: Partial<StateWeights>;
@@ -385,6 +391,16 @@ export function renderState(input: RenderStateInput): StateBlock {
   // ---- Me ----------------------------------------------------------------------
   {
     const self = input.self;
+    const missed = input.missed;
+    if (missed && missed.text.trim() !== '' && visible(missed))
+      add({
+        id: 'missed',
+        section: 'me',
+        base: 0.9,
+        order: -1,
+        visibility: missed.visibility,
+        text: `- last time here: ${clip(missed.text, LINE_CHARS)}`,
+      });
     for (const n of self.introductions.filter(visible))
       add({
         id: n.id,

@@ -134,6 +134,11 @@ export type ContextRequest = {
    * the notes about the room).
    */
   said?: string;
+  /**
+   * What went wrong in her last turn in this lane (a failed tool, a promise that could
+   * not be recorded), written by code with the label of that turn: one line in her State.
+   */
+  missed?: { text: string; visibility: Visibility };
   /** Which budget set to use; default `chat`. */
   budgetRole?: 'chat' | 'background';
   /**
@@ -649,6 +654,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         ...(req.budgetRole === 'background' || req.turn.kind === 'job'
           ? {}
           : { stateTokens: STATE_CHAT_BUDGETS.state }),
+        ...(req.missed ? { missed: req.missed } : {}),
       },
     );
   };

@@ -235,6 +235,7 @@ Yuki behaves like a discreet person. She may know that something was said privat
   - A near-copy of her previous reply in the lane is regenerated once.
   - Length: every message turn carries a short guide sized to what the person wrote ("their message is short: answer in one or two short sentences"). A reply longer than `output_guard.length_ratio` (3) times the message and longer than `length_min_chars` (250), or a message she starts herself longer than `proactive_max_chars` (600), is written again once with a note to say it shorter; the shorter of the two goes out.
   - A commitment in a reply she did not record herself (the utility promise check, after delivery) is recorded by code through `promise_add`.
+  - A tool that failed in a turn, or a promise that could not be recorded, becomes one line in her next State in that lane ("last time here: …", under You), with that turn's label, shown once within six hours.
 - **Built-in tools:**
 
   | Tools                                                                          | Purpose                                                                   |

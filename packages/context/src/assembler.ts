@@ -1,7 +1,7 @@
 import type { PersonId } from '@yuki/kernel';
 import { canSee, type Audience } from '@yuki/memory';
 import type { MindNodeView, MindStateSource, WorkingSetView } from './mind-port.js';
-import { renderState, type StateBlock, type StateWeights } from './state.js';
+import { renderState, type RenderStateInput, type StateBlock, type StateWeights } from './state.js';
 import type { TokenEstimator } from './tokens.js';
 
 /** What a model call is for; it only changes weights and caps, never the path. */
@@ -69,6 +69,8 @@ export type AssembleRequest = {
   lastContactMs?: number;
   /** Override the purpose's State budget (e.g. a model clamp). */
   stateTokens?: number;
+  /** What went wrong in her last turn here, for one line of the State (see `renderState`). */
+  missed?: RenderStateInput['missed'];
 };
 
 /** What the assembler produced. */
@@ -130,6 +132,7 @@ export function assembleWorkingSet(deps: AssemblerDeps, req: AssembleRequest): A
     audience: req.audience,
     ...(req.lane !== undefined ? { lane: req.lane } : {}),
     relevance,
+    ...(req.missed ? { missed: req.missed } : {}),
     weights: profile.weights,
     ...(deps.estimator ? { estimator: deps.estimator } : {}),
   });

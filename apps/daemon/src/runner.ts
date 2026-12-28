@@ -70,6 +70,9 @@ export type RunnerNotice =
       action: 'rewritten' | 'deflected' | 'held' | 'logged';
     };
 
+/** How long what went wrong in her last turn in a lane is still shown in her next one. */
+const MISSED_FRESH_MS = 6 * 3_600_000;
+
 /** The one line sent when the budget stops replies. */
 export const BUDGET_APOLOGY =
   "(i'm out of budget for today, so i'm going quiet until tomorrow. sorry!)";
@@ -300,17 +303,58 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
    * The work of a run that waits for its delivery (the promise check, a mood label made
    * after the fact): a mood found then goes on the stored message. Never delays the reply.
    */
-  const afterDelivered = (result: AgentResult, messageId: string | undefined): void => {
+  const afterDelivered = (
+    result: AgentResult,
+    messageId: string | undefined,
+    lane: ChannelId,
+    label: Turn['visibility'],
+  ): void => {
+    // A tool she tried that failed: she sees it in her next turn here.
+    const failed = [...new Set(result.toolCalls.filter((c) => !c.ok).map((c) => c.name))];
+    if (failed.length > 0)
+      noteMissed(lane, `a tool you tried did not work (${failed.join(', ')})`, label);
     if (!result.afterDelivery) return;
     result
       .afterDelivery()
       .then((after) => {
         if (after.mood !== undefined && after.mood !== null && messageId !== undefined)
           deps.messages.setMood(messageId, after.mood);
+        const p = after.promise;
+        if (p.status === 'flagged' && !p.resolved)
+          noteMissed(
+            lane,
+            `you said you would ${JSON.stringify(p.what)}, but it could not be kept as a promise: record it with promise_add if you still mean it`,
+            label,
+          );
       })
       .catch((e: unknown) => {
         deps.logger.warn({ err: toError(e), run_id: result.runId }, 'after-delivery check failed');
       });
+  };
+  /** What went wrong in her last turn per lane, shown once in her next State there. */
+  const missedByLane = new Map<
+    ChannelId,
+    { text: string; label: Turn['visibility']; atMs: number }
+  >();
+  const noteMissed = (lane: ChannelId, text: string, label: Turn['visibility']): void => {
+    const nowMs = deps.clock.nowMs();
+    const prev = missedByLane.get(lane);
+    const keep = prev && nowMs - prev.atMs <= MISSED_FRESH_MS ? prev : undefined;
+    const joined = keep ? joinTaint(keep.label, label) : undefined;
+    missedByLane.set(lane, {
+      text: keep ? `${keep.text}; ${text}` : text,
+      label: joined?.ok === true ? joined.value : label,
+      atMs: nowMs,
+    });
+  };
+  /** The lane's missed note, if fresh; taken once. */
+  const takeMissed = (
+    lane: ChannelId,
+  ): { text: string; visibility: Turn['visibility'] } | undefined => {
+    const m = missedByLane.get(lane);
+    missedByLane.delete(lane);
+    if (!m || deps.clock.nowMs() - m.atMs > MISSED_FRESH_MS) return undefined;
+    return { text: m.text, visibility: m.label };
   };
   /** Notify the activity log; held and failed deliveries also go to Today, owner-only. */
   const notify = (n: RunnerNotice): void => {
@@ -683,7 +727,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     }
     if (result.outcome === 'replied' && x.stalePromiseIds.length > 0)
       deps.markPromisesAsked?.(x.stalePromiseIds);
-    afterDelivered(result, turn.delivered?.messageId);
+    afterDelivered(result, turn.delivered?.messageId, turn.lane, labelNow());
     if (x.inner !== undefined && result.runId !== '')
       deps.noteInner?.({
         runId: result.runId,
@@ -777,7 +821,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         // Comprehension: read the message against the State (private turns that need it). It
         // starts now, beside the room check, the turn's vector and the closing check, and has a
         // hard time limit: past it the reply is written without it.
+        const missed = takeMissed(turn.lane);
         const stateInput = {
+          ...(missed ? { missed } : {}),
           audience,
           taint,
           lane: turn.lane,
@@ -1263,7 +1309,13 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           result.reply.mood,
           expressed?.expression,
         );
-        if (sent) afterDelivered(result, turn.delivered?.messageId);
+        if (sent)
+          afterDelivered(
+            result,
+            turn.delivered?.messageId,
+            turn.lane,
+            stricter.ok ? stricter.value : audience,
+          );
         if (sent && built.value.inner !== undefined && result.runId !== '')
           deps.noteInner?.({
             runId: result.runId,

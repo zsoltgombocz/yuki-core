@@ -1353,6 +1353,30 @@ describe('end to end with FakeLlm', () => {
     await s.daemon.stop();
   });
 
+  it('a tool that failed in her last turn shows once in her next State', async () => {
+    const s = setup();
+    await s.daemon.start();
+    s.fake.enqueueFor(
+      'fake/chat',
+      { toolCalls: [{ name: 'remember', arguments: '{"kind":"gossip"}' }] },
+      'oops, ok',
+      'sure',
+      'yes',
+    );
+    s.discord.emit(s.discord.dm('remember my cat is called Pixel'));
+    await s.settle(4000);
+    s.discord.emit(s.discord.dm('thanks'));
+    await s.settle(4000);
+    s.discord.emit(s.discord.dm('ok'));
+    await s.settle(4000);
+    const asked = s.chatRequests().map((r) => JSON.stringify(r.request.messages));
+    expect(asked).toHaveLength(4);
+    const line = 'last time here: a tool you tried did not work (remember)';
+    expect(asked[2]).toContain(line);
+    expect(asked[3]).not.toContain(line);
+    await s.daemon.stop();
+  });
+
   it('the repetition guard retries at most once', async () => {
     const s = setup();
     await s.daemon.start();
