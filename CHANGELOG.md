@@ -4,6 +4,15 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- **Discord voice channels** (`discord.voice`, off by default). She joins a configured voice channel when the owner or a summoner sends `!voice join [channel id]` (in a DM or a configured channel; without an id, the channel they are in), or when the owner asks her in a conversation (`voice_join`, `voice_leave`, only on the owner's own turn); `!voice leave` sends her away, `!voice` says where she is, and she leaves on her own after `idle_leave_minutes` without speech. Someone who may not summon her gets no answer.
+- Each person she listens to (`listen_to`: `owner_only`, `allowlist` or `everyone_in_channel`) gets their own streaming transcriber session; their audio is decoded from Discord's Opus straight to the rate the transcriber wants, and what they said becomes a message in the lane `discord:voice:<channel id>` from them, with the voice channel's visibility (a public channel is public, a private one keeps its audience). Bots, herself and anyone she does not listen to are never decoded or transcribed. A session closes after `speaker_idle_seconds` of silence, so it is not billed while nobody talks.
+- Her reply is spoken in the voice channel clause by clause as it is written (a public channel's reply passes the output guard clause by clause before anything is said). When someone she listens to talks over her for `barge_in_ms`, her voice stops at once, the reply is cut, and only what she actually said is stored.
+- A voice channel has a floor (listening, speaking, idle): while someone is speaking the turn waits for them, the lane answers one person at a time, and with `conversation.mode: group` a voice channel is a room like a group text channel (her name, questions to the room, the same gaps and limits).
+- The monitor's fronts list (`GET /api/v1/fronts`) shows `discord_voice`: whether she is connected, the channel, whom she listens to there, the floor and the last utterance. Joining, leaving and being talked over go to the activity log (never what was said).
+- New dependencies: `@discordjs/voice` (voice connections with DAVE end-to-end encryption, which Discord requires for voice) and `opusscript` (Opus in WebAssembly, no native build). Receiving audio is not documented by Discord: it works per person today but may change.
+
 ## [0.27.0] - 2026-12-28
 
 ### Upgrade notes

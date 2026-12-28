@@ -33,6 +33,28 @@
 
 A public channel requires `output_guard.ngram: true`.
 
+### `discord.voice`
+
+Voice channels, off by default. She joins when the owner (or a summoner) sends `!voice join [channel id]` in a DM or a configured channel, or asks her in a conversation (the `voice_join` tool, only on the owner's own turn); `!voice leave` or `voice_leave` sends her away, and `!voice` says where she is. Each person she listens to gets their own streaming transcriber session; what they say becomes a message in the lane `discord:voice:<channel id>` from them (identity from Discord), with the channel's visibility. Her reply is spoken clause by clause as it is written (a public channel's reply passes the output guard clause by clause first); when someone she listens to talks over her she stops, and only what she actually said is stored. Nobody else's audio is decoded, and bots and herself are never heard. It needs a streaming transcriber and a streaming voice; without them it stays off with a warning.
+
+| Key                    | Default      | Meaning                                                                                                                             |
+| ---------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`              | `false`      | run voice channels                                                                                                                  |
+| `channels[]`           | `[]`         | the voice channels she may join: `id`, optional `name`, `visibility` (`public`, or `private` with `audience`)                       |
+| `summoners`            | `[]`         | Discord user ids besides you who may summon her and send her away                                                                   |
+| `idle_leave_minutes`   | `10`         | she leaves on her own after this long without speech (0: never)                                                                     |
+| `listen_to`            | `owner_only` | whose speech she transcribes: `owner_only`, `allowlist` (you plus `listen_allowlist`) or `everyone_in_channel`                      |
+| `listen_allowlist`     | `[]`         | Discord user ids heard with `allowlist`                                                                                             |
+| `language`             | `null`       | ISO-639-1 language of the speech; null: `voice.stt.language`                                                                        |
+| `barge_in_ms`          | `300`        | someone she listens to speaking this long while she talks cuts her off                                                              |
+| `end_of_turn_ms`       | `800`        | when the transcriber cannot tell that a turn ended: quiet after the last transcript that ends an utterance                          |
+| `speaker_idle_seconds` | `30`         | a speaker's transcriber session closes after this much silence (sessions are billed while open)                                     |
+| `tts_sample_rate`      | `24000`      | sample rate her voice is asked for (raw mono PCM: 8000, 12000, 16000, 24000 or 48000; converted to Discord's 48 kHz stereo)         |
+| `stt_sample_rate`      | `16000`      | sample rate the transcriber hears (raw mono PCM decoded from Discord's Opus: 16000 or 48000)                                        |
+| `conversation`         | `addressed`  | as for text channels: `addressed` (every listened speaker talks to her) or `group` (a room with the same limits as a group channel) |
+
+A public voice channel requires `output_guard.ngram: true`. While someone she listens to is speaking, the turn waits for them; `orchestrator.sources.voice.aggregation_window_ms` (default 0) gathers several utterances into one turn.
+
 ## `llm`
 
 | Key                                         | Default              | Meaning                                                                                                                    |
@@ -195,7 +217,7 @@ Semantic recall. Off without the API key in the environment.
 
 ## `voice`
 
-Her voice wherever she speaks or listens (the talk page now, voice channels later): text to speech and speech to text through the LLM provider (`llm.base_url` and its key). Both are off by default. Every call lands in `llm_calls` (roles `tts`, `stt`) with its cost and stops when the day's budget is spent.
+Her voice wherever she speaks or listens (the talk page; Discord voice channels use the streaming transcriber and voice, see `discord.voice`): text to speech and speech to text through the LLM provider (`llm.base_url` and its key). Both are off by default. Every call lands in `llm_calls` (roles `tts`, `stt`) with its cost and stops when the day's budget is spent.
 
 | Key                    | Default                         | Meaning                                                                                                         |
 | ---------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------- |

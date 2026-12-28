@@ -384,9 +384,10 @@ An in-process cron scheduler, in local time. A job never overlaps itself. Missed
 
 ## 16. Planned
 
+Discord voice channels are built (`discord.voice`): the voice front in `adapters-discord` decodes each listened person's Opus into their own streaming transcriber session, publishes final utterances as `discord_voice` messages in the lane `discord:voice:<id>`, and speaks replies through a `VoiceSink` (the `discord:voice` act adapter) with barge-in.
+
 The interfaces exist for:
 
-- Discord voice (speech to text, barge-in);
 - Twitch chat;
 - speech output (TTS);
 - a stage avatar (mood, gesture, visemes);

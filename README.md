@@ -110,6 +110,7 @@ Every call is recorded with tokens, cost and latency. A daily budget guard warns
 - **Server:** Ubuntu 24.04 LTS or newer, x86_64, 2 vCPU, 4 GB RAM, 20 GB free. The installer refuses anything else. The host time zone should match `timezone` in the config, with NTP on.
 - **Access:** an account with sudo, SSH keys only, no root login.
 - **Discord bot** token, with the Message Content intent enabled in the developer portal.
+- **Discord voice channels** (optional, `discord.voice`): in the developer portal nothing more is needed (the voice states intent is not privileged); invite the bot with the **Connect** and **Speak** permissions (and View Channel) on the voice channels she may join. The bot then asks Discord for the `GuildVoiceStates` intent by itself. Voice calls are end-to-end encrypted (DAVE), which the voice library handles; Opus runs in WebAssembly (no native build).
 - **OpenRouter** API key.
 - **Optional:**
   - a web search key (Tavily or Brave);
@@ -210,6 +211,8 @@ After changing settings, secrets or the persona, run `sudo systemctl restart yuk
 | `!pause slow` / `!resume slow` | pause or resume the slow loop                     |
 | `!budget`                      | today's spend by role                             |
 | `!forget <memory id>`          | delete a memory for good                          |
+
+**Voice channels** (`discord.voice`): `!voice join [channel id]` (you or a summoner, in a DM or a configured channel; without an id she joins the channel you are in), `!voice leave`, `!voice` (where she is and whom she listens to). In a conversation you can also just ask her to join or leave. Someone who may not summon her gets no answer.
 
 Feedback: react to her messages, or reply `better: …` with how she should have said it.
 
@@ -477,7 +480,7 @@ packages/
   persona/           persona loading, moods, expressions
   slowloop/          scheduler, heartbeat, nightly, weekly, segmenter, outreach, backup
   perception/        attachments and image captions
-  adapters-discord/  Discord text adapter
+  adapters-discord/  Discord text adapter and voice front
   outputs/           sinks, outbox, guards
   stage/             stage signals for an avatar and the hub that derives them
   activity-log/      activity log entries and delivery
@@ -522,7 +525,7 @@ docs/                architecture.md, configuration.md; contracts/: generated AP
 - read coverage of everything through the API and owner commands;
 - a semantic output guard;
 - the migration from the previous runtime;
-- Discord voice, Twitch and a stage avatar;
+- Twitch and a stage avatar (Discord voice channels are in, see `discord.voice`);
 - live sessions across several fronts.
 
 The interfaces for voice, speech and stage outputs already exist.
