@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-28
+
 Contract **2.36.0** (additions only). New migrations 0051 (X) and 0052 (music) run at the first start.
 
 ### Upgrade notes
@@ -1006,7 +1008,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.27.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.27.1...v0.28.0
 [0.27.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.27.0...v0.27.1
 [0.27.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.2...v0.27.0
 [0.26.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.1...v0.26.2
