@@ -991,9 +991,19 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         return n ? [n] : [];
       });
       if (nodes.length === 0) return fail('unknown_node');
-      // The message carries the finished work itself (as the recipient may see it).
-      return sent(
-        publishOutreach(a.personId, 'you finished something they asked for: hand it over', {
+      // The message carries the finished work (as the recipient may see it): in full when it
+      // is short; long work is offered in a short line and given when they want it.
+      const body = nodes
+        .map((n) => n.body)
+        .join('\n\n')
+        .slice(0, 4000);
+      const offer = body.length > config.loop.deliver_full_max_chars;
+      const eventId = publishOutreach(
+        a.personId,
+        offer
+          ? 'you finished something they asked for: tell them it is ready'
+          : 'you finished something they asked for: hand it over',
+        {
           outreach: {
             kind: 'deliver',
             deliver: {
@@ -1003,13 +1013,21 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
                   .map((n) => n.title)
                   .join('; ')
                   .slice(0, 300) || 'what you promised them',
-              body: nodes
-                .map((n) => n.body)
-                .join('\n\n')
-                .slice(0, 4000),
+              body,
+              ...(offer ? { offer: true } : {}),
             },
           },
-        }),
+        },
+      );
+      return Promise.resolve(
+        eventId === undefined
+          ? { ok: false as const, code: 'not_published' }
+          : {
+              ok: true as const,
+              code: offer ? 'offered' : 'requested',
+              eventId,
+              ...(offer ? { offer: true } : {}),
+            },
       );
     };
     executors.reach_out = (a, s) => {
@@ -1208,6 +1226,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
             mind: loopMind,
             clock,
             defaultHours: config.loop.situation_default_hours,
+            timezone: tz,
             material: loopDeps.material,
             logger: log.child({ module: 'digest' }),
             ...(deps.selfName !== undefined ? { selfName: deps.selfName } : {}),
@@ -1276,6 +1295,17 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
           // Expired share pool items go at night.
           const purged = deps.sharePool.purgeExpired();
           if (purged > 0) log.info({ purged }, 'expired share pool items removed');
+          // Situations whose time is over end or close (the loop does it too, before its steps).
+          if (loopMind) {
+            const exp = loopMind.expireSituations(clock.nowMs(), {
+              staleHours: config.loop.situation_stale_hours,
+            });
+            if (exp.ended.length + exp.closed.length > 0)
+              log.info(
+                { ended: exp.ended.length, closed: exp.closed.length },
+                'situations expired',
+              );
+          }
           // The daily upkeep of her inner life (itch decay, old thoughts, opinion cascades).
           if (mindLoop)
             await mindLoop.maintain().catch((e: unknown) => {

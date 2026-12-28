@@ -1052,6 +1052,22 @@ export const configSchema = z
         turn_digest_after_minutes: z.number().positive().default(3),
         /** A situation without a known end is assumed to last this long (marked estimated). */
         situation_default_hours: z.number().positive().default(2),
+        /**
+         * A situation without an end that nothing refreshed for this many hours is
+         * closed; one that ended this long ago is closed too.
+         */
+        situation_stale_hours: z.number().positive().default(24),
+        /**
+         * A promise older than this (days since it was made or last confirmed) is
+         * stale: the loop asks the owner whether it is still wanted before working on it.
+         */
+        stale_commitment_days: z.number().positive().default(7),
+        /**
+         * Finished work up to this many characters is handed over in full in her own
+         * message; longer work is offered in a short line (what it is, one highlight)
+         * and given when they want it.
+         */
+        deliver_full_max_chars: z.number().int().positive().default(500),
         /** Nodes of her mind one step sees. */
         working_set_k: z.number().int().positive().max(100).default(24),
         /**

@@ -751,6 +751,16 @@ loop:
   turn_digest_after_minutes: 3
   # A situation without a known end is assumed to last this long (marked estimated).
   situation_default_hours: 2
+  # A situation without an end that nothing refreshed for this many hours is closed (one that
+  # ended this long ago too). A situation she is told about again replaces the older one; one
+  # about her promise closes when it is kept; "gone to sleep" ends when they write again.
+  situation_stale_hours: 24
+  # A promise older than this (days since it was made or last confirmed) is stale: before
+  # working on it she asks you whether it is still wanted.
+  stale_commitment_days: 7
+  # Finished work up to this many characters is handed over in full; longer work is offered
+  # in a short line (what it is, one highlight) and given when you want it.
+  deliver_full_max_chars: 500
   # Nodes of her mind one step sees.
   working_set_k: 24
   # A rejected action without a time it may run again comes back to her after at least this

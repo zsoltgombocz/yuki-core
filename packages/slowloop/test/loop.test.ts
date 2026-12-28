@@ -18,6 +18,7 @@ import {
   type MindStep,
   type QueuedStimulus,
   type StepDecision,
+  type StepContext,
   type StepRecorder,
 } from '../src/index.js';
 import { scriptedLlm } from './loop-llm.js';
@@ -35,6 +36,9 @@ const loopConfig = (over: Partial<Config['loop']> = {}): Config['loop'] => ({
   queue_max: 200,
   turn_digest_after_minutes: 3,
   situation_default_hours: 2,
+  situation_stale_hours: 24,
+  stale_commitment_days: 7,
+  deliver_full_max_chars: 500,
   working_set_k: 24,
   reject_backoff_minutes: 20,
   night_slowdown: true,
@@ -48,6 +52,8 @@ const loopConfig = (over: Partial<Config['loop']> = {}): Config['loop'] => ({
 function stubMind(clock: { now(): Date }) {
   const nodes: MindNode[] = [];
   const delivered: { ids: string[]; messageId: string }[] = [];
+  const offeredLog: { ids: string[]; messageId: string }[] = [];
+  const edges: { fromId: string; toId: string; kind: string }[] = [];
   let seq = 0;
   const node = (n: Partial<MindNode> & Pick<MindNode, 'type' | 'title' | 'status'>): MindNode => {
     const at = clock.now().toISOString();
@@ -159,8 +165,87 @@ function stubMind(clock: { now(): Date }) {
         });
       return ok({ resumed });
     },
+    link: (fromId, toId, kind) => {
+      edges.push({ fromId, toId, kind });
+      return { id: `e${String(edges.length)}` };
+    },
+    supersede: (newId, oldId) => {
+      const old = nodes.find((x) => x.id === oldId);
+      if (!old) return { ok: false, error: { code: 'not_found', message: oldId } };
+      edges.push({ fromId: newId, toId: oldId, kind: 'supersedes' });
+      old.status = 'closed';
+      return ok(undefined);
+    },
+    expireSituations: (nowMs, { staleHours }) => {
+      const out = { ended: [] as string[], closed: [] as string[] };
+      for (const n of nodes) {
+        if (n.type !== 'situation' || !['ongoing', 'upcoming', 'ended'].includes(n.status))
+          continue;
+        if (n.status === 'ended') continue;
+        const end = n.endsAt ? Date.parse(n.endsAt) : NaN;
+        if (Number.isFinite(end) && end <= nowMs) {
+          n.status = 'ended';
+          out.ended.push(n.id);
+        } else if (
+          !Number.isFinite(end) &&
+          Date.parse(n.updatedAt) < nowMs - staleHours * 3_600_000
+        ) {
+          n.status = 'closed';
+          out.closed.push(n.id);
+        }
+      }
+      return out;
+    },
+    endAwaySituations: (personId, atMs) => {
+      const closed: string[] = [];
+      for (const n of nodes)
+        if (
+          n.type === 'situation' &&
+          n.personId === personId &&
+          n.status === 'ongoing' &&
+          n.data.away === true &&
+          Date.parse(n.createdAt) < atMs
+        ) {
+          n.status = 'closed';
+          closed.push(n.id);
+        }
+      return closed;
+    },
+    markAsked: (askId, messageId) => {
+      const n = nodes.find((x) => x.id === askId);
+      if (n?.type !== 'ask') return { ok: false, error: { code: 'not_found', message: askId } };
+      n.status = 'asked';
+      n.data = { ...n.data, askedAt: clock.now().toISOString(), askedMessage: messageId };
+      return ok(n);
+    },
+    markOffered: (ids, messageId) => {
+      offeredLog.push({ ids, messageId });
+      for (const n of nodes) if (ids.includes(n.id) && n.status === 'ready') n.status = 'offered';
+      return ok(undefined);
+    },
+    ask: (input, taint) => {
+      const existing = nodes.find(
+        (n) => n.type === 'ask' && n.status === 'pending' && n.title === input.question,
+      );
+      if (existing) return ok({ id: existing.id, existing: true });
+      const label = taint.current();
+      const n = node({
+        type: 'ask',
+        title: input.question,
+        status: 'pending',
+        personId: input.personId,
+        visibility: label.ok ? label.value : privateTo(input.personId),
+        data: { why: input.why, ...(input.blocks !== undefined ? { blocks: input.blocks } : {}) },
+      });
+      const blocked = nodes.find((x) => x.id === input.blocks);
+      if (blocked?.type === 'commitment' && ['open', 'in_progress'].includes(blocked.status)) {
+        blocked.status = 'waiting';
+        blocked.data = { ...blocked.data, blockedBy: n.id };
+      }
+      return ok({ id: n.id, existing: false });
+    },
   };
-  return { mind, nodes, node, delivered };
+  return { mind, nodes, node, delivered, edges, offered: offeredLog };
 }
 
 function setup(
@@ -196,8 +281,10 @@ function setup(
   const seen: QueuedStimulus[] = [];
   const executed: MindAction[] = [];
   let calls = 0;
-  const step: MindStep = (s) => {
+  const contexts: (StepContext | undefined)[] = [];
+  const step: MindStep = (s, _now, _signal, context) => {
     seen.push(s);
+    contexts.push(context);
     const out = opts.script?.(s, calls++) ?? { actions: [{ kind: 'rest' }] };
     if (out === 'fail')
       return Promise.resolve({ ok: false, error: { code: 'server', message: 'down' } });
@@ -255,7 +342,20 @@ function setup(
   });
   const steps = () => notices.filter((n) => n.type === 'mind_step');
   const queued = () => loop.status().queue;
-  return { clock, loop, m, storage, notices, seen, executed, steps, queued, llm, recorded };
+  return {
+    clock,
+    loop,
+    m,
+    storage,
+    notices,
+    seen,
+    executed,
+    steps,
+    queued,
+    llm,
+    recorded,
+    contexts,
+  };
 }
 
 const stim = (
@@ -965,8 +1065,12 @@ describe('the turn digest', () => {
     w.loop.noteActivity(dm);
     await w.clock.advanceAsync(3 * 60_000);
     expect(l.calls.at(-1)).toMatchObject({ afterId: 'm1', since: Date.parse(START) });
-    expect(JSON.stringify(w.llm.lastRequest())).toContain('exam tomorrow');
-    expect(JSON.stringify(w.llm.lastRequest())).not.toContain('baking bread');
+    // The conversation read is only the new message (known situations are listed apart, as data).
+    const conversation = /<data source=\\"conversation\\"[^]*?<\/data>/.exec(
+      JSON.stringify(w.llm.lastRequest()),
+    )?.[0];
+    expect(conversation).toContain('exam tomorrow');
+    expect(conversation).not.toContain('baking bread');
     // A pause with nothing new: no model call, no digest step.
     const digestSteps = w.seen.filter((s) => s.kind === 'turn_digest').length;
     w.loop.noteActivity(dm);
@@ -975,7 +1079,7 @@ describe('the turn digest', () => {
     expect(w.seen.filter((s) => s.kind === 'turn_digest')).toHaveLength(digestSteps);
   });
 
-  it('times count from the last message, not from the digest; a situation said again is updated, not duplicated', async () => {
+  it('times count from the last message, not from the digest; a situation said again supersedes the older one', async () => {
     // The last message was 20 minutes before the digest runs.
     const l = lane([
       { id: 'm1', ts: '2026-12-11T12:40:00.000Z', text: 'Morgan: baking banana bread, 90 minutes' },
@@ -1004,8 +1108,17 @@ describe('the turn digest', () => {
     await w.clock.advanceAsync(27 * 60_000);
     w.loop.noteActivity(dm);
     await w.clock.advanceAsync(3 * 60_000);
-    expect(sits()).toHaveLength(1);
-    expect(sits()[0]?.endsAt).toBe('2026-12-11T14:00:00.000Z');
+    // One live situation with the new end; the older one is closed and superseded by it.
+    const live = sits().filter((n) => n.status === 'ongoing');
+    expect(live).toHaveLength(1);
+    expect(live[0]?.endsAt).toBe('2026-12-11T14:00:00.000Z');
+    const older = sits().find((n) => n.status !== 'ongoing');
+    expect(older?.status).toBe('closed');
+    expect(w.m.edges).toContainEqual({
+      fromId: live[0]?.id,
+      toId: older?.id,
+      kind: 'supersedes',
+    });
   });
 
   it('a failed digest is tried again once later; a spent budget up to three times', async () => {
@@ -1194,5 +1307,556 @@ describe('visibility', () => {
     const sent = JSON.stringify(llm.lastRequest());
     expect(sent).toContain('comets');
     expect(sent).not.toContain('secret list');
+  });
+});
+
+describe('the mind keeps its own house', () => {
+  const ownerSays = (text: string, at: string) => ({
+    id: `p-${at}`,
+    source: 'discord_dm',
+    lane: 'discord:dm:1',
+    personId: OWNER,
+    identity: 'platform' as const,
+    modality: 'text' as const,
+    latencyClass: 'conversational' as const,
+    final: true,
+    text,
+    refs: [],
+    audience: privateTo(OWNER),
+    at,
+  });
+
+  it('an ask whose message was refused at send stays pending and is never answered by a later, unrelated message', async () => {
+    // Created 08:40:21; the outreach was refused by the minimum gap; at 10:45 the owner
+    // writes about something else, and the digest model claims the question was answered.
+    const clock = createFakeClock('2026-12-28T07:40:21.000Z');
+    const m = stubMind(clock);
+    m.node({
+      id: 'bond',
+      type: 'ask',
+      title: 'the full report on the escape game?',
+      status: 'pending',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    const w = setup({
+      clock,
+      mind: m,
+      script: (s, call) =>
+        call === 0 ? { actions: [{ kind: 'ask_owner', askId: 'bond' }] } : { actions: [] },
+      material: () => ({
+        text: '[10:45] Morgan: morning! the new outfit files are up',
+        audience: privateTo(OWNER),
+        personId: OWNER,
+        lastId: 'm-1045',
+        lastMs: Date.parse('2026-12-28T09:45:00.000Z'),
+        lastPersonMs: Date.parse('2026-12-28T09:45:00.000Z'),
+      }),
+    });
+    w.loop.enqueue(stim('attend:bond', 'deadline', 1, { dueAt: '2026-12-28T07:40:21.000Z' }));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toEqual([{ kind: 'ask_owner', askId: 'bond' }]);
+    w.loop.rejectedAtSend({
+      eventId: 'ev1',
+      rule: 'min_gap',
+      retryAtMs: Date.parse('2026-12-28T08:40:21.000Z'),
+    });
+    expect(m.nodes.find((n) => n.id === 'bond')?.status).toBe('pending');
+    await w.clock.advanceAsync(Date.parse('2026-12-28T09:45:00.000Z') - w.clock.nowMs());
+    w.llm.enqueue(
+      JSON.stringify({ situations: [], commitments: [], answers: [{ id: 'bond', answer: 'in' }] }),
+    );
+    w.loop.perceive(ownerSays('morning! the new outfit files are up', '2026-12-28T09:45:00.000Z'));
+    await w.clock.advanceAsync(3 * 60_000);
+    // Never offered to the digest, never answered: the promise it blocks does not move.
+    expect(m.nodes.find((n) => n.id === 'bond')?.status).toBe('pending');
+    const prompt = JSON.stringify(w.llm.lastRequest());
+    expect(prompt).not.toContain('the full report on the escape game');
+    expect(w.seen.find((s) => s.kind === 'turn_digest')?.payload.answered).toBeUndefined();
+  });
+
+  it('an ask counts as asked only once its message went out, and only a later message answers it', async () => {
+    const w = setup({
+      script: (_s, call) => (call === 0 ? { actions: [{ kind: 'ask_owner', askId: 'a1' }] } : {}),
+      material: () => ({
+        text: 'Morgan: it was blue, by the way',
+        audience: privateTo(OWNER),
+        personId: OWNER,
+        lastId: 'm2',
+        lastMs: Date.parse('2026-12-11T13:01:00.000Z'),
+        lastPersonMs: Date.parse('2026-12-11T13:01:00.000Z'),
+      }),
+    });
+    w.m.node({
+      id: 'a1',
+      type: 'ask',
+      title: 'which colour was the car?',
+      status: 'pending',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(30_000);
+    w.loop.turnFinished({ eventIds: ['ev1'], status: 'replied', messageId: 'm1' });
+    expect(w.m.nodes.find((n) => n.id === 'a1')).toMatchObject({
+      status: 'asked',
+      data: { askedAt: '2026-12-11T13:00:30.000Z', askedMessage: 'm1' },
+    });
+    w.llm.enqueue(
+      JSON.stringify({ situations: [], commitments: [], answers: [{ id: 'a1', answer: 'blue' }] }),
+    );
+    w.loop.noteActivity({ lane: 'discord:dm:1', personId: OWNER, audience: privateTo(OWNER) });
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(w.m.nodes.find((n) => n.id === 'a1')).toMatchObject({
+      status: 'answered',
+      data: { answer: 'blue' },
+    });
+    // The question was shown with the time it went out.
+    expect(JSON.stringify(w.llm.lastRequest())).toContain(
+      'which colour was the car? (asked 13:00)',
+    );
+  });
+
+  it('a message older than the question does not answer it', async () => {
+    const w = setup({
+      material: () => ({
+        text: 'Morgan: blue',
+        audience: privateTo(OWNER),
+        personId: OWNER,
+        lastId: 'm0',
+        lastMs: Date.parse('2026-12-11T12:30:00.000Z'),
+        lastPersonMs: Date.parse('2026-12-11T12:30:00.000Z'),
+      }),
+    });
+    w.m.node({
+      id: 'a1',
+      type: 'ask',
+      title: 'which colour?',
+      status: 'asked',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+      data: { askedAt: '2026-12-11T12:45:00.000Z' },
+    });
+    w.llm.enqueue(
+      JSON.stringify({ situations: [], commitments: [], answers: [{ id: 'a1', answer: 'blue' }] }),
+    );
+    w.loop.start();
+    w.loop.noteActivity({ lane: 'discord:dm:1', personId: OWNER, audience: privateTo(OWNER) });
+    await w.clock.advanceAsync(3 * 60_000);
+    expect(w.m.nodes.find((n) => n.id === 'a1')?.status).toBe('asked');
+  });
+
+  it('long work is only offered: marked offered on send, never offered or delivered again by the loop', async () => {
+    const executed: MindAction[] = [];
+    const w = setup({
+      executors: {
+        deliver: (a) => {
+          executed.push(a);
+          return Promise.resolve({ ok: true, code: 'offered', eventId: 'ev-d', offer: true });
+        },
+        reach_out: (a) => {
+          executed.push(a);
+          return Promise.resolve({ ok: true, code: 'requested', eventId: 'ev-r' });
+        },
+      },
+      script: (_s, call) =>
+        call === 0
+          ? { actions: [{ kind: 'deliver', personId: OWNER, nodeIds: ['d1'] }] }
+          : call === 1
+            ? {
+                actions: [
+                  { kind: 'deliver', personId: OWNER, nodeIds: ['d1'] },
+                  { kind: 'reach_out', personId: OWNER, reason: 'hi' },
+                ],
+              }
+            : {},
+    });
+    w.m.node({
+      id: 'd1',
+      type: 'deliverable',
+      title: 'the decree',
+      status: 'ready',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    w.loop.turnFinished({ eventIds: ['ev-d'], status: 'replied', messageId: 'm-offer' });
+    expect(w.m.offered).toEqual([{ ids: ['d1'], messageId: 'm-offer' }]);
+    expect(w.m.delivered).toEqual([]);
+    expect(w.m.nodes.find((n) => n.id === 'd1')?.status).toBe('offered');
+    // The owner answers (so the brake is off); the step after their message wants to deliver again.
+    w.loop.perceive(ownerSays('ok', '2026-12-11T13:00:00.000Z'));
+    await w.clock.advanceAsync(3 * 60_000);
+    const last = w.steps().find((st) => st.stimulus.kind === 'turn_digest');
+    expect(last?.actions[0]).toMatchObject({ kind: 'deliver', code: 'already_offered' });
+    // A plain reach-out is not turned into a delivery of work already offered.
+    expect(last?.actions[1]).toMatchObject({ kind: 'reach_out', outcome: 'accepted' });
+    expect(executed.at(-1)).toEqual({ kind: 'reach_out', personId: OWNER, reason: 'hi' });
+  });
+
+  it('work that says the same as work already handed over is not handed over again', async () => {
+    const w = setup({
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'deliver', personId: OWNER, nodeIds: ['d2'] }] } : {},
+    });
+    w.m.node({
+      id: 'd1',
+      type: 'deliverable',
+      title: 'X username ideas for Morgan',
+      status: 'delivered',
+      deliveredAt: START,
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.m.node({
+      id: 'd2',
+      type: 'deliverable',
+      title: 'username ideas for X for Morgan',
+      status: 'ready',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toEqual([]);
+    expect(w.steps()[0]?.actions[0]).toMatchObject({ code: 'already_delivered' });
+  });
+
+  it('a stale promise reopened by hand is not worked on silently: it goes to the owner as a question', async () => {
+    const executed: MindAction[] = [];
+    const w = setup({
+      executors: {
+        commitment_step: (a) => {
+          executed.push(a);
+          return Promise.resolve({ ok: true, code: 'queued' });
+        },
+      },
+      script: (s) =>
+        s.kind === 'wake' ? { actions: [{ kind: 'commitment_step', nodeId: 'old' }] } : {},
+    });
+    w.m.node({
+      id: 'old',
+      type: 'commitment',
+      title: 'make the first decree something ridiculous',
+      status: 'open',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+      createdAt: '2026-12-01T10:00:00.000Z',
+    });
+    w.m.node({
+      id: 'fresh',
+      type: 'commitment',
+      title: 'an old promise said again yesterday',
+      status: 'open',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+      createdAt: '2026-12-01T10:00:00.000Z',
+      data: { confirmedAt: '2026-12-10T10:00:00.000Z' },
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(executed).toEqual([]);
+    expect(w.steps()[0]?.actions[0]).toMatchObject({ code: 'stale_commitment' });
+    const ask = w.m.nodes.find((n) => n.type === 'ask');
+    expect(ask).toMatchObject({
+      status: 'pending',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+      data: { blocks: 'old' },
+    });
+    expect(ask?.title).toContain('make the first decree something ridiculous');
+    expect(ask?.title).toContain('2026-12-01');
+    expect(w.m.nodes.find((n) => n.id === 'old')?.status).toBe('waiting');
+    // The question gets a step of its own; the refusal itself is not queued again.
+    expect(w.seen.map((s) => s.key)).toContain(`attend:${ask?.id ?? ''}`);
+    expect(w.queued().some((q) => q.key.startsWith('rejected:commitment_step'))).toBe(false);
+    // A promise confirmed lately is worked on.
+    const v = setup({
+      executors: {
+        commitment_step: (a) => {
+          executed.push(a);
+          return Promise.resolve({ ok: true, code: 'queued' });
+        },
+      },
+      script: (_s, call) =>
+        call === 0 ? { actions: [{ kind: 'commitment_step', nodeId: 'fresh' }] } : {},
+      mind: w.m,
+    });
+    v.loop.enqueue(stim('wake', 'wake', 3));
+    v.loop.start();
+    await v.clock.advanceAsync(0);
+    expect(executed).toEqual([{ kind: 'commitment_step', nodeId: 'fresh' }]);
+  });
+
+  it('the outreach brake: one unanswered message stands while they sleep; never twice about the same thing', async () => {
+    const w = setup({
+      script: (s, call) =>
+        call === 0
+          ? {
+              actions: [{ kind: 'reach_out', personId: OWNER, reason: 'X handle?', about: ['h1'] }],
+            }
+          : s.kind === 'wake'
+            ? {
+                actions: [
+                  { kind: 'reach_out', personId: OWNER, reason: 'X handle again', about: ['h1'] },
+                  { kind: 'reach_out', personId: OWNER, reason: 'something new' },
+                ],
+              }
+            : {},
+    });
+    w.m.node({
+      id: 'h1',
+      type: 'curiosity',
+      title: 'her X handle',
+      status: 'open',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.m.node({
+      id: 'sleep',
+      type: 'situation',
+      title: 'Morgan went to sleep',
+      status: 'ongoing',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+      data: { away: true },
+    });
+    w.loop.enqueue(stim('job', 'job_result', 2));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toHaveLength(1);
+    w.loop.turnFinished({ eventIds: ['ev1'], status: 'replied', messageId: 'm1' });
+    // Asleep (and nothing heard since the situation began): nothing new on top, never the same again.
+    w.loop.enqueue(stim('wake', 'wake', 3, { dueAt: '2026-12-11T13:30:00.000Z' }));
+    await w.clock.advanceAsync(30 * 60_000);
+    expect(
+      w
+        .steps()
+        .at(-1)
+        ?.actions.map((a) => a.code),
+    ).toEqual(['already_unanswered', 'away_unanswered']);
+    expect(w.executed).toHaveLength(1);
+    expect(w.queued().filter((q) => q.kind === 'rejected_action')).toEqual([]);
+    // The next step is told what is still unanswered.
+    expect(w.contexts.at(-1)?.unanswered).toEqual([
+      {
+        personId: OWNER,
+        kind: 'reach_out',
+        ids: ['h1'],
+        atMs: Date.parse('2026-12-11T13:00:00.000Z'),
+      },
+    ]);
+    // They write: the sleep is over, nothing stands unanswered, a new message may go.
+    w.loop.perceive(ownerSays('morning', '2026-12-11T14:00:00.000Z'));
+    expect(w.m.nodes.find((n) => n.id === 'sleep')?.status).toBe('closed');
+    w.loop.enqueue(stim('wake', 'wake', 3, { dueAt: '2026-12-11T14:10:00.000Z' }));
+    await w.clock.advanceAsync(40 * 60_000);
+    expect(w.executed).toHaveLength(3);
+  });
+
+  it('an unanswered message about one thing blocks another about it even when they are awake', async () => {
+    const w = setup({
+      script: (s) =>
+        s.kind === 'wake' || s.kind === 'job_result'
+          ? { actions: [{ kind: 'ask_owner', askId: 'a1' }] }
+          : {},
+    });
+    w.m.node({
+      id: 'a1',
+      type: 'ask',
+      title: 'which handle?',
+      status: 'pending',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.loop.enqueue(stim('job', 'job_result', 2));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    // Sent, but (say) the ask was put back to pending meanwhile: the brake still knows the id.
+    w.loop.turnFinished({ eventIds: ['ev1'], status: 'replied', messageId: 'm1' });
+    const a = w.m.nodes.find((n) => n.id === 'a1');
+    if (a) a.status = 'pending';
+    w.loop.enqueue(stim('wake', 'wake', 3, { dueAt: '2026-12-11T13:20:00.000Z' }));
+    await w.clock.advanceAsync(20 * 60_000);
+    expect(w.steps().at(-1)?.actions[0]).toMatchObject({ code: 'already_unanswered' });
+  });
+
+  it('a refusal that cannot change reaches the next steps, and the same action again is refused at once', async () => {
+    const w = setup({
+      script: (s) =>
+        s.kind === 'wake' || s.kind === 'job_result'
+          ? { actions: [{ kind: 'content_step', nodeId: 's1' }] }
+          : { actions: [{ kind: 'rest' }] },
+    });
+    w.m.node({
+      id: 's1',
+      type: 'situation',
+      title: 'Morgan is at work',
+      status: 'ongoing',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.loop.enqueue(stim('job', 'job_result', 2));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.steps()[0]?.actions[0]).toMatchObject({ code: 'wrong_type' });
+    w.loop.enqueue(stim('wake', 'wake', 3, { dueAt: '2026-12-11T13:05:00.000Z' }));
+    await w.clock.advanceAsync(5 * 60_000);
+    const wake = w.seen.findIndex((s) => s.key === 'wake');
+    expect(w.contexts[wake]?.refusals).toEqual([
+      {
+        kind: 'content_step',
+        target: ['s1'],
+        code: 'wrong_type',
+        atMs: Date.parse('2026-12-11T13:00:00.000Z'),
+      },
+    ]);
+    const again = w.steps().find((st) => st.stimulus.key === 'wake');
+    expect(again?.actions[0]).toMatchObject({ kind: 'content_step', code: 'repeated_refusal' });
+    // Not queued back (no backoff spam), only logged.
+    expect(w.queued().filter((q) => q.key === 'rejected:content_step:s1')).toHaveLength(1);
+    expect(w.notices).toContainEqual({
+      type: 'mind_not_retried',
+      kind: 'content_step',
+      reason: 'repeated_refusal',
+    });
+    // Refusals from another compartment are never shown.
+    const pub = setup({ script: () => ({ actions: [{ kind: 'rest' }] }), mind: w.m });
+    pub.loop.enqueue(stim('wake', 'wake', 3, { audience: PUBLIC }));
+    pub.loop.start();
+    await pub.clock.advanceAsync(0);
+    expect(pub.contexts[0]?.refusals).toBeUndefined();
+  });
+
+  it('situations whose time is over end before a step', async () => {
+    const w = setup();
+    w.m.node({
+      id: 's1',
+      type: 'situation',
+      title: 'at the dentist',
+      status: 'ongoing',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+      endsAt: '2026-12-11T12:00:00.000Z',
+    });
+    w.loop.enqueue(stim('job', 'job_result', 2));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.m.nodes.find((n) => n.id === 's1')?.status).toBe('ended');
+    expect(w.notices).toContainEqual({ type: 'mind_situations_expired', ended: 1, closed: 0 });
+  });
+
+  it('the digest links a situation to the promise it is about, flags away, and marks work given in the conversation', async () => {
+    const w = setup({
+      material: () => ({
+        text: [
+          'Yuki: here they are: moonlit.fox, quiet.comet, velvet.thunder, paper.lantern, salt.meadow',
+          'Morgan: love them, waiting on the post ideas now. going to sleep, night!',
+        ].join('\n'),
+        audience: privateTo(OWNER),
+        personId: OWNER,
+        lastId: 'm9',
+        lastMs: Date.parse('2026-12-11T13:00:00.000Z'),
+      }),
+    });
+    w.m.node({
+      id: 'c1',
+      type: 'commitment',
+      title: 'first post ideas',
+      status: 'open',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.m.node({
+      id: 'd1',
+      type: 'deliverable',
+      title: 'username list',
+      body: 'moonlit.fox, quiet.comet, velvet.thunder, paper.lantern, salt.meadow',
+      status: 'ready',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+      createdAt: '2026-12-11T12:00:00.000Z',
+    });
+    w.m.node({
+      id: 'd2',
+      type: 'deliverable',
+      title: 'the long essay',
+      body: 'chapters about lighthouses, tides and gulls',
+      status: 'ready',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+      createdAt: '2026-12-11T12:00:00.000Z',
+    });
+    w.llm.enqueue(
+      JSON.stringify({
+        situations: [
+          { title: 'Morgan is waiting on the post ideas', ends_in_minutes: null, concerns: 'c1' },
+          { title: 'Morgan went to sleep', ends_in_minutes: 480, away: true, concerns: 'nope' },
+        ],
+        commitments: [],
+        // d2 is claimed but its words are not in the conversation: not marked.
+        handed_over: ['d1', 'd2'],
+      }),
+    );
+    w.loop.start();
+    w.loop.noteActivity({ lane: 'discord:dm:1', personId: OWNER, audience: privateTo(OWNER) });
+    await w.clock.advanceAsync(3 * 60_000);
+    const waits = w.m.nodes.find((n) => n.title === 'Morgan is waiting on the post ideas');
+    expect(w.m.edges).toContainEqual({ fromId: waits?.id, toId: 'c1', kind: 'concerns' });
+    expect(w.m.edges.filter((e) => e.kind === 'concerns')).toHaveLength(1);
+    expect(w.m.nodes.find((n) => n.title === 'Morgan went to sleep')?.data).toMatchObject({
+      away: true,
+    });
+    expect(w.m.delivered).toEqual([{ ids: ['d1'], messageId: 'm9' }]);
+    expect(w.m.nodes.find((n) => n.id === 'd2')?.status).toBe('ready');
+  });
+});
+
+describe('the step prompt', () => {
+  it('lists the refusals and the unanswered messages it is given, compactly', async () => {
+    const clock = createFakeClock(START);
+    const m = stubMind(clock);
+    const llm = scriptedLlm();
+    llm.enqueue(JSON.stringify({ actions: [{ kind: 'rest' }] }));
+    const step = createMindStep({
+      llm: llm.provider,
+      mind: m.mind,
+      k: 10,
+      timezone: 'Europe/Budapest',
+      nameOf: () => 'Morgan',
+    });
+    await step(
+      { ...stim('w', 'wake', 3), id: 's1', count: 1, depth: 0, enqueuedAt: START },
+      clock.nowMs(),
+      undefined,
+      {
+        refusals: [
+          {
+            kind: 'content_step',
+            target: ['s1'],
+            code: 'wrong_type',
+            atMs: Date.parse(START) - 20 * 60_000,
+          },
+        ],
+        unanswered: [
+          {
+            personId: OWNER,
+            kind: 'reach_out',
+            ids: ['h1'],
+            atMs: Date.parse(START) - 60 * 60_000,
+          },
+        ],
+      },
+    );
+    const sent = JSON.stringify(llm.lastRequest());
+    expect(sent).toContain('- content_step s1: wrong_type (20 min ago (13:40))');
+    expect(sent).toContain(`- to Morgan (${OWNER}): reach_out about h1, 1 h 0 min ago (13:00)`);
+    expect(sent).toContain('never propose the same action on the same node again');
   });
 });

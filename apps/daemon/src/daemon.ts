@@ -1452,7 +1452,24 @@ export function createDaemon(opts: DaemonOptions): Daemon {
                 },
                 createTaint(visibility),
               );
-              if (!w.ok) log('runner').warn({ code: w.error.code }, 'activity thread not stored');
+              if (!w.ok) {
+                log('runner').warn({ code: w.error.code }, 'activity thread not stored');
+                return;
+              }
+              // Leaving: they are away until they write again (her own messages wait for them).
+              if (leaving) {
+                const node = mindV2.get(w.value.id, visibility);
+                const r = node
+                  ? mindV2.updateNode(
+                      node.id,
+                      { data: { ...node.data, away: true } },
+                      visibility,
+                      createTaint(node.visibility),
+                    )
+                  : undefined;
+                if (r && !r.ok)
+                  log('runner').warn({ code: r.error.code }, 'away situation not marked');
+              }
             },
           },
         }
