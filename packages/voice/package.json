@@ -1,0 +1,27 @@
+{
+  "name": "@yuki/voice",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Streaming voice: transcribers (ears), synthesizers (mouth) and the voice sink that speaks a reply clause by clause.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@yuki/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@yuki/agent": "workspace:*",
+    "@yuki/kernel": "workspace:*",
+    "@yuki/llm": "workspace:*",
+    "@yuki/memory": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}
