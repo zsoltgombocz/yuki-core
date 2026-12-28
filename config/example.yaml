@@ -400,6 +400,7 @@ context:
         image_generate,
         voice_join,
         voice_leave,
+        habit,
       ]
   # Token budgets per layer and role; total caps the whole input (tool schemas count as core).
   budgets_tokens:

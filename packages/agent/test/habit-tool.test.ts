@@ -1,7 +1,7 @@
-import { PUBLIC } from '@yuki/memory';
+import { PUBLIC, createTaint, privateTo } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
 import type { HabitPort } from '../src/index.js';
-import { MORGAN, setup } from './helpers.js';
+import { MORGAN, TAYLOR, setup } from './helpers.js';
 
 function port() {
   const calls: string[] = [];
@@ -27,10 +27,42 @@ function port() {
 }
 
 describe('habit', () => {
-  it('is a background tool: chat runs are never offered it', () => {
+  it('is offered in background runs and in chat', () => {
     const s = setup();
-    expect(s.registry.definitions('chat').map((d) => d.name)).not.toContain('habit');
+    expect(s.registry.definitions('chat').map((d) => d.name)).toContain('habit');
     expect(s.registry.definitions('slow').map((d) => d.name)).toContain('habit');
+  });
+
+  it('the owner asking in their DM keeps a public habit; anyone else, or a run that read someone else, is refused', async () => {
+    const p = port();
+    const created: string[] = [];
+    const habits: HabitPort = {
+      ...p.habits,
+      create: (input, taint) => {
+        const label = taint.current();
+        created.push(label.ok ? label.value.kind : 'bad');
+        return p.habits.create(input, taint, undefined);
+      },
+    };
+    const s = setup({ habits });
+    const ask = {
+      action: 'create',
+      title: 'Post ideas',
+      task: 'Look through my projects and curiosities and propose post ideas.',
+      every_hours: 24,
+      why: 'the owner asked for ideas every day',
+    };
+    const owner = await s.call('habit', ask, s.dmCtx(MORGAN));
+    expect(JSON.parse(owner.content)).toEqual({ ok: true, action: 'create', id: 'H1' });
+    expect(created).toEqual(['public']);
+    const other = await s.call('habit', ask, s.dmCtx(TAYLOR));
+    expect(JSON.parse(other.content).error.code).toBe('not_allowed');
+    // The owner's turn, but the run already read Taylor's private side: nothing leaves it.
+    const mixed = s.dmCtx(MORGAN, { taint: createTaint(privateTo(MORGAN.id, TAYLOR.id)) });
+    expect(JSON.parse((await s.call('habit', ask, mixed)).content).error.code).toBe('not_allowed');
+    const room = s.ctx(privateTo(MORGAN.id, TAYLOR.id), { turnAuthor: MORGAN });
+    expect(JSON.parse((await s.call('habit', ask, room)).content).error.code).toBe('not_allowed');
+    expect(p.calls).toEqual(['create:Post ideas']);
   });
 
   it('creates, pauses and drops with a reason in a public run; refusals come back as plain errors', async () => {

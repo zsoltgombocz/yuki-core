@@ -127,11 +127,13 @@ export const BUILTIN_MANIFESTS: readonly CapabilityManifest[] = [
     purpose:
       'the time, how you look, your habits, your own mind, and changes you would like to your rules',
     introduction:
-      'time_now tells the time; my_appearance how you look; habit keeps a habit of yours; my_mind shows your focus, results, gaps and how your abilities are doing; propose_change suggests a change to your character or rules (the owner decides).',
+      'time_now tells the time; my_appearance how you look; habit keeps a habit of yours (also when the owner asks you for something regular); my_mind shows your focus, results, gaps and how your abilities are doing; propose_change suggests a change to your character or rules (the owner decides).',
     tools: ['time_now', 'my_appearance', 'habit', 'my_mind', 'propose_change'],
     // The time is in every conversation's context; changes to her rules come from reflection.
     backgroundOnlyTools: ['time_now', 'propose_change'],
-    version: '1',
+    // In a conversation a habit is kept only when the owner asks for it.
+    ownerTurnTools: ['habit'],
+    version: '2',
   },
   {
     id: 'shell',

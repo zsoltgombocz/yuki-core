@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.29.5] - 2026-12-28
+
+### Added
+
+- The owner can ask her for something regular in chat ("every day, bring me two or three post ideas"): she keeps it as a habit in the same turn, which comes back in its rhythm and shows on the Mind page, where it can be paused. Only on the owner's own turn, in their DM or in public, and only while the run has read nothing private of anyone else; the habit is public like all her routines. The thinking step before a reply may choose `habit` too (`context.pre_act.tools`).
+
 ## [0.29.4] - 2026-12-28
 
 ### Fixed
@@ -1120,7 +1126,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.4...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.5...HEAD
+[0.29.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.4...v0.29.5
 [0.29.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.3...v0.29.4
 [0.29.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.2...v0.29.3
 [0.29.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.1...v0.29.2

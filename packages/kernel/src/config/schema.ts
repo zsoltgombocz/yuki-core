@@ -627,6 +627,7 @@ export const configSchema = z
                 'image_generate',
                 'voice_join',
                 'voice_leave',
+                'habit',
               ]),
           })
           .prefault({}),
