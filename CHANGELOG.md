@@ -4,6 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- **The owner's music (optional, off by default).** Config `music` (`enabled`, `provider: lastfm`, `api_key_env` = `LASTFM_API_KEY`, `lastfm_user`, `poll_minutes` 10, `idle_poll_minutes` 30, `keep_days` 30). With a Last.fm API key and the owner's user name she sees what they listen to: while music plays, one situation in her mind with an end ("listening to … by … since 21:10"), moved on with each track and ended when it stops; an artist new to them or a song played again and again becomes a spark grounded on the owner. No looks in quiet hours; Last.fm calls are free but recorded in `tool_calls` (`lastfm:<method>`), at most 20 a minute, with a pause when Last.fm asks for one.
+- Tools `music_now` (what plays now and what was played today; only in a moment with the owner alone), `music_lookup` (an artist or track on Last.fm: tags, a short bio, similar artists) and `music_listen` (what is known about one track: tags and mood words, length, album, what is written about it). She can read about music, not hear it, and gets no lyrics; what Last.fm writes is wrapped as data. A capability module with its introduction; installed as missing when music is on without the key or the user name.
+- The music sense shows in `GET /api/v1/fronts` (source `music`) with a short health line, never the track.
+
+### Changed
+
+- With music running, the owner's Discord "listening to" goes into the same music item (one item for the same track) and is no longer kept in Discord presence or presence facts, so it never surfaces publicly. Migration 0051 adds the owner's play counts by the day (`music_plays`, `music_sparks`, `music_state`).
+
 ## [0.27.0] - 2026-12-28
 
 ### Upgrade notes
