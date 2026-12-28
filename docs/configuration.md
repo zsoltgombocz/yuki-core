@@ -50,7 +50,7 @@ Voice channels, off by default. She joins when the owner (or a summoner) sends `
 | `stt_sample_rate`      | `16000`      | sample rate the transcriber hears (raw mono PCM decoded from Discord's Opus: 16000 or 48000)                                        |
 | `conversation`         | `addressed`  | as for text channels: `addressed` (every listened speaker talks to her) or `group` (a room with the same limits as a group channel) |
 
-A public voice channel requires `output_guard.ngram: true`. While someone she listens to is speaking, the turn waits for them; `orchestrator.sources.voice.aggregation_window_ms` (default 0) gathers several utterances into one turn.
+A public voice channel requires `output_guard.ngram: true`. A private voice channel stays private only while everyone in it (bots aside) is in its `audience`; while anyone else is in the room, what is said there is treated as public (public context only, the output guard on every spoken clause; without the n-gram guard she does not answer out loud then). While someone she listens to is speaking, the turn waits for them; `orchestrator.sources.voice.aggregation_window_ms` (default 0) gathers several utterances into one turn.
 
 ## `llm`
 
