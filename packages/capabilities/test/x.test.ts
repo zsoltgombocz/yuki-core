@@ -348,6 +348,39 @@ describe('the X sense', () => {
     expect(episodeOfPercept(s.db, 'x:210')).toBeUndefined();
   });
 
+  it('retention drops the episode with the text; an all-digit opt-out also matches a handle', async () => {
+    const s = setup({ retention_days: 1 });
+    s.fake.addMention(post('220', 'old news', '503', '12345'));
+    await s.service.poll(s.emit);
+    expect(episodeOfPercept(s.db, 'x:220')).toBeDefined();
+    s.clock.advance(2 * 86_400_000);
+    await s.service.poll(s.emit);
+    // The text is gone from the store and from her mind.
+    expect(s.store.get('220')).toMatchObject({ text: null });
+    expect(episodeOfPercept(s.db, 'x:220')).toBeUndefined();
+    // A later opt-out (an all-digit handle) still reaches a post whose text retention dropped.
+    const later = setup({ opt_out: ['12345'] });
+    const service = createXService({
+      client: s.fake.client,
+      store: s.store,
+      apiCalls: s.apiCalls,
+      content: s.content,
+      episodeOf: (id) => episodeOfPercept(s.db, id),
+      perceptOf: (id) => perceptOfEpisode(s.db, id),
+      purgeEpisode: (id) => {
+        purgeMindNodes(s.db, [id], '[deleted]');
+      },
+      config: later.x,
+      clock: s.clock,
+      logger: createNullLogger(),
+      quiet: never,
+      budgetStopped: never,
+      dayStart: () => '2026-12-27T00:00:00.000Z',
+    });
+    expect(service.applyOptOut()).toBe(1);
+    expect(s.store.get('220')).toMatchObject({ status: 'opted_out' });
+  });
+
   it('does not poll in quiet hours (no request at all)', async () => {
     const s = setup({}, { quiet: true });
     s.fake.addMention(post('300', 'hi'));

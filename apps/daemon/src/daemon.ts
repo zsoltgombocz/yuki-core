@@ -696,8 +696,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     bearerToken: secrets.xBearerToken,
     ...(opts.xClient ? { client: opts.xClient } : {}),
     quiet: () => inQuietHours(xQuiet, clock.now(), tz),
-    budgetStopped: () =>
-      budget.status().level === 'exceeded' && config.llm.budget.on_exceeded !== 'downgrade',
+    // X has no cheaper model to fall back to: a spent day stops reading whatever on_exceeded says.
+    budgetStopped: () => budget.status().level === 'exceeded',
     dayStart: () => startOfLocalDay(clock.now(), tz).toISOString(),
     onPending: (ids) => xPendingRef.current?.(ids),
     onCapReached: (spend) => {

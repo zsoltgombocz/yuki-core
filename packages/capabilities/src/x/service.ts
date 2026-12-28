@@ -138,9 +138,8 @@ export function createXService(deps: XServiceDeps): XService {
   const handle = cfg.handle ?? '';
   const lane = `x:${handle.toLowerCase()}`;
   const optIds = new Set(cfg.opt_out.filter((o) => /^\d+$/.test(o)));
-  const optHandles = new Set(
-    cfg.opt_out.filter((o) => !/^\d+$/.test(o)).map((o) => o.replace(/^@/, '').toLowerCase()),
-  );
+  // An all-digit entry may be a user id or a handle (X handles can be all digits): both match.
+  const optHandles = new Set(cfg.opt_out.map((o) => o.replace(/^@/, '').toLowerCase()));
   const optedOut = (authorId: string, authorHandle: string | null): boolean =>
     optIds.has(authorId) || (authorHandle !== null && optHandles.has(authorHandle.toLowerCase()));
   let lastPollAt: string | undefined;
@@ -344,7 +343,11 @@ export function createXService(deps: XServiceDeps): XService {
         ingest(r.value.posts, 'reply', me.value, emit, out);
         if (r.value.newestId !== undefined) deps.store.setCursor('replies', r.value.newestId);
       }
-      deps.store.pruneText(new Date(deps.clock.nowMs() - cfg.retention_days * DAY).toISOString());
+      // Retention reaches her mind too: the episode holding a post's text goes with the text.
+      for (const id of deps.store.pruneText(
+        new Date(deps.clock.nowMs() - cfg.retention_days * DAY).toISOString(),
+      ))
+        removeEpisode(id);
       lastPollAt = deps.clock.now().toISOString();
       lastCode = undefined;
       deps.logger.info({ read: out.read, added: out.added, opted_out: out.optedOut }, 'X polled');
@@ -488,7 +491,8 @@ export function createXService(deps: XServiceDeps): XService {
     applyOptOut() {
       if (optIds.size === 0 && optHandles.size === 0) return 0;
       let n = 0;
-      for (const p of deps.store.withText(5000)) {
+      // Also posts whose text retention already dropped: their episode may still be there.
+      for (const p of deps.store.live(5000)) {
         if (!optedOut(p.authorId, p.authorHandle)) continue;
         deps.store.markOptedOut(p.postId);
         removeEpisode(p.postId);

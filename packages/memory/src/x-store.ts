@@ -68,12 +68,12 @@ export interface XStore {
   markOptedOut(postId: string): void;
   /** Posts with text read in since `sinceIso` and not checked since `checkedBeforeIso`. */
   toRecheck(sinceIso: string, checkedBeforeIso: string, limit: number): XPostRecord[];
-  /** Posts with text still kept (any status). */
-  withText(limit: number): XPostRecord[];
+  /** Posts still in use (`new` or `handled`), whether their text is still kept or not. */
+  live(limit: number): XPostRecord[];
   /** Checked on X now (still there). */
   markChecked(postIds: readonly string[]): void;
-  /** Drop the text of posts read in before `beforeIso` (retention). Returns how many. */
-  pruneText(beforeIso: string): number;
+  /** Drop the text of posts read in before `beforeIso` (retention). Returns their ids. */
+  pruneText(beforeIso: string): string[];
   /** Posts per status. */
   counts(): Record<XPostStatus, number>;
   cursor(name: string): string | undefined;
@@ -194,10 +194,10 @@ export function createXStore(db: Db, deps: { clock: Clock }): XStore {
         .all(sinceIso, checkedBeforeIso, limit)
         .map(toPost);
     },
-    withText(limit) {
+    live(limit) {
       return db
         .prepare<[number], PostRow>(
-          'SELECT * FROM x_posts WHERE text IS NOT NULL ORDER BY seen_at LIMIT ?',
+          "SELECT * FROM x_posts WHERE status IN ('new', 'handled') ORDER BY seen_at LIMIT ?",
         )
         .all(limit)
         .map(toPost);
@@ -210,9 +210,18 @@ export function createXStore(db: Db, deps: { clock: Clock }): XStore {
       })();
     },
     pruneText(beforeIso) {
-      return db
-        .prepare('UPDATE x_posts SET text = NULL WHERE text IS NOT NULL AND seen_at < ?')
-        .run(beforeIso).changes;
+      return db.transaction(() => {
+        const ids = db
+          .prepare<[string], { post_id: string }>(
+            'SELECT post_id FROM x_posts WHERE text IS NOT NULL AND seen_at < ?',
+          )
+          .all(beforeIso)
+          .map((r) => r.post_id);
+        db.prepare('UPDATE x_posts SET text = NULL WHERE text IS NOT NULL AND seen_at < ?').run(
+          beforeIso,
+        );
+        return ids;
+      })();
     },
     counts() {
       const out: Record<XPostStatus, number> = { new: 0, handled: 0, opted_out: 0, gone: 0 };

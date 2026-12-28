@@ -16,6 +16,7 @@ import { createFakeLlm, type FakeResponder } from '@yuki/llm';
 import {
   PUBLIC,
   createJobRepository,
+  createLlmCallRepository,
   createMemoryRepository,
   createMindStore,
   createTaint,
@@ -2372,6 +2373,31 @@ describe('reading X', () => {
     expect(caps.items).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: 'reading X', status: 'available' })]),
     );
+    await s.daemon.stop();
+  });
+
+  it('a spent day stops X reads even with on_exceeded: downgrade (no cheaper X to fall back to)', async () => {
+    const x = fakeX();
+    const s = setup({ x: x.client });
+    expect(s.config.llm.budget.on_exceeded).toBe('downgrade');
+    createLlmCallRepository(s.daemon.db, {
+      clock: s.clock,
+      ids: createIdGenerator({ clock: s.clock }),
+    }).record({
+      role: 'chat',
+      model: 'fake/chat',
+      purpose: 'reply',
+      attempt: 1,
+      inputTokens: 1,
+      cachedTokens: 0,
+      outputTokens: 1,
+      costUsd: s.config.llm.budget.daily_usd + 1,
+      latencyMs: 1,
+      outcome: 'ok',
+    });
+    await s.daemon.start();
+    await s.settle(61_000);
+    expect(x.requests).toEqual([]);
     await s.daemon.stop();
   });
 
