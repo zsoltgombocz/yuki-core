@@ -4,6 +4,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.29.7] - 2026-12-28
+
 ### Added
 
 - Every streamed reply (voice channels, the talk page) logs one `voice reply timing` line with the run id, the lane and the milliseconds from the end of the person's speech to each stage: turn started, context built, thinking step done (or skipped), first model token, first piece handed to her voice, first audio out, finished. It lands in the log store, so slow replies can be looked at later.
@@ -1141,7 +1143,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.6...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.7...HEAD
+[0.29.7]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.6...v0.29.7
 [0.29.6]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.5...v0.29.6
 [0.29.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.4...v0.29.5
 [0.29.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.3...v0.29.4

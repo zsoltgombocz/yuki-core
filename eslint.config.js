@@ -4,7 +4,8 @@ import tseslint from 'typescript-eslint';
 import prettier from 'eslint-config-prettier';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/coverage/**', '**/node_modules/**', '.data/**'] },
+  // .claude/ holds local agent worktrees (other checkouts of this repo), never this tree's code.
+  { ignores: ['**/dist/**', '**/coverage/**', '**/node_modules/**', '.data/**', '.claude/**'] },
   eslint.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   ...tseslint.configs.stylisticTypeChecked,

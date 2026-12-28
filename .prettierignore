@@ -12,3 +12,4 @@ apps/yukictl/voicelab/*.yaml
 
 # Local development notes
 .dev
+.claude
