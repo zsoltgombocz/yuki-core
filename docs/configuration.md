@@ -195,7 +195,32 @@ Semantic recall. Off without the API key in the environment.
 
 ## `voice`
 
-Her voice wherever she speaks or listens (the talk page now, voice channels later): text to speech and speech to text through the LLM provider (`llm.base_url` and its key). Both are off by default. Every call lands in `llm_calls` (roles `tts`, `stt`) with its cost and stops when the day's budget is spent.
+Her voice wherever she speaks or listens (the talk page, voice channels): text to speech and speech to text, through the LLM provider (`llm.base_url` and its key, request by request) or a streaming vendor with its own key: Alibaba Model Studio (DashScope) for speaking, Deepgram Flux for listening. Both are off by default, and the providers default to `openrouter`, so nothing changes without the vendor keys; a chosen vendor whose key is not set falls back to the LLM provider (a warning at startup). Every use lands in `llm_calls` (roles `tts`, `stt`; models `dashscope/…`, `deepgram/…` for the vendors) with its cost: speech per finished reply (the vendor's reported tokens, or the character estimate when cut off), listening per finished turn (streamed seconds, silence included). A live meter counts what a voice session (a call) spends as it goes and stops it at `session_cap_usd` or the moment the day's budget is spent.
+
+In a voice channel the core writes every word: each speaker's finished turn (Deepgram decides when a turn ends) becomes a speech message from `discord_voice` with the `voice` policy (no aggregation wait, lean context, every clause checked, streamed); the reply's checked clauses go to the speech vendor as they are written, so she starts speaking after the first clause. Someone speaking over her stops her at once (synthesis and playback), and only the clauses she reached are stored as her reply. When someone starts speaking, a speech connection is opened ahead (free) so her reply does not wait for the handshake. Voice lanes are named `discord:voice:<guild>:<channel>`; the voice front supplies the audio player.
+
+| Key                                                        | Default                                                 | Meaning                                                                                                                        |
+| ---------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `session_cap_usd`                                          | `2`                                                     | most one voice session may cost; null: only the day's budget                                                                   |
+| `ack_after_ms`                                             | `null`                                                  | play `ack_clip` when no audio of a reply exists this long after it started (stage behaviour only); null: off                   |
+| `ack_clip`                                                 | `null`                                                  | a short pre-recorded clip in her voice, in the output format (persona-relative path); never counted as said                    |
+| `chars_per_second`                                         | `15`                                                    | her speaking rate at speed 1: decides which clauses she reached when cut off                                                   |
+| `output.encoding`, `output.sample_rate`, `output.channels` | `pcm_s16le`, `48000`, `1`                               | audio spoken into voice channels (`openrouter` speaks MP3 whatever is set)                                                     |
+| `tts.provider`                                             | `openrouter`                                            | `openrouter` (sentence by sentence) or `dashscope` (streaming, `DASHSCOPE_API_KEY`)                                            |
+| `tts.dashscope.url`                                        | `wss://dashscope-intl.aliyuncs.com/api-ws/v1/inference` | the region's realtime endpoint; a workspace host (`wss://<id>.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/inference`) works too |
+| `tts.dashscope.workspace`                                  | `null`                                                  | workspace id (`X-DashScope-WorkSpace`)                                                                                         |
+| `tts.dashscope.model`, `tts.dashscope.voice`               | `qwen-audio-3.1-tts-flash`, `longanhuan_v3.1`           | the model and her voice at the vendor                                                                                          |
+| `tts.dashscope.language`                                   | `null`                                                  | language hint (`en`, `zh`, …)                                                                                                  |
+| `tts.dashscope.usd_per_million_input_tokens`               | `0.23`                                                  | billed price (Singapore, since 2026-09-22)                                                                                     |
+| `tts.dashscope.usd_per_million_output_tokens`              | `1.87`                                                  | billed price of the audio tokens                                                                                               |
+| `tts.dashscope.usd_per_1k_chars`                           | `0.015`                                                 | estimate for the live meter and for a cut-off reply                                                                            |
+| `tts.dashscope.api_key_env`                                | `DASHSCOPE_API_KEY`                                     | env var with the key                                                                                                           |
+| `stt.provider`                                             | `openrouter`                                            | `openrouter` (a whole recording) or `deepgram` (streaming Flux, `DEEPGRAM_API_KEY`)                                            |
+| `stt.deepgram.url`, `stt.deepgram.model`                   | `wss://api.deepgram.com/v2/listen`, `flux-general-en`   | the endpoint; `flux-general-multi` takes `stt.language` as a hint                                                              |
+| `stt.deepgram.eot_threshold`                               | `0.7`                                                   | confidence needed to end a turn (0.5–1)                                                                                        |
+| `stt.deepgram.eot_timeout_ms`                              | `5000`                                                  | silence after which a turn ends anyway                                                                                         |
+| `stt.deepgram.usd_per_minute`                              | `0.0065`                                                | price per streamed minute (billed per second; `flux-general-multi` 0.0078)                                                     |
+| `stt.deepgram.api_key_env`                                 | `DEEPGRAM_API_KEY`                                      | env var with the key                                                                                                           |
 
 | Key                    | Default                         | Meaning                                                                                                         |
 | ---------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -216,7 +241,7 @@ Her voice wherever she speaks or listens (the talk page now, voice channels late
 
 How a reply is said comes from its mood: every piece carries a style line made of the persona's `speech.yaml` (`base`: her voice in general; `moods`: a line per mood, any of the 14) over built-in neutral tones per mood (teasing: smug, drawn-out; sad: quiet and slow; …). The file is optional and read for every piece, so an edit counts without a restart; models that ignore style lines just read the text.
 
-On the talk page only her own replies are spoken, by the id the page got them under: the text never comes from the page, so the voice cannot be used to say anything else. Recordings are transcribed and not kept; the page sends the words as a message.
+On the talk page only her own replies are spoken, by the id the page got them under: the text never comes from the page, so the voice cannot be used to say anything else. With `tts.provider: dashscope` the page speaks with that vendor and voice too (a call's meter does not stop it; the day's budget does). Recordings are transcribed through the LLM provider (a finished recording gains nothing from streaming) and not kept; the page sends the words as a message.
 
 ## `productions`
 
@@ -280,5 +305,7 @@ The blocklist is the owner-only persona file `blocklist.yaml` (`category: [terms
 | `DISCORD_BOT_TOKEN`                          | the bot                             |
 | `OPENROUTER_API_KEY`                         | models                              |
 | `WEB_SEARCH_API_KEY`                         | web search (optional)               |
+| `DASHSCOPE_API_KEY`                          | streaming speech (optional)         |
+| `DEEPGRAM_API_KEY`                           | streaming listening (optional)      |
 | `YUKI_API_TOKEN`                             | the read-only API (≥ 32 characters) |
 | `RESTIC_PASSWORD`, `RESTIC_REST_CREDENTIALS` | backups                             |

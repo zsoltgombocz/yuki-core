@@ -4,6 +4,18 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- **Streaming voice: first audio about 1.5–2.5 s after someone stops speaking.** Voice is only ears and mouth; the core writes every word. Listening with Deepgram Flux (`voice.stt.provider: deepgram`, key `DEEPGRAM_API_KEY`): words while someone speaks and a model-decided end of turn, no fixed silence wait. Speaking with Alibaba Model Studio's realtime WebSocket (`voice.tts.provider: dashscope`, key `DASHSCOPE_API_KEY`, region endpoint configurable), keeping her voice `longanhuan_v3.1`: each checked clause goes to the vendor as it is written and its audio plays while the rest is still being written. Without the keys (the default) everything goes through the LLM provider as before.
+- Voice lanes (`discord:voice:<guild>:<channel>`): a speaker's finished turn becomes a speech message with the `voice` policy (no aggregation wait, lean context, clause-checked streaming); someone speaking over her stops synthesis and playback at once, and only the clauses she reached are stored. A speech connection is opened ahead when someone starts speaking. Optional pre-recorded acknowledgement clip when no audio is ready in time (`voice.ack_after_ms`, `voice.ack_clip`; off by default; never counted as said).
+- A live cost meter per voice session: every second heard and character spoken is counted as it happens, and the session stops at `voice.session_cap_usd` (2) or the moment the day's budget is spent. Every use is recorded in `llm_calls` with its cost (speech per reply from the vendor's reported tokens, listening per turn by streamed seconds).
+- New config: `voice.session_cap_usd`, `voice.ack_after_ms`, `voice.ack_clip`, `voice.chars_per_second`, `voice.output`, `voice.tts.provider`, `voice.tts.dashscope.*`, `voice.stt.provider`, `voice.stt.deepgram.*`. `yukictl doctor` checks the vendor keys when a vendor is chosen.
+
+### Changed
+
+- The talk page speaks with the chosen speech vendor and voice (`voice.tts.provider`); transcription of its recordings stays with the LLM provider.
+- An act adapter now gets the lane's interrupt, so speech still playing after the reply was written stops at once; lanes are routed to an act by a two-part prefix first (`discord:voice`), then by the first part.
+
 ## [0.27.0] - 2026-12-28
 
 ### Upgrade notes
