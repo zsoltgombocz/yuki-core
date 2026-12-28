@@ -28,9 +28,11 @@ import {
   type Agent,
   type AgentResult,
   type ClosingClassifier,
+  type PreActCall,
+  type PreActor,
   type ReplyDelta,
 } from '@yuki/agent';
-import type { CallOrigin, LlmMessage } from '@yuki/llm';
+import type { CallOrigin, LlmMessage, ToolDefinition } from '@yuki/llm';
 import {
   canSee,
   createTaint,
@@ -131,6 +133,17 @@ export type TurnRunnerDeps = {
    * except for safety and privacy). Absent or undefined: the registry's own run-kind rules.
    */
   toolsFor?: (turn: Turn, audience: Turn['visibility']) => string[] | undefined;
+  /**
+   * Her thinking before she answers (message turns): a model may choose tools to use
+   * first; they run at the start of the reply's run. Absent: off.
+   */
+  preAct?: {
+    actor: PreActor;
+    timeoutMs: number;
+    maxCalls: number;
+    /** The definitions of the tools it may choose, of those the turn is offered. */
+    definitions: (offered: readonly string[] | undefined) => ToolDefinition[];
+  };
   /** A tool is about to run in a lane's turn (the talk page shows her reading). */
   onToolCall?: (lane: ChannelId, name: string) => void;
   /**
@@ -862,6 +875,55 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
                 deps.clock,
               )
             : undefined;
+        // Her thinking before she answers: whether to use a tool first (beside the context
+        // building, with a time limit; past it, or on any failure, she answers without).
+        let preActs: Promise<readonly PreActCall[]> | undefined;
+        const pa = deps.preAct;
+        if (pa && turn.kind === 'message' && input.kind === 'message') {
+          const tools = pa.definitions(deps.toolsFor?.(turn, audience));
+          if (tools.length > 0) {
+            const decided = pa.actor
+              .decide(
+                {
+                  said: turn.room ? turn.text : input.text,
+                  speakerName: input.speaker.name,
+                  recent: deps.messages
+                    .listChannel(turn.lane, audience, { limit: 6 })
+                    .filter((m) => !stored.includes(m.id))
+                    .map((m) => `${m.role === 'yuki' ? 'You' : 'Them'}: ${m.text.slice(0, 300)}`),
+                  tools,
+                  maxCalls: pa.maxCalls,
+                },
+                signal,
+              )
+              .then((r) => {
+                if (!r.ok) {
+                  deps.logger.warn({ lane: turn.lane, code: r.error.code }, 'pre-act step failed');
+                  return [];
+                }
+                return r.value;
+              });
+            let timer: ReturnType<typeof deps.clock.setTimeout> | undefined;
+            preActs = Promise.race([
+              decided,
+              new Promise<readonly PreActCall[]>((resolve) => {
+                timer = deps.clock.setTimeout(
+                  () => {
+                    deps.logger.info(
+                      { lane: turn.lane },
+                      'pre-act step timed out: answering without',
+                    );
+                    resolve([]);
+                    // A spoken reply waits less: talk cannot pause for long.
+                  },
+                  turn.policy?.stream === true ? Math.min(pa.timeoutMs, 1500) : pa.timeoutMs,
+                );
+              }),
+            ]).finally(() => {
+              if (timer !== undefined) deps.clock.clearTimeout(timer);
+            });
+          }
+        }
         // A room turn on a topic: a cheap check decides whether she has something to add.
         if (turn.room?.trigger === 'topic' && deps.roomCheck) {
           const join = await deps.roomCheck(turn.text);
@@ -946,6 +1008,12 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           (turn.source === 'discord_dm' || turn.source === 'web_chat')
             ? 'owner_dm'
             : 'chat';
+        /** The thinking step's tools run once: in the first run of the turn, not in a rewrite. */
+        const takePreActs = (): { preActs?: Promise<readonly PreActCall[]> } => {
+          const p = preActs;
+          preActs = undefined;
+          return p ? { preActs: p } : {};
+        };
         const runAgent = (
           purpose: string,
           messages: LlmMessage[],
@@ -954,6 +1022,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         ) =>
           deps.agent.run({
             ...(stream ?? {}),
+            ...takePreActs(),
             kind: turn.kind === 'proactive' ? 'proactive' : 'chat',
             role: 'chat',
             origin,

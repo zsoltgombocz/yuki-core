@@ -586,6 +586,50 @@ export const configSchema = z
          * may take at most this long; past it the reply is written without it.
          */
         comprehension_timeout_ms: z.number().int().min(100).max(10_000).default(1800),
+        /**
+         * Her thinking before she answers: a model reads the message and may choose tools to
+         * use first (look something up, or do what she was plainly asked), so the reply is
+         * written with the results. It runs beside the context building; the tools keep their
+         * own checks.
+         */
+        pre_act: z
+          .strictObject({
+            enabled: z.boolean().default(true),
+            /** Past this the reply is written without it. */
+            timeout_ms: z.number().int().min(500).max(15_000).default(4000),
+            /** Tools run before one reply, at most. */
+            max_calls: z.number().int().min(1).max(4).default(2),
+            /** The model role that thinks (`utility` is quick and cheap). */
+            role: z.enum(['utility', 'background']).default('utility'),
+            /** The tools it may choose from (only those the turn is offered count). */
+            tools: z
+              .array(z.string().regex(/^[a-z_]{2,40}$/))
+              .default([
+                'x_search',
+                'x_read',
+                'x_my_posts',
+                'web_search',
+                'web_fetch',
+                'my_mind',
+                'task_status',
+                'notes_list',
+                'notes_read',
+                'memory_search',
+                'conversation_lookup',
+                'schedule_list',
+                'schedule_once',
+                'music_now',
+                'music_lookup',
+                'music_listen',
+                'content_list',
+                'content_view',
+                'content_propose',
+                'image_generate',
+                'voice_join',
+                'voice_leave',
+              ]),
+          })
+          .prefault({}),
         /** Inner state block before the final user turn; never trimmed. */
         inner_state: z.boolean().default(true),
         /**

@@ -149,6 +149,8 @@ function setup(
     image?: boolean;
     /** Discord voice channels with these fakes (one private voice channel, the owner's). */
     voice?: { gateway: DiscordVoiceGateway };
+    /** Her thinking before she answers (`context.pre_act`); off here unless a test is about it. */
+    preAct?: boolean;
     /** Reading X through this fake client (`x.enabled`, handle `yuki_ai`). */
     x?: XClient;
     /** The month's X cap (with `x`). */
@@ -221,7 +223,11 @@ function setup(
           },
         }
       : {}),
-    ...(opts.legacyContext === true ? { context: { ...base.context, state_block: false } } : {}),
+    context: {
+      ...base.context,
+      ...(opts.legacyContext === true ? { state_block: false } : {}),
+      pre_act: { ...base.context.pre_act, enabled: opts.preAct ?? false },
+    },
     ...(opts.x
       ? {
           x: {
@@ -586,6 +592,41 @@ describe('end to end with FakeLlm', () => {
     const queued = createJobRepository(s.daemon.db, { clock: s.clock }).get('mind_stimuli')?.state;
     expect(JSON.stringify(queued)).toContain(`attend:${c.id}`);
     await s.daemon.stop();
+  });
+
+  it('her thinking chooses a tool before she answers: it runs first, as her own call, and the reply is written with its result', async () => {
+    const s = setup({
+      preAct: true,
+      utility: (req) =>
+        req.responseFormat?.name === 'pre_act'
+          ? {
+              content: JSON.stringify({
+                calls: [
+                  { tool: 'notes_list', arguments: '{}', why: 'they asked what is in my notes' },
+                  { tool: 'shell', arguments: '{"command":"ls"}', why: 'not offered for this' },
+                ],
+              }),
+            }
+          : undefined,
+    });
+    s.fake.enqueueFor('fake/chat', 'nothing much in there yet.');
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('what do you have in your notes right now?'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['nothing much in there yet.']);
+    const chat = s.fake.requests.filter((r) => r.model === 'fake/chat');
+    const msgs = chat[0]?.request.messages ?? [];
+    const asked = msgs.find((m) => m.role === 'assistant' && (m.toolCalls?.length ?? 0) > 0);
+    expect(asked?.role === 'assistant' ? asked.toolCalls?.map((c) => c.name) : []).toEqual([
+      'notes_list',
+    ]);
+    expect(msgs.some((m) => m.role === 'tool')).toBe(true);
+    const calls = s.daemon.db
+      .prepare<[], { tool: string }>('SELECT tool FROM tool_calls ORDER BY rowid')
+      .all()
+      .map((r) => r.tool);
+    expect(calls).toContain('notes_list');
+    expect(calls).not.toContain('shell');
   });
 
   it('the promise check runs after the reply has gone out, and its verdict lands in the trace', async () => {

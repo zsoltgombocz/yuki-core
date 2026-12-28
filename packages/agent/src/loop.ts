@@ -12,6 +12,7 @@ import type {
 import { parseMoodTag, type Mood, type ParsedReply } from '@yuki/persona';
 import { stripSpeakerPrefix } from './speaker-prefix.js';
 import type { PromiseChecker } from './promise-check.js';
+import type { PreActCall } from './pre-act.js';
 import type { MoodClassifier } from './mood-classify.js';
 import { detectToolLeak, toolLeakNote } from './tool-leak.js';
 import { detectEmptyPromise, emptyPromiseNote } from './empty-promise.js';
@@ -120,6 +121,13 @@ export type AgentRunInput = {
   said?: string;
   /** Check the reply for an unrecorded promise after delivery (`afterDelivery`), not before. */
   deferPromiseCheck?: boolean;
+  /**
+   * The tools her thinking step chose before she answers (started beside the
+   * context building). They run first, through the registry like her own calls,
+   * and their results are in front of the model as her own tool calls; tools not
+   * offered in this run are skipped.
+   */
+  preActs?: Promise<readonly PreActCall[]>;
   /**
    * Label the mood of a reply the model did not tag after delivery (`afterDelivery`), so
    * the label never delays the reply; an `inline` model's untagged reply is labelled too.
@@ -505,6 +513,38 @@ export function createAgent(deps: AgentDeps): Agent {
           return finish({ outcome: 'aborted', promise: { status: 'not_checked' } });
         return undefined;
       };
+
+      // Her thinking chose tools before she answers: they run first, as her own calls.
+      if (input.preActs) {
+        const chosen = (await input.preActs.catch(() => [])).filter((c) =>
+          toolNames.includes(c.tool),
+        );
+        if (chosen.length > 0 && !ac.signal.aborted) {
+          const calls = chosen.map((c, i) => ({
+            id: `pre_${runId}_${String(i)}`,
+            name: c.tool,
+            arguments: c.arguments,
+          }));
+          messages.push({ role: 'assistant', content: null, toolCalls: calls });
+          for (const call of calls) {
+            input.onToolCall?.(call.name);
+            const r = await deps.registry.call(call.name, call.arguments, ctx);
+            toolCalls.push({ name: call.name, ok: r.ok });
+            toolTraces.push({
+              name: call.name,
+              arguments: call.arguments,
+              ok: r.ok,
+              result: r.content,
+              truncated: r.content.endsWith(TRUNCATED_MARKER),
+            });
+            messages.push({ role: 'tool', toolCallId: call.id, content: r.content });
+          }
+          deps.logger.info(
+            { run_id: runId, tools: calls.map((c) => c.name) },
+            'tools chosen before the reply',
+          );
+        }
+      }
 
       try {
         for (;;) {

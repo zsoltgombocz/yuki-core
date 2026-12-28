@@ -366,6 +366,41 @@ context:
   # The comprehension step (a quick reading of a private message) may take at most this long
   # (ms); past it the reply is written without it.
   comprehension_timeout_ms: 1800
+  # Her thinking before she answers: a quick model may choose tools to use first.
+  pre_act:
+    enabled: true
+    # Past this the reply is written without it (a spoken reply waits at most 1.5 s).
+    timeout_ms: 4000
+    # Tools run before one reply, at most.
+    max_calls: 2
+    # utility | background
+    role: utility
+    # The tools it may choose from (only those the turn is offered count).
+    tools:
+      [
+        x_search,
+        x_read,
+        x_my_posts,
+        web_search,
+        web_fetch,
+        my_mind,
+        task_status,
+        notes_list,
+        notes_read,
+        memory_search,
+        conversation_lookup,
+        schedule_list,
+        schedule_once,
+        music_now,
+        music_lookup,
+        music_listen,
+        content_list,
+        content_view,
+        content_propose,
+        image_generate,
+        voice_join,
+        voice_leave,
+      ]
   # Token budgets per layer and role; total caps the whole input (tool schemas count as core).
   budgets_tokens:
     # Replies and proactive messages.

@@ -129,6 +129,7 @@ import {
   createUserToolCatalog,
   TOOL_INSTRUCTIONS,
   createLlmPromiseChecker,
+  createLlmPreActor,
   createLlmQueryCheck,
   createLlmClosingClassifier,
   createLlmMoodClassifier,
@@ -1275,6 +1276,26 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           { ownerTurn: isOwnerTurn(turn, audience, config.owner.person_id) },
         )
         .map((t) => t.name),
+    // Her thinking before she answers: tools chosen from the conversation run first.
+    ...(config.context.pre_act.enabled
+      ? {
+          preAct: {
+            actor: createLlmPreActor(llm, {
+              name: selfName,
+              role: config.context.pre_act.role,
+            }),
+            timeoutMs: config.context.pre_act.timeout_ms,
+            maxCalls: config.context.pre_act.max_calls,
+            definitions: (offered: readonly string[] | undefined) => {
+              const allowed = new Set(config.context.pre_act.tools);
+              const turnTools = offered ? new Set(offered) : undefined;
+              return registry
+                .definitions('chat')
+                .filter((d) => allowed.has(d.name) && (turnTools?.has(d.name) ?? true));
+            },
+          },
+        }
+      : {}),
     // With the mind store the replies carry the State block; the comprehension step reads it first.
     comprehender: {
       step: createComprehender({ llm }),

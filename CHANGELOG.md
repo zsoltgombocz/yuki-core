@@ -4,6 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-28
+
+### Added
+
+- **She thinks before she answers** (`context.pre_act`, on by default). Beside the context building, a quick model (the utility role) reads the message and the last lines and may choose up to two tools to use first: look something up she was asked about (X, the web, a link, her mind, notes or work) or do what she was plainly asked to do now (leave or join a voice channel, set a reminder, propose a post, draw). They run through the tool registry with every check, as her own calls at the start of her reply, so the reply is written with the results, also by a chat model that rarely calls tools itself. The tools it may choose are `context.pre_act.tools` (of those the turn is offered); `max_calls` (2), `timeout_ms` (4000; a spoken reply waits at most 1.5 s), `role` (`utility`). Past the time limit, or on any failure, she answers without. The run log has a `tools chosen before the reply` line and the trace shows the calls.
+
+### Changed
+
+- Pins yuki-web 0.21.1: with an item open in the side drawer, the Mind lists keep readable columns.
+
 ## [0.28.6] - 2026-12-28
 
 ### Changed
@@ -1082,7 +1092,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.6...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.6...v0.29.0
 [0.28.6]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.5...v0.28.6
 [0.28.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.4...v0.28.5
 [0.28.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.3...v0.28.4

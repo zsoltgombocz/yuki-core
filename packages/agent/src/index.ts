@@ -10,6 +10,7 @@ export * from './tool.js';
 export * from './registry.js';
 export * from './loop.js';
 export * from './promise-check.js';
+export * from './pre-act.js';
 export * from './closing-check.js';
 export * from './mood-classify.js';
 export * from './tool-leak.js';
