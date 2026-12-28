@@ -237,11 +237,14 @@ describe('a voice channel', () => {
     await w.speak(TAYLOR, 'did you see the match', false);
     await w.advance(10);
     expect(w.started[0]?.turn.room?.trigger).toBe('topic');
+    // A voice room speaks its replies as they are written, like an addressed voice turn.
+    expect(w.started[0]?.turn.policy?.stream).toBe(true);
     await w.finishAll();
     await w.advance(60_000);
     await w.speak(OWNER, 'yuki what do you think', false);
     await w.advance(10);
     expect(w.started[1]?.turn.room?.trigger).toBe('mention');
+    expect(w.started[1]?.turn.policy?.stream).toBe(true);
   });
 
   it('with a gathering window, several speakers become one room turn and speaking holds it open', async () => {

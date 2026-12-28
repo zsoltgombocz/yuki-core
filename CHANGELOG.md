@@ -4,6 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.28.5] - 2026-12-28
+
+### Changed
+
+- Pins yuki-web 0.21.0 (installed by `yukictl update`): every link opens the item itself, questions and promises can be dropped with "Not needed" without writing an answer, the Mind lists have search and a status filter with older items folded, and the Content page starts with what you need to do now.
+
+### Fixed
+
+- A voice channel in group mode (`discord.voice.conversation.mode: group`) speaks its replies again. Room turns did not carry the sense's policy, so a voice room's reply went out as a text message to the voice lane and failed (`unknown_channel`); now a room turn streams like any voice turn, and a quiet-room turn keeps the room's sense and visibility.
+
 ## [0.28.4] - 2026-12-28
 
 ### Fixed
@@ -1064,7 +1074,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.4...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.5...HEAD
+[0.28.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.4...v0.28.5
 [0.28.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.3...v0.28.4
 [0.28.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.2...v0.28.3
 [0.28.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.1...v0.28.2

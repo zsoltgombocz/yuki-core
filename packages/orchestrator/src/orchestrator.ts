@@ -581,11 +581,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         const g = gate(room, clock.nowMs(), cfg);
         deps.notify({ type: 'room_decision', lane: lane, trigger: 'lull', gate: g });
         if (g !== 'ok') return;
+        const sense = roomSense.get(lane);
+        const source = sense?.source ?? 'discord_channel';
         enqueue({
           id: deps.ids(),
           kind: 'message',
           lane: lane,
-          source: 'discord_channel',
+          source,
           person,
           addressed: false,
           visibility: visibilityOf.get(lane) ?? { kind: 'public' },
@@ -595,8 +597,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           events: [],
           tsMs: clock.nowMs(),
           expiresAtMs: clock.nowMs() + 120_000,
-          basePriority: basePriority('discord_channel', false),
+          basePriority: basePriority(source, false),
           respond: true,
+          ...(sense ? { policy: sense.policy } : {}),
           room: { trigger: 'lull', participants: participantRefs(lane, cfg), mixed: true },
         });
         pump();
@@ -604,6 +607,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     );
   };
   const visibilityOf = new Map<string, Turn['visibility']>();
+  /** The sense and its policy of a room's messages (a voice room streams its replies). */
+  const roomSense = new Map<string, { source: Turn['source']; policy: SourcePolicy }>();
   const participantRefs = (lane: string, cfg: RoomConfig): PersonRef[] =>
     participants(roomOf(lane), clock.nowMs(), cfg).map((p) => ({ id: p.id, name: p.name }));
 
@@ -685,6 +690,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (!first || !last) return;
     const lane = first.channel;
     visibilityOf.set(lane, first.visibility);
+    roomSense.set(lane, { source: first.source, policy: agg.policy });
     const room = roomOf(lane);
     const nowMs = clock.nowMs();
     const { trigger, fairness } = triggerOf(
@@ -721,6 +727,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       expiresAtMs: tsMs + (ttlMs(oc.ttl_seconds, first.source, trigger === 'mention') ?? 600_000),
       basePriority: basePriority(first.source, trigger === 'mention'),
       respond,
+      // The room's sense decides how the reply goes out: spoken as it is written in a voice room.
+      policy: agg.policy,
       ...(trigger !== undefined
         ? {
             room: {
