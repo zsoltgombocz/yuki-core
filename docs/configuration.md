@@ -334,7 +334,7 @@ How it works:
 - **Replies:** the loop gets one stimulus naming the mentions that wait (node ids only). When she decides one deserves an answer, it becomes a content item of kind `reply` (source `x_mention`, the post as `targetUrl`) and is drafted and checked like any post; you approve it, post it by hand and record the URL. Nothing is ever posted, liked, followed or sent from the core.
 - **Deleted posts:** read-in posts are checked again every `recheck_hours` (and whenever a read finds one gone). A deleted or no longer visible post loses its text, its episode is removed from her mind, and an unfinished reply draft to it fails.
 - **Numbers:** published items with an X URL get their public numbers (views, likes, reposts, replies, quotes, bookmarks) every `metrics_hours`, shown with the item's publication on the Content page. They are audience data for you only: they never reach her habits, opinions or persona.
-- **Tools:** `x_search`, `x_read` and `x_my_posts` read public posts in her background runs and on your own turns; results are untrusted data.
+- **Tools:** `x_search`, `x_read` and `x_my_posts` read public posts in her background runs, on your own turns and in messages she starts to you alone; results are untrusted data.
 - **Cost:** each request is recorded in `api_calls` with its estimate (resources × unit price), counts toward the daily budget (shown as `x` in the budget's breakdown) and stops at `monthly_usd_cap`; then the ability shows as degraded, the activity log has an `x_cap_reached` line and the owner's attention list a `budget:x_month` item. The estimate is conservative: X does not bill the same post twice within a UTC day, and owned reads may be cheaper.
 
 ## `content_filter`

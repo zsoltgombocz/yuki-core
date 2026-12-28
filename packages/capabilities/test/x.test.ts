@@ -13,6 +13,7 @@ import {
   migrate,
   openDatabase,
   perceptOfEpisode,
+  privateTo,
   purgeMindNodes,
   type Percept,
 } from '@yuki/memory';
@@ -638,6 +639,19 @@ describe('the X tools', () => {
       c.ctx(PUBLIC, { turnAuthor: { id: OWNER.id, name: OWNER.name } }),
     );
     expect(owner.ok).toBe(true);
+    // A message she starts herself to the owner alone: allowed; to anyone else: refused.
+    const mine = await tools.call(
+      'x_search',
+      JSON.stringify({ query: 'tide pools' }),
+      c.ctx(privateTo(OWNER.id), { runKind: 'proactive', subject: OWNER }),
+    );
+    expect(mine.ok).toBe(true);
+    const toTaylor = await tools.call(
+      'x_search',
+      JSON.stringify({ query: 'tide pools' }),
+      c.ctx(privateTo(TAYLOR.id), { runKind: 'proactive', subject: TAYLOR }),
+    );
+    expect(toTaylor).toMatchObject({ ok: false, code: 'not_allowed' });
   });
 
   it('is missing without a token, and introduced once', () => {

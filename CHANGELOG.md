@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-28
+
+### Fixed
+
+- A message she starts herself to the owner alone counts as the owner's turn: in it she can search and read X, draw and download, as when the owner asks. Before, those tools were refused there, so she could not look something up while writing to the owner. In messages to anyone else they stay refused.
+
 ## [0.28.0] - 2026-12-28
 
 Contract **2.36.0** (additions only). New migrations 0051 (X) and 0052 (music) run at the first start.
@@ -1008,7 +1014,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.1...HEAD
+[0.28.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.0...v0.28.1
 [0.28.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.27.1...v0.28.0
 [0.27.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.27.0...v0.27.1
 [0.27.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.26.2...v0.27.0

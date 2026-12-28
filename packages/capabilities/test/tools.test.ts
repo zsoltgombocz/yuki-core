@@ -240,6 +240,8 @@ describe('image_generate and download: who may ask, and how much', () => {
       s.ctx(PUBLIC),
       s.ctx(privateTo(TAYLOR.id), { turnAuthor: TAYLOR }),
       s.ctx(privateTo(OWNER.id), { runKind: 'proactive' }),
+      s.ctx(privateTo(TAYLOR.id), { runKind: 'proactive', subject: TAYLOR }),
+      s.ctx(PUBLIC, { runKind: 'proactive', subject: OWNER }),
     ]) {
       const out = await registry.call('image_generate', '{"prompt":"a cat"}', ctx);
       expect(out).toMatchObject({ ok: false, code: 'not_allowed' });
@@ -276,6 +278,16 @@ describe('image_generate and download: who may ask, and how much', () => {
       s.ctx(privateTo(OWNER.id), { runKind: 'slow' }),
     );
     expect(bg.ok).toBe(true);
+    // A message she starts herself, to the owner alone, is the owner's turn.
+    fake.enqueueFor('fake/image', {
+      images: [{ mime: 'image/png', dataBase64: PNG.toString('base64') }],
+    });
+    const mine = await registry.call(
+      'image_generate',
+      '{"prompt":"a cat"}',
+      s.ctx(privateTo(OWNER.id), { runKind: 'proactive', subject: OWNER }),
+    );
+    expect(mine.ok).toBe(true);
   });
 
   it('a daily count per kind and a folder size limit, checked before any cost', async () => {
