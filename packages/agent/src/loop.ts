@@ -122,9 +122,10 @@ export type AgentRunInput = {
   deferPromiseCheck?: boolean;
   /**
    * Label the mood of a reply the model did not tag after delivery (`afterDelivery`), so
-   * the label never delays the reply. A streamed run labels it before its end instead (its
-   * text has already gone out). Without it, only a `post_classify` model is labelled, before
-   * the run returns.
+   * the label never delays the reply; an `inline` model's untagged reply is labelled too.
+   * A streamed run labels a `post_classify` reply before its end instead (its text has
+   * already gone out). Without it, only a `post_classify` model is labelled, before the
+   * run returns.
    */
   deferMood?: boolean;
   /** Tools not offered in this run; a call to one anyway is refused (e.g. `today_log` in a heartbeat). */
@@ -662,12 +663,13 @@ export function createAgent(deps: AgentDeps): Agent {
           }
           if (parsed.mood !== undefined) moodTrace = { source: 'tag', value: parsed.mood };
           const moodMode = deps.mood?.modeOf(reply.model);
-          // A model that should tag its mood but did not is labelled like a post_classify one,
-          // where that costs the reply nothing (after delivery, or after its streamed text).
+          // A model that should tag its mood but did not is labelled like a post_classify one
+          // when that costs the reply nothing: after delivery of a whole message (a streamed
+          // reply would wait for the label before its end, so it goes without).
           const label =
             parsed.mood === undefined &&
             (moodMode === 'post_classify' ||
-              (moodMode === 'inline' && (input.onDelta !== undefined || input.deferMood === true)));
+              (moodMode === 'inline' && input.deferMood === true && input.onDelta === undefined));
           const moodLater = label && input.deferMood === true && input.onDelta === undefined;
           if (label && !moodLater) {
             const m = await classifyMood(parsed.text);

@@ -21,7 +21,7 @@ Contract **2.37.0** (additions only).
 
 - A promise she makes in a reply without recording it is now recorded for her by code, as her own commitment to the person she was talking to (the same way `promise_add` keeps it, so an equal open promise is never recorded twice). Before, the chat model was asked in an extra call to record it, which some models (Gemma) never did, so promises went unrecorded. The "promise not recorded" alert now means the recording itself failed.
 - Her mood no longer sticks. The inner state no longer tells her "Your mood: …" from the label of her own last message, which made the same tone (often teasing) repeat turn after turn; each reply's mood is read fresh from the reply itself.
-- The mood of a reply from a `post_classify` model (Gemma) is labelled after the reply has gone out, so the label never delays it (it took up to several seconds before). The label is stored on the message once known. A model that should tag its mood (`inline`) but wrote no tag is labelled the same way after delivery. Code-chosen expressions follow the mood known when the reply goes out, so a reply labelled after delivery gets none.
+- The mood of a reply from a `post_classify` model (Gemma) is labelled after the reply has gone out, so the label never delays it (it took up to several seconds before). The label is stored on the message once known. A message from a model that should tag its mood (`inline`) but wrote no tag is labelled the same way after delivery (a streamed one goes without, as before). Code-chosen expressions follow the mood known when the reply goes out, so a reply labelled after delivery gets none.
 
 ## [0.28.1] - 2026-12-28
 
