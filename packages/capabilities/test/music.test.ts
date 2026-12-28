@@ -328,6 +328,33 @@ describe('music sense', () => {
     await w.sense.stop();
   });
 
+  it('a store error in a timed look is caught: the process lives and the next look is scheduled', async () => {
+    const w = world();
+    await w.sense.start(() => undefined);
+    const calls = w.fake.state.calls;
+    const cursor = w.store.cursor.bind(w.store);
+    let broken = true;
+    w.store.cursor = () => {
+      if (broken) throw new Error('SQLITE_BUSY');
+      return cursor();
+    };
+    // The timer calls poll() without a catch: a rejection here would end the process.
+    await w.clock.advanceAsync(30 * MIN);
+    await flushMicrotasks();
+    expect(w.fake.state.calls).toBeGreaterThan(calls);
+    expect(w.sense.health()).toMatchObject({
+      connected: false,
+      detail: 'last look failed: internal',
+    });
+    broken = false;
+    const before = w.fake.state.calls;
+    await w.clock.advanceAsync(30 * MIN);
+    await flushMicrotasks();
+    expect(w.fake.state.calls).toBeGreaterThan(before);
+    expect(w.sense.health().connected).toBe(true);
+    await w.sense.stop();
+  });
+
   it('a failed look shows in health with its code only', async () => {
     const w = world();
     w.fake.state.fail = 'rate_limited';

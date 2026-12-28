@@ -57,9 +57,16 @@ export function createPresenceMemory(deps: {
   clock: Clock;
   timezone: string;
   spark?: MindLoop['spark'];
+  /**
+   * Someone whose listening is private (the owner while music is on): it is
+   * never kept here, and what was kept before (days, public facts) is removed
+   * when this is created, so no earlier listening keeps turning into public facts.
+   */
+  privateListening?: PersonId | undefined;
   logger: Logger;
 }): PresenceMemory {
   const cfg = deps.config;
+  const privateListening = deps.privateListening;
   const messagesFrom = deps.db.prepare<[string], { n: number }>(
     "SELECT count(*) AS n FROM messages WHERE person_id = ? AND role = 'user'",
   );
@@ -90,6 +97,17 @@ export function createPresenceMemory(deps: {
       .list(PUBLIC, { kinds: ['person_fact'], personId, statuses: ['open'], limit: 200 })
       .filter((m) => m.title?.startsWith('presence:') === true);
 
+  if (privateListening !== undefined) {
+    deps.db
+      .prepare("DELETE FROM presence_days WHERE person_id = ? AND kind = 'listening'")
+      .run(privateListening);
+    for (const m of presenceFacts(privateListening))
+      if (m.title?.startsWith('presence:listening:') === true)
+        deps.memories.update(m.id, { status: 'archived' }, PUBLIC, createTaint(PUBLIC));
+  }
+  const isPrivate = (personId: string, kind: string): boolean =>
+    kind === 'listening' && personId === privateListening;
+
   return {
     observe(personId, name, activities) {
       received++;
@@ -97,7 +115,7 @@ export function createPresenceMemory(deps: {
       const day = localDayKey(deps.clock.now(), deps.timezone);
       for (const a of activities) {
         const k = presenceKey(a);
-        if (!k) continue;
+        if (!k || isPrivate(personId, k.kind)) continue;
         const r = insert.run(personId, day, k.kind, k.name);
         // Something new for them (not seen in the kept days): a weak spark for her mind.
         if (r.changes > 0 && (seenBefore.get(personId, k.kind, k.name, day)?.n ?? 0) === 0)
@@ -126,7 +144,8 @@ export function createPresenceMemory(deps: {
         .prepare<[], { person_id: string; kind: string; name: string; days: number }>(
           'SELECT person_id, kind, name, count(*) AS days FROM presence_days GROUP BY person_id, kind, name',
         )
-        .all();
+        .all()
+        .filter((r) => !isPrivate(r.person_id, r.kind));
       // Everyone with days or with facts from earlier days (those may need archiving).
       const withFacts = deps.db
         .prepare<[], { person_id: string }>(

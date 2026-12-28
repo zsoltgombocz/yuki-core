@@ -783,6 +783,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     clock,
     timezone: tz,
     spark: (input) => sparkRef.current?.(input),
+    // With music running, the owner's listening is private: never a public presence fact.
+    privateListening: music?.sense ? config.owner.person_id : undefined,
     logger: log('presence'),
   });
   // Presence awareness (off by default): what members are doing, in memory only.
@@ -1001,6 +1003,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
             },
             onPresenceOff: (id: PersonId) => {
               presenceMemory.forget(id);
+              // No more presence updates come: the music sense must not wait on a stale "listening".
+              music?.noticePresence(id, []);
             },
           }
         : {}),

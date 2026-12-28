@@ -83,3 +83,50 @@ describe('remembered presence', () => {
     expect(s.days()).toBe(0);
   });
 });
+
+describe('remembered presence with private listening (music on)', () => {
+  it('listening kept before the upgrade is removed and never turns into a public fact again', () => {
+    const s = setup();
+    // Before music was on: three days of listening and a public fact from them, plus a game.
+    for (let d = 0; d < 3; d++) {
+      s.pm.observe(TAYLOR, 'Taylor', [
+        { type: 'listening', name: 'Spotify', details: 'Nocturne', state: 'Lumen' },
+        { type: 'playing', name: 'Hades' },
+      ]);
+      s.clock.advance(86_400_000);
+    }
+    s.pm.digest();
+    const open = () =>
+      s.memories
+        .list(PUBLIC, { kinds: ['person_fact'], personId: TAYLOR, statuses: ['open'] })
+        .map((f) => f.title);
+    expect(open().sort()).toEqual(['presence:listening:Lumen', 'presence:playing:Hades']);
+    // Music turned on with this person as the owner: a fresh presence memory at start.
+    const pm = createPresenceMemory({
+      db: s.db,
+      memories: s.memories,
+      config: { enabled: true, min_messages: 20, keep_days: 30, fact_after_days: 3 },
+      clock: s.clock,
+      timezone: 'Europe/Budapest',
+      privateListening: TAYLOR,
+      logger: createNullLogger(),
+    });
+    expect(open()).toEqual(['presence:playing:Hades']);
+    const listeningDays = () =>
+      s.db
+        .prepare<[], { n: number }>(
+          "SELECT count(*) AS n FROM presence_days WHERE kind = 'listening'",
+        )
+        .get()?.n ?? 0;
+    expect(listeningDays()).toBe(0);
+    for (let d = 0; d < 3; d++) {
+      pm.observe(TAYLOR, 'Taylor', [
+        { type: 'listening', name: 'Spotify', details: 'Nocturne', state: 'Lumen' },
+      ]);
+      s.clock.advance(86_400_000);
+    }
+    pm.digest();
+    expect(listeningDays()).toBe(0);
+    expect(open()).toEqual(['presence:playing:Hades']);
+  });
+});

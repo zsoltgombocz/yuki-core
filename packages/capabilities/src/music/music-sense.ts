@@ -355,6 +355,11 @@ export function createMusicSense(deps: MusicSenseDeps): MusicSense {
         else if (latest?.atMs !== undefined && nowMs - latest.atMs < SESSION_GAP_MS && session)
           session.lastSeenMs = Math.max(session.lastSeenMs, latest.atMs);
         else if (session && nowMs - session.lastSeenMs > SESSION_GAP_MS / 3) stopListening();
+      } catch (e) {
+        // A store or mind error must not end the process (the timer calls this without a catch).
+        failing = true;
+        detail = 'last look failed: internal';
+        deps.logger.warn({ err: e instanceof Error ? e.message : String(e) }, 'music: look failed');
       } finally {
         polling = false;
         schedule();
@@ -368,11 +373,20 @@ export function createMusicSense(deps: MusicSenseDeps): MusicSense {
       discordListening = a?.details !== undefined && a.state !== undefined;
       if (!a?.details || a.state === undefined) return;
       const nowMs = deps.clock.nowMs();
-      listening(
-        { artist: presenceArtist(a.state).slice(0, 200), track: a.details.trim().slice(0, 200) },
-        'discord',
-        nowMs,
-      );
+      try {
+        listening(
+          { artist: presenceArtist(a.state).slice(0, 200), track: a.details.trim().slice(0, 200) },
+          'discord',
+          nowMs,
+        );
+      } catch (e) {
+        // Runs inside the Discord presence handler: a store or mind error stays here.
+        deps.logger.warn(
+          { err: e instanceof Error ? e.message : String(e) },
+          'music: presence listening failed',
+        );
+        return;
+      }
       // Discord says there is music: look at Last.fm soon (counts and the exact track).
       if (
         !deps.quiet().quiet &&
