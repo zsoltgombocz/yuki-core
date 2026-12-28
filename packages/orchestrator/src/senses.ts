@@ -60,6 +60,11 @@ export type ActSend = {
   /** The event it answers, for a platform that shows replies to a message. */
   replyToEventId?: string;
   record?: ActRecord;
+  /**
+   * The lane's interrupt (barge-in), for an act that keeps working after the
+   * stream ended (speech still playing): it stops at once when this aborts.
+   */
+  signal?: AbortSignal;
 };
 
 /**

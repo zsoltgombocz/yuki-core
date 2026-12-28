@@ -711,15 +711,68 @@ export const configSchema = z
       .prefault({}),
 
     /**
-     * Her voice, for every place that speaks or listens (the talk page now; voice channels
-     * later): text to speech and speech to text through the LLM provider (`llm.base_url`, its
-     * key). Every call is recorded with its cost and stops when the day's budget is spent.
+     * Her voice, for every place that speaks or listens (the talk page, voice channels): text to
+     * speech and speech to text, through the LLM provider (`openrouter`, request by request) or a
+     * streaming vendor (`dashscope` for speech, `deepgram` for listening) with its own key. Every
+     * use is recorded with its cost; a live meter stops a voice session at its cap or when the
+     * day's budget is spent.
      */
     voice: z
       .strictObject({
+        /** Most one voice session (a call) may cost, in USD; null: only the day's budget. */
+        session_cap_usd: z.number().positive().nullable().default(2),
+        /**
+         * Play the acknowledgement clip (`ack_clip`) when no audio of a spoken reply exists this
+         * long after it started (stage behaviour only); null: off.
+         */
+        ack_after_ms: z.number().int().min(100).max(5000).nullable().default(null),
+        /** A short pre-recorded clip in her voice, in the voice output format (persona-relative path). */
+        ack_clip: z.string().min(1).nullable().default(null),
+        /** Her speaking rate at speed 1, characters per second: decides what she said when cut off. */
+        chars_per_second: z.number().min(5).max(40).default(15),
+        /** Audio format spoken into voice channels (`openrouter` speaks MP3 whatever is set here). */
+        output: z
+          .strictObject({
+            encoding: z.enum(['pcm_s16le', 'opus', 'mp3']).default('pcm_s16le'),
+            sample_rate: z.number().int().min(8000).max(48000).default(48000),
+            channels: z.union([z.literal(1), z.literal(2)]).default(1),
+          })
+          .prefault({}),
         tts: z
           .strictObject({
             enabled: z.boolean().default(false),
+            /**
+             * `openrouter`: sentence by sentence through the LLM provider; `dashscope`: Alibaba
+             * Model Studio's realtime WebSocket, audio while the reply is written (needs its key;
+             * without it `openrouter` is used).
+             */
+            provider: z.enum(['openrouter', 'dashscope']).default('openrouter'),
+            /** The streaming speech vendor (`provider: dashscope`). */
+            dashscope: z
+              .strictObject({
+                api_key_env: envName.default('DASHSCOPE_API_KEY'),
+                /** The region's endpoint (international by default; a workspace host also works). */
+                url: z
+                  .string()
+                  .regex(/^wss:\/\//)
+                  .default('wss://dashscope-intl.aliyuncs.com/api-ws/v1/inference'),
+                /** Workspace id (`X-DashScope-WorkSpace`), or null. */
+                workspace: z.string().min(1).max(120).nullable().default(null),
+                model: z.string().min(1).default('qwen-audio-3.1-tts-flash'),
+                voice: z.string().min(1).max(120).default('longanhuan_v3.1'),
+                /** Language hint (`en`, `zh`, …), or null. */
+                language: z
+                  .string()
+                  .regex(/^[a-z]{2}(-[a-z]{2,3})?$/)
+                  .nullable()
+                  .default(null),
+                /** Billed USD per million input / output tokens (the finished task reports its tokens). */
+                usd_per_million_input_tokens: z.number().nonnegative().default(0.23),
+                usd_per_million_output_tokens: z.number().nonnegative().default(1.87),
+                /** Estimated USD per 1,000 characters: the live meter, and the cost when no tokens come back. */
+                usd_per_1k_chars: z.number().nonnegative().default(0.015),
+              })
+              .prefault({}),
             /** A text-to-speech model of the provider (its `/audio/speech` catalog). */
             model: z.string().min(1).default('qwen/qwen-audio-3.1-tts-flash'),
             /** The model's voice id (see the provider's voice list); null: the model's default. */
@@ -740,6 +793,29 @@ export const configSchema = z
         stt: z
           .strictObject({
             enabled: z.boolean().default(false),
+            /**
+             * `openrouter`: a whole recording through the LLM provider; `deepgram`: Deepgram Flux
+             * streaming with end-of-turn detection (needs its key; without it `openrouter` is used).
+             */
+            provider: z.enum(['openrouter', 'deepgram']).default('openrouter'),
+            /** The streaming listening vendor (`provider: deepgram`). */
+            deepgram: z
+              .strictObject({
+                api_key_env: envName.default('DEEPGRAM_API_KEY'),
+                url: z
+                  .string()
+                  .regex(/^wss:\/\//)
+                  .default('wss://api.deepgram.com/v2/listen'),
+                /** `flux-general-en`, or `flux-general-multi` (uses `stt.language` as a hint). */
+                model: z.string().min(1).default('flux-general-en'),
+                /** Confidence needed to end a turn (higher: fewer early cuts, a little later). */
+                eot_threshold: z.number().min(0.5).max(1).default(0.7),
+                /** Silence after which a turn ends anyway. */
+                eot_timeout_ms: z.number().int().min(500).max(60_000).default(5000),
+                /** USD per streamed minute (billed per second, silence included). */
+                usd_per_minute: z.number().nonnegative().default(0.0065),
+              })
+              .prefault({}),
             /** A transcription model of the provider (its `/audio/transcriptions` catalog). */
             model: z.string().min(1).default('openai/whisper-large-v3-turbo'),
             /** ISO-639-1 language hint ("en", "hu"); null: detected. */

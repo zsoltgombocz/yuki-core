@@ -444,6 +444,12 @@ export function runDoctor(config: Config, sys: DoctorSystem): DoctorResult[] {
       ...(config.discord.enabled ? [config.discord.token_env] : []),
       ...(config.llm.provider === 'openrouter' ? [config.llm.api_key_env] : []),
       ...(config.tools.web_search.provider !== 'none' ? [config.tools.web_search.api_key_env] : []),
+      ...(config.voice.tts.enabled && config.voice.tts.provider === 'dashscope'
+        ? [config.voice.tts.dashscope.api_key_env]
+        : []),
+      ...(config.voice.stt.enabled && config.voice.stt.provider === 'deepgram'
+        ? [config.voice.stt.deepgram.api_key_env]
+        : []),
       ...(config.observability.api.enabled || config.web.enabled
         ? [config.observability.api.token_env]
         : []),
