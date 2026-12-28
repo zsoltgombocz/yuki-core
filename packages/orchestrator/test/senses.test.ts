@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ok } from '@yuki/kernel';
 import { privateTo } from '@yuki/memory';
 import {
+  actFor,
   collectReply,
   createPerceptBus,
   gateClauses,
@@ -369,5 +370,21 @@ describe('clause gate', () => {
       { type: 'text', text: 'Two.' },
       { type: 'control', value: 'end' },
     ]);
+  });
+});
+
+describe('act routing', () => {
+  it('a lane goes to the adapter of its first two parts when there is one, else of its prefix', () => {
+    const act = (target: string): ActAdapter => ({
+      target,
+      send: () => Promise.resolve(ok({ messageId: '', deliveredText: '' })),
+    });
+    const acts = new Map(
+      [act('discord'), act('discord:voice'), act('web')].map((a) => [a.target, a]),
+    );
+    expect(actFor(acts, 'discord:voice:1')?.target).toBe('discord:voice');
+    expect(actFor(acts, 'discord:dm:1')?.target).toBe('discord');
+    expect(actFor(acts, 'web:talk:x')?.target).toBe('web');
+    expect(actFor(acts, 'twitch:#x')).toBeUndefined();
   });
 });

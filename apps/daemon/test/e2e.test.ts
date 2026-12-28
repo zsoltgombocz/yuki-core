@@ -38,8 +38,16 @@ import type {
   IncomingTyping,
   SendTarget,
 } from '@yuki/adapters-discord';
+import type { DiscordVoiceGateway } from '@yuki/adapters-discord';
+import type { Transcriber, VoiceSynth } from '@yuki/voice';
 import { describe, expect, it } from 'vitest';
 import { createDaemon, type DaemonNotice } from '../src/index.js';
+import {
+  createFakeSynth,
+  createFakeTranscriber,
+  createFakeVoiceGateway,
+  passDecoder,
+} from '../../../packages/adapters-discord/test/fake-voice.js';
 import { createTalkApi } from '../src/talk-api.js';
 
 const REPO = join(import.meta.dirname, '..', '..', '..');
@@ -47,6 +55,12 @@ const OWNER_ID = '1000000000000000001';
 const OWNER = `discord:${OWNER_ID}`;
 const PUBLIC_CH = '300000000000000001';
 const CANARY = 'the spare key greenbanana42 is under the blue flower pot';
+const VOICE_CH = '500000000000000001';
+
+function voiceGateway(opts: { voice?: { gateway: DiscordVoiceGateway } }): DiscordVoiceGateway {
+  if (!opts.voice) throw new Error('no voice');
+  return opts.voice.gateway;
+}
 
 function fakeGateway() {
   let onMessage: ((m: IncomingMessage) => void) | undefined;
@@ -131,6 +145,8 @@ function setup(
     utility?: FakeResponder;
     /** Drawing on (`tools.image` with the model `fake/image`). */
     image?: boolean;
+    /** Discord voice channels with these fakes (one private voice channel, the owner's). */
+    voice?: { gateway: DiscordVoiceGateway; transcriber: Transcriber; synth: VoiceSynth };
   } = {},
 ) {
   const base = unwrap(loadConfig(join(REPO, 'config', 'dev.yaml'), { env: {} })).config;
@@ -165,6 +181,17 @@ function setup(
           },
         },
       ],
+      ...(opts.voice
+        ? {
+            voice: {
+              ...base.discord.voice,
+              enabled: true,
+              channels: [
+                { id: VOICE_CH, name: 'lounge', visibility: 'private' as const, audience: [OWNER] },
+              ],
+            },
+          }
+        : {}),
     },
     llm: {
       ...base.llm,
@@ -245,7 +272,14 @@ function setup(
     clock,
     dbFile: ':memory:',
     backend: fake,
-    gateway: discord.gateway,
+    gateway: opts.voice ? { ...discord.gateway, voice: () => voiceGateway(opts) } : discord.gateway,
+    ...(opts.voice
+      ? {
+          transcriber: opts.voice.transcriber,
+          voiceSynth: opts.voice.synth,
+          opusDecoder: passDecoder,
+        }
+      : {}),
     notify: (n) => notices.push(n),
     slowLoop: opts.slowLoop ?? false,
     ...(opts.random ? { random: opts.random } : {}),
@@ -310,6 +344,45 @@ function setup(
 }
 
 describe('end to end with FakeLlm', () => {
+  it('voice: the owner summons her, speaks, and she answers out loud in the voice channel; both lines are stored', async () => {
+    const gateway = createFakeVoiceGateway({
+      channels: [{ channelId: VOICE_CH, guildId: '1', name: 'lounge' }],
+      members: [{ id: OWNER_ID, displayName: 'Morgan', bot: false }],
+    });
+    const transcriber = createFakeTranscriber();
+    const synth = createFakeSynth();
+    const s = setup({ voice: { gateway, transcriber, synth } });
+    s.fake.enqueueFor('fake/chat', '[mood: happy]\nHi Morgan. I hear you fine.');
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('!voice join'));
+    await s.settle();
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['Joined the voice channel lounge.']);
+    const port = gateway.last();
+    port.speak(OWNER_ID);
+    port.packet(OWNER_ID);
+    transcriber.sessions[0]?.final('can you hear me?');
+    transcriber.sessions[0]?.endOfTurn();
+    await s.settleUntil(() => synth.clauses.length >= 2);
+    await s.settle(100);
+    expect(synth.clauses.join('')).toBe('Hi Morgan. I hear you fine.');
+    expect(port.played.length).toBeGreaterThan(0);
+    const rows = s.daemon.db
+      .prepare<[], { role: string; text: string; channel: string }>(
+        'SELECT role, text, channel FROM messages ORDER BY ts, rowid',
+      )
+      .all();
+    expect(
+      rows.filter((r) => r.channel === `discord:voice:${VOICE_CH}`).map((r) => [r.role, r.text]),
+    ).toEqual([
+      ['user', 'can you hear me?'],
+      ['yuki', 'Hi Morgan. I hear you fine.'],
+    ]);
+    // Nothing went to a Discord text channel besides the command's reply.
+    expect(s.discord.sent).toHaveLength(1);
+    await s.daemon.stop();
+    expect(port.destroyed).toBe(true);
+  });
+
   it('a DM produces exactly one reply in the same DM', async () => {
     const s = setup();
     s.fake.enqueueFor('fake/chat', '[mood: happy]\nszia! mi újság?');

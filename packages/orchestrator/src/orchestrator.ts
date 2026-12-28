@@ -122,7 +122,7 @@ export type OrchestratorStatus = {
 /** Dependencies of {@link createOrchestrator}. */
 export type OrchestratorDeps = {
   config: Pick<Config, 'timezone' | 'owner' | 'orchestrator'> & {
-    discord: Pick<Config['discord'], 'dm'> & Partial<Pick<Config['discord'], 'channels'>>;
+    discord: Pick<Config['discord'], 'dm'> & Partial<Pick<Config['discord'], 'channels' | 'voice'>>;
   };
   /** Her names in group channels (the persona name; channel aliases are added). */
   names?: readonly string[];
@@ -202,11 +202,14 @@ export interface Orchestrator {
   status(): OrchestratorStatus;
   mode(): Mode;
   /**
-   * A typing signal (Discord TYPING_START): while the same person is typing in
-   * the lane, their open aggregation stays open, up to `typing_max_ms` from its
-   * first message. Without an open aggregation it does nothing.
+   * A typing signal (Discord TYPING_START, or someone still speaking in a voice
+   * channel): while the same person is typing in the lane, their open
+   * aggregation (in a group room: the room's) stays open, up to `typing_max_ms`
+   * from its first message. Without an open aggregation it does nothing.
+   * `holdMs` replaces `typing_hold_ms` (a voice front refreshes a short hold
+   * while the speech goes on).
    */
-  typing(lane: ChannelId, person: PersonId): void;
+  typing(lane: ChannelId, person: PersonId, holdMs?: number): void;
   /**
    * Barge-in: cut off the reply being delivered in a lane (the person started
    * speaking). Only the part already delivered counts as said. False when no
@@ -291,11 +294,18 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   const lanes = new Map<ChannelId, Lane>();
   const aggregations = new Map<string, Aggregation>();
   // Group channels: the room is the unit of attention (one aggregation per channel).
-  const groupCfg = new Map<string, RoomConfig>(
-    (config.discord.channels ?? []).flatMap((c) =>
+  // A voice channel in group mode is a room too: who spoke, and when she joins in.
+  const voiceRoom = config.discord.voice?.conversation;
+  const groupCfg = new Map<string, RoomConfig>([
+    ...(config.discord.channels ?? []).flatMap((c) =>
       c.conversation.mode === 'group' ? [[`discord:ch:${c.id}`, c.conversation] as const] : [],
     ),
-  );
+    ...(voiceRoom?.mode === 'group'
+      ? (config.discord.voice?.channels ?? []).map(
+          (c) => [`discord:voice:${c.id}`, voiceRoom] as const,
+        )
+      : []),
+  ]);
   const rooms = new Map<string, RoomState>();
   const lullTimers = new Map<string, TimerHandle>();
   const lastSpeaker = new Map<string, PersonRef>();
@@ -529,15 +539,16 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     logger.info({ lane: l.id, turn: t.id }, 'turn superseded by a newer message');
   };
 
-  const typing = (lane: ChannelId, person: PersonId): void => {
-    const key = `${lane}\u0000${person}`;
+  const typing = (lane: ChannelId, person: PersonId, holdMs?: number): void => {
+    // In a group room the whole room is one aggregation: anyone still typing (or speaking) holds it.
+    const key = groupCfg.has(lane) ? `${lane}\u0000room` : `${lane}\u0000${person}`;
     const agg = aggregations.get(key);
     if (!agg) return;
     // The hold counts from the latest message; the whole burst is capped from its first.
     const due = Math.min(
       agg.lastMs + oc.typing_max_ms,
       agg.startMs + oc.burst_max_ms,
-      clock.nowMs() + oc.typing_hold_ms,
+      clock.nowMs() + (holdMs ?? oc.typing_hold_ms),
     );
     if (due <= agg.dueMs) return;
     armAggregation(key, agg, due);

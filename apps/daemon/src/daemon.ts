@@ -165,8 +165,10 @@ import {
 import {
   createDiscordAdapter,
   createDiscordJsGateway,
+  createDiscordVoice,
   createPresenceStore,
   type DiscordGateway,
+  type OpusDecoderFactory,
   type PresenceActivity,
   type FrontAdapter,
 } from '@yuki/adapters-discord';
@@ -204,7 +206,9 @@ import { createDeliveryRecorder, createTurnRunner } from './runner.js';
 import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
 import { createTalkFront, routeSink, type TalkFront } from './talk.js';
-import { createTalkAct, createTextAct } from './acts.js';
+import { createTalkAct, createTextAct, createVoiceAct } from './acts.js';
+import { voiceFront, voiceModule, type VoiceRef } from './discord-voice.js';
+import type { Transcriber, VoiceSynth } from '@yuki/voice';
 import {
   createBuiltinModules,
   createCapabilityMindAdapter,
@@ -270,6 +274,15 @@ export type DaemonOptions = {
   discordWhoAmI?: DiscordWhoAmI;
   /** The HTTP client of her voice (text to speech, transcription); tests use a fake. */
   voiceFetch?: typeof fetch;
+  /**
+   * Streaming speech to text for Discord voice channels (one session per speaker). Without
+   * it (and {@link DaemonOptions.voiceSynth}) `discord.voice` stays off with a warning.
+   */
+  transcriber?: Transcriber;
+  /** Streaming text to speech for Discord voice channels: her voice there. */
+  voiceSynth?: VoiceSynth;
+  /** Decodes received Opus (default: opusscript); tests pass one through. */
+  opusDecoder?: OpusDecoderFactory;
   /**
    * The mind store (one mind: nodes, lifecycles, working set). With it the replies get
    * the State block and the one cognitive loop runs; the composition root builds it
@@ -381,7 +394,9 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const epoch = (): { startedAt: string } | undefined => personaEpochs.active();
   const dayEvents = createDayEventRepository(db, { clock, ids });
   const channelNames = new Map(
-    config.discord.channels.flatMap((c) => (c.name !== undefined ? [[c.id, c.name] as const] : [])),
+    [...config.discord.channels, ...config.discord.voice.channels].flatMap((c) =>
+      c.name !== undefined ? [[c.id, c.name] as const] : [],
+    ),
   );
   /** Lane names for the context. */
   const laneName: LaneNamer = createLaneNamer({
@@ -653,6 +668,10 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     ...mediaTools,
   }))
     caps.install(m);
+  /** The Discord voice front, once Discord is set up (the voice tools reach it through this). */
+  const voiceRef: VoiceRef = {};
+  const voiceWanted = config.discord.enabled && config.discord.voice.enabled;
+  if (voiceWanted) caps.install(voiceModule(voiceRef, config.owner.person_id));
   const registry = createToolRegistry({
     tools: caps.allTools(),
     toolCalls,
@@ -894,6 +913,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         token: secrets.discordToken ?? '',
         logger: log('discord'),
         presence: config.discord.presence.enabled,
+        voice: config.discord.voice.enabled,
       });
     // Someone who may not DM her gets one redirect line a day; only their id and the day are kept.
     const lastRedirect = db.prepare<[string], { last_day: string }>(
@@ -934,7 +954,42 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       onTyping: (lane, person) => {
         orchestratorRef.current?.typing(lane, person);
       },
+      voiceCommand: (userId, text) =>
+        voiceRef.current ? voiceRef.current.command(userId, text) : Promise.resolve(undefined),
     });
+    const voiceGateway = gateway.voice?.();
+    if (voiceWanted) {
+      if (!voiceGateway || !opts.transcriber || !opts.voiceSynth)
+        log('voice').warn(
+          'discord.voice is on but no streaming transcriber and voice are set up: voice channels stay off',
+        );
+      else
+        voiceRef.current = createDiscordVoice({
+          config: {
+            ownerId: config.owner.person_id,
+            voice: config.discord.voice,
+            sttLanguage: config.voice.stt.language,
+            speed: config.voice.tts.speed,
+          },
+          gateway: voiceGateway,
+          transcriber: opts.transcriber,
+          synth: opts.voiceSynth,
+          ...(opts.opusDecoder ? { decoder: opts.opusDecoder } : {}),
+          persons,
+          events,
+          publisher: bus,
+          clock,
+          logger: log('voice'),
+          // While someone speaks, the turn waits for them (a short hold, refreshed as they go on).
+          onSpeaking: (lane, person) => {
+            orchestratorRef.current?.typing(lane, person, 1500);
+          },
+          onBargeIn: (lane) => {
+            orchestratorRef.current?.interrupt(lane);
+          },
+          notify,
+        });
+    }
   }
   const laneLabel = (lane: string): string => {
     const l = laneName(lane);
@@ -1055,6 +1110,16 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   // Act adapters per front: Discord gets whole messages, the talk page a checked stream.
   const acts: ActAdapter[] = [
     createTextAct('discord', sink),
+    // A voice channel: spoken clause by clause, only what she said is stored.
+    ...(voiceRef.current
+      ? [
+          createVoiceAct({
+            voice: voiceRef.current,
+            voiceId: config.voice.tts.voice ?? 'default',
+            guard,
+          }),
+        ]
+      : []),
     ...(talk
       ? [
           createTalkAct({
@@ -1649,6 +1714,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           ? (['discord_dm', 'discord_text'] as const).map((source) => ({ source, connected: true }))
           : []),
         ...(talk ? [{ source: 'web_talk', connected: true }] : []),
+        ...(voiceRef.current ? [voiceFront(voiceRef.current.status())] : []),
         ...percepts.senses().map((source) => ({ source, connected: true })),
       ].map((f) => {
         const at = lastPercept.get(f.source);
@@ -2200,6 +2266,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       if (talkServer) await talkServer.stop();
       if (api) await api.stop();
       await publisher?.stop();
+      voiceRef.current?.stop();
       if (adapter) await adapter.stop();
       reminderService.stop();
       slowLoop.stop();

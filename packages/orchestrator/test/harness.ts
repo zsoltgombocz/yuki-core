@@ -37,6 +37,7 @@ export const TAYLOR = { id: 'discord:222222222222222222', name: 'Taylor' };
 export const STRANGER = { id: 'discord:999999999999999999', name: 'Idegen' };
 export const dmLane = (p: { id: string }) => `discord:dm:${p.id.split(':')[1] ?? ''}`;
 export const PUBLIC_CH = 'discord:ch:555';
+export const VOICE_LANE = 'discord:voice:777';
 
 type Running = {
   turn: Turn;
@@ -63,6 +64,8 @@ export function world(
     activityUntil?: (person: string, nowMs: number) => number | undefined;
     /** Make the public channel a group channel with these settings. */
     group?: Partial<RoomConfig>;
+    /** A voice channel ({@link VOICE_LANE}) with these conversation settings. */
+    voice?: Partial<RoomConfig>;
     /** Channel proactivity of the public channel (turns `group` on as addressed when not set). */
     proactive?: Partial<Config['discord']['channels'][number]['proactive']>;
     /** Stored messages a group room is rebuilt from (restart simulation). */
@@ -102,6 +105,34 @@ export function world(
       owner: { person_id: OWNER.id, display_name: OWNER.name },
       discord: {
         dm: { allowed: 'allowlist', allowlist: ['222222222222222222'], redirect_lines: ['x'] },
+        ...(opts.voice
+          ? {
+              voice: {
+                enabled: true,
+                channels: [{ id: '777', visibility: 'public' as const }],
+                summoners: [],
+                idle_leave_minutes: 10,
+                listen_to: 'everyone_in_channel' as const,
+                listen_allowlist: [],
+                language: null,
+                barge_in_ms: 300,
+                end_of_turn_ms: 800,
+                speaker_idle_seconds: 30,
+                tts_sample_rate: 24000 as const,
+                stt_sample_rate: 16000 as const,
+                conversation: {
+                  mode: 'addressed' as const,
+                  aliases: [],
+                  active_window_minutes: 15,
+                  min_gap_seconds: 45,
+                  max_turns_per_10min: 4,
+                  lull_after_seconds: 120,
+                  fairness_last_turns: 3,
+                  ...opts.voice,
+                },
+              },
+            }
+          : {}),
         ...(opts.group || opts.proactive
           ? {
               channels: [
@@ -253,6 +284,17 @@ export function world(
       visibility: PUBLIC,
       ...(replyTo !== undefined ? { meta: { replyToPlatformMessageId: replyTo } } : {}),
     });
+  /** A final voice transcript in the voice lane. */
+  const speak = (from: { id: string; name: string }, text: string, addressed: boolean) =>
+    publish({
+      kind: 'message',
+      source: 'discord_voice',
+      channel: VOICE_LANE,
+      person: from,
+      text,
+      addressed,
+      visibility: PUBLIC,
+    });
   const proactive = (meta: {
     person: string;
     reason: string;
@@ -306,6 +348,7 @@ export function world(
     publish,
     dm,
     say,
+    speak,
     proactive,
     advance,
     until,

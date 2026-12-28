@@ -63,15 +63,16 @@ export async function* interruptible(stream: ReplyStream, signal: AbortSignal): 
 }
 
 /**
- * The act adapter of a lane: by its prefix (`discord:dm:…` → `discord`,
- * `web:talk:…` → `web`), else none.
+ * The act adapter of a lane: by its first two parts when an adapter serves
+ * them (`discord:voice:…` → `discord:voice`), else by its prefix
+ * (`discord:dm:…` → `discord`, `web:talk:…` → `web`), else none.
  */
 export function actFor(
   acts: ReadonlyMap<string, ActAdapter> | undefined,
   lane: string,
 ): ActAdapter | undefined {
-  const target = lane.split(':', 1)[0] ?? '';
-  return acts?.get(target);
+  const [platform = '', kind] = lane.split(':', 2);
+  return (kind !== undefined ? acts?.get(`${platform}:${kind}`) : undefined) ?? acts?.get(platform);
 }
 
 /** Who a reply is for and how to store it: everything of {@link ActSend} but the lane and the text. */

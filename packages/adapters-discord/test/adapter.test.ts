@@ -36,7 +36,13 @@ const PUBLIC_CH = '300000000000000001';
 const PRIVATE_CH = '300000000000000002';
 const passGuard: OutputGuard = { check: () => ({ ok: true }) };
 
-function setup(opts: { guard?: OutputGuard | undefined; publicChannel?: boolean } = {}) {
+function setup(
+  opts: {
+    guard?: OutputGuard | undefined;
+    publicChannel?: boolean;
+    voiceCommand?: (userId: string, text: string) => Promise<string | null | undefined>;
+  } = {},
+) {
   const presence = createPresenceStore();
   const clock = createFakeClock('2026-12-11T09:00:00Z');
   const ids = createIdGenerator({ clock });
@@ -137,6 +143,7 @@ function setup(opts: { guard?: OutputGuard | undefined; publicChannel?: boolean 
     guard: 'guard' in opts ? opts.guard : passGuard,
     notify: (n) => notices.push(n),
     onTyping: (lane, person) => typing.push([lane, person]),
+    ...(opts.voiceCommand ? { voiceCommand: opts.voiceCommand } : {}),
     // Once a day per person, as the daemon's table keeps it.
     presence,
     redirectDue: (id) => {
@@ -164,6 +171,35 @@ function setup(opts: { guard?: OutputGuard | undefined; publicChannel?: boolean 
     persons,
   };
 }
+
+describe('Discord adapter: !voice', () => {
+  it('a voice command is answered and never published; someone not allowed gets no answer', async () => {
+    const asked: [string, string][] = [];
+    const s = setup({
+      voiceCommand: (userId, text) => {
+        asked.push([userId, text]);
+        return Promise.resolve(userId === OWNER_ID ? 'Joined the voice channel lounge.' : null);
+      },
+    });
+    await s.adapter.start(s.bus);
+    s.fake.emit(s.fake.message({ authorId: OWNER_ID, name: 'Morgan', content: '!voice join' }));
+    s.fake.emit(
+      s.fake.message({
+        authorId: STRANGER_ID,
+        isDm: false,
+        channelId: PUBLIC_CH,
+        content: '!voice join',
+      }),
+    );
+    await s.settle();
+    expect(asked).toEqual([
+      [OWNER_ID, '!voice join'],
+      [STRANGER_ID, '!voice join'],
+    ]);
+    expect(s.published).toHaveLength(0);
+    expect(s.fake.sent.map((m) => m.content)).toEqual(['Joined the voice channel lounge.']);
+  });
+});
 
 describe('Discord adapter: incoming', () => {
   it('a DM becomes a private, addressed event of the right person', async () => {
