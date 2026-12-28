@@ -4,7 +4,14 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
-Contract **2.37.0** (additions only).
+## [0.28.2] - 2026-12-28
+
+Contract **2.37.0** (additions only). No migrations.
+
+### Upgrade notes
+
+- Nothing to do: the new settings (`output_guard.length_ratio`, `length_min_chars`, `proactive_max_chars`; `loop.situation_stale_hours`, `stale_commitment_days`, `deliver_full_max_chars`; `voice.tts.deepgram.*`) have defaults, so the current config loads as it is. yuki-web 0.20.0 accepts contract 2.37.0.
+- With a `post_classify` chat model (Gemma) the mood is labelled after the reply has gone out, so code-chosen expressions no longer appear on those replies.
 
 ### Added
 
@@ -1045,7 +1052,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.2...HEAD
+[0.28.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.1...v0.28.2
 [0.28.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.0...v0.28.1
 [0.28.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.27.1...v0.28.0
 [0.27.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.27.0...v0.27.1
