@@ -743,10 +743,37 @@ export function createAgent(deps: AgentDeps): Agent {
        * the same tool she would have called (it keeps one entry per promise: an equal open
        * one is not recorded again). Only a failed recording warns the owner.
        */
+      /**
+       * The conversation just before the reply for the promise check: her and their
+       * last lines (text only, cut short), the person's own words last.
+       */
+      function promiseContext(): string[] {
+        const text = (m: LlmMessage): string | undefined => {
+          if (m.role !== 'user' && m.role !== 'assistant') return undefined;
+          const c = m.content;
+          if (c === null) return undefined;
+          const t =
+            typeof c === 'string' ? c : c.map((p) => (p.type === 'text' ? p.text : '')).join(' ');
+          const flat = t.replace(/\s+/g, ' ').trim();
+          return flat === '' ? undefined : flat;
+        };
+        // The turn's own message carries the context notes; the person's words come from `said`.
+        const before = input.messages.slice(0, -1).flatMap((m) => {
+          const t = text(m);
+          return t === undefined
+            ? []
+            : [`${m.role === 'user' ? 'Them' : 'Her'}: ${t.slice(0, 300)}`];
+        });
+        const lines = before.slice(-4);
+        if (input.said !== undefined && input.said.trim() !== '')
+          lines.push(`Them: ${input.said.replace(/\s+/g, ' ').trim().slice(0, 500)}`);
+        return lines;
+      }
+
       async function enforcePromises(text: string): Promise<PromiseCheck> {
         if (input.kind === 'slow' || !deps.promiseChecker) return { status: 'not_checked' };
         if (toolCalls.some((c) => c.name === 'promise_add' && c.ok)) return { status: 'ok' };
-        const verdict = await deps.promiseChecker.check(text, ac.signal, runId);
+        const verdict = await deps.promiseChecker.check(text, ac.signal, runId, promiseContext());
         if (!verdict.ok) {
           deps.logger.warn({ run_id: runId, code: verdict.error.code }, 'promise check failed');
           return { status: 'not_checked' };

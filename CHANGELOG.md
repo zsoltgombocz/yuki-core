@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.28.3] - 2026-12-28
+
+### Fixed
+
+- A promise recorded for her from a reply is named by what it is about. The promise check now sees the last lines of the conversation before the reply, and writes the task as one concrete line that stands alone ("search X for posts that mention me"), never the reply's vague words ("give it another shot"). Before, such promises lost their meaning and her background asked the owner what they were about.
+
 ## [0.28.2] - 2026-12-28
 
 Contract **2.37.0** (additions only). No migrations.
@@ -1052,7 +1058,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.2...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.3...HEAD
+[0.28.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.2...v0.28.3
 [0.28.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.1...v0.28.2
 [0.28.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.0...v0.28.1
 [0.28.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.27.1...v0.28.0

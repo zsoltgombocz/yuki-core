@@ -458,6 +458,39 @@ describe('promise enforcement', () => {
     expect(s.notices.some((n) => n.type === 'promise_unrecorded')).toBe(false);
   });
 
+  it('the check sees the conversation before the reply, so a vague promise is named by what it is about', async () => {
+    const seen: (readonly string[] | undefined)[] = [];
+    const s = setup({
+      checker: {
+        check: (_reply, _signal, _runId, context) => {
+          seen.push(context);
+          return Promise.resolve(
+            ok({ commitment: true, what: 'search X for posts that mention me' }),
+          );
+        },
+      },
+    });
+    s.fake.enqueue("fine, i'll give it another shot.");
+    await s.agent.run(
+      chatInput({
+        messages: [
+          { role: 'user', content: 'your X reading is set up, have a look who talks about you' },
+          { role: 'assistant', content: "finally. i'll go see who's talking about me." },
+          { role: 'user', content: '<turn notes> try again, I had to add credits' },
+        ],
+        said: 'try again, I had to add credits',
+      }),
+    );
+    expect(seen[0]).toEqual([
+      'Them: your X reading is set up, have a look who talks about you',
+      "Her: finally. i'll go see who's talking about me.",
+      'Them: try again, I had to add credits',
+    ]);
+    expect(
+      s.memories.list(privateTo(MORGAN.id), { kinds: ['promise'] }).map((m) => m.content),
+    ).toEqual(['search X for posts that mention me']);
+  });
+
   it('does not record an equal open promise twice', async () => {
     const s = setup({ checker: checker({ commitment: true, what: 'read the lyrics' }) });
     s.fake.enqueue("I'll read the lyrics", 'yes, the lyrics, promised');
