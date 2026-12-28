@@ -41,6 +41,7 @@ import type {
 import { describe, expect, it } from 'vitest';
 import { createDaemon, type DaemonNotice } from '../src/index.js';
 import { createTalkApi } from '../src/talk-api.js';
+import type { AudioPlayer, VoiceSocket, VoiceSocketFactory } from '@yuki/voice';
 
 const REPO = join(import.meta.dirname, '..', '..', '..');
 const OWNER_ID = '1000000000000000001';
@@ -122,6 +123,8 @@ function setup(
     talk?: boolean;
     /** Her voice (TTS and STT) through this fake HTTP client. */
     voiceFetch?: typeof fetch;
+    /** Streaming voice (Deepgram listening, DashScope speaking) over these fake sockets and player. */
+    voiceStream?: { socket: VoiceSocketFactory; player: AudioPlayer };
     /**
      * The older reply context (Today, inner state, no State block): still an owner
      * setting (`context.state_block: false`); tests of those layers use it.
@@ -200,6 +203,15 @@ function setup(
           },
         }
       : {}),
+    ...(opts.voiceStream
+      ? {
+          voice: {
+            ...base.voice,
+            tts: { ...base.voice.tts, enabled: true, provider: 'dashscope' as const },
+            stt: { ...base.voice.stt, enabled: true, provider: 'deepgram' as const },
+          },
+        }
+      : {}),
     ...(opts.voiceFetch
       ? {
           voice: {
@@ -239,6 +251,7 @@ function setup(
       webSearchApiKey: undefined,
       apiToken: API_TOKEN,
       talkToken: TALK_TOKEN,
+      ...(opts.voiceStream ? { dashscopeApiKey: 'ds', deepgramApiKey: 'dg' } : {}),
     },
     logger:
       opts.api === true ? createLogger({ level: 'info', destination: logTee }) : createNullLogger(),
@@ -251,6 +264,9 @@ function setup(
     slowLoop: opts.slowLoop ?? false,
     ...(opts.random ? { random: opts.random } : {}),
     ...(opts.voiceFetch ? { voiceFetch: opts.voiceFetch } : {}),
+    ...(opts.voiceStream
+      ? { voiceSocket: opts.voiceStream.socket, voicePlayer: opts.voiceStream.player }
+      : {}),
     // Discord, faked: who each test access token belongs to.
     discordWhoAmI: (accessToken) =>
       Promise.resolve(
@@ -1833,6 +1849,143 @@ describe('the talk page', () => {
     const s = setup();
     expect(s.daemon.talk).toBeUndefined();
     expect(s.daemon.talkApi).toBeUndefined();
+  });
+});
+
+/** A WebSocket the test plays the server of. */
+type TestSocket = Omit<VoiceSocket, 'readyState'> & {
+  readyState: number;
+  url: string;
+  sent: (string | Uint8Array)[];
+  open(): void;
+  server(data: unknown): void;
+};
+function testSockets(): { factory: VoiceSocketFactory; opened: TestSocket[] } {
+  const opened: TestSocket[] = [];
+  const factory: VoiceSocketFactory = (url) => {
+    const on = new Map<string, ((e: unknown) => void)[]>();
+    const emit = (t: string, e: unknown): void => {
+      for (const f of on.get(t) ?? []) f(e);
+    };
+    const sock: TestSocket = {
+      url,
+      sent: [],
+      readyState: 0,
+      binaryType: 'arraybuffer',
+      send(d) {
+        sock.sent.push(d);
+      },
+      close() {
+        if (sock.readyState === 3) return;
+        sock.readyState = 3;
+        emit('close', { code: 1000, reason: '' });
+      },
+      addEventListener(t: string, f: (e: never) => void) {
+        on.set(t, [...(on.get(t) ?? []), f as (e: unknown) => void]);
+      },
+      open() {
+        sock.readyState = 1;
+        emit('open', undefined);
+      },
+      server(data) {
+        emit('message', { data });
+      },
+    };
+    opened.push(sock);
+    return sock;
+  };
+  return { factory, opened };
+}
+
+describe('voice lanes end to end', () => {
+  it('a finished spoken turn becomes a speech percept, the reply streams to the voice vendor clause by clause, and what was said is stored and costed', async () => {
+    const sockets = testSockets();
+    const played: number[][] = [];
+    const player: AudioPlayer = async (_lane, audio) => {
+      for await (const c of audio) played.push([...c]);
+    };
+    const s = setup({ voiceStream: { socket: sockets.factory, player } });
+    s.fake.enqueueFor('fake/chat', '[mood: happy]\nI hear you. Loud and clear.');
+    await s.daemon.start();
+    expect(s.daemon.voice.providers).toMatchObject({ stt: 'deepgram', tts: 'dashscope' });
+    const listener = s.daemon.voice.listener;
+    if (!listener) throw new Error('listening off');
+    const lane = 'discord:voice:1000000000000000500:1000000000000000501';
+    const ears = listener.listen({
+      lane,
+      speaker: { personId: OWNER, name: 'Morgan' },
+      format: { encoding: 'pcm_s16le', sampleRate: 16_000, channels: 1 },
+      visibility: privateTo(OWNER),
+    });
+    const dg = sockets.opened[0];
+    if (!dg) throw new Error('no listening socket');
+    expect(dg.url).toContain('wss://api.deepgram.com/v2/listen?model=flux-general-en');
+    dg.open();
+    ears.push(new Uint8Array(32_000));
+    dg.server(
+      JSON.stringify({
+        type: 'TurnInfo',
+        event: 'EndOfTurn',
+        transcript: 'Yuki, can you hear me?',
+        audio_window_start: 0,
+        audio_window_end: 1,
+      }),
+    );
+    await s.settle(10);
+    // The mouth: a DashScope task with her voice, the reply's clauses as they come.
+    const ds = sockets.opened.find((x) => x.url.includes('dashscope'));
+    if (!ds) throw new Error('no speech socket');
+    ds.open();
+    const json = (): {
+      header: { action: string; task_id: string };
+      payload: { input?: { text?: string } };
+    }[] =>
+      ds.sent
+        .filter((x): x is string => typeof x === 'string')
+        .map(
+          (x) =>
+            JSON.parse(x) as {
+              header: { action: string; task_id: string };
+              payload: { input?: { text?: string } };
+            },
+        );
+    const run = json()[0];
+    expect(run?.header.action).toBe('run-task');
+    ds.server(JSON.stringify({ header: { event: 'task-started', task_id: run?.header.task_id } }));
+    await s.settle();
+    const spoken = json()
+      .filter((m) => m.header.action === 'continue-task')
+      .map((m) => m.payload.input?.text);
+    expect(spoken.join('').trim()).toBe('I hear you. Loud and clear.');
+    expect(json().at(-1)?.header.action).toBe('finish-task');
+    ds.server(new Uint8Array([7, 7]).buffer);
+    ds.server(
+      JSON.stringify({
+        header: { event: 'task-finished', task_id: run?.header.task_id },
+        payload: { usage: { characters: 27, input_tokens: 9, output_tokens: 300 } },
+      }),
+    );
+    await s.settle();
+    expect(played).toEqual([[7, 7]]);
+    const stored = s.daemon.db
+      .prepare<[string], { role: string; text: string }>(
+        'SELECT role, text FROM messages WHERE channel = ? ORDER BY rowid',
+      )
+      .all(lane);
+    expect(stored.map((m) => [m.role, m.text])).toEqual([
+      ['user', 'Yuki, can you hear me?'],
+      ['yuki', 'I hear you. Loud and clear.'],
+    ]);
+    const rows = s.daemon.db
+      .prepare<[], { role: string; model: string }>(
+        "SELECT role, model FROM llm_calls WHERE role IN ('tts', 'stt') ORDER BY rowid",
+      )
+      .all();
+    expect(rows).toEqual([
+      { role: 'stt', model: 'deepgram/flux-general-en' },
+      { role: 'tts', model: 'dashscope/qwen-audio-3.1-tts-flash' },
+    ]);
+    await s.daemon.stop();
   });
 });
 

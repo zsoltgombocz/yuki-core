@@ -34,6 +34,7 @@
     "@yuki/persona": "workspace:*",
     "@yuki/slowloop": "workspace:*",
     "@yuki/stage": "workspace:*",
+    "@yuki/voice": "workspace:*",
     "zod": "^4.6.7"
   }
 }

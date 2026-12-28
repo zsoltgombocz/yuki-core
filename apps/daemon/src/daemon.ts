@@ -77,8 +77,6 @@ import {
   createLlmClient,
   completeStructured,
   createOpenAiEmbedder,
-  createSpeechSynthesizer,
-  createSpeechTranscriber,
   createOpenRouterBackend,
   type ModelBackend,
   moodModeOf,
@@ -116,11 +114,10 @@ import {
   loadPersona,
   loadPersonaModes,
   loadStageProfile,
-  loadVoiceStyle,
   DEFAULT_STAGE_PROFILE,
-  DEFAULT_VOICE_STYLE,
   STAGE_FILE,
 } from '@yuki/persona';
+import type { AudioPlayer, VoiceListener, VoiceSocketFactory } from '@yuki/voice';
 import { createStageHub } from '@yuki/stage';
 import {
   createAgent,
@@ -205,6 +202,7 @@ import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
 import { createTalkFront, routeSink, type TalkFront } from './talk.js';
 import { createTalkAct, createTextAct } from './acts.js';
+import { createDaemonVoice, type DaemonVoice } from './voice.js';
 import {
   createBuiltinModules,
   createCapabilityMindAdapter,
@@ -270,6 +268,13 @@ export type DaemonOptions = {
   discordWhoAmI?: DiscordWhoAmI;
   /** The HTTP client of her voice (text to speech, transcription); tests use a fake. */
   voiceFetch?: typeof fetch;
+  /** The WebSocket client of the streaming voice vendors; tests use a fake. */
+  voiceSocket?: VoiceSocketFactory;
+  /**
+   * Plays her voice into voice lanes (`discord:voice:…`): supplied by a voice
+   * front. Absent: voice lanes get no act and are not spoken.
+   */
+  voicePlayer?: AudioPlayer;
   /**
    * The mind store (one mind: nodes, lifecycles, working set). With it the replies get
    * the State block and the one cognitive loop runs; the composition root builds it
@@ -288,6 +293,11 @@ export type Daemon = {
   readonly talk: TalkFront | undefined;
   /** The talk page as the API serves it (Discord logins, sessions); absent when off. */
   readonly talkApi: TalkApi | undefined;
+  /** Her voice: providers, the call meter, and the listener a voice front pushes audio into. */
+  readonly voice: Omit<DaemonVoice, 'listener'> & {
+    /** Ears for a voice front (absent when listening is off): turns become speech messages. */
+    readonly listener: VoiceListener | undefined;
+  };
   readonly orchestrator: Orchestrator;
   readonly sink: TextSink;
   /** Closes and summarizes lane segments. */
@@ -1053,8 +1063,22 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   });
   const sink = createGuardedSink(outbox, { guard, notify });
   // Act adapters per front: Discord gets whole messages, the talk page a checked stream.
+  const voice = createDaemonVoice({
+    config,
+    secrets,
+    calls,
+    budget,
+    clock,
+    logger: log('voice'),
+    guard,
+    ...(opts.voicePlayer ? { player: opts.voicePlayer } : {}),
+    ...(opts.voiceFetch ? { fetch: opts.voiceFetch } : {}),
+    ...(opts.voiceSocket ? { socket: opts.voiceSocket } : {}),
+  });
   const acts: ActAdapter[] = [
     createTextAct('discord', sink),
+    // Voice lanes (`discord:voice:…`) are spoken clause by clause.
+    ...(voice.act ? [voice.act] : []),
     ...(talk
       ? [
           createTalkAct({
@@ -1921,42 +1945,10 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       facing: readThoughtFacing(queryContext, clock.nowMs() - 86_400_000),
     };
   }
-  // Her voice goes through the LLM provider with its key; with the fake provider only a test's
-  // fake client speaks.
-  const voiceOn = config.llm.provider !== 'fake' || opts.voiceFetch !== undefined;
-  const voiceBase = {
-    apiKey: secrets.llmApiKey ?? '',
-    baseUrl: config.llm.base_url,
-    calls,
-    budget,
-    clock,
-    ...(opts.voiceFetch ? { fetch: opts.voiceFetch } : {}),
-  };
+  const synthesizer = voice.talkSpeech;
+  const transcriber = voice.talkTranscriber;
   const ttsCfg = config.voice.tts;
   const sttCfg = config.voice.stt;
-  const synthesizer =
-    voiceOn && ttsCfg.enabled
-      ? createSpeechSynthesizer({
-          ...voiceBase,
-          model: ttsCfg.model,
-          voice: ttsCfg.voice,
-          speed: ttsCfg.speed,
-          usdPer1kChars: ttsCfg.usd_per_1k_chars,
-          timeoutMs: ttsCfg.timeout_ms,
-          logger: log('voice'),
-        })
-      : undefined;
-  const transcriber =
-    voiceOn && sttCfg.enabled
-      ? createSpeechTranscriber({
-          ...voiceBase,
-          model: sttCfg.model,
-          language: sttCfg.language,
-          usdPerMinute: sttCfg.usd_per_minute,
-          timeoutMs: sttCfg.timeout_ms,
-          logger: log('voice'),
-        })
-      : undefined;
   const talkApi = talk
     ? createTalkApi({
         ...(synthesizer
@@ -1965,15 +1957,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
                 synthesizer,
                 maxPartChars: ttsCfg.max_part_chars,
                 // Read for each piece, so an edit of speech.yaml counts without a restart.
-                style: () => {
-                  const v = loadVoiceStyle(config.paths.persona_dir);
-                  if (v.ok) return v.value;
-                  log('voice').warn(
-                    { code: v.error.code, error: v.error.message },
-                    'speech.yaml not used',
-                  );
-                  return DEFAULT_VOICE_STYLE;
-                },
+                style: voice.style,
               },
             }
           : {}),
@@ -2106,6 +2090,16 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     status,
     talk,
     talkApi,
+    voice: {
+      ...voice,
+      listener: voice.listener({
+        bus,
+        events,
+        interrupt: (lane) => {
+          orch.interrupt(lane);
+        },
+      }),
+    },
     db,
     bus,
     segmenter,

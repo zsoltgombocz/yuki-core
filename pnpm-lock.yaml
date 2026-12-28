@@ -117,6 +117,9 @@ importers:
       '@yuki/stage':
         specifier: workspace:*
         version: link:../../packages/stage
+      '@yuki/voice':
+        specifier: workspace:*
+        version: link:../../packages/voice
       zod:
         specifier: ^4.6.7
         version: 4.6.7
