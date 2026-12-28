@@ -98,6 +98,32 @@ describe('content tools', () => {
     expect(s.content.get(id, PUBLIC)).toBeUndefined();
   });
 
+  it('a background run working for the owner alone proposes like the owner asked: drafting, private to the owner', async () => {
+    const s = setup();
+    const forOwner = s.ctx(privateTo(MORGAN.id), { runKind: 'slow', subject: MORGAN });
+    const p = await s.call(
+      'content_propose',
+      { kind: 'post', title: 'Teaser one', pitch: 'A silhouette teaser' },
+      forOwner,
+    );
+    expect(parse(p.content)).toMatchObject({ ok: true, status: 'drafting' });
+    const item = s.content.get(String(parse(p.content).id), privateTo(MORGAN.id));
+    expect(item).toMatchObject({ origin: 'conversation', visibility: privateTo(MORGAN.id) });
+    // Working for someone else, or for the owner with someone else in the room, is not asked.
+    const other = await s.call(
+      'content_propose',
+      { kind: 'post', title: 'Teaser two', pitch: 'Another teaser' },
+      s.ctx(privateTo(TAYLOR.id), { runKind: 'slow', subject: TAYLOR }),
+    );
+    expect(other.code).toBe('private_run');
+    const shared = await s.call(
+      'content_propose',
+      { kind: 'post', title: 'Teaser three', pitch: 'Another teaser' },
+      s.ctx(privateTo(MORGAN.id, TAYLOR.id), { runKind: 'slow', subject: MORGAN }),
+    );
+    expect(shared.code).toBe('private_run');
+  });
+
   it('her own ideas need a public moment and a project or curiosity, under the daily cap; drafts never touch an approved item', async () => {
     const s = setup();
     const mind = createMindRepository(s.db, { clock: s.clock, ids: s.ids });

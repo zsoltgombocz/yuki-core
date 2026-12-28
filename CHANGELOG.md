@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.29.4] - 2026-12-28
+
+### Fixed
+
+- Post ideas the owner asked for in their DM reach the content hub when she works on them later: a background run working on a promise to the owner alone may propose posts, as if the owner had asked in the chat (straight to drafting, private to the owner until approved). Before, such a run was refused as private, and the ideas ended up only in the chat.
+
 ## [0.29.3] - 2026-12-28
 
 ### Fixed
@@ -1114,7 +1120,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.3...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.4...HEAD
+[0.29.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.3...v0.29.4
 [0.29.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.2...v0.29.3
 [0.29.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.1...v0.29.2
 [0.29.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.0...v0.29.1

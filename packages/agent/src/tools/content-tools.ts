@@ -143,7 +143,7 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
     defineTool({
       name: 'content_propose',
       description:
-        'Add an idea to your content hub: a post, thread or reply for X, with a short title and pitch, and the ids of the mind nodes it comes from ("from"). When the owner asks you for a post in chat (their DM or a public channel), call this in the same turn: it goes straight to drafting. On your own it becomes an idea the owner accepts or not (a few a day at most). Nothing is published by you.',
+        'Add an idea to your content hub: a post, thread or reply for X, with a short title and pitch, and the ids of the mind nodes it comes from ("from"). When the owner asks you for a post in chat (their DM or a public channel), call this in the same turn, one call per post: it goes straight to drafting. Working on a promise to the owner alone counts as asked too. On your own it becomes an idea the owner accepts or not (a few a day at most). Nothing is published by you.',
       runKinds: ['chat', 'slow'],
       schema: z.strictObject({
         kind: z.enum(['post', 'thread', 'reply']),
@@ -165,7 +165,15 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
       execute(args, ctx) {
         if (!content) return unavailable();
         if (!contentAllowed(ownerId, ctx)) return refuse();
-        const chat = ctx.runKind === 'chat';
+        // Asked by the owner: in their chat, or in a background run working for the owner
+        // alone (a promise made in their DM: "message me when the post ideas are ready").
+        const forOwner =
+          ctx.runKind !== 'chat' &&
+          ctx.subject?.id === ownerId &&
+          ctx.audience.kind === 'private' &&
+          ctx.audience.audience.length === 1 &&
+          ctx.audience.audience[0] === ownerId;
+        const chat = ctx.runKind === 'chat' || forOwner;
         // Content is public: on her own, only a public moment proposes it.
         if (!chat && ctx.audience.kind !== 'public')
           return Promise.resolve(
