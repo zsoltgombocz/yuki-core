@@ -141,6 +141,17 @@ export const personAnchorId = (personId: PersonId): string => `person:${personId
  * calls. Every read filters by the audience in SQL; every write labels with
  * the run's taint and only joins labels.
  */
+/** Failure codes that mean the call was used wrongly, not that the ability is failing. */
+const USAGE_CODES: ReadonlySet<string> = new Set([
+  'invalid_arguments',
+  'unknown_tool',
+  'page_loses_items',
+  'too_long',
+  'not_allowed',
+  'wrong_type',
+  'wrong_compartment',
+]);
+
 export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
   const repo = createMindRepository(db, deps);
   const nowIso = (): string => new Date(deps.clock.nowMs()).toISOString();
@@ -769,7 +780,9 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
         const recent = failures.filter(
           (f) => f.code === code && nowMs - Date.parse(f.at) <= 7 * DAY,
         ).length;
-        if (node.status === 'available' && recent >= 2) next = 'degraded';
+        // Her own wrong use (bad arguments, a page that would drop items, a refusal) says
+        // nothing about whether the ability works: it is kept as an error, never degrades it.
+        if (node.status === 'available' && recent >= 2 && !USAGE_CODES.has(code)) next = 'degraded';
       }
       data.failures = failures;
       if (next !== node.status) {

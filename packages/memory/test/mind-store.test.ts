@@ -591,6 +591,20 @@ describe('asks, outcomes and gaps', () => {
     ).toBe('available');
   });
 
+  it('her own wrong use (a page that would drop items, bad arguments) never degrades a capability', () => {
+    const { mind } = setup();
+    const o = { tool: 'person_page_update', runId: 'r1', runKind: 'slow' };
+    for (let i = 0; i < 4; i++)
+      mind.recordOutcome({ ...o, ok: false, code: 'page_loses_items' }, taint(M));
+    mind.recordOutcome({ ...o, ok: false, code: 'invalid_arguments' }, taint(M));
+    mind.recordOutcome({ ...o, ok: false, code: 'invalid_arguments' }, taint(M));
+    const cap = mind.list(PUBLIC, { types: ['capability'] })[0];
+    expect(cap).toMatchObject({
+      status: 'available',
+      data: { fail: 6, lastError: 'failed with invalid_arguments' },
+    });
+  });
+
   it('capabilities are upserted by id and introduced once per version until seen', () => {
     const { mind } = setup();
     const cap = {
