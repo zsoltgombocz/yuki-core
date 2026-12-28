@@ -930,6 +930,26 @@ tools:
     # Size limit of the workspace media/ folder, in MB.
     max_folder_mb: 500
 
+# Music: what the owner listens to, from their Last.fm scrobbles (connect Spotify or another
+# player to Last.fm first). Needs only a Last.fm API key, no login. Everything about the
+# owner's listening is private to the owner. She can read about music (tags, artists,
+# similar artists), not hear audio.
+music:
+  # Off by default. On without the key or the user name, music shows as "missing".
+  enabled: false
+  # Where the listening comes from: lastfm.
+  provider: lastfm
+  # Environment variable holding the Last.fm API key (https://www.last.fm/api/account/create).
+  api_key_env: LASTFM_API_KEY
+  # The owner's Last.fm user name.
+  lastfm_user: null
+  # Minutes between looks while the owner listens; no looks in quiet hours.
+  poll_minutes: 10
+  # Minutes between looks when nothing has played for a while.
+  idle_poll_minutes: 30
+  # Days of play counts kept, to tell a new artist from a favourite.
+  keep_days: 30
+
 # Filesystem locations.
 paths:
   # Database, attachments, backups.

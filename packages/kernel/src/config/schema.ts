@@ -1240,6 +1240,32 @@ export const configSchema = z
         .prefault({}),
     }),
 
+    /**
+     * Music: what the owner listens to, read from their Last.fm scrobbles (an API
+     * key only, no login). Private to the owner everywhere; off by default.
+     */
+    music: z
+      .strictObject({
+        enabled: z.boolean().default(false),
+        /** Where the listening comes from (Last.fm is the only provider). */
+        provider: z.enum(['lastfm']).default('lastfm'),
+        /** Environment variable holding the Last.fm API key. */
+        api_key_env: envName.default('LASTFM_API_KEY'),
+        /** The owner's Last.fm user name (their scrobbles are read). */
+        lastfm_user: z
+          .string()
+          .regex(/^[A-Za-z0-9_-]{2,40}$/)
+          .nullable()
+          .default(null),
+        /** Minutes between two looks while the owner listens (or Discord shows them listening). */
+        poll_minutes: z.number().int().min(2).max(180).default(10),
+        /** Minutes between looks when nothing has played for a while. */
+        idle_poll_minutes: z.number().int().min(5).max(720).default(30),
+        /** Days of play counts kept (to tell a new artist from a favourite). */
+        keep_days: z.number().int().min(1).max(365).default(30),
+      })
+      .prefault({}),
+
     paths: z.strictObject({
       data_dir: z.string().min(1),
       workspace_dir: z.string().min(1),

@@ -29,6 +29,8 @@ export type Secrets = {
   readonly apiToken: string | undefined;
   /** Bearer token of the talk app: good only for the API's talk routes. */
   readonly talkToken?: string | undefined;
+  /** Last.fm API key (music); absent: the music capability is missing. */
+  readonly lastfmApiKey?: string | undefined;
 };
 
 /** A validated config together with its resolved secrets. */
@@ -146,6 +148,7 @@ export function parseConfig(input: unknown, opts: LoadOptions): Result<LoadedCon
     embeddingsApiKey: opts.env[config.embeddings.api_key_env],
     apiToken: opts.env[config.observability.api.token_env],
     talkToken: opts.env[config.talk.token_env],
+    lastfmApiKey: opts.env[config.music.api_key_env],
   };
 
   if (opts.requireSecrets === true) {

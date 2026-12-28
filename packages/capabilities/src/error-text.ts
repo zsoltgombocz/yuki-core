@@ -25,6 +25,10 @@ const PHRASES: Readonly<Record<string, string>> = {
   rate_limited: 'the service asked to slow down',
   daily_limit: 'the limit for today was reached',
   media_full: 'the media folder is full',
+  unavailable: 'the service did not answer',
+  bad_response: 'the answer was not understood',
+  invalid_key: 'its key was refused',
+  not_configured: 'it is not set up',
 };
 
 /** Characters allowed in a code that is shown (anything else is dropped). */

@@ -9,6 +9,7 @@ export const SPARK_KINDS = [
   'contradiction',
   'reaction',
   'presence',
+  'music',
 ] as const;
 /** A spark kind. */
 export type SparkKind = (typeof SPARK_KINDS)[number];
@@ -49,6 +50,8 @@ export interface Sparks {
     audience: Audience;
     personId?: PersonId;
     ref?: string;
+    /** What it is grounded on (e.g. the person anchor of the owner whose music it noticed). */
+    groundId?: string;
   }): string | undefined;
   /** Open sparks the audience may see, newest first (older ones fade). */
   open(audience: Audience, limit: number): MindNode[];
@@ -81,6 +84,7 @@ export function createSparks(deps: SparkDeps): Sparks {
           data: { kind: input.kind, ...(input.ref !== undefined ? { ref: input.ref } : {}) },
           origin: 'spark',
           ...(input.personId !== undefined ? { personId: input.personId } : {}),
+          ...(input.groundId !== undefined ? { groundId: input.groundId } : {}),
           ...(strong
             ? { timeline: `something unusual (${input.kind}): ${text.slice(0, 140)}` }
             : {}),
@@ -89,16 +93,16 @@ export function createSparks(deps: SparkDeps): Sparks {
       );
       if (!r.ok) return undefined;
       const id = r.value.id;
-      // Presence changes often (every new artist): one open presence spark per
-      // person, the newest; the older ones fade unanswered.
-      if (input.kind === 'presence' && input.personId !== undefined)
+      // Presence and music change often (every new artist): one open spark of
+      // the kind per person, the newest; the older ones fade unanswered.
+      if ((input.kind === 'presence' || input.kind === 'music') && input.personId !== undefined)
         for (const old of deps.mind.list(input.audience, {
           types: ['spark'],
           statuses: ['open'],
           personId: input.personId,
           limit: 50,
         }))
-          if (old.id !== id && old.data.kind === 'presence')
+          if (old.id !== id && old.data.kind === input.kind)
             deps.mind.updateNode(
               old.id,
               { status: 'faded' },
