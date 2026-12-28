@@ -33,6 +33,7 @@ import {
   createPersonRepository,
   createTalkAccessRepository,
   createPrivateTextSource,
+  withoutOwnerOnly,
   createProposalRepository,
   createSharePoolRepository,
   createReminderRepository,
@@ -1669,9 +1670,10 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     content: {
       repo: contentRepo,
       checks: (() => {
-        // Content is public: the private-text guard always runs on every version.
+        // Content is public: the private-text guard always runs on every version. What only
+        // the owner could see does not count: the owner reviews every post and decides.
         const privateGuard = createNgramGuard({
-          source: createPrivateTextSource(db),
+          source: withoutOwnerOnly(createPrivateTextSource(db), config.owner.person_id),
           clock,
           windowDays: config.output_guard.window_days,
         });

@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.29.6] - 2026-12-28
+
+### Fixed
+
+- A post born in the owner's DM can be approved. The private-text guard of posts (the checks of each version and the approval) no longer counts what only the owner could ever see: the owner's DM, the promise or the item that came from it, and the item checked against itself (an item private to the owner always matched its own title and pitch, so it could never be approved). Anyone else's private text, or a text whose audience is unknown, still blocks. Replies and every other public output keep the full guard.
+
 ## [0.29.5] - 2026-12-28
 
 ### Added
@@ -1126,7 +1132,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.5...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.6...HEAD
+[0.29.6]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.5...v0.29.6
 [0.29.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.4...v0.29.5
 [0.29.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.3...v0.29.4
 [0.29.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.2...v0.29.3

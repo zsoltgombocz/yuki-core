@@ -3,6 +3,7 @@ import { createIdGenerator, type Clock, type Config } from '@yuki/kernel';
 import {
   createContentOwnerDesk,
   createPrivateTextSource,
+  withoutOwnerOnly,
   openDatabase,
   type ContentError,
 } from '@yuki/memory';
@@ -68,7 +69,7 @@ const refused = (e: ContentError): ContentOutcome => ({
  */
 export function applyContentAction(
   db: ReturnType<typeof openDatabase>,
-  config: Pick<Config, 'output_guard'>,
+  config: Pick<Config, 'output_guard' | 'owner'>,
   clock: Clock,
   action: ContentAction,
   params: unknown,
@@ -101,9 +102,10 @@ export function applyContentAction(
     case 'approve': {
       const p = contentApproveParamsSchema.safeParse(params);
       if (!p.success) return invalid(action);
-      // Approval makes the text public: the private-text guard runs on it once more.
+      // Approval makes the text public: the private-text guard runs on it once more. The
+      // owner's own private texts (their DM, the item itself) are the owner's to make public.
       const guard = createNgramGuard({
-        source: createPrivateTextSource(db),
+        source: withoutOwnerOnly(createPrivateTextSource(db), config.owner.person_id),
         clock,
         windowDays: config.output_guard.window_days,
       });

@@ -1200,7 +1200,10 @@ describe('content actions from the web', () => {
     unwrap(migrate(db, { clock }));
     const ids = createIdGenerator({ clock });
     const repo = createContentRepository(db, { clock, ids });
-    const config = { output_guard: { ngram: true, window_days: 30, repetition_threshold: 0.8 } };
+    const config = {
+      output_guard: { ngram: true, window_days: 30, repetition_threshold: 0.8 },
+      owner: { person_id: 'discord:1000000000000000001', display_name: 'Morgan' },
+    };
     const calls: string[] = [];
     const w = world({
       content: (action, params) => {
