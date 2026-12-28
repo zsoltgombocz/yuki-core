@@ -62,6 +62,7 @@ export const CONTENT_SOURCES = [
   'owner',
   'chat',
   'migrated',
+  'x_mention',
 ] as const;
 /** A content source type. */
 export type ContentSourceType = (typeof CONTENT_SOURCES)[number];

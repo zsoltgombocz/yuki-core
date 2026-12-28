@@ -103,4 +103,9 @@ export type CapabilityModule = {
   tools: AnyTool[];
   senses?: CapabilitySense[];
   acts?: CapabilityAct[];
+  /**
+   * A status the module knows better than its outcome counts (e.g. `degraded`
+   * while a spending cap is reached); undefined: the mind's status stands.
+   */
+  liveStatus?: () => CapabilityStatus | undefined;
 };

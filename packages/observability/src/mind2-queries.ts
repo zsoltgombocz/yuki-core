@@ -1025,6 +1025,7 @@ export function readAttention(
       ref: null,
       visibility: ownerOnly,
     });
+  for (const extra of src.providers.attention?.() ?? []) add({ ...extra, ref: null });
   const update = src.providers.update?.();
   if (update)
     add({

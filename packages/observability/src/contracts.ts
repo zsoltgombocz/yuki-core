@@ -36,7 +36,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.35.0';
+export const CONTRACT_VERSION = '2.36.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -1760,7 +1760,7 @@ export const contentSummarySchema = z
       description: 'Where the idea came from: own_thought | owner | conversation | migrated | …',
     }),
     source: z.strictObject({
-      type: z.enum(['mind_project', 'mind_curiosity', 'owner', 'chat', 'migrated']),
+      type: z.enum(['mind_project', 'mind_curiosity', 'owner', 'chat', 'migrated', 'x_mention']),
       nodeId: z.string().nullable().meta({ description: 'The mind node it came from, if any.' }),
     }),
     label: contentLabelSchema.meta({
@@ -1781,7 +1781,30 @@ export const contentSummarySchema = z
       .nullable()
       .meta({ description: 'The production behind a video item (the Productions page).' }),
     publications: z.array(
-      z.strictObject({ platform: contentPlatformSchema, url: z.string(), at: iso }),
+      z.strictObject({
+        platform: contentPlatformSchema,
+        url: z.string(),
+        at: iso,
+        metrics: z
+          .strictObject({
+            status: z.enum(['ok', 'gone']).meta({
+              description: '`gone`: the post is deleted or not public any more.',
+            }),
+            impressions: z.number().int().nullable(),
+            likes: z.number().int(),
+            reposts: z.number().int(),
+            replies: z.number().int(),
+            quotes: z.number().int(),
+            bookmarks: z.number().int().nullable(),
+            fetchedAt: iso,
+          })
+          .nullable()
+          .optional()
+          .meta({
+            description:
+              'Audience data: the public numbers of the post, read back from the platform (X). Shown to the owner only; never fed into her habits, opinions or persona. Absent or null: not read yet.',
+          }),
+      }),
     ),
     createdAt: iso,
     updatedAt: iso,

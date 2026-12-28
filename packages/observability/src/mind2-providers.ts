@@ -108,6 +108,23 @@ export type MindApiProviders = {
   doctor?: () => DoctorSummary | undefined;
   /** The loop's counts of the local day (steps, stimuli held back); undefined when it does not run. */
   today?: () => LoopToday | undefined;
+  /**
+   * Things a running part knows need the owner (e.g. the month's X reading cap reached);
+   * titles and details written by code.
+   */
+  attention?: () => readonly ExtraAttention[];
+};
+
+/** One "needs you" item from a running part (see {@link MindApiProviders.attention}). */
+export type ExtraAttention = {
+  /** Stable: the kind and what it is about (e.g. `budget:x_month`). */
+  id: string;
+  kind: 'budget' | 'capability_gap';
+  severity: 'info' | 'warn' | 'alert';
+  title: string;
+  detail: string | null;
+  at: string | null;
+  visibility: Visibility;
 };
 
 /** The loop's counts of one local day. */

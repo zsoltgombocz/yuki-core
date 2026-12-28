@@ -21,3 +21,7 @@ export * from './tools/image.js';
 export * from './tools/download.js';
 export * from './mind-adapter.js';
 export * from './tools/owner-turn.js';
+export * from './x/client.js';
+export * from './x/service.js';
+export * from './x/tools.js';
+export * from './x/module.js';

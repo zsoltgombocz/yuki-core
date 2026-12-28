@@ -39,6 +39,11 @@ const DAY = 24 * HOUR;
 const BURST_WINDOW_MS = 10 * 60_000;
 /** A burst episode stops taking messages at this length (the next one starts a new one). */
 const BURST_MAX_CHARS = 1500;
+/**
+ * Senses whose items can be deleted at the source (posts on X): each percept is
+ * an episode of its own, so a deletion removes exactly that one.
+ */
+export const STANDALONE_PERCEPT_SOURCES: readonly string[] = ['x'];
 
 /** How fast activation fades, per type (hours until half of it is left). */
 export const ACTIVATION_HALF_LIFE_HOURS: Readonly<Record<MindNodeType, number>> = {
@@ -357,7 +362,11 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
       }
       // Public channel chatter: a burst of messages in one lane is one episode, not one per message.
       const burst =
-        label.value.kind === 'public' && p.lane !== null && p.final && p.modality === 'text'
+        label.value.kind === 'public' &&
+        p.lane !== null &&
+        p.final &&
+        p.modality === 'text' &&
+        !STANDALONE_PERCEPT_SOURCES.includes(p.source)
           ? db
               .prepare<[string, string], { id: string }>(
                 `SELECT id FROM mind_nodes WHERE type = 'episode' AND visibility_json = '{"kind":"public"}'

@@ -4,8 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+Contract **2.36.0** (additions only). New migration 0051 runs at the first start.
+
 ### Added
 
+- **Reading X (read-only, off by default).** A new `x` section and capability (`reading X`) with the developer app's bearer token from `X_BEARER_TOKEN`. Every `x.poll_minutes` (30, never in quiet hours) the X sense reads posts that mention her and replies to her posts (`since_id`, deduplicated by post id) and hands each new one to her mind as a percept of the public lane `x:<handle>`: one episode per post, no person, no identity, so nothing on X carries owner authority. The loop gets one stimulus naming the mentions that wait (ids only); when she decides to answer one, it becomes a content item of kind `reply` (source `x_mention`, the post as target URL), drafted and checked like any post, which you approve and post by hand. Nothing is ever posted, liked, followed or sent.
+- Tools `x_search`, `x_read` and `x_my_posts` (her background runs and your own turns): public posts with their numbers, wrapped as untrusted data.
+- The public numbers of published items with an X URL (views, likes, reposts, replies, quotes, bookmarks) are read every `x.metrics_hours` and shown with the publication (`publications[].metrics` in the content API): audience data for you, never fed into her habits, opinions or persona.
+- Deleted posts: read-in posts are checked again every `x.recheck_hours`, and a read that finds one gone removes it at once: its text is dropped, its episode is removed from her mind and an unfinished reply draft to it fails. Text is kept `x.retention_days` (30) at most. Authors on `x.opt_out` (ids or handles) are never read into her mind or answered; posts read before they were added are removed.
+- Costs: every X request is recorded in a new `api_calls` table with its estimate (resources × `x.unit_prices`), counts toward the daily budget (shown as `x` in its breakdown) and stops at `x.monthly_usd_cap` (10 USD, calendar month): the ability then shows as degraded, the activity log gets `x_cap_reached` and the attention list a `budget:x_month` item.
+- `/fronts` lists the X sense (`@handle`, last poll, mentions waiting, a detail such as `monthly cap reached` or `quiet hours`).
 - **Discord voice channels** (`discord.voice`, off by default). She joins a configured voice channel when the owner or a summoner sends `!voice join [channel id]` (in a DM or a configured channel; without an id, the channel they are in), or when the owner asks her in a conversation (`voice_join`, `voice_leave`, only on the owner's own turn); `!voice leave` sends her away, `!voice` says where she is, and she leaves on her own after `idle_leave_minutes` without speech. Someone who may not summon her gets no answer.
 - Each person she listens to (`listen_to`: `owner_only`, `allowlist` or `everyone_in_channel`) gets their own listening session; their audio is decoded from Discord's Opus straight to the rate the transcriber wants, and each finished turn becomes a speech message in the lane `discord:voice:<guild id>:<channel id>` from them, with the voice channel's visibility (a public channel is public, a private one keeps its audience). Bots, herself and anyone she does not listen to are never decoded or transcribed. A session closes after `speaker_idle_seconds` of silence, so it is not billed while nobody talks. Each call's cost meter starts from zero when she joins; when it stops the call she leaves.
 - Her reply is spoken in the voice channel clause by clause as it is written, in the voice of `voice.tts` (raw PCM converted to Discord's 48 kHz stereo; MP3 from the request fallback needs FFmpeg) (a public channel's reply passes the output guard clause by clause before anything is said). When someone she listens to talks over her for `barge_in_ms`, her voice stops at once, the reply is cut, and only what she actually said is stored.
@@ -19,6 +27,8 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ### Changed
 
+- Contract 2.36.0: content `source.type` may be `x_mention`; publications may carry `metrics`.
+- The daily budget counts paid API reads (X) besides model calls.
 - The talk page speaks with the chosen speech vendor and voice (`voice.tts.provider`); transcription of its recordings stays with the LLM provider.
 - An act adapter now gets the lane's interrupt, so speech still playing after the reply was written stops at once; lanes are routed to an act by a two-part prefix first (`discord:voice`), then by the first part.
 

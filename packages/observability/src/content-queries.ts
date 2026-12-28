@@ -5,6 +5,7 @@ import {
   createContentOwnerDesk,
   createContentRepository,
   createMindRepository,
+  createXStore,
   type ContentItem,
   type ContentKind,
   type ContentStatus,
@@ -24,7 +25,28 @@ const repos = (db: Db, clock: Clock) => {
   };
 };
 
-const summary = (repo: Repo, i: ContentItem): ContentSummary => ({
+type Metrics = ReturnType<ReturnType<typeof createXStore>['metricsOf']>;
+
+/** The numbers of one publication's post, when they were read (audience data). */
+const metricsFor = (
+  metrics: Metrics,
+  url: string,
+): ContentSummary['publications'][number]['metrics'] => {
+  const m = metrics.find((r) => url.includes(`/status/${r.postId}`));
+  if (!m) return null;
+  return {
+    status: m.status,
+    impressions: m.metrics?.impressions ?? null,
+    likes: m.metrics?.likes ?? 0,
+    reposts: m.metrics?.reposts ?? 0,
+    replies: m.metrics?.replies ?? 0,
+    quotes: m.metrics?.quotes ?? 0,
+    bookmarks: m.metrics?.bookmarks ?? null,
+    fetchedAt: m.fetchedAt,
+  };
+};
+
+const summary = (repo: Repo, i: ContentItem, metrics: Metrics = []): ContentSummary => ({
   id: i.id,
   kind: i.kind,
   platforms: i.platforms,
@@ -38,9 +60,12 @@ const summary = (repo: Repo, i: ContentItem): ContentSummary => ({
   attention: CONTENT_ATTENTION.includes(i.status),
   costUsd: repo.costUsd(i.id),
   productionId: i.productionId,
-  publications: repo
-    .publications(i.id, i.visibility)
-    .map((p) => ({ platform: p.platform, url: p.url, at: p.at })),
+  publications: repo.publications(i.id, i.visibility).map((p) => ({
+    platform: p.platform,
+    url: p.url,
+    at: p.at,
+    metrics: metricsFor(metrics, p.url),
+  })),
   createdAt: i.createdAt,
   updatedAt: i.updatedAt,
 });
@@ -73,7 +98,7 @@ export function listContent(
           (q.kind === undefined || i.kind === q.kind),
       )
       .slice(0, q.limit ?? 200)
-      .map((i) => summary(repo, i)),
+      .map((i) => summary(repo, i, createXStore(db, { clock }).metricsOf(i.id))),
     counts,
   };
 }
@@ -91,7 +116,7 @@ export function contentDetail(db: Db, clock: Clock, id: string): ContentDetail |
     return n ? [{ nodeId: n.id, type: n.type, title: n.title, edge: e.kind }] : [];
   });
   return {
-    item: { ...summary(repo, item), links },
+    item: { ...summary(repo, item, createXStore(db, { clock }).metricsOf(item.id)), links },
     versions: repo.versions(id, item.visibility).map((v) => ({
       id: v.id,
       n: v.n,

@@ -67,7 +67,10 @@ export function lastDoctorResult(resultsDir: string): DoctorSummary | undefined 
  */
 export function createDaemonMindApi(
   config: Config,
-  live: Pick<MindApiProviders, 'stimuli' | 'fronts' | 'mind' | 'update' | 'today'> = {},
+  live: Pick<
+    MindApiProviders,
+    'stimuli' | 'fronts' | 'mind' | 'update' | 'today' | 'attention'
+  > = {},
 ): MindApiProviders {
   const results = join(config.web.admin_dir, 'results');
   return {

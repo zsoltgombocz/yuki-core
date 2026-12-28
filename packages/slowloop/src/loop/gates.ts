@@ -56,7 +56,8 @@ const NODE_TYPES: Partial<Record<MindActionKind, readonly string[]>> = {
   research: ['curiosity'],
   commitment_step: ['commitment'],
   project_step: ['project'],
-  content_step: ['content'],
+  // An episode only when it is a post from X: working on it drafts a reply for the owner.
+  content_step: ['content', 'episode'],
   habit: ['habit'],
 };
 
@@ -164,6 +165,8 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
       if (!n) return { ok: false, code: 'unknown_node', detail: action.nodeId };
       const types = NODE_TYPES[action.kind] ?? [];
       if (!types.includes(n.type)) return { ok: false, code: 'wrong_type', detail: n.id };
+      if (action.kind === 'content_step' && n.type === 'episode' && n.data.source !== 'x')
+        return { ok: false, code: 'wrong_type', detail: n.id };
       // Work on a promise that is done (or gone) is not started again.
       if (
         action.kind === 'commitment_step' &&

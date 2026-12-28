@@ -33,6 +33,8 @@ export type Secrets = {
   readonly dashscopeApiKey?: string | undefined;
   /** Key of the streaming listening vendor (`voice.stt.provider: deepgram`); absent: OpenRouter listens. */
   readonly deepgramApiKey?: string | undefined;
+  /** The X app's bearer token (read-only X access); absent: the X ability stays missing. */
+  readonly xBearerToken?: string | undefined;
 };
 
 /** A validated config together with its resolved secrets. */
@@ -152,6 +154,7 @@ export function parseConfig(input: unknown, opts: LoadOptions): Result<LoadedCon
     talkToken: opts.env[config.talk.token_env],
     dashscopeApiKey: opts.env[config.voice.tts.dashscope.api_key_env],
     deepgramApiKey: opts.env[config.voice.stt.deepgram.api_key_env],
+    xBearerToken: opts.env[config.x.bearer_token_env],
   };
 
   if (opts.requireSecrets === true) {
