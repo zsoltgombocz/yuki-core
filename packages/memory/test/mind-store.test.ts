@@ -748,6 +748,31 @@ describe('asks, outcomes and gaps', () => {
     });
   });
 
+  it('repairDegraded: an ability failing only by her own wrong use is available again; a real failure stays', () => {
+    const { mind, db } = setup();
+    const o = { runId: 'r1', runKind: 'slow' };
+    mind.recordOutcome({ ...o, tool: 'notes_read', ok: false, code: 'timeout' }, taint(M));
+    mind.recordOutcome({ ...o, tool: 'notes_read', ok: false, code: 'timeout' }, taint(M));
+    mind.recordOutcome({ ...o, tool: 'promise_update', ok: true }, taint(M));
+    // An older rule degraded this one on usage codes: set it so by hand.
+    const pu = mind
+      .list(PUBLIC, { types: ['capability'] })
+      .find((n) => n.title === 'promise_update');
+    db.prepare(
+      "UPDATE mind_nodes SET status = 'degraded', data_json = json_set(data_json, '$.failures', json(?)) WHERE id = ?",
+    ).run(
+      JSON.stringify([
+        { code: 'invalid_move', at: '2026-12-28T10:00:00.000Z' },
+        { code: 'invalid_move', at: '2026-12-28T11:00:00.000Z' },
+      ]),
+      pu?.id ?? '',
+    );
+    expect(mind.repairDegraded()).toBe(1);
+    const caps = mind.list(PUBLIC, { types: ['capability'] });
+    expect(caps.find((n) => n.title === 'promise_update')?.status).toBe('available');
+    expect(caps.find((n) => n.title === 'notes_read')?.status).toBe('degraded');
+  });
+
   it('capabilities are upserted by id and introduced once per version until seen', () => {
     const { mind } = setup();
     const cap = {

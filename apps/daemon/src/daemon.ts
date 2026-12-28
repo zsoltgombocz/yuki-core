@@ -545,6 +545,13 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const mindStore = createMindRepository(db, { clock, ids });
   // The one mind: lifecycles, working set, people's and her own state (over the same tables).
   const mindV2: MindStore = opts.mindStore ?? createMindStore(db, { clock, ids });
+  // Abilities marked failing only by her own wrong use (an older rule) are working again.
+  const repairedCaps = mindV2.repairDegraded();
+  if (repairedCaps > 0)
+    log('mind').info(
+      { capabilities: repairedCaps },
+      'abilities failing only by her own use repaired',
+    );
   const mindExposure = createMindExposureStore(db, { clock });
   const contentRepo = createContentRepository(db, { clock, ids });
   // Vectors of thoughts, opinion statements and replies: for measuring only.

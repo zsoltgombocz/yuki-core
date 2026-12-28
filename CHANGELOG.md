@@ -4,6 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.29.2] - 2026-12-28
+
+### Changed
+
+- Pins yuki-web 0.21.2: the Capabilities page keeps readable cards with an item open in the side drawer.
+
+### Fixed
+
+- A refused move (`invalid_move`) or a tool not available in a run (`not_available`) is her own wrong use too: kept as an error, never marking the ability as failing. At start, abilities that an older rule marked failing only for such errors are available again (one log line says how many).
+
 ## [0.29.1] - 2026-12-28
 
 ### Fixed
@@ -1098,7 +1108,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.2...HEAD
+[0.29.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.1...v0.29.2
 [0.29.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.6...v0.29.0
 [0.28.6]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.5...v0.28.6

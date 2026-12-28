@@ -415,6 +415,11 @@ export interface MindStore extends MindRepository {
     o: { tool: string; ok: boolean; code?: string; runId: string; runKind: string },
     taint: Taint,
   ): void;
+  /**
+   * Capabilities marked failing only by her own wrong use (bad arguments, refused
+   * moves) are available again; returns how many. Run once at start.
+   */
+  repairDegraded(): number;
   /** Something she could not do; repeated observations of one capability count on one gap. */
   recordGap(
     g: { capability: string; detail: string; runId?: string },

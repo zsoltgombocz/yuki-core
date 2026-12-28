@@ -150,6 +150,8 @@ const USAGE_CODES: ReadonlySet<string> = new Set([
   'not_allowed',
   'wrong_type',
   'wrong_compartment',
+  'invalid_move',
+  'not_available',
 ]);
 
 export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
@@ -834,6 +836,33 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
           node.id,
         );
       }
+    },
+
+    repairDegraded() {
+      const nowMs = deps.clock.nowMs();
+      const rows = db
+        .prepare("SELECT id FROM mind_nodes WHERE type = 'capability' AND status = 'degraded'")
+        .all() as { id: string }[];
+      let repaired = 0;
+      for (const { id } of rows) {
+        const node = rawRow(id);
+        if (!node) continue;
+        const failures = failuresSchema.safeParse(node.data.failures).data ?? [];
+        const counts = new Map<string, number>();
+        for (const f of failures)
+          if (!USAGE_CODES.has(f.code) && nowMs - Date.parse(f.at) <= 7 * DAY)
+            counts.set(f.code, (counts.get(f.code) ?? 0) + 1);
+        if ([...counts.values()].some((n) => n >= 2)) continue;
+        repo.updateNode(
+          id,
+          { status: 'available', data: node.data },
+          node.visibility,
+          createTaint(node.visibility),
+          { event: 'status', reason: 'degraded only by her own wrong use' },
+        );
+        repaired++;
+      }
+      return repaired;
     },
 
     recordGap(g, taint) {
