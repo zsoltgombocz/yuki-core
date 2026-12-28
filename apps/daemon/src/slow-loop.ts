@@ -1339,20 +1339,21 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     notify: deps.notify,
   });
   let isPaused = false;
-  // The checks of a written post are code, not her choice: an item waiting for them is checked
+  // The checks of a written post are code, not her choice, and a revision finishes work already
+  // chosen (failed checks, or the owner asked for changes): an item waiting for either moves on
   // within a minute, whatever her loop is doing (paused background work waits).
   const CHECK_EVERY_MS = 60_000;
   let checkTimer: ReturnType<typeof clock.setTimeout> | undefined;
   const checkContent = (): void => {
     checkTimer = clock.setTimeout(checkContent, CHECK_EVERY_MS);
     const worker = contentWorker;
-    if (isPaused || !worker?.checksWaiting()) return;
+    if (isPaused || !worker?.followUpsWaiting()) return;
     const ok = runner.submit({
       key: 'content_check',
       kind: 'content',
       class: 'project',
       ttlMs: 10 * 60_000,
-      run: () => worker.step({ checksOnly: true }),
+      run: () => worker.step({ followUpsOnly: true }),
     });
     if (ok) pump();
   };

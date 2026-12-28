@@ -54,16 +54,20 @@ export type ContentWorkerDeps = {
   notify: (n: ContentNotice) => void;
 };
 
+/** Work that finishes what was already chosen: the checks of a version, and its revision. */
+const FOLLOW_UP_STATES: readonly ContentStatus[] = ['checking', 'revising'];
+
 /** The content worker: one step of one item per call. */
 export interface ContentWorker {
   /**
    * Draft, check or revise the oldest item that has work; returns what it did.
-   * `checksOnly`: only an item waiting for its checks (they are code, not her
-   * choice, so they run on their own).
+   * `followUpsOnly`: only an item waiting for its checks or for its revision. Both
+   * finish work already chosen (checks are code; a revision follows failed checks or
+   * the owner's request for changes), so they run on their own, never new drafting.
    */
-  step(opts?: { checksOnly?: boolean }): Promise<string>;
-  /** Whether an item waits for its checks. */
-  checksWaiting(): boolean;
+  step(opts?: { followUpsOnly?: boolean }): Promise<string>;
+  /** Whether an item waits for its checks or its revision. */
+  followUpsWaiting(): boolean;
 }
 
 /** Statuses the worker moves on by itself. */
@@ -300,11 +304,11 @@ export function createContentWorker(deps: ContentWorkerDeps): ContentWorker {
   };
 
   return {
-    checksWaiting() {
+    followUpsWaiting() {
       return (
         cfg.enabled &&
         deps.content
-          .listAll(['checking'])
+          .listAll(FOLLOW_UP_STATES)
           .some((i) => i.kind !== 'short_video' && i.productionId === null)
       );
     },
@@ -314,11 +318,12 @@ export function createContentWorker(deps: ContentWorkerDeps): ContentWorker {
         .listAll(CONTENT_WORKER_STATES)
         .filter((i) => i.kind !== 'short_video' && i.productionId === null)
         .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
-      if (opts.checksOnly === true && !all.some((i) => i.status === 'checking'))
-        return 'nothing to check';
-      // Checking always runs; new drafting waits while the owner has enough to review.
-      const full = deps.content.waitingForReview() >= cfg.max_waiting || opts.checksOnly === true;
-      const item = all.find((i) => i.status === 'checking' || !full);
+      const followUp = (i: ContentItem): boolean => FOLLOW_UP_STATES.includes(i.status);
+      if (opts.followUpsOnly === true && !all.some(followUp)) return 'nothing to finish';
+      // Checks and revisions always run; new drafting waits while the owner has enough to review.
+      const full =
+        deps.content.waitingForReview() >= cfg.max_waiting || opts.followUpsOnly === true;
+      const item = all.find((i) => followUp(i) || !full);
       if (!item) return full && all.length > 0 ? 'waiting for the owner' : 'nothing to do';
       const spent = deps.content.costUsd(item.id);
       if (spent >= cfg.max_usd_per_item)

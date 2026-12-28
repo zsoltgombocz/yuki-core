@@ -223,21 +223,41 @@ describe('content worker', () => {
     expect(s.content.get(second, PUBLIC)?.status).toBe('drafting');
   });
 
-  it('checks run on their own: checksOnly checks a written version and never starts drafting', async () => {
+  it('checks run on their own: a follow-up step checks a written version and never starts drafting', async () => {
     const s = setup();
     const first = s.item();
-    expect(s.worker.checksWaiting()).toBe(false);
-    // Nothing written yet: a checks-only step does not draft.
-    expect(await s.worker.step({ checksOnly: true })).toBe('nothing to check');
+    expect(s.worker.followUpsWaiting()).toBe(false);
+    // Nothing written yet: a follow-up step does not draft.
+    expect(await s.worker.step({ followUpsOnly: true })).toBe('nothing to finish');
     expect(s.content.get(first, PUBLIC)?.status).toBe('drafting');
     await s.worker.step();
     expect(s.content.get(first, PUBLIC)?.status).toBe('checking');
-    expect(s.worker.checksWaiting()).toBe(true);
+    expect(s.worker.followUpsWaiting()).toBe(true);
     const second = s.item();
-    await s.worker.step({ checksOnly: true });
+    await s.worker.step({ followUpsOnly: true });
     expect(s.content.get(first, PUBLIC)?.status).toBe('review');
     expect(s.content.get(second, PUBLIC)?.status).toBe('drafting');
-    expect(s.worker.checksWaiting()).toBe(false);
+    expect(s.worker.followUpsWaiting()).toBe(false);
+  });
+
+  it('a revision after failed checks runs on its own; a follow-up step still drafts nothing new', async () => {
+    const s = setup({
+      replies: [
+        JSON.stringify({ posts: [{ text: `${SECRET}, wish them luck` }] }),
+        JSON.stringify({ posts: [{ text: 'A clean post' }] }),
+      ],
+    });
+    const id = s.item();
+    await s.worker.step();
+    expect(await s.worker.step({ followUpsOnly: true })).toBe(`${id}: revising (private text)`);
+    const other = s.item();
+    // Waiting for its revision counts as a follow-up: it moves on without her loop choosing it.
+    expect(s.worker.followUpsWaiting()).toBe(true);
+    expect(await s.worker.step({ followUpsOnly: true })).toBe(`${id}: version 2`);
+    expect(await s.worker.step({ followUpsOnly: true })).toBe(`${id}: ready for review`);
+    expect(s.worker.followUpsWaiting()).toBe(false);
+    expect(s.content.get(other, PUBLIC)?.status).toBe('drafting');
+    expect(s.runs).toHaveLength(2);
   });
 
   it('a draft for a private item (the owner DM) stays private to the owner', async () => {

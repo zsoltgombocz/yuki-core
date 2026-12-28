@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.29.3] - 2026-12-28
+
+### Fixed
+
+- A post sent back for revision (its checks failed, or the owner asked for changes) no longer waits until her loop happens to pick it: like the checks, the revision runs on its own within a minute, also while the review queue is full. New drafting still waits for her choice and for room in the queue.
+
 ## [0.29.2] - 2026-12-28
 
 ### Changed
@@ -1108,7 +1114,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.2...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.3...HEAD
+[0.29.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.2...v0.29.3
 [0.29.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.1...v0.29.2
 [0.29.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.6...v0.29.0
