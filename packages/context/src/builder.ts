@@ -1775,9 +1775,9 @@ export function unansweredOutreach(recent: readonly MessageRecord[]): {
 /** The note of a reply after her unanswered outreach. */
 function repliedAfterOutreach(name: string, u: Unanswered): string {
   return [
-    `Before this, you had written to ${name} first and they had not answered until now (${u.times.join(', ')}):`,
+    `Before this, you had written to ${name} first (${u.times.join(', ')}); these are what they had not answered until now:`,
     ...u.texts.map((t) => `- ${dataBlock('message', {}, t)}`),
-    'Now they are writing. Answer what they say first. Do not ask it all again and do not ignore it: if they do not pick it up, a light mention is enough.',
+    'Now they are writing: answer what they say. They have read those; do not ask any question from them again. If something there still matters and they do not pick it up, leave it for later.',
   ].join('\n');
 }
 
@@ -1847,7 +1847,9 @@ function outreachLines(o: OutreachMeta): string[] {
       ];
     case 'deliver':
       return [
-        'What to write: hand over the finished work you promised them. Say in a line that it is done, then give it in full (the work itself, not a summary or a promise to send it):',
+        o.deliver?.offer === true
+          ? 'What to write: tell them the work you promised them is ready. Keep it short: one or two lines saying what it is and one highlight from it, then offer the rest (like "want it?"). Do not paste the whole work; you give it when they want it. The work, for you to pick the highlight from:'
+          : 'What to write: hand over the finished work you promised them. It is short: say in a few words that it is done, then give it (the work itself, not a summary or a promise to send it):',
         o.deliver
           ? dataBlock(
               'memory',
@@ -1855,6 +1857,7 @@ function outreachLines(o: OutreachMeta): string[] {
               `${o.deliver.title}${o.deliver.body !== '' ? `\n${o.deliver.body}` : ''}`,
             )
           : '',
+        'Write it as your own message. Never mention instructions, notes or what you were told to write or not to write.',
       ].filter((l) => l !== '');
     case 'ask':
       return [
@@ -1919,9 +1922,9 @@ function renderTurn(turn: TurnInput, tz: string, unanswered?: Unanswered): LlmMe
         ...turn.reasons.map((r) => `- ${reasonLine(r)}`),
         ...(unanswered && turn.origin === 'self'
           ? [
-              `Still unanswered: since ${turn.person.name} last wrote${unanswered.lastWrote !== undefined ? ` (${unanswered.lastWrote})` : ''}, you wrote to them first ${String(unanswered.count)} time(s) (${unanswered.times.join(', ')}) and they have not answered yet:`,
+              `Still unanswered: since ${turn.person.name} last wrote${unanswered.lastWrote !== undefined ? ` (${unanswered.lastWrote})` : ''}, you wrote to them first ${String(unanswered.count)} time(s) (${unanswered.times.join(', ')}). They have these; what you asked or said there stands:`,
               ...unanswered.texts.map((t) => `- ${dataBlock('message', {}, t)}`),
-              'They may just be busy. Do not act as if you had not written. Either refer back to it lightly, with no pressure (like "no rush on that, sounds like a busy day?"), or bring something new and acknowledge the open one in a few words. Never repeat it word for word, never guilt-trip, keep it short.',
+              'Do not ask any of it again and do not chase it (no "did you see my message?"). Write only about what is new below, briefly. They may be busy or asleep: no guilt, no pressure.',
             ]
           : []),
         ...(turn.outreach ?? []).flatMap(outreachLines),

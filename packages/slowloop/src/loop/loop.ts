@@ -8,7 +8,7 @@ import {
   type PersonId,
   type TimerHandle,
 } from '@yuki/kernel';
-import { createTaint, privateTo, type Percept } from '@yuki/memory';
+import { canSee, createTaint, joinTaint, privateTo, type Percept } from '@yuki/memory';
 import { z } from 'zod';
 import {
   ACTION_KINDS,
@@ -21,7 +21,7 @@ import type { TurnDigest } from './digest.js';
 import { gateAction, type GateContext, type GateVerdict } from './gates.js';
 import { ongoingUntil, type LoopMind } from './mind-port.js';
 import { createStimulusQueue, type StimulusStorage } from './queue.js';
-import type { MindStep } from './step.js';
+import type { MindStep, StepContext } from './step.js';
 import type { QueuedStimulus, Stimulus } from './types.js';
 
 /** What an executor did with an accepted action. */
@@ -36,6 +36,11 @@ export type ActOutcome =
        * {@link CognitiveLoop.rejectedAtSend}.
        */
       eventId?: string;
+      /**
+       * A delivery that only offers the work (a short line, the rest on request):
+       * on send the work is marked offered, not delivered.
+       */
+      offer?: boolean;
     }
   | { ok: false; code: string };
 
@@ -124,6 +129,8 @@ export type LoopNotice =
     }
   /** A rejected action that is not tried again (a person who takes no messages, quiet mode, a compartment that may not reach them). */
   | { type: 'mind_not_retried'; kind: string; reason: string }
+  /** Situations whose time is over were ended or closed (counts only). */
+  | { type: 'mind_situations_expired'; ended: number; closed: number }
   /** A stimulus that failed every retry and was let go: the owner should know. */
   | { type: 'mind_gave_up'; key: string; kind: string; node?: string; code: string };
 
@@ -251,7 +258,37 @@ const NEVER_RETRY: ReadonlySet<string> = new Set([
   'outreach_disabled',
   'quiet_mode',
   'wrong_compartment',
+  // The person answers when they are back: their message starts a step of its own.
+  'already_unanswered',
+  'away_unanswered',
+  // Put to the owner as a question instead (its answer brings the promise back).
+  'stale_commitment',
+  'repeated_refusal',
 ]);
+/**
+ * Refusals that will not change by waiting: the same action on the same target
+ * proposed again soon after is refused at once as `repeated_refusal`.
+ */
+const PERMANENT: ReadonlySet<string> = new Set([
+  'wrong_type',
+  'unknown_node',
+  'already_delivered',
+  'already_offered',
+  'already_asked',
+  'closed',
+  'not_open',
+  'wrong_compartment',
+  'stale_commitment',
+]);
+/** How long a refusal is remembered (shown to the next steps, and for repeats). */
+const REFUSAL_MEMORY_MS = 24 * 60 * 60_000;
+const REFUSALS_KEEP = 50;
+/** Refusals shown to one step. */
+const REFUSALS_SHOWN = 8;
+/** An unanswered message of hers is remembered this long at most. */
+const UNANSWERED_TTL_MS = 7 * 24 * 60 * 60_000;
+/** Situation upkeep runs at most this often (before a step). */
+const UPKEEP_EVERY_MS = 10 * 60_000;
 /** Kinds that send a message to someone. */
 const OUTBOUND: ReadonlySet<string> = new Set(['deliver', 'reach_out', 'ask_owner']);
 /** Attempts of a failed step before it is given up. */
@@ -275,6 +312,8 @@ const stateSchema = z.object({
         depth: z.number().int().nonnegative(),
         /** When it was requested (an entry with no fate after a day is dropped). */
         atMs: z.number().optional(),
+        /** A delivery that only offers the work. */
+        offer: z.boolean().optional(),
       }),
     )
     .default({}),
@@ -315,6 +354,37 @@ const stateSchema = z.object({
     .default({}),
   /** Per lane, the last message a digest read: the next one starts after it (never twice). */
   digested: z.record(z.string(), z.object({ lastId: z.string(), lastMs: z.number() })).default({}),
+  /**
+   * Per person, the messages she wrote first (sent) that they have not answered:
+   * the kind, the node ids it was about, the step's compartment. Cleared when they write.
+   */
+  unanswered: z
+    .record(
+      z.string(),
+      z.array(
+        z.object({
+          atMs: z.number(),
+          kind: z.string(),
+          ids: z.array(z.string()),
+          audience: z.unknown(),
+        }),
+      ),
+    )
+    .default({}),
+  /** Per person, when they last wrote (an away situation from before it is over). */
+  lastHeard: z.record(z.string(), z.number()).default({}),
+  /** Actions refused lately: kind, target (person and node ids), code, when, compartment. */
+  refusals: z
+    .array(
+      z.object({
+        kind: z.string(),
+        target: z.array(z.string()),
+        code: z.string(),
+        atMs: z.number(),
+        audience: z.unknown(),
+      }),
+    )
+    .default([]),
 });
 type LoopState = z.infer<typeof stateSchema>;
 
@@ -434,6 +504,147 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     return end;
   };
 
+  /** The person and node ids an action names (its target, for repeats and the step's list). */
+  const targetOf = (action: MindAction | { kind: string }): string[] => {
+    const parsed = mindActionSchema.safeParse(action);
+    if (!parsed.success) return [];
+    const a = parsed.data as MindAction;
+    return [...('personId' in a ? [a.personId] : []), ...actionNodeIds(a)];
+  };
+  const sameTarget = (a: string[], b: string[]): boolean =>
+    a.length === b.length && a.every((x, i) => x === b[i]);
+
+  const rememberRefusal = (
+    action: MindAction | { kind: string },
+    code: string,
+    audience: Visibility,
+    nowMs: number,
+  ): void => {
+    state.refusals = [
+      ...state.refusals.filter((r) => nowMs - r.atMs <= REFUSAL_MEMORY_MS),
+      {
+        kind: action.kind,
+        target: targetOf(action),
+        code: code.slice(0, 60),
+        atMs: nowMs,
+        audience,
+      },
+    ].slice(-REFUSALS_KEEP);
+  };
+
+  /** The same action on the same target refused lately for a reason that cannot change. */
+  const refusedBefore = (a: MindAction, nowMs: number): string | undefined => {
+    const target = targetOf(a);
+    return state.refusals.find(
+      (r) =>
+        r.kind === a.kind &&
+        PERMANENT.has(r.code) &&
+        nowMs - r.atMs <= REFUSAL_MEMORY_MS &&
+        sameTarget(r.target, target),
+    )?.code;
+  };
+
+  /**
+   * A stale promise (old, nobody confirmed it lately) is not worked on silently:
+   * it goes to the owner as a question ("still wanted, or should I let it go?")
+   * that blocks it; the answer brings it back, confirmed. Only when the owner may
+   * see it (the question carries its label joined with the owner's).
+   */
+  const askAboutStale = (nodeId: string, audience: Visibility, nowMs: number): void => {
+    const n = deps.mind.get(nodeId, audience);
+    if (n?.type !== 'commitment') return;
+    const label = joinTaint(n.visibility, ownerAudience);
+    if (!label.ok) {
+      logger.info({ node: n.id }, 'stale promise the owner may not see: left as it is');
+      return;
+    }
+    // Blocking it moves it to waiting with the question's label: only when that keeps its own.
+    const keeps = JSON.stringify(label.value) === JSON.stringify(n.visibility);
+    const days = Math.max(1, Math.round((nowMs - Date.parse(n.createdAt)) / (24 * 60 * MINUTE)));
+    const question = `Do you still want this, or should I let it go? I promised it on ${dayKey(Date.parse(n.createdAt))}: ${(n.body || n.title).slice(0, 300)}`;
+    const r = deps.mind.ask(
+      {
+        personId: deps.ownerId,
+        question,
+        why: `it is ${String(days)} days old and nobody has brought it up since`,
+        ...(keeps ? { blocks: n.id } : {}),
+      },
+      createTaint(label.value),
+    );
+    if (!r.ok) {
+      logger.warn({ code: r.error.code, node: n.id }, 'question about a stale promise not kept');
+      return;
+    }
+    if (!r.value.existing)
+      attend({
+        nodeId: r.value.id,
+        why: 'new_ask',
+        audience: label.value,
+        personId: deps.ownerId,
+        title: 'is an old promise still wanted?',
+      });
+  };
+
+  /** The person is asleep or away: quiet hours, or an away situation that began after they last wrote. */
+  const away = (person: PersonId, nowMs: number): boolean => {
+    if (deps.gates.quietUntil(nowMs) !== undefined) return true;
+    const heard = state.lastHeard[person];
+    return deps.mind
+      .personNow(person, privateTo(person), nowMs)
+      .situations.some(
+        (n) =>
+          n.data.away === true &&
+          (n.status === 'ongoing' || n.status === 'upcoming') &&
+          (n.endsAt === undefined || n.endsAt === null || Date.parse(n.endsAt) > nowMs) &&
+          (heard === undefined || Date.parse(n.createdAt) > heard),
+      );
+  };
+
+  /** Her unanswered messages to a person (older than a week are forgotten). */
+  const unansweredOf = (person: PersonId, nowMs: number): LoopState['unanswered'][string] =>
+    (state.unanswered[person] ?? []).filter((u) => nowMs - u.atMs <= UNANSWERED_TTL_MS);
+
+  /** What the loop knows for one step beyond the mind, as the stimulus's compartment may see it. */
+  const stepContext = (s: QueuedStimulus, nowMs: number): StepContext => {
+    const seen = (v: unknown): boolean => {
+      const vis = asVisibility(v);
+      return vis !== undefined && canSee(vis, s.audience);
+    };
+    const refusals = state.refusals
+      .filter((r) => nowMs - r.atMs <= REFUSAL_MEMORY_MS && seen(r.audience))
+      .slice(-REFUSALS_SHOWN)
+      .map((r) => ({ kind: r.kind, target: r.target, code: r.code, atMs: r.atMs }));
+    const unanswered = Object.keys(state.unanswered).flatMap((personId) =>
+      unansweredOf(personId, nowMs)
+        .filter((u) => seen(u.audience))
+        .map((u) => ({ personId, kind: u.kind, ids: u.ids, atMs: u.atMs })),
+    );
+    return {
+      ...(refusals.length > 0 ? { refusals } : {}),
+      ...(unanswered.length > 0 ? { unanswered } : {}),
+    };
+  };
+
+  let lastUpkeepMs: number | undefined;
+  /** Situations whose time is over end or close (at most every ten minutes, before a step). */
+  const upkeep = (nowMs: number): void => {
+    if (lastUpkeepMs !== undefined && nowMs - lastUpkeepMs < UPKEEP_EVERY_MS) return;
+    lastUpkeepMs = nowMs;
+    try {
+      const r = deps.mind.expireSituations(nowMs, { staleHours: cfg.situation_stale_hours });
+      if (r.ended.length + r.closed.length > 0) {
+        logger.info({ ended: r.ended.length, closed: r.closed.length }, 'situations expired');
+        deps.notify({
+          type: 'mind_situations_expired',
+          ended: r.ended.length,
+          closed: r.closed.length,
+        });
+      }
+    } catch (e) {
+      logger.warn({ err: toError(e) }, 'situation upkeep failed');
+    }
+  };
+
   const reject = (
     action: MindAction | { kind: string },
     s: QueuedStimulus,
@@ -450,6 +661,9 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
             ? action.askId
             : 'none';
     const nowMs = clock.nowMs();
+    rememberRefusal(action, code, s.audience, nowMs);
+    if (code === 'stale_commitment' && 'nodeId' in action && typeof action.nodeId === 'string')
+      askAboutStale(action.nodeId, s.audience, nowMs);
     // Never again (a person who takes no messages, quiet mode, the wrong compartment): logged once, not re-queued.
     if (retryAtMs === Number.POSITIVE_INFINITY || NEVER_RETRY.has(code)) {
       logger.info({ kind: action.kind, reason: code, target }, 'rejected action not retried');
@@ -683,8 +897,9 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       return;
     }
     today(nowMs).steps++;
+    upkeep(nowMs);
     save();
-    const decided = await deps.step(s, nowMs);
+    const decided = await deps.step(s, nowMs, undefined, stepContext(s, nowMs));
     if (!decided.ok) {
       // Not dropped: it comes back later (a spent budget waits an hour), at most three times.
       const failures = (typeof s.payload.failures === 'number' ? s.payload.failures : 0) + 1;
@@ -722,6 +937,9 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       kinds: cfg.kinds,
       lastAccepted: (k) => state.lastAccepted[k],
       wake: { minMinutes: cfg.wake_min_minutes, maxMinutes: cfg.wake_max_minutes },
+      unanswered: (person) => unansweredOf(person, nowMs),
+      away,
+      staleCommitmentMs: cfg.stale_commitment_days * 24 * 60 * MINUTE,
     };
     for (const raw of d.actions) {
       const parsed = mindActionSchema.safeParse(raw);
@@ -740,11 +958,18 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         continue;
       }
       // Quiet mode refuses every self-initiated message at send: do not even ask for one.
-      const verdict: GateVerdict | { ok: false; code: 'quiet_mode'; retryAtMs: number } =
-        OUTBOUND.has(parsed.data.kind) &&
-        (deps.gates.quietMode?.() === true || owner?.quiet === true)
-          ? { ok: false, code: 'quiet_mode', retryAtMs: Number.POSITIVE_INFINITY }
-          : gateAction(parsed.data as MindAction, gateCtx);
+      // The same action on the same target, refused lately for good: refused again at once.
+      const before = refusedBefore(parsed.data as MindAction, nowMs);
+      const verdict:
+        | GateVerdict
+        | { ok: false; code: 'quiet_mode'; retryAtMs: number }
+        | { ok: false; code: 'repeated_refusal'; detail: string } =
+        before !== undefined
+          ? { ok: false, code: 'repeated_refusal', detail: before }
+          : OUTBOUND.has(parsed.data.kind) &&
+              (deps.gates.quietMode?.() === true || owner?.quiet === true)
+            ? { ok: false, code: 'quiet_mode', retryAtMs: Number.POSITIVE_INFINITY }
+            : gateAction(parsed.data as MindAction, gateCtx);
       if (!verdict.ok) {
         const a = parsed.data as MindAction;
         actions.push({
@@ -759,7 +984,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
           a,
           s,
           verdict.code,
-          verdict.retryAtMs,
+          'retryAtMs' in verdict ? verdict.retryAtMs : undefined,
           'detail' in verdict ? verdict.detail : undefined,
         );
         continue;
@@ -829,6 +1054,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
           audience: s.audience,
           depth: s.depth,
           atMs: nowMs,
+          ...(out.offer === true ? { offer: true } : {}),
         };
       actions.push(entry('accepted', verdict.note ?? out.code));
       rows.push({ raw: a, accepted: true, outcome: verdict.note ?? out.code });
@@ -1019,6 +1245,22 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     });
   };
 
+  const heardFrom = (person: PersonId, at: string): void => {
+    const atMs = Number.isFinite(Date.parse(at)) ? Date.parse(at) : clock.nowMs();
+    state.lastHeard[person] = Math.max(state.lastHeard[person] ?? 0, atMs);
+    // Only recent ones matter (an away situation older than a week has long closed).
+    for (const [p, ms] of Object.entries(state.lastHeard))
+      if (atMs - ms > UNANSWERED_TTL_MS) Reflect.deleteProperty(state.lastHeard, p);
+    Reflect.deleteProperty(state.unanswered, person);
+    save();
+    try {
+      const closed = deps.mind.endAwaySituations(person, atMs);
+      if (closed.length > 0) logger.info({ closed: closed.length }, 'away situations over');
+    } catch (e) {
+      logger.warn({ err: toError(e) }, 'away situations not closed');
+    }
+  };
+
   const noteActivity: CognitiveLoop['noteActivity'] = ({ lane, personId, audience }) => {
     const nowMs = clock.nowMs();
     const d = state.digests[lane];
@@ -1079,6 +1321,16 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         logger.warn({ err: toError(e) }, 'percept not recorded in the mind');
       }
       if (p.personId === null || p.lane === null) return;
+      // They wrote: what she wrote first is answered, and an away situation is over (public
+      // chatter counts only for the owner and for someone with a message of hers waiting).
+      if (
+        (p.modality === 'text' || p.modality === 'speech') &&
+        p.final &&
+        (p.audience.kind === 'private' ||
+          p.personId === deps.ownerId ||
+          state.unanswered[p.personId] !== undefined)
+      )
+        heardFrom(p.personId, p.at);
       if (p.modality === 'presence') {
         add({
           key: `presence:${p.personId}`,
@@ -1106,7 +1358,26 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         if (!o) continue;
         Reflect.deleteProperty(state.outbound, id);
         const a = mindActionSchema.safeParse(o.action);
-        if (status === 'replied' && a.success && a.data.kind === 'deliver') {
+        // Sent: it stands unanswered until the person writes.
+        if (status === 'replied' && a.success && OUTBOUND.has(a.data.kind)) {
+          const act = a.data as MindAction;
+          const person = 'personId' in act ? act.personId : deps.ownerId;
+          const nowMs = clock.nowMs();
+          state.unanswered[person] = [
+            ...unansweredOf(person, nowMs),
+            { atMs: nowMs, kind: act.kind, ids: actionNodeIds(act), audience: o.audience },
+          ].slice(-10);
+        }
+        if (status === 'replied' && a.success && a.data.kind === 'deliver' && o.offer === true) {
+          // Only offered (a short line, the rest when they want it): it stays undelivered.
+          const w = deps.mind.markOffered(
+            a.data.nodeIds,
+            messageId ?? id,
+            createTaint(privateTo(a.data.personId)),
+          );
+          if (!w.ok) logger.warn({ code: w.error.code, event_id: id }, 'offer not marked');
+          else logger.info({ nodes: a.data.nodeIds, event_id: id }, 'offered');
+        } else if (status === 'replied' && a.success && a.data.kind === 'deliver') {
           const w = deps.mind.markDelivered(
             a.data.nodeIds,
             messageId ?? id,
@@ -1115,13 +1386,9 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
           if (!w.ok) logger.warn({ code: w.error.code, event_id: id }, 'delivery not marked');
           else logger.info({ nodes: a.data.nodeIds, event_id: id }, 'delivered');
         } else if (status === 'replied' && a.success && a.data.kind === 'ask_owner') {
-          // Asked: a pending question is never sent again.
-          const w = deps.mind.transition(
-            a.data.askId,
-            'asked',
-            { reason: 'asked the owner' },
-            createTaint(ownerAudience),
-          );
+          // Asked only now that the message went out: a pending question is never sent again,
+          // and only an asked one can be answered by a later message.
+          const w = deps.mind.markAsked(a.data.askId, messageId ?? id, createTaint(ownerAudience));
           if (!w.ok) logger.warn({ code: w.error.code, event_id: id }, 'ask not marked asked');
         } else if (status !== 'replied' && a.success) {
           const audience = asVisibility(o.audience) ?? ownerAudience;

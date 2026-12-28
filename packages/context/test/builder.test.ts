@@ -838,6 +838,18 @@ describe('initiative turns', () => {
     });
     expect(given).toContain('hand over the finished work you promised them');
     expect(given).toContain('Ten sci-fi books\n1. Solaris\n2. Dune');
+    expect(given).toContain('Never mention instructions');
+    expect(given).not.toContain('in full');
+    // Long work is offered in a short line (what it is, one highlight), never pasted whole.
+    const offer = turn({
+      kind: 'deliver',
+      deliver: { ids: ['D2'], title: 'The long essay', body: 'Part one…', offer: true },
+    });
+    expect(offer).toContain('one or two lines saying what it is and one highlight');
+    expect(offer).toContain('want it?');
+    expect(offer).toContain('Do not paste the whole work');
+    expect(offer).toContain('The long essay\nPart one…');
+    expect(offer).toContain('Never mention instructions');
     const asked = turn({
       kind: 'ask',
       ask: { id: 'A1', question: 'Which city is the demo in?', why: 'to find the venue' },
@@ -846,7 +858,7 @@ describe('initiative turns', () => {
     expect(asked).toContain('Which city is the demo in?\nWhy you ask: to find the venue');
   });
 
-  it('a new outreach sees her unanswered outreach and refers back to it or acknowledges it (replies do not count)', () => {
+  it('a new outreach sees her unanswered outreach as standing and does not ask it again (replies do not count)', () => {
     const s = setup();
     seedWorld(s);
     s.clock.set('2026-12-11T11:00:00Z');
@@ -858,11 +870,12 @@ describe('initiative turns', () => {
     expect(text).toContain('initiative: you decided yourself to write to them');
     // 09:52 was her reply to Morgan's 09:51 message: answered, not counted.
     expect(text).toMatch(
-      /Still unanswered: since Morgan last wrote \(09:51\), you wrote to them first 1 time\(s\) \(12:01\) and they have not answered yet/,
+      /Still unanswered: since Morgan last wrote \(09:51\), you wrote to them first 1 time\(s\) \(12:01\)\. They have these; what you asked or said there stands/,
     );
     expect(text).toContain('how did the gold reserve demo go?');
-    expect(text).toContain('Do not act as if you had not written');
-    expect(text).toContain('no rush on that');
+    expect(text).toContain('Do not ask any of it again and do not chase it');
+    // It never tells her to refer back to the open question (that made her ask it again).
+    expect(text).not.toContain('refer back to it');
   });
 
   it('when the person finally answers, the reply run sees the unanswered outreach as context', () => {
@@ -895,7 +908,7 @@ describe('initiative turns', () => {
     const text = render(r.value.messages);
     expect(text).toContain('Before this, you had written to Morgan first');
     expect(text).toContain('how did the gold reserve demo go?');
-    expect(text).toContain('Do not ask it all again and do not ignore it');
+    expect(text).toContain('do not ask any question from them again');
     // A plain conversation (her last message was a reply) gets no such note.
     const t = setup();
     seedWorld(t);

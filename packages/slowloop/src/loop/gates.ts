@@ -1,7 +1,14 @@
 import type { Config, PersonId } from '@yuki/kernel';
-import { canSee, joinTaint, privateTo, type Audience, type MindNode } from '@yuki/memory';
+import {
+  canSee,
+  joinTaint,
+  privateTo,
+  sameMeaning,
+  type Audience,
+  type MindNode,
+} from '@yuki/memory';
 import type { MindAction, MindActionKind } from './actions.js';
-import { undelivered, type LoopMind } from './mind-port.js';
+import { offered, undelivered, type LoopMind } from './mind-port.js';
 
 /** Why code turned an action down (codes only: they go to the logs and back to her). */
 export type GateCode =
@@ -10,7 +17,12 @@ export type GateCode =
   | 'wrong_compartment'
   | 'wrong_type'
   | 'already_delivered'
+  | 'already_offered'
   | 'already_asked'
+  | 'already_unanswered'
+  | 'away_unanswered'
+  | 'stale_commitment'
+  | 'repeated_refusal'
   | 'closed'
   | 'not_open'
   | 'outreach_disabled'
@@ -50,7 +62,33 @@ export type GateContext = {
   /** When an action of this kind was last accepted. */
   lastAccepted: (kind: MindActionKind) => number | undefined;
   wake: { minMinutes: number; maxMinutes: number };
+  /**
+   * Her messages to the person she wrote first that they have not answered yet,
+   * with the node ids each was about. A new message about one of them is refused.
+   */
+  unanswered?: (person: PersonId) => readonly { ids: readonly string[] }[];
+  /** The person is asleep or away now (quiet hours, or an away situation since they last wrote). */
+  away?: (person: PersonId, nowMs: number) => boolean;
+  /**
+   * A commitment not promised or confirmed again for this long is stale: it is
+   * not worked on silently (absent: never stale).
+   */
+  staleCommitmentMs?: number;
 };
+
+/**
+ * When a commitment was last promised or confirmed: the later of its creation
+ * and `data.confirmedAt` (promised again, or an answer it waited for came).
+ */
+export function commitmentFreshMs(n: MindNode): number {
+  const created = Date.parse(n.createdAt);
+  const confirmed =
+    typeof n.data.confirmedAt === 'string' ? Date.parse(n.data.confirmedAt) : Number.NaN;
+  return Math.max(
+    Number.isFinite(created) ? created : 0,
+    Number.isFinite(confirmed) ? confirmed : 0,
+  );
+}
 
 const NODE_TYPES: Partial<Record<MindActionKind, readonly string[]>> = {
   research: ['curiosity'],
@@ -90,6 +128,31 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
     if (!n) return undefined;
     return audiences.every((a) => ctx.mind.get(id, a) !== undefined) ? n : undefined;
   };
+  /** Finished work for the person, already handed over, that says the same (work given twice). */
+  const deliveredLike = (n: MindNode, person: PersonId): MindNode | undefined =>
+    ctx.mind
+      .personNow(person, privateTo(person), ctx.nowMs)
+      .deliverables.find(
+        (d) =>
+          d.id !== n.id &&
+          !undelivered(d) &&
+          (d.status === 'delivered' || (d.deliveredAt ?? null) !== null) &&
+          sameMeaning(d.title, n.title),
+      );
+  /**
+   * The outreach brake: never a second message about what an unanswered one was
+   * about, and while they sleep or are away, no new message at all on top of an
+   * unanswered one (one stands; they answer when they are back).
+   */
+  const brake = (person: PersonId, ids: readonly string[]): GateVerdict | undefined => {
+    const open = ctx.unanswered?.(person) ?? [];
+    if (open.length === 0) return undefined;
+    const same = ids.find((id) => open.some((o) => o.ids.includes(id)));
+    if (same !== undefined) return { ok: false, code: 'already_unanswered', detail: same };
+    if (ctx.away?.(person, ctx.nowMs) === true)
+      return { ok: false, code: 'away_unanswered', detail: person };
+    return undefined;
+  };
   const outbound = (person: PersonId): GateVerdict | undefined => {
     if (!ctx.outreachAllowed(person)) return { ok: false, code: 'outreach_disabled' };
     const quiet = ctx.quietUntil(ctx.nowMs);
@@ -119,9 +182,14 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
         const n = visible(id, recipient);
         if (!n) return { ok: false, code: 'unknown_node', detail: id };
         if (n.type !== 'deliverable') return { ok: false, code: 'wrong_type', detail: id };
-        if (!undelivered(n)) return { ok: false, code: 'already_delivered', detail: id };
+        // Told about already: it waits for them to want it (given in a conversation then).
+        if (offered(n)) return { ok: false, code: 'already_offered', detail: id };
+        if (!undelivered(n) || deliveredLike(n, action.personId) !== undefined)
+          return { ok: false, code: 'already_delivered', detail: id };
       }
-      return outbound(action.personId) ?? { ok: true, action };
+      return (
+        outbound(action.personId) ?? brake(action.personId, action.nodeIds) ?? { ok: true, action }
+      );
     }
     case 'reach_out': {
       // A step may write only to someone its own compartment may reach: what it
@@ -132,12 +200,20 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
       for (const id of action.about ?? []) {
         if (!visible(id, recipient)) return { ok: false, code: 'unknown_node', detail: id };
       }
-      const blocked = outbound(action.personId);
+      const blocked = outbound(action.personId) ?? brake(action.personId, action.about ?? []);
       if (blocked) return blocked;
-      // Finished work waiting for them always wins over a plain check-in.
+      // Finished work waiting for them always wins over a plain check-in (never work
+      // already offered, already handed over, or in a message still unanswered).
+      const pending = new Set((ctx.unanswered?.(action.personId) ?? []).flatMap((u) => u.ids));
       const ready = ctx.mind
         .personNow(action.personId, privateTo(action.personId), ctx.nowMs)
-        .deliverables.filter(undelivered)
+        .deliverables.filter(
+          (n) =>
+            undelivered(n) &&
+            !offered(n) &&
+            !pending.has(n.id) &&
+            deliveredLike(n, action.personId) === undefined,
+        )
         .map((n) => n.id);
       return ready.length > 0
         ? {
@@ -154,7 +230,7 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
       // A question already asked is not asked again; an answered one is closed.
       if (n.status === 'asked') return { ok: false, code: 'already_asked', detail: n.id };
       if (n.status !== 'pending') return { ok: false, code: 'closed', detail: n.id };
-      return outbound(ctx.ownerId) ?? { ok: true, action };
+      return outbound(ctx.ownerId) ?? brake(ctx.ownerId, [n.id]) ?? { ok: true, action };
     }
     case 'research':
     case 'commitment_step':
@@ -173,6 +249,14 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
         !['open', 'in_progress', 'waiting'].includes(n.status)
       )
         return { ok: false, code: 'not_open', detail: n.id };
+      // An old promise nobody confirmed lately (reopened by hand, say) is not worked on
+      // silently: the loop asks the owner whether it is still wanted.
+      if (
+        action.kind === 'commitment_step' &&
+        ctx.staleCommitmentMs !== undefined &&
+        ctx.nowMs - commitmentFreshMs(n) > ctx.staleCommitmentMs
+      )
+        return { ok: false, code: 'stale_commitment', detail: n.id };
       if (ctx.budgetStopped()) return { ok: false, code: 'budget', retryAtMs: ctx.nowMs + HOUR };
       return { ok: true, action };
     }

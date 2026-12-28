@@ -7,11 +7,23 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 ### Added
 
 - **Speech through Deepgram** (`voice.tts.provider: deepgram`): Aura-2 voices over Deepgram's streaming socket, with the same `DEEPGRAM_API_KEY` as listening, so one vendor covers both. Each clause is sent as it is written and a sentence end brings its audio at once; voice channels get mono PCM at the output rate, the talk page a WAV file. Her voice is `voice.tts.deepgram.voice` (default `aura-2-thalia-en`); characters are metered live and recorded at 0.03 USD per 1,000. `yukictl doctor` checks the key.
+- New `loop` settings: `situation_stale_hours` (24), `stale_commitment_days` (7) and `deliver_full_max_chars` (500); the defaults apply when they are absent, so the current config loads as it is.
+
+### Changed
+
+- **Finished work is offered, not dumped.** When her loop hands over work longer than `loop.deliver_full_max_chars`, her message says in a line or two what it is and one highlight, and offers the rest ("want it?"); the work stays "offered" (not delivered) and is given when you want it, and it is not offered again. Short work is still given in full. Her message never mentions the instructions behind it.
+- **Old promises are not picked up silently.** A promise older than `loop.stale_commitment_days` that nobody brought up since (for example one moved back to open by hand) is not worked on: she asks you first whether it is still wanted, and your answer brings it back.
+- **Her unanswered messages are not chased.** When she writes to someone again while earlier messages of hers are unanswered, she is told they have them and not to ask any of it again; a reply after such messages no longer repeats their questions either.
 
 ### Fixed
 
 - Reading X says why it failed: `payment_required` when the app has no credits left, `server_error` when X is down, `unreachable` when it cannot be reached (before: `failed` for all of them).
 - An ability is no longer shown as failing because she used it wrongly (bad arguments, a person page update that would drop items, a refused call): those are kept as errors but never degrade it.
+- **Situations now end.** A situation said again in a conversation replaces the older one; one about a promise of hers (they wait for the list) closes when the promise is kept or handed over; "gone to sleep" and other away situations end when the person writes again; one whose end has passed ends, and one nothing refreshed for `loop.situation_stale_hours` closes. Before, they stayed "ongoing" for good, so she could act on a wait that was long over (handing over lists again).
+- **Work is never handed over twice.** Work already handed over, or work that says the same as work already handed over, is refused (`already_delivered`); work she gave in the conversation itself is marked handed over by the turn digest (only when its words are in the conversation).
+- **A question counts as asked only once it went out.** A question whose message was turned down (the minimum gap, quiet hours) stays a draft; only a message of the person after the question went out can answer it, and the digest model is shown when each question went out. Before, a question that never went out could be marked answered by an unrelated message.
+- **One unanswered message stands while someone sleeps.** While the person is asleep or away (quiet hours, or an away situation since they last wrote) and a message she wrote first is unanswered, she writes nothing new on top; and never a second message about the same thing (by the node it is about) until they answer. Refusals say why (`away_unanswered`, `already_unanswered`).
+- **Refused actions are not proposed again and again.** The next decision steps see the actions refused lately with their reasons, and the same action on the same target refused for a reason that cannot change (wrong type, unknown node, already delivered or offered, …) is refused at once when proposed again within a day (`repeated_refusal`), without being queued again.
 
 ## [0.28.1] - 2026-12-28
 

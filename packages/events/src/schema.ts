@@ -127,6 +127,8 @@ export const outreachMetaSchema = z.strictObject({
       ids: z.array(z.string().min(1)).min(1).max(20),
       title: z.string().min(1),
       body: z.string(),
+      /** Long work: offer it in a short line (what it is, one highlight); give it when they want it. */
+      offer: z.boolean().optional(),
     })
     .optional(),
   /** ask: a question only they can answer, and why she asks. */

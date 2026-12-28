@@ -193,9 +193,43 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
   ): void => {
     db.prepare(`UPDATE mind_nodes SET ${col} = ? WHERE id = ?`).run(value, id);
   };
+  /**
+   * A commitment was confirmed now (promised again, or an answer it waited for
+   * came): `data.confirmedAt`, which tells a fresh promise from a stale one.
+   * Bookkeeping only (a time, no content): the label is unchanged.
+   */
+  const confirm = (id: string): void => {
+    db.prepare(
+      "UPDATE mind_nodes SET data_json = json_set(data_json, '$.confirmedAt', ?) WHERE id = ?",
+    ).run(nowIso(), id);
+  };
   const runLabel = (taint: Taint): Result<Visibility, MindStoreError> => taint.current();
   const notFound = (id: string): Result<never, MindStoreError> =>
     err({ code: 'not_found', message: `no node ${id}` });
+
+  /**
+   * Situations about a commitment or a piece of work (linked `concerns` or
+   * `blocked_by`, either way) are over once it is fulfilled or handed over:
+   * "they are waiting for the list" stops being true when the list is theirs.
+   * Joined with the run's label; skipped when they share nobody (never widened).
+   */
+  const closeConcerned = (id: string, taint: Taint, reason: string): void => {
+    const linked = db
+      .prepare<[string, string, string], { other: string }>(
+        `SELECT CASE WHEN from_id = ? THEN to_id ELSE from_id END AS other FROM mind_edges
+         WHERE kind IN ('blocked_by', 'concerns') AND (from_id = ? OR to_id = ?)`,
+      )
+      .all(id, id, id);
+    for (const { other } of linked) {
+      const s = rawRow(other);
+      if (s?.type !== 'situation' || s.phase === 'closed') continue;
+      if (!checkMove('situation', s.status, 'closed').ok) continue;
+      repo.updateNode(s.id, { status: 'closed' }, s.visibility, taint, {
+        event: 'status',
+        reason,
+      });
+    }
+  };
 
   /** Move a node (table-checked) as `taint`; the node must be visible to the run. */
   const move = (
@@ -213,6 +247,12 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
     if (!m.ok) return m;
     const r = repo.updateNode(id, { status: to }, label.value, taint, { event: 'status', ...meta });
     if (!r.ok) return r;
+    // Work done, handed over or let go: what was waiting on it is over.
+    if (
+      (n.type === 'commitment' || n.type === 'deliverable') &&
+      (m.value === 'done' || m.value === 'closed')
+    )
+      closeConcerned(id, taint, `the ${n.type} it concerned is ${to}`);
     if (to === 'delivered' && !r.value.deliveredAt) {
       setColumn(id, 'delivered_at', nowIso());
       return ok(rawRow(id) ?? r.value);
@@ -484,6 +524,7 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
           if (!r.ok) return r;
         }
         repo.logEvent(same.id, 'recommitted', { refs: input.refs?.length ?? 0 });
+        confirm(same.id);
         addRefs(same.id, input.refs);
         boost([same.id], 0.5);
         return ok({ id: same.id, merged: true });
@@ -557,23 +598,8 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
             detail: { deliverable: d.value.id },
           });
           if (!u.ok) throw new FulfilAbort(u.error);
-          // Situations that were waiting on this commitment are over.
-          const linked = db
-            .prepare<[string, string, string], { other: string }>(
-              `SELECT CASE WHEN from_id = ? THEN to_id ELSE from_id END AS other FROM mind_edges
-               WHERE kind = 'blocked_by' AND (from_id = ? OR to_id = ?)`,
-            )
-            .all(c.id, c.id, c.id);
-          for (const { other } of linked) {
-            const s = rawRow(other);
-            if (s?.type !== 'situation' || s.phase === 'closed') continue;
-            if (!checkMove('situation', s.status, 'closed').ok) continue;
-            // Joined with the run: skipped when they share nobody (never widened).
-            repo.updateNode(s.id, { status: 'closed' }, s.visibility, taint, {
-              event: 'status',
-              reason: 'the commitment it waited on was fulfilled',
-            });
-          }
+          // Situations that were waiting on (or were about) this commitment are over.
+          closeConcerned(c.id, taint, 'the commitment it waited on was fulfilled');
           boost([c.id], 0.5);
           out = ok({ deliverableId: d.value.id });
         })();
@@ -726,7 +752,11 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
           .get(id, askId);
         if ((still?.n ?? 0) > 0) continue;
         const m = move(id, 'open', { reason: 'the answer came', detail: { ask: askId } }, taint);
-        if (m.ok) resumed.push(id);
+        if (m.ok) {
+          // An answer is a fresh word on it: an old promise it opens is not stale any more.
+          confirm(id);
+          resumed.push(id);
+        }
       }
       return ok({ resumed });
     },
@@ -941,6 +971,139 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
 
     transition(id, to, meta, taint) {
       return move(id, to, meta, taint);
+    },
+
+    supersede(newId, oldId, taint, meta = {}) {
+      const label = runLabel(taint);
+      if (!label.ok) return label;
+      if (newId === oldId)
+        return err({ code: 'invalid_input', message: 'a node cannot supersede itself' });
+      const a = rawRow(newId);
+      const b = rawRow(oldId);
+      if (!a || !canSee(a.visibility, label.value)) return notFound(newId);
+      if (!b || !canSee(b.visibility, label.value)) return notFound(oldId);
+      if (a.type !== b.type)
+        return err({ code: 'invalid_input', message: `a ${a.type} cannot supersede a ${b.type}` });
+      // An edge whose ends share nobody is refused: the old one then stays as it is.
+      if (repo.link(newId, oldId, 'supersedes', taint).id === '')
+        return err({ code: 'taint_empty_intersection', message: 'no shared audience' });
+      if (b.phase === 'closed') return ok(undefined);
+      const to = b.type === 'fact' || b.type === 'impression' ? 'superseded' : 'closed';
+      const m = move(
+        oldId,
+        to,
+        { reason: 'a newer one replaces it', ...meta, detail: { by: newId } },
+        taint,
+      );
+      return m.ok ? ok(undefined) : m;
+    },
+
+    expireSituations(nowMs, { staleHours }) {
+      const out = { ended: [] as string[], closed: [] as string[] };
+      const staleBefore = nowMs - staleHours * HOUR;
+      const rows = db
+        .prepare(
+          `SELECT * FROM mind_nodes WHERE type = 'situation' AND status IN ('upcoming', 'ongoing', 'ended')
+           ORDER BY rowid LIMIT 2000`,
+        )
+        .all()
+        .map(mindNodeFromRow);
+      for (const n of rows) {
+        // Bookkeeping: each node keeps its own label.
+        const own = createTaint(n.visibility);
+        const updated = Date.parse(n.updatedAt);
+        const to = (status: 'ended' | 'closed', reason: string): void => {
+          if (!checkMove('situation', n.status, status).ok) return;
+          const r = repo.updateNode(n.id, { status }, n.visibility, own, {
+            event: 'status',
+            reason,
+          });
+          if (r.ok) out[status].push(n.id);
+        };
+        if (n.status === 'ended') {
+          if (updated < staleBefore) to('closed', 'ended a while ago');
+          continue;
+        }
+        const validUntil = typeof n.data.validUntil === 'string' ? n.data.validUntil : undefined;
+        const endIso = n.endsAt ?? validUntil;
+        const end = endIso !== undefined ? Date.parse(endIso) : NaN;
+        if (Number.isFinite(end)) {
+          if (end <= nowMs) to('ended', 'its time is over');
+        } else if (updated < staleBefore) to('closed', 'not said again for a while');
+      }
+      return out;
+    },
+
+    endAwaySituations(personId, atMs) {
+      const at = new Date(atMs).toISOString();
+      const rows = db
+        .prepare<[string, string, string]>(
+          `SELECT * FROM mind_nodes WHERE type = 'situation' AND status IN ('upcoming', 'ongoing')
+           AND json_extract(data_json, '$.away') = 1 AND created_at < ? AND ${aboutPersonSql} LIMIT 200`,
+        )
+        .all(at, personId, personId)
+        .map(mindNodeFromRow);
+      const closed: string[] = [];
+      for (const n of rows) {
+        const r = repo.updateNode(
+          n.id,
+          { status: 'closed' },
+          n.visibility,
+          createTaint(n.visibility),
+          {
+            event: 'status',
+            reason: 'they wrote again',
+          },
+        );
+        if (r.ok) closed.push(n.id);
+      }
+      return closed;
+    },
+
+    markAsked(askId, messageId, taint) {
+      const label = runLabel(taint);
+      if (!label.ok) return label;
+      const n = rawRow(askId);
+      if (n?.type !== 'ask' || !canSee(n.visibility, label.value)) return notFound(askId);
+      if (n.status === 'asked') return ok(n);
+      const m = checkMove('ask', n.status, 'asked');
+      if (!m.ok) return m;
+      const r = repo.updateNode(
+        askId,
+        {
+          status: 'asked',
+          data: { ...n.data, askedAt: nowIso(), askedMessage: messageId.slice(0, 120) },
+        },
+        label.value,
+        taint,
+        { event: 'status', reason: 'the question went out' },
+      );
+      if (!r.ok) return r;
+      addRefs(askId, [{ type: 'message', id: messageId }]);
+      return r;
+    },
+
+    markOffered(ids, messageId, taint) {
+      const label = runLabel(taint);
+      if (!label.ok) return label;
+      for (const id of ids) {
+        const n = rawRow(id);
+        if (n?.type !== 'deliverable' || !canSee(n.visibility, label.value)) return notFound(id);
+        if (n.status !== 'ready') continue;
+        const r = repo.updateNode(
+          id,
+          {
+            status: 'offered',
+            data: { ...n.data, offeredAt: nowIso(), offeredMessage: messageId.slice(0, 120) },
+          },
+          label.value,
+          taint,
+          { event: 'status', reason: 'offered in a short line; the rest on request' },
+        );
+        if (!r.ok) return r;
+        addRefs(id, [{ type: 'message', id: messageId }]);
+      }
+      return ok(undefined);
     },
 
     personNow(personId, audience, nowMs): PersonNow {
@@ -1172,6 +1335,9 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
             urgency = 1.6;
             why.push('due soon');
           } else urgency = 1.2;
+        } else if (n.type === 'deliverable' && !n.deliveredAt && n.status === 'offered') {
+          urgency = 1;
+          why.push('offered, waits for them to want it');
         } else if (n.type === 'deliverable' && !n.deliveredAt) {
           urgency = 1.6;
           why.push('ready to hand over');

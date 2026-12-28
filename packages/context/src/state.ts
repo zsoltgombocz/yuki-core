@@ -68,6 +68,17 @@ const GONE = new Set([
 const RECENT_DONE_MS = 24 * 3_600_000;
 /** A situation that ended stays visible ("you can ask how it went") this long. */
 const ENDED_SHOWN_MS = 36 * 3_600_000;
+/**
+ * Finished work not yet given: "not yet given to them", or, when she told them it
+ * is ready in a short line, that she offered it and gives it when they want it.
+ */
+function offeredText(work: MindNodeView, when: (iso: string) => string): string {
+  const at = work.data.offeredAt;
+  return work.status === 'offered'
+    ? `you told them it is ready${typeof at === 'string' ? ` ${when(at)}` : ''}; give it when they want it (do not offer it again)`
+    : 'not yet given to them';
+}
+
 /** Work text shown with a finished, not yet given commitment. */
 const WORK_CHARS = 700;
 const LINE_CHARS = 220;
@@ -238,7 +249,7 @@ export function renderState(input: RenderStateInput): StateBlock {
           base: 1,
           order: 0,
           visibility: both(c.visibility, work.visibility),
-          text: `- [${c.id}] you promised: ${title}. State: done ${when(doneAt)}, not yet given to them. The finished work [${work.id}]${work.title ? ` "${clip(work.title, 80)}"` : ''}:\n${workText(work.body, WORK_CHARS)}`,
+          text: `- [${c.id}] you promised: ${title}. State: done ${when(doneAt)}, ${offeredText(work, when)}. The finished work [${work.id}]${work.title ? ` "${clip(work.title, 80)}"` : ''}:\n${workText(work.body, WORK_CHARS)}`,
         });
         continue;
       }
@@ -302,7 +313,7 @@ export function renderState(input: RenderStateInput): StateBlock {
         base: 0.95,
         order: 0,
         visibility: d.visibility,
-        text: `- [${d.id}] ready for them, not yet given (made ${when(d.createdAt)}): ${clip(d.title, 100)}\n${workText(d.body, WORK_CHARS)}`,
+        text: `- [${d.id}] ready for them, ${offeredText(d, when)} (made ${when(d.createdAt)}): ${clip(d.title, 100)}\n${workText(d.body, WORK_CHARS)}`,
       });
     }
     for (const a of r.asks) {

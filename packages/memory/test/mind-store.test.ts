@@ -272,6 +272,149 @@ describe('situations', () => {
   });
 });
 
+describe('situation lifecycle', () => {
+  const situation = (
+    s: ReturnType<typeof setup>,
+    title: string,
+    extra: { endsAt?: string; data?: Record<string, unknown>; label?: Audience } = {},
+  ): string =>
+    unwrap(
+      s.mind.createNode(
+        {
+          type: 'situation',
+          title,
+          status: 'ongoing',
+          origin: 'conversation',
+          personId: MORGAN,
+          people: [{ personId: MORGAN, role: 'about' }],
+          ...(extra.endsAt !== undefined ? { endsAt: extra.endsAt } : {}),
+          ...(extra.data !== undefined ? { data: extra.data } : {}),
+        },
+        taint(extra.label ?? M),
+      ),
+    ).id;
+
+  it('a situation about a promise closes when the work is handed over (concerns edge)', () => {
+    const s = setup();
+    const t = taint(M);
+    const c = unwrap(s.mind.commit({ personId: MORGAN, what: 'the username list' }, t)).id;
+    const waits = situation(s, 'Morgan is waiting on the username list');
+    s.mind.link(waits, c, 'concerns', t);
+    const d = unwrap(s.mind.fulfil(c, { title: 'Usernames', body: 'a, b, c' }, t)).deliverableId;
+    // Fulfilled already ends the wait (the work is there); a second one closes on delivery.
+    expect(s.mind.get(waits, M)).toMatchObject({ status: 'closed', phase: 'closed' });
+    const again = situation(s, 'Morgan still expects the list');
+    s.mind.link(again, d, 'concerns', t);
+    unwrap(s.mind.markDelivered([d], 'msg-1', t));
+    expect(s.mind.get(again, M)).toMatchObject({ status: 'closed' });
+    expect(s.mind.personNow(MORGAN, M, s.clock.nowMs()).situations).toEqual([]);
+  });
+
+  it('a newer situation supersedes the older one: linked, closed, and left out of personNow', () => {
+    const s = setup();
+    const old = situation(s, 'Morgan is cleaning the flat');
+    const next = situation(s, 'Morgan is back at work after cleaning');
+    unwrap(s.mind.supersede(next, old, taint(M), { reason: 'said again' }));
+    expect(s.mind.get(old, M)).toMatchObject({ status: 'closed', phase: 'closed' });
+    expect(s.mind.edgesOf([next], M)).toContainEqual(
+      expect.objectContaining({ fromId: next, toId: old, kind: 'supersedes' }),
+    );
+    expect(s.mind.personNow(MORGAN, M, s.clock.nowMs()).situations.map((n) => n.id)).toEqual([
+      next,
+    ]);
+    // Not across compartments, not onto another type, not onto itself.
+    const other = situation(s, 'Taylor is moving', { label: T });
+    expect(s.mind.supersede(next, other, taint(M))).toMatchObject({
+      ok: false,
+      error: { code: 'not_found' },
+    });
+    expect(s.mind.supersede(next, next, taint(M)).ok).toBe(false);
+    const c = unwrap(s.mind.commit({ personId: MORGAN, what: 'bake a cake' }, taint(M))).id;
+    expect(s.mind.supersede(next, c, taint(M)).ok).toBe(false);
+  });
+
+  it('expire: past ends become ended, stale ones without an end close, ended ones close later', () => {
+    const s = setup();
+    const ended = situation(s, 'at the dentist', { endsAt: '2026-12-11T10:00:00.000Z' });
+    const legacy = situation(s, 'left the chat for sleep', {
+      data: { from: 'legacy', validUntil: '2026-12-11T20:00:00.000Z' },
+    });
+    const stale = situation(s, 'waiting on the list');
+    const future = situation(s, 'on a trip', { endsAt: '2026-12-14T10:00:00.000Z' });
+    const private2 = situation(s, 'Taylor at a concert', {
+      endsAt: '2026-12-11T10:00:00.000Z',
+      label: T,
+    });
+    s.clock.set('2026-12-11T11:00:00Z');
+    const a = s.mind.expireSituations(s.clock.nowMs(), { staleHours: 24 });
+    expect(a.ended.sort()).toEqual([ended, private2].sort());
+    expect(a.closed).toEqual([]);
+    // Each keeps its own label.
+    expect(s.mind.get(private2, T)).toMatchObject({ status: 'ended', visibility: T });
+    expect(s.mind.get(private2, M)).toBeUndefined();
+    s.clock.set('2026-12-12T12:00:00Z');
+    const b = s.mind.expireSituations(s.clock.nowMs(), { staleHours: 24 });
+    expect(b.ended).toEqual([legacy]);
+    expect(b.closed.sort()).toEqual([ended, private2, stale].sort());
+    expect(s.mind.get(future, M)?.status).toBe('ongoing');
+    expect(s.mind.get(stale, M)).toMatchObject({ status: 'closed', phase: 'closed' });
+  });
+
+  it('an away situation ends when the person writes again', () => {
+    const s = setup();
+    const asleep = situation(s, 'Morgan went to sleep', { data: { away: true } });
+    const cooking = situation(s, 'Morgan is cooking');
+    expect(s.mind.endAwaySituations(MORGAN, Date.parse('2026-12-11T08:00:00Z'))).toEqual([]);
+    expect(s.mind.endAwaySituations(TAYLOR, Date.parse('2026-12-11T10:00:00Z'))).toEqual([]);
+    expect(s.mind.endAwaySituations(MORGAN, Date.parse('2026-12-11T10:00:00Z'))).toEqual([asleep]);
+    expect(s.mind.get(asleep, M)?.status).toBe('closed');
+    expect(s.mind.get(cooking, M)?.status).toBe('ongoing');
+  });
+});
+
+describe('what went out', () => {
+  it('markAsked records when and in which message; markOffered keeps the work undelivered', () => {
+    const s = setup();
+    const t = taint(M);
+    const a = unwrap(
+      s.mind.ask({ personId: MORGAN, question: 'Which handle do you like?', why: 'for X' }, t),
+    ).id;
+    const asked = unwrap(s.mind.markAsked(a, 'msg-9', t));
+    expect(asked).toMatchObject({
+      status: 'asked',
+      data: { askedAt: '2026-12-11T09:00:00.000Z', askedMessage: 'msg-9' },
+    });
+    expect(s.mind.markAsked(a, 'msg-9', taint(T)).ok).toBe(false);
+    const c = unwrap(s.mind.commit({ personId: MORGAN, what: 'write the essay' }, t)).id;
+    const d = unwrap(s.mind.fulfil(c, { title: 'Essay', body: 'long text' }, t)).deliverableId;
+    unwrap(s.mind.markOffered([d], 'msg-10', t));
+    expect(s.mind.get(d, M)).toMatchObject({
+      status: 'offered',
+      deliveredAt: null,
+      data: { offeredMessage: 'msg-10' },
+    });
+    // Handed over later, when they want it.
+    unwrap(s.mind.markDelivered([d], 'msg-11', t));
+    expect(s.mind.get(d, M)?.status).toBe('delivered');
+  });
+
+  it('a promise said again, or one an answer opens, is confirmed now (fresh, not stale)', () => {
+    const s = setup();
+    const t = taint(M);
+    const c = unwrap(s.mind.commit({ personId: MORGAN, what: 'draw the fox in the snow' }, t)).id;
+    expect(s.mind.get(c, M)?.data.confirmedAt).toBeUndefined();
+    s.clock.set('2026-12-20T09:00:00Z');
+    unwrap(s.mind.commit({ personId: MORGAN, what: 'I will draw the fox in the snow' }, t));
+    expect(s.mind.get(c, M)?.data.confirmedAt).toBe('2026-12-20T09:00:00.000Z');
+    const a = unwrap(
+      s.mind.ask({ personId: MORGAN, question: 'Which colour?', why: 'to draw', blocks: c }, t),
+    ).id;
+    s.clock.set('2026-12-21T09:00:00Z');
+    expect(unwrap(s.mind.answer(a, 'orange', t)).resumed).toEqual([c]);
+    expect(s.mind.get(c, M)?.data.confirmedAt).toBe('2026-12-21T09:00:00.000Z');
+  });
+});
+
 describe('the node text index', () => {
   const hits = (s: ReturnType<typeof setup>, word: string): string[] =>
     s.db
