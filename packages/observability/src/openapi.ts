@@ -48,6 +48,14 @@ const response = (route: RouteDef): Json => {
       },
     };
   }
+  if ('image' in route.response) {
+    return {
+      description: 'Image bytes.',
+      content: Object.fromEntries(
+        route.response.image.map((t) => [t, { schema: { type: 'string', contentMediaType: t } }]),
+      ),
+    };
+  }
   if ('sse' in route.response) {
     return {
       description: 'An event stream; every `data:` line is one LogEvent.',

@@ -865,6 +865,7 @@ describe('contracts (docs/contracts)', () => {
         r.id === 'getAnalysis' ||
         r.id === 'streamLive' ||
         r.id === 'getAnalysisBundle' ||
+        r.id === 'getContentImage' ||
         r.path.startsWith('/api/v1/talk/')
       )
         continue;

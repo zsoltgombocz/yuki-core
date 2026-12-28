@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/content-image-params.schema.json",
+  "x-contract-version": "2.38.0",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "image": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "mime": {
+              "type": "string",
+              "enum": [
+                "image/png",
+                "image/jpeg",
+                "image/webp"
+              ]
+            },
+            "data": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1866668,
+              "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+              "description": "The picture, base64: at most 1,400,000 bytes, and the bytes must be the declared type."
+            }
+          },
+          "required": [
+            "mime",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "image"
+  ],
+  "additionalProperties": false,
+  "title": "ContentImageParams"
+}

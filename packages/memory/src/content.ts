@@ -10,6 +10,14 @@ import {
 } from '@yuki/kernel';
 import { visibilitySchema, type Visibility } from '@yuki/events';
 import { z } from 'zod';
+import {
+  CONTENT_IMAGE_MAX_BYTES,
+  createContentDeskRecords,
+  isLocalDay,
+  sniffContentImage,
+  type ContentImageInfo,
+  type ContentImageType,
+} from './content-desk.js';
 import type { Db } from './db.js';
 import { parseJsonColumn } from './json.js';
 import { createMindRepository, type MindNode, type MindOrigin } from './mind.js';
@@ -954,7 +962,19 @@ export function createContentRepository(
 
 /** What the owner may do with an item now. */
 export type ContentAction =
-  'accept' | 'defer' | 'approve' | 'changes' | 'reject' | 'edit' | 'withdraw' | 'publish';
+  | 'accept'
+  | 'defer'
+  | 'approve'
+  | 'changes'
+  | 'reject'
+  | 'edit'
+  | 'withdraw'
+  | 'publish'
+  | 'plan'
+  | 'image';
+
+/** Statuses in which the owner may plan the day of posting. */
+export const CONTENT_PLAN_STATUSES: readonly ContentStatus[] = ['review', 'approved'];
 
 /** The owner's decision on an item. */
 export type ContentDecision = 'accept' | 'defer' | 'reject' | 'changes' | 'withdraw';
@@ -1005,6 +1025,24 @@ export interface ContentOwnerDesk {
     { item: ContentItem; publication: ContentPublication; existing: boolean },
     ContentError
   >;
+  /**
+   * Plan the local day the owner means to post the item (`YYYY-MM-DD`, in review or
+   * approved), or clear it (null, in any status). The owner's own note: no move, nothing
+   * in her mind.
+   */
+  plan(
+    id: string,
+    day: string | null,
+  ): Result<{ item: ContentItem; plannedFor: string | null }, ContentError>;
+  /**
+   * Attach the picture the owner made for the item (PNG, JPEG or WebP, the bytes must be
+   * the declared type, at most {@link CONTENT_IMAGE_MAX_BYTES}), replacing an earlier one,
+   * or remove it (null). Not on a video item or a rejected one.
+   */
+  attachImage(
+    id: string,
+    image: { mime: string; bytes: Buffer } | null,
+  ): Result<{ item: ContentItem; image: ContentImageInfo | null }, ContentError>;
   /** What the owner may do with the item now. */
   allowed(id: string): ContentAction[];
 }
@@ -1016,6 +1054,7 @@ export function createContentOwnerDesk(
 ): ContentOwnerDesk {
   const repo = createContentRepository(db, deps);
   const mind = createMindRepository(db, deps);
+  const records = createContentDeskRecords(db, deps);
   const now = (): string => deps.clock.now().toISOString();
 
   /** The owner sees every compartment: an item read through its own label. */
@@ -1407,6 +1446,49 @@ export function createContentOwnerDesk(
       )();
     },
 
+    plan(id, day) {
+      const item = load(id);
+      if (!item) return err({ code: 'unknown_content', message: `no content item ${id}` });
+      if (isVideo(item))
+        return err({ code: 'not_allowed', message: 'a video item is planned on its production' });
+      if (day === null) {
+        records.setPlan(id, null);
+        return ok({ item, plannedFor: null });
+      }
+      if (!isLocalDay(day)) return err({ code: 'invalid', message: 'the day must be YYYY-MM-DD' });
+      if (!CONTENT_PLAN_STATUSES.includes(item.status))
+        return err({
+          code: 'not_allowed',
+          message: `only an item in review or approved can be planned (it is ${item.status})`,
+        });
+      records.setPlan(id, day);
+      return ok({ item, plannedFor: day });
+    },
+
+    attachImage(id, image) {
+      const item = load(id);
+      if (!item) return err({ code: 'unknown_content', message: `no content item ${id}` });
+      if (isVideo(item))
+        return err({ code: 'not_allowed', message: 'a video item has no attached picture' });
+      if (image === null) {
+        records.setImage(id, null);
+        return ok({ item, image: null });
+      }
+      if (item.status === 'rejected')
+        return err({ code: 'not_allowed', message: 'a rejected item takes no picture' });
+      if (image.bytes.byteLength === 0 || image.bytes.byteLength > CONTENT_IMAGE_MAX_BYTES)
+        return err({
+          code: 'invalid',
+          message: `the picture must be at most ${String(CONTENT_IMAGE_MAX_BYTES)} bytes`,
+        });
+      const actual = sniffContentImage(image.bytes);
+      if (actual === undefined || actual !== image.mime)
+        return err({ code: 'invalid', message: 'the picture must be a PNG, JPEG or WebP file' });
+      const mime: ContentImageType = actual;
+      records.setImage(id, { mime, bytes: image.bytes });
+      return ok({ item, image: records.imageOf(id) });
+    },
+
     allowed(id) {
       const item = load(id);
       if (!item) return [];
@@ -1421,27 +1503,35 @@ export function createContentOwnerDesk(
         current !== undefined &&
         lengthCheck(current.body).ok &&
         (current.checks === null || current.checks.privateGuard.ok);
-      switch (item.status) {
-        case 'idea':
-          return ['accept', 'defer', 'reject'];
-        case 'deferred':
-          return ['accept', 'reject'];
-        case 'drafting':
-          return ['reject'];
-        case 'checking':
-          return [];
-        case 'revising':
-          return current ? ['edit', 'reject'] : ['reject'];
-        case 'review':
-          return [...(approvable ? (['approve'] as const) : []), 'changes', 'edit', 'reject'];
-        case 'approved':
-          return activeApproval(id) ? ['publish', 'withdraw', 'edit'] : ['withdraw', 'edit'];
-        case 'failed':
-          return current ? ['changes', 'edit', 'reject'] : ['changes', 'reject'];
-        case 'published':
-        case 'rejected':
-          return [];
-      }
+      // The owner's own notes beside the moves: the planned day, the picture.
+      const notes: ContentAction[] = [
+        ...(CONTENT_PLAN_STATUSES.includes(item.status) ? (['plan'] as const) : []),
+        ...(item.status !== 'rejected' ? (['image'] as const) : []),
+      ];
+      const moves = ((): ContentAction[] => {
+        switch (item.status) {
+          case 'idea':
+            return ['accept', 'defer', 'reject'];
+          case 'deferred':
+            return ['accept', 'reject'];
+          case 'drafting':
+            return ['reject'];
+          case 'checking':
+            return [];
+          case 'revising':
+            return current ? ['edit', 'reject'] : ['reject'];
+          case 'review':
+            return [...(approvable ? (['approve'] as const) : []), 'changes', 'edit', 'reject'];
+          case 'approved':
+            return activeApproval(id) ? ['publish', 'withdraw', 'edit'] : ['withdraw', 'edit'];
+          case 'failed':
+            return current ? ['changes', 'edit', 'reject'] : ['changes', 'reject'];
+          case 'published':
+          case 'rejected':
+            return [];
+        }
+      })();
+      return [...moves, ...notes];
     },
   };
 }

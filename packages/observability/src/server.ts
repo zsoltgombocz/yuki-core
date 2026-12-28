@@ -8,7 +8,7 @@ import {
   mindTimeline,
 } from './mind-queries.js';
 import { listProductions, productionDetail } from './production-queries.js';
-import { contentDetail, listContent } from './content-queries.js';
+import { contentDetail, contentImage, listContent } from './content-queries.js';
 import { loadFormats } from '@yuki/persona';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readLivePersona } from './persona-files.js';
@@ -902,6 +902,23 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       const d = contentDetail(deps.query.db, deps.clock, params.id ?? '');
       if (!d) throw new HttpError(404, 'not_found', 'no such content item');
       return d;
+    },
+    getContentImage: (req, res, url, params) => {
+      parseQuery(url, emptyQuerySchema);
+      const img = contentImage(deps.query.db, deps.clock, params.id ?? '');
+      if (!img) throw new HttpError(404, 'not_found', 'no picture for this content item');
+      res.writeHead(200, {
+        ...baseHeaders,
+        ...corsHeaders(req),
+        'content-type': img.mime,
+        'content-length': String(img.bytes.byteLength),
+      });
+      res.end(req.method === 'HEAD' ? undefined : img.bytes);
+      log.info(
+        { module: 'api', path: url.pathname, status: 200, bytes: img.bytes.byteLength },
+        'api content image',
+      );
+      return STREAMING;
     },
     getProduction: (_req, _res, url, params) => {
       parseQuery(url, emptyQuerySchema);

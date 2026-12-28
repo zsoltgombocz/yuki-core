@@ -120,6 +120,7 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
               title: item.title,
               pitch: item.pitch,
               note: item.note,
+              ...(content.hasImage?.(item.id) === true ? { imageAttached: true } : {}),
               version: version
                 ? {
                     n: version.n,

@@ -47,5 +47,6 @@ export * from './mind-exposure.js';
 export * from './mind-vectors.js';
 export * from './talk-access.js';
 export * from './content.js';
+export * from './content-desk.js';
 export * from './api-calls.js';
 export * from './x-store.js';

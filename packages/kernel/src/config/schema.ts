@@ -1379,9 +1379,9 @@ export const configSchema = z
           })
           .prefault({}),
         /** Hours between readings of her published posts' public numbers. */
-        metrics_hours: z.number().int().min(1).max(720).default(24),
+        metrics_hours: z.number().int().min(1).max(720).default(8),
         /** Published items are read back this many days after publication. */
-        metrics_days: z.number().int().min(1).max(365).default(30),
+        metrics_days: z.number().int().min(1).max(365).default(14),
         /** Hours between checks that read-in posts still exist (deleted ones are removed). */
         recheck_hours: z.number().int().min(1).max(720).default(24),
         /** Days a read-in post's text is kept (then only its id and status). */

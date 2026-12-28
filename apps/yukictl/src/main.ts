@@ -121,8 +121,9 @@ usage:
   yukictl content [list] [--json] [--config <file>]
       Her content hub: posts, threads, replies and video items with their status, newest change
       first; items waiting for you are marked. The web's Content page decides, approves (exactly
-      the version shown), edits and records the URL once you posted it by hand.
-  yukictl content apply new|decide|approve|edit|publish --json [--config <file>]
+      the version shown), edits, plans the day of posting, attaches your picture and records
+      the URL once you posted it by hand.
+  yukictl content apply new|decide|approve|edit|publish|plan|image --json [--config <file>]
       One owner action with its params as JSON on stdin (what the web's admin requests run).
   yukictl mind apply mind_transition|capability_decide|ask_answer|mode_set --json [--config <file>]
       One owner action on her mind with its params as JSON on stdin (what the web's admin

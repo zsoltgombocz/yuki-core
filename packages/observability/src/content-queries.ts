@@ -3,6 +3,7 @@ import {
   CONTENT_ATTENTION,
   CONTENT_STATUSES,
   createContentOwnerDesk,
+  createContentDeskRecords,
   createContentRepository,
   createMindRepository,
   createXStore,
@@ -14,6 +15,7 @@ import {
 import type { ContentDetail, ContentList, ContentSummary } from './contracts.js';
 
 type Repo = ReturnType<typeof createContentRepository>;
+type Records = ReturnType<typeof createContentDeskRecords>;
 
 /** Ids are generated only by writes; these reads never write. */
 const repos = (db: Db, clock: Clock) => {
@@ -22,6 +24,7 @@ const repos = (db: Db, clock: Clock) => {
     repo: createContentRepository(db, deps),
     desk: createContentOwnerDesk(db, deps),
     mind: createMindRepository(db, deps),
+    records: createContentDeskRecords(db, deps),
   };
 };
 
@@ -46,7 +49,12 @@ const metricsFor = (
   };
 };
 
-const summary = (repo: Repo, i: ContentItem, metrics: Metrics = []): ContentSummary => ({
+const summary = (
+  repo: Repo,
+  records: Records,
+  i: ContentItem,
+  metrics: Metrics = [],
+): ContentSummary => ({
   id: i.id,
   kind: i.kind,
   platforms: i.platforms,
@@ -66,6 +74,8 @@ const summary = (repo: Repo, i: ContentItem, metrics: Metrics = []): ContentSumm
     at: p.at,
     metrics: metricsFor(metrics, p.url),
   })),
+  plannedFor: records.planOf(i.id),
+  image: records.imageOf(i.id),
   createdAt: i.createdAt,
   updatedAt: i.updatedAt,
 });
@@ -83,7 +93,7 @@ export function listContent(
     limit?: number | undefined;
   },
 ): ContentList {
-  const { repo } = repos(db, clock);
+  const { repo, records } = repos(db, clock);
   const all = repo.listAll(CONTENT_STATUSES).reverse();
   const counts = Object.fromEntries(CONTENT_STATUSES.map((s) => [s, 0])) as Record<
     ContentStatus,
@@ -98,14 +108,14 @@ export function listContent(
           (q.kind === undefined || i.kind === q.kind),
       )
       .slice(0, q.limit ?? 200)
-      .map((i) => summary(repo, i, createXStore(db, { clock }).metricsOf(i.id))),
+      .map((i) => summary(repo, records, i, createXStore(db, { clock }).metricsOf(i.id))),
     counts,
   };
 }
 
 /** One item with every version and its checks, the approvals, the history and the owner's actions. */
 export function contentDetail(db: Db, clock: Clock, id: string): ContentDetail | undefined {
-  const { repo, desk, mind } = repos(db, clock);
+  const { repo, desk, mind, records } = repos(db, clock);
   const label = mind.labelOf(id);
   const item = label ? repo.get(id, label) : undefined;
   if (!item) return undefined;
@@ -116,7 +126,10 @@ export function contentDetail(db: Db, clock: Clock, id: string): ContentDetail |
     return n ? [{ nodeId: n.id, type: n.type, title: n.title, edge: e.kind }] : [];
   });
   return {
-    item: { ...summary(repo, item, createXStore(db, { clock }).metricsOf(item.id)), links },
+    item: {
+      ...summary(repo, records, item, createXStore(db, { clock }).metricsOf(item.id)),
+      links,
+    },
     versions: repo.versions(id, item.visibility).map((v) => ({
       id: v.id,
       n: v.n,
@@ -140,4 +153,16 @@ export function contentDetail(db: Db, clock: Clock, id: string): ContentDetail |
     events: repo.events(id, item.visibility),
     allowed: desk.allowed(id),
   };
+}
+
+/** The picture the owner attached to an item (its type and bytes), or undefined. */
+export function contentImage(
+  db: Db,
+  clock: Clock,
+  id: string,
+): { mime: string; bytes: Buffer } | undefined {
+  const { mind, records } = repos(db, clock);
+  if (!mind.labelOf(id)) return undefined;
+  const img = records.imageBytes(id);
+  return img ? { mime: img.mime, bytes: img.bytes } : undefined;
 }

@@ -13,6 +13,8 @@ import {
   createMindRepository,
   createProductionRepository,
   createTaint,
+  CONTENT_IMAGE_MAX_BYTES,
+  createContentDeskRecords,
   isXUrl,
   lengthCheck,
   migrate,
@@ -242,7 +244,7 @@ describe('content repository', () => {
     const s = setup();
     const { id, version } = inReview(s);
     const a = unwrap(s.desk.approve(id, version.id, version.hash, never));
-    expect(s.desk.allowed(id)).toEqual(['publish', 'withdraw', 'edit']);
+    expect(s.desk.allowed(id)).toEqual(['publish', 'withdraw', 'edit', 'plan', 'image']);
     const stale = s.desk.edit(id, 'OLD', { posts: [{ text: 'mine' }] });
     expect(stale.ok ? 'ok' : stale.error.code).toBe('stale');
     const e = unwrap(
@@ -311,7 +313,7 @@ describe('content repository', () => {
         createTaint(PUBLIC),
       ),
     );
-    expect(s.desk.allowed(idea.id)).toEqual(['accept', 'defer', 'reject']);
+    expect(s.desk.allowed(idea.id)).toEqual(['accept', 'defer', 'reject', 'image']);
     expect(unwrap(s.desk.decide(idea.id, 'defer')).status).toBe('deferred');
     expect(unwrap(s.desk.decide(idea.id, 'accept')).status).toBe('drafting');
     const { id } = inReview(s);
@@ -435,5 +437,96 @@ describe('content repository', () => {
     expect(isXUrl('https://x.com:8443/a/status/1')).toBe(false);
     expect(isXUrl('https://x.com/')).toBe(false);
     expect(isXUrl('https://x.co/a')).toBe(false);
+  });
+});
+
+describe("the owner's desk notes: planned day and picture", () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 1, 2]);
+  const WEBP = Buffer.concat([
+    Buffer.from('RIFF'),
+    Buffer.from([0, 0, 0, 0]),
+    Buffer.from('WEBPVP8 '),
+  ]);
+  const GIF = Buffer.from('GIF89a........');
+
+  it('plans a day in review or approved, clears it any time, and leaves her mind untouched', () => {
+    const s = setup();
+    const { id, version } = inReview(s);
+    const eventsBefore = s.repo.events(id, PUBLIC).length;
+    const updatedBefore = s.repo.get(id, PUBLIC)?.updatedAt;
+    s.clock.advance(60_000);
+    expect(s.desk.allowed(id)).toContain('plan');
+    expect(unwrap(s.desk.plan(id, '2026-12-30')).plannedFor).toBe('2026-12-30');
+    // No move, no mind event, no change of the node.
+    expect(s.repo.events(id, PUBLIC).length).toBe(eventsBefore);
+    expect(s.repo.get(id, PUBLIC)?.updatedAt).toBe(updatedBefore);
+    const records = createContentDeskRecords(s.db, { clock: s.clock });
+    expect(records.planOf(id)).toBe('2026-12-30');
+    for (const bad of ['2026-13-01', '2026-02-30', '30/12/2026', '']) {
+      const r = s.desk.plan(id, bad);
+      expect(r.ok ? 'ok' : r.error.code, bad).toBe('invalid');
+    }
+    unwrap(s.desk.approve(id, version.id, version.hash, never));
+    unwrap(s.desk.plan(id, '2026-12-31'));
+    expect(records.planOf(id)).toBe('2026-12-31');
+    expect(s.repo.get(id, PUBLIC)?.status).toBe('approved');
+    expect(unwrap(s.desk.plan(id, null)).plannedFor).toBeNull();
+    expect(records.planOf(id)).toBeNull();
+    expect(s.desk.plan('nope', '2026-12-30').ok).toBe(false);
+  });
+
+  it('refuses a day for an item not yet in review', () => {
+    const s = setup();
+    const idea = unwrap(
+      s.repo.create(
+        {
+          kind: 'post',
+          platforms: ['x'],
+          title: 'Stars',
+          pitch: 'On stars',
+          status: 'idea',
+          origin: 'own_thought',
+          source: { type: 'mind_curiosity', ref: null },
+        },
+        createTaint(PUBLIC),
+      ),
+    );
+    expect(s.desk.allowed(idea.id)).not.toContain('plan');
+    const r = s.desk.plan(idea.id, '2026-12-30');
+    expect(r.ok ? 'ok' : r.error.code).toBe('not_allowed');
+  });
+
+  it('attaches a PNG, JPEG or WebP whose bytes match the type, replaces and removes it', () => {
+    const s = setup();
+    const { id } = inReview(s);
+    const records = createContentDeskRecords(s.db, { clock: s.clock });
+    const eventsBefore = s.repo.events(id, PUBLIC).length;
+    for (const [mime, bytes] of [
+      ['image/png', PNG],
+      ['image/jpeg', JPEG],
+      ['image/webp', WEBP],
+    ] as const) {
+      const r = unwrap(s.desk.attachImage(id, { mime, bytes }));
+      expect(r.image).toMatchObject({ mime, size: bytes.byteLength });
+      expect(records.imageBytes(id)?.bytes.equals(bytes)).toBe(true);
+    }
+    expect(s.repo.events(id, PUBLIC).length).toBe(eventsBefore);
+    for (const [mime, bytes] of [
+      ['image/gif', GIF],
+      ['image/png', JPEG],
+      ['image/png', Buffer.alloc(0)],
+      ['image/png', Buffer.concat([PNG, Buffer.alloc(CONTENT_IMAGE_MAX_BYTES)])],
+    ] as const) {
+      const r = s.desk.attachImage(id, { mime, bytes });
+      expect(r.ok ? 'ok' : r.error.code, mime).toBe('invalid');
+    }
+    expect(records.imageOf(id)?.mime).toBe('image/webp');
+    expect(unwrap(s.desk.attachImage(id, null)).image).toBeNull();
+    expect(records.imageOf(id)).toBeNull();
+    unwrap(s.desk.decide(id, 'reject'));
+    expect(s.desk.allowed(id)).not.toContain('image');
+    const late = s.desk.attachImage(id, { mime: 'image/png', bytes: PNG });
+    expect(late.ok ? 'ok' : late.error.code).toBe('not_allowed');
   });
 });

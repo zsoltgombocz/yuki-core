@@ -45,6 +45,7 @@ import {
   createPromiseStateRepository,
   createMindRepository,
   createMindExposureStore,
+  createContentDeskRecords,
   createContentRepository,
   createMindVectorStore,
   embeddingHash,
@@ -555,6 +556,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     );
   const mindExposure = createMindExposureStore(db, { clock });
   const contentRepo = createContentRepository(db, { clock, ids });
+  // The owner's notes beside items (read only here: whether a picture is attached).
+  const contentDesk = createContentDeskRecords(db, { clock });
   // Vectors of thoughts, opinion statements and replies: for measuring only.
   const mindVectors = createMindVectorStore(db, { clock });
   // Kept as long as the thoughts they point to (mind.thoughts.keep_days), pruned at most hourly.
@@ -589,6 +592,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
             mind: createMindRepository(db, { clock, ids }),
             ideasPerDay: config.content.ideas_per_day,
             dayStart: () => startOfLocalDay(clock.now(), tz).toISOString(),
+            hasImage: (id: string) => contentDesk.imageOf(id) !== null,
           },
         }
       : {}),

@@ -12,6 +12,7 @@ import { createEventBus, createEventFactory, type YukiEvent } from '@yuki/events
 import { createBudgetGuard, createFakeLlm, createLlmClient } from '@yuki/llm';
 import {
   createLlmCallRepository,
+  createContentDeskRecords,
   createContentRepository,
   createMindRepository,
   createMindStore,
@@ -237,6 +238,7 @@ export function setup(
       mind: createMindRepository(db, { clock, ids }),
       ideasPerDay: 3,
       dayStart: () => '2026-12-10T23:00:00.000Z',
+      hasImage: (id: string) => createContentDeskRecords(db, { clock }).imageOf(id) !== null,
     },
     ...(opts.userTools ? { userTools: opts.userTools } : {}),
     conversations: {

@@ -121,4 +121,57 @@ describe('yukictl content apply', () => {
       }),
     ).toMatchObject({ ok: true, status: 'approved' });
   });
+
+  it('plans the day of posting and attaches a picture through the same params the web sends', () => {
+    const clock = createFakeClock('2026-12-27T10:00:00Z');
+    const db = openDatabase(':memory:');
+    unwrap(migrate(db, { clock }));
+    const ids = createIdGenerator({ clock });
+    const repo = createContentRepository(db, { clock, ids });
+    const made = applyContentAction(db, config as never, clock, 'new', {
+      kind: 'post',
+      platforms: ['x'],
+      title: 'Comets',
+      pitch: 'Comets are weird',
+    });
+    const id = made.ok ? made.id : '';
+    // Not planned before review.
+    expect(
+      applyContentAction(db, config as never, clock, 'plan', { id, day: '2026-12-29' }),
+    ).toMatchObject({ ok: false, code: 'not_allowed' });
+    unwrap(repo.addVersion(id, { posts: [{ text: 'Comets!' }] }, PUBLIC, createTaint(PUBLIC)));
+    unwrap(repo.move(id, 'review', { actor: 'system', reason: 'r' }, PUBLIC, createTaint(PUBLIC)));
+    expect(
+      applyContentAction(db, config as never, clock, 'plan', { id, day: '2026-12-29' }),
+    ).toMatchObject({ ok: true, status: 'review', message: 'planned for 2026-12-29' });
+    expect(
+      applyContentAction(db, config as never, clock, 'plan', { id, day: '29.12.2026' }),
+    ).toMatchObject({ ok: false, code: 'invalid' });
+    expect(applyContentAction(db, config as never, clock, 'plan', { id, day: null })).toMatchObject(
+      { ok: true, message: 'not planned' },
+    );
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]).toString('base64');
+    expect(
+      applyContentAction(db, config as never, clock, 'image', {
+        id,
+        image: { mime: 'image/png', data: png },
+      }),
+    ).toMatchObject({ ok: true, message: 'picture attached (9 bytes)' });
+    // The bytes must be the declared type.
+    expect(
+      applyContentAction(db, config as never, clock, 'image', {
+        id,
+        image: { mime: 'image/webp', data: png },
+      }),
+    ).toMatchObject({ ok: false, code: 'invalid' });
+    expect(
+      applyContentAction(db, config as never, clock, 'image', {
+        id,
+        image: { mime: 'image/gif', data: png },
+      }),
+    ).toMatchObject({ ok: false, code: 'invalid' });
+    expect(
+      applyContentAction(db, config as never, clock, 'image', { id, image: null }),
+    ).toMatchObject({ ok: true, message: 'picture removed' });
+  });
 });

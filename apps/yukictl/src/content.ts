@@ -11,7 +11,9 @@ import {
   contentApproveParamsSchema,
   contentDecideParamsSchema,
   contentEditParamsSchema,
+  contentImageParamsSchema,
   contentNewParamsSchema,
+  contentPlanParamsSchema,
   contentPublishParamsSchema,
   listContent,
 } from '@yuki/observability';
@@ -29,7 +31,15 @@ export type ContentCommandDeps = {
 };
 
 /** The owner's content actions the web sends as admin requests. */
-export const CONTENT_ACTIONS = ['new', 'decide', 'approve', 'edit', 'publish'] as const;
+export const CONTENT_ACTIONS = [
+  'new',
+  'decide',
+  'approve',
+  'edit',
+  'publish',
+  'plan',
+  'image',
+] as const;
 /** A content action. */
 export type ContentAction = (typeof CONTENT_ACTIONS)[number];
 
@@ -149,6 +159,41 @@ export function applyContentAction(
           }
         : refused(r.error);
     }
+    case 'plan': {
+      const p = contentPlanParamsSchema.safeParse(params);
+      if (!p.success) return invalid(action);
+      const r = desk.plan(p.data.id, p.data.day);
+      return r.ok
+        ? {
+            ok: true,
+            id: r.value.item.id,
+            status: r.value.item.status,
+            message:
+              r.value.plannedFor !== null ? `planned for ${r.value.plannedFor}` : 'not planned',
+          }
+        : refused(r.error);
+    }
+    case 'image': {
+      const p = contentImageParamsSchema.safeParse(params);
+      if (!p.success) return invalid(action);
+      const r = desk.attachImage(
+        p.data.id,
+        p.data.image === null
+          ? null
+          : { mime: p.data.image.mime, bytes: Buffer.from(p.data.image.data, 'base64') },
+      );
+      return r.ok
+        ? {
+            ok: true,
+            id: r.value.item.id,
+            status: r.value.item.status,
+            message:
+              r.value.image !== null
+                ? `picture attached (${String(r.value.image.size)} bytes)`
+                : 'picture removed',
+          }
+        : refused(r.error);
+    }
   }
 }
 
@@ -189,7 +234,7 @@ export function contentCommand(
       return o.ok ? 0 : 1;
     }
     deps.out(
-      'usage: yukictl content [list] [--json] | content apply new|decide|approve|edit|publish --json  (params as JSON on stdin)',
+      'usage: yukictl content [list] [--json] | content apply new|decide|approve|edit|publish|plan|image --json  (params as JSON on stdin)',
     );
     return 2;
   } finally {

@@ -123,6 +123,8 @@ export type ContentPort = {
   ideasPerDay: number;
   /** Start of the local day (ISO), for the daily cap. */
   dayStart: () => string;
+  /** Whether the owner attached a picture to the item (a fact only; absent: never said). */
+  hasImage?: (id: string) => boolean;
 };
 
 /** A habit as her tool asks for it. */

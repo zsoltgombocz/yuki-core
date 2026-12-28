@@ -4,6 +4,22 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-29
+
+Contract **2.38.0** (additions only). Pins yuki-web 0.22.0; needs a yuki-web that shows these (the Content page's planned day, picture, "Post on X" and numbers); an older yuki-web keeps working without them.
+
+### Added
+
+- The owner can plan the day to post an item in review or approved (`content_plan` admin request `{ id, day }`, a local day `YYYY-MM-DD`, or `null` to clear it). Every content item in `GET /api/v1/content` and `GET /api/v1/content/{id}` now carries `plannedFor`.
+- The owner can attach the picture they made for an item (`content_image` admin request `{ id, image: { mime, data } }`: PNG, JPEG or WebP, base64, at most 1.4 MB, and the bytes must really be that type; `image: null` removes it). One picture per item, kept in the database with the item (new migration `0053_content_desk`). Items carry `image` (type, size, SHA-256, time) and `GET /api/v1/content/{id}/image` serves the bytes. The detail's `allowed` may name `plan` and `image`.
+- `content_view` says `imageAttached: true` when the owner attached a picture; nothing else about it reaches her.
+- `yukictl content apply plan|image` (what the web's requests run).
+
+### Changed
+
+- The planned day and the picture are the owner's own notes: setting them moves nothing, writes nothing into her mind and adds nothing to the item's history.
+- Her published posts' numbers are read every 8 hours (was 24) for 14 days after publication (was 30): `x.metrics_hours` and `x.metrics_days`. Each reading is one post read per item, recorded and stopped by `x.monthly_usd_cap` like every other read; with X off nothing is read.
+
 ## [0.29.7] - 2026-12-28
 
 ### Added
@@ -1143,7 +1159,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.7...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.7...v0.30.0
 [0.29.7]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.6...v0.29.7
 [0.29.6]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.5...v0.29.6
 [0.29.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.4...v0.29.5

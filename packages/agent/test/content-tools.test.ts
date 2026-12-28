@@ -1,5 +1,11 @@
 import { unwrap } from '@yuki/kernel';
-import { PUBLIC, createMindRepository, createTaint, privateTo } from '@yuki/memory';
+import {
+  PUBLIC,
+  createContentDeskRecords,
+  createMindRepository,
+  createTaint,
+  privateTo,
+} from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_TOOL_NAMES } from '../src/index.js';
 import { MORGAN, TAYLOR, setup } from './helpers.js';
@@ -93,6 +99,15 @@ describe('content tools', () => {
       pitch: 'A first post for X',
       version: { n: 1, author: 'yuki', posts: ['Hi, I am new here.'], checks: null },
     });
+    // The owner's picture shows only as a fact.
+    expect(parse(view.content)).not.toHaveProperty('imageAttached');
+    createContentDeskRecords(s.db, { clock: s.clock }).setImage(id, {
+      mime: 'image/png',
+      bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    });
+    const withImage = parse((await s.call('content_view', { id }, s.dmCtx(MORGAN))).content);
+    expect(withImage.imageAttached).toBe(true);
+    expect(JSON.stringify(withImage)).not.toMatch(/iVBOR|image\/png/);
     expect((await s.call('content_view', { id: 'nope' }, s.dmCtx(MORGAN))).code).toBe('not_found');
     // Public moments never see it.
     expect(s.content.get(id, PUBLIC)).toBeUndefined();

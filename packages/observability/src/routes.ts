@@ -122,8 +122,16 @@ export type RouteDef = {
   description?: string;
   params?: Record<string, z.ZodType>;
   query: z.ZodType;
-  /** JSON response, `sse` for the live tail, `download` for a gzip JSON file, or `audio` bytes. */
-  response: z.ZodType | { sse: z.ZodType } | { download: z.ZodType } | { audio: string };
+  /**
+   * JSON response, `sse` for the live tail, `download` for a gzip JSON file, `audio` bytes, or
+   * `image` bytes of one of the listed types.
+   */
+  response:
+    | z.ZodType
+    | { sse: z.ZodType }
+    | { download: z.ZodType }
+    | { audio: string }
+    | { image: readonly string[] };
   notFound?: boolean;
   /** Still served, but replaced by another route: clients should move off it. */
   deprecated?: boolean;
@@ -353,6 +361,17 @@ export const ROUTES = [
     params: { id: runIdParam },
     query: emptyQuerySchema,
     response: contentDetailSchema,
+    notFound: true,
+  },
+  {
+    id: 'getContentImage',
+    path: '/api/v1/content/{id}/image',
+    summary: 'The picture the owner attached to a content item (since 2.38.0)',
+    description:
+      'The bytes as the owner uploaded them (`content_image` admin request), with their type (PNG, JPEG or WebP). 404 when the item has no picture.',
+    params: { id: runIdParam },
+    query: emptyQuerySchema,
+    response: { image: ['image/png', 'image/jpeg', 'image/webp'] },
     notFound: true,
   },
   {

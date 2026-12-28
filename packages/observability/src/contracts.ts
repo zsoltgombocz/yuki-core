@@ -36,7 +36,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.37.0';
+export const CONTRACT_VERSION = '2.38.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -1006,6 +1006,8 @@ export const adminActionSchema = z.enum([
   'content_edit',
   'content_publish',
   'mind_transition',
+  'content_plan',
+  'content_image',
   'capability_decide',
   'ask_answer',
   'mode_set',
@@ -1806,6 +1808,26 @@ export const contentSummarySchema = z
           }),
       }),
     ),
+    plannedFor: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .meta({
+        description:
+          "The local day the owner plans to post it (`content_plan`), since 2.38.0; null: not planned. The owner's own note, not part of her mind.",
+      }),
+    image: z
+      .strictObject({
+        mime: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+        size: z.number().int().meta({ description: 'Bytes.' }),
+        sha256: z.string(),
+        attachedAt: iso,
+      })
+      .nullable()
+      .meta({
+        description:
+          'The picture the owner attached (`content_image`), since 2.38.0; the bytes at `GET /api/v1/content/{id}/image`. null: none.',
+      }),
     createdAt: iso,
     updatedAt: iso,
   })
@@ -1916,10 +1938,22 @@ export const contentDetailSchema = z
     ),
     allowed: z
       .array(
-        z.enum(['accept', 'defer', 'approve', 'changes', 'reject', 'edit', 'withdraw', 'publish']),
+        z.enum([
+          'accept',
+          'defer',
+          'approve',
+          'changes',
+          'reject',
+          'edit',
+          'withdraw',
+          'publish',
+          'plan',
+          'image',
+        ]),
       )
       .meta({
-        description: 'What the owner may do now (the admin actions that would be accepted).',
+        description:
+          'What the owner may do now (the admin actions that would be accepted). `plan` (a planned day, `content_plan`) and `image` (a picture, `content_image`) since 2.38.0.',
       }),
   })
   .meta({ title: 'ContentDetail' });
@@ -1988,6 +2022,42 @@ export const contentPublishParamsSchema = z
       .regex(/^https:\/\/(?:x\.com|twitter\.com)\/\S+$/),
   })
   .meta({ title: 'ContentPublishParams' });
+
+/** `content_plan` params (since 2.38.0): the local day the owner plans to post an item in review or approved; null clears it. */
+export const contentPlanParamsSchema = z
+  .strictObject({
+    id: contentId,
+    day: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .meta({ description: 'YYYY-MM-DD (local day), or null to clear.' }),
+  })
+  .meta({ title: 'ContentPlanParams' });
+
+/** Largest base64 text of a `content_image` picture (about 1.4 MB of bytes). */
+export const CONTENT_IMAGE_MAX_BASE64 = 1_866_668;
+
+/** `content_image` params (since 2.38.0): the picture the owner made for an item, or null to remove it. */
+export const contentImageParamsSchema = z
+  .strictObject({
+    id: contentId,
+    image: z
+      .strictObject({
+        mime: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+        data: z
+          .string()
+          .min(1)
+          .max(CONTENT_IMAGE_MAX_BASE64)
+          .regex(/^[A-Za-z0-9+/]+={0,2}$/)
+          .meta({
+            description:
+              'The picture, base64: at most 1,400,000 bytes, and the bytes must be the declared type.',
+          }),
+      })
+      .nullable(),
+  })
+  .meta({ title: 'ContentImageParams' });
 
 /** `mind_revert` params: the mind event to undo (its id from the node's history or the event log). */
 export const mindRevertParamsSchema = z
@@ -3161,6 +3231,8 @@ export const CONTRACTS = {
   'content-approve-params': contentApproveParamsSchema,
   'content-edit-params': contentEditParamsSchema,
   'content-publish-params': contentPublishParamsSchema,
+  'content-plan-params': contentPlanParamsSchema,
+  'content-image-params': contentImageParamsSchema,
   'merge-action-params': mergeActionParamsSchema,
   'open-promises': openPromiseListSchema,
   'closed-promise': closedPromiseSchema,

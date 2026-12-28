@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/content-detail.schema.json",
-  "x-contract-version": "2.37.0",
+  "x-contract-version": "2.38.0",
   "type": "object",
   "properties": {
     "item": {
@@ -227,6 +227,60 @@
             "additionalProperties": false
           }
         },
+        "plannedFor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The local day the owner plans to post it (`content_plan`), since 2.38.0; null: not planned. The owner's own note, not part of her mind."
+        },
+        "image": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mime": {
+                  "type": "string",
+                  "enum": [
+                    "image/png",
+                    "image/jpeg",
+                    "image/webp"
+                  ]
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "Bytes."
+                },
+                "sha256": {
+                  "type": "string"
+                },
+                "attachedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                }
+              },
+              "required": [
+                "mime",
+                "size",
+                "sha256",
+                "attachedAt"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The picture the owner attached (`content_image`), since 2.38.0; the bytes at `GET /api/v1/content/{id}/image`. null: none."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -282,6 +336,8 @@
         "costUsd",
         "productionId",
         "publications",
+        "plannedFor",
+        "image",
         "createdAt",
         "updatedAt",
         "links"
@@ -614,10 +670,12 @@
           "reject",
           "edit",
           "withdraw",
-          "publish"
+          "publish",
+          "plan",
+          "image"
         ]
       },
-      "description": "What the owner may do now (the admin actions that would be accepted)."
+      "description": "What the owner may do now (the admin actions that would be accepted). `plan` (a planned day, `content_plan`) and `image` (a picture, `content_image`) since 2.38.0."
     }
   },
   "required": [

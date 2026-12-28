@@ -50,6 +50,8 @@ import {
   contentEditParamsSchema,
   contentNewParamsSchema,
   contentPublishParamsSchema,
+  contentPlanParamsSchema,
+  contentImageParamsSchema,
   personaHistorySchema,
   personaRollbackParamsSchema,
   updateParamsSchema,
@@ -967,6 +969,8 @@ const CONTENT_REQUESTS: Readonly<
   content_approve: { schema: contentApproveParamsSchema, action: 'approve' },
   content_edit: { schema: contentEditParamsSchema, action: 'edit' },
   content_publish: { schema: contentPublishParamsSchema, action: 'publish' },
+  content_plan: { schema: contentPlanParamsSchema, action: 'plan' },
+  content_image: { schema: contentImageParamsSchema, action: 'image' },
 };
 
 /** Validate and execute one row. */
