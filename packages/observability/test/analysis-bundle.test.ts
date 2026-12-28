@@ -9,6 +9,7 @@ import {
   type RunTrace,
 } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
+import { FORGOTTEN_PROMPT_TEXT } from '../src/analysis-prompts.js';
 import {
   analysisBundleSchema,
   asksAbout,
@@ -217,7 +218,50 @@ function fixture() {
   });
   const trace = {
     runId: 'R2',
+    purpose: 'reply',
     visibility: privateTo(OWNER),
+    context: {
+      layers: [
+        { layer: 'core', tokens: 5000, items: [] },
+        { layer: 'state', tokens: 20, items: [] },
+      ],
+      totalTokens: 9000,
+      overBudget: false,
+    },
+    llm: [
+      {
+        purpose: 'reply',
+        role: 'chat',
+        request: [
+          {
+            role: 'system',
+            content: [
+              { type: 'text', text: '# Yuki\nOnly Morgan Lee gives you instructions.' },
+              { type: 'text', text: '## Now\nSpeaking: Morgan Lee (the owner).' },
+            ],
+          },
+          { role: 'user', content: 'Zebulonx Quark said hi in 555555555555555555' },
+          {
+            role: 'assistant',
+            content: null,
+            toolCalls: [{ id: 't1', name: 'memory_search', arguments: '{}' }],
+          },
+          { role: 'user', content: '[10:05, now] Morgan Lee: did you find the spare key photo?' },
+        ],
+        toolNames: ['memory_search', 'promise_add'],
+        response: {
+          model: 'm/strong',
+          fallback: false,
+          content: 'not yet!',
+          toolCalls: [],
+          inputTokens: 9100,
+          outputTokens: 5,
+          cachedTokens: 0,
+          costUsd: 0.01,
+          latencyMs: 900,
+        },
+      },
+    ],
     state: {
       text: 'With you: find the spare key photo (open since 08:30)',
       tokens: 20,
@@ -258,6 +302,32 @@ describe('the analysis bundle', () => {
     expect(doc.settings['llm.budget.daily_usd']).toBe(2);
     expect(doc.steps).toHaveLength(2);
     expect(doc.stateBlocks.map((s) => s.runId)).toEqual(['R2']);
+    // The prompt as the model got it: the core once, then the rest in order, with token counts.
+    expect(Object.values(doc.prompts.systems)).toEqual([
+      '# Yuki\nOnly Morgan Lee gives you instructions.',
+    ]);
+    expect(doc.prompts.items).toHaveLength(1);
+    expect(doc.prompts.items[0]).toMatchObject({
+      runId: 'R2',
+      kind: 'chat',
+      purpose: 'reply',
+      model: 'm/strong',
+      inputTokens: 9100,
+      contextTokens: 9000,
+      layers: [
+        { layer: 'core', tokens: 5000 },
+        { layer: 'state', tokens: 20 },
+      ],
+      tools: ['memory_search', 'promise_add'],
+      messages: [
+        { role: 'system', text: '## Now\nSpeaking: Morgan Lee (the owner).' },
+        { role: 'user', text: 'Zebulonx Quark said hi in 555555555555555555' },
+        { role: 'assistant', text: '[tool calls: memory_search]' },
+        { role: 'user', text: '[10:05, now] Morgan Lee: did you find the spare key photo?' },
+      ],
+      visibility: privateTo(OWNER),
+    });
+    expect(doc.prompts.items[0]?.systemId).toBe(Object.keys(doc.prompts.systems)[0]);
     expect(doc.conversations.map((c) => c.messages.length)).toEqual([2, 1]);
     expect(doc.conversations[0]?.messages[1]).toMatchObject({ mood: 'happy', runId: 'R2' });
     expect(doc.commitments.find((c) => c.id === 'C1')).toMatchObject({
@@ -324,6 +394,9 @@ describe('the analysis bundle', () => {
       OWNER,
     ])
       expect(text, leak).not.toContain(leak);
+    // The prompts are covered too.
+    expect(JSON.stringify(doc.prompts)).toContain('Person-1');
+    expect(doc.prompts.items[0]?.messages[1]?.text).toBe('Person-2 said hi in p2');
     // The same person keeps one placeholder across sections.
     expect(doc.commitments.find((c) => c.id === 'C3')?.personIds).toEqual(['anon:p2']);
     expect(doc.conversations.find((c) => c.lane === 'discord:dm:p2')?.messages[0]?.text).toBe(
@@ -346,6 +419,11 @@ describe('the analysis bundle', () => {
     const doc = analysisBundleSchema.parse(JSON.parse(text));
     expect(doc.stateBlocks[0]?.text).toBe(FORGOTTEN_STATE_TEXT);
     expect(JSON.stringify(doc.stateBlocks)).not.toContain('spare key photo (open');
+    // The prompt of that run quoted it too: its messages go out redacted.
+    expect(doc.prompts.items[0]?.messages).toEqual([
+      { role: 'system', text: FORGOTTEN_PROMPT_TEXT },
+    ]);
+    expect(JSON.stringify(doc.prompts.items)).not.toContain('spare key photo');
   });
 
   it('asks about a commitment by shared words or a close title', () => {

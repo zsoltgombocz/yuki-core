@@ -167,12 +167,12 @@ yes! JWST exomoons, wild stuff
 
 ### user
 <data source="inner_state">
-Your mood: nothing stands out yet
 On your mind today: 08:13 roamed: JWST exomoons article, wrote a note
 You and Morgan, from yesterday (Thursday): gold reserve project: Working on the gold reserve project at work.
 </data>
 Voice: React first with feeling, then say something real.
-Keep the conversation open: do not wrap it up or say goodbye yourself ("I'll let you get back to…", "catch you later", "talk soon") unless they say they are leaving. A short reply is fine; ending the conversation is theirs.
+Do not wrap the conversation up or say goodbye yourself ("I'll let you get back to…", "catch you later", "talk soon") unless they say they are leaving: ending it is theirs. You do not need a question or a new topic to keep it going; a short answer is enough.
+Their message is short: answer in two or three short sentences at most.
 
 [10:00, now] Morgan: what was that JWST thing again? also the gold reserve stuff"
 `;
@@ -278,7 +278,6 @@ yes! JWST exomoons, wild stuff
 
 ### user
 <data source="inner_state">
-Your mood: nothing stands out yet
 On your mind today: 08:13 roamed: JWST exomoons article, wrote a note
 You and Morgan, from yesterday (Thursday): gold reserve project: Working on the gold reserve project at work.
 </data>
@@ -381,11 +380,11 @@ JWST exomoons: Read about JWST exomoon candidates around Kepler planets.
 ### user
 [09:53, 7 min ago] Taylor: anyone watching the launch?
 <data source="inner_state">
-Your mood: nothing stands out yet
 On your mind today: 08:13 roamed: JWST exomoons article, wrote a note
 </data>
 Voice: React first with feeling, then say something real.
-Keep the conversation open: do not wrap it up or say goodbye yourself ("I'll let you get back to…", "catch you later", "talk soon") unless they say they are leaving. A short reply is fine; ending the conversation is theirs.
+Do not wrap the conversation up or say goodbye yourself ("I'll let you get back to…", "catch you later", "talk soon") unless they say they are leaving: ending it is theirs. You do not need a question or a new topic to keep it going; a short answer is enough.
+Answer in about as many words as they wrote: a few sentences, one paragraph at most.
 
 [10:00, now] Taylor: @Yuki what do you know about JWST and greenbanana42 and Hollywood Undead?"
 `;

@@ -74,7 +74,7 @@ Yuki-core is one long-running Node.js service with two sandboxed helpers. It run
 
    Everything is filtered by visibility _before_ the model sees it.
 
-4. The **agent** calls the model through OpenRouter, with its own model and fallback chain per role: chat, background, utility and vision. It runs tools in a loop with step, time and token limits. Guards catch a leaked tool call, a promise without its action, and a near-copy of the previous reply.
+4. The **agent** calls the model through OpenRouter, with its own model and fallback chain per role: chat, background, utility and vision. It runs tools in a loop with step, time and token limits. Guards catch a leaked tool call, a promise without its action, a near-copy of the previous reply, and a reply far longer than the message it answers.
 5. Code labels the **mood**, picks an **expression**, and the **text sink** delivers the reply. A persistent outbox retries failed sends in order.
 
 **The slow loop** runs on a cron schedule. It reaches conversations only through memory and through proactive requests that pass the same orchestrator rules.

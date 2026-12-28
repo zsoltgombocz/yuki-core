@@ -3,9 +3,12 @@ import type { Db } from '@yuki/memory';
 /** What replaces the text of a State block that named a node since forgotten. */
 export const FORGOTTEN_STATE_TEXT = '[redacted: this State named something that was forgotten]';
 
-/** The node id a State item points at (`<node>@<time>` for an event; abilities lines point at none). */
+/**
+ * The node id a State item points at (`<node>@<time>` for an event); abilities lines and
+ * the "last time here" line point at none.
+ */
 function nodeIdOf(itemId: string): string | undefined {
-  if (itemId.startsWith('abilities:')) return undefined;
+  if (itemId.startsWith('abilities:') || itemId.startsWith('missed:')) return undefined;
   const at = itemId.indexOf('@');
   return at > 0 ? itemId.slice(0, at) : itemId;
 }

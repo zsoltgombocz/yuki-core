@@ -12,16 +12,23 @@ export const TOOL_RULES = [
 
 /**
  * The tool guidance of the core prompt, built from the installed manifests:
- * one line per capability (what it is for, its tools, cost notes), then the
- * rules. Stable for one set of manifests (byte-stable for prompt caching).
+ * one line per capability (what it is for, its tools with the ones only her
+ * background runs get marked, cost notes), then the rules. Stable for one set of manifests (byte-stable for prompt caching).
  */
 export function renderToolInstructions(manifests: readonly CapabilityManifest[]): string {
   const lines = manifests
     .filter((m) => m.status !== 'missing')
-    .map(
-      (m) =>
-        `- ${m.name}: ${m.purpose} (${m.tools.join(', ')})${m.costNotes !== undefined ? `. ${m.costNotes}` : ''}`,
-    );
+    .map((m) => {
+      const later = new Set(m.backgroundOnlyTools ?? []);
+      const now = m.tools.filter((t) => !later.has(t));
+      const tools = [
+        ...(now.length > 0 ? [now.join(', ')] : []),
+        ...(later.size > 0
+          ? [`in your background time: ${m.tools.filter((t) => later.has(t)).join(', ')}`]
+          : []),
+      ].join('; ');
+      return `- ${m.name}: ${m.purpose} (${tools})${m.costNotes !== undefined ? `. ${m.costNotes}` : ''}`;
+    });
   return ['## What you can do', '', ...lines, '', '## How to use your tools', '', TOOL_RULES].join(
     '\n',
   );

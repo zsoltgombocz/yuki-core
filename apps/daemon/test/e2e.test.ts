@@ -590,11 +590,13 @@ describe('end to end with FakeLlm', () => {
 
   it('the promise check runs after the reply has gone out, and its verdict lands in the trace', async () => {
     const s = setup({ legacyContext: true });
-    // Utility answers in order: the closing check, then the promise check (a commitment).
+    // Utility answers in order: the closing check, then the promise check (a commitment),
+    // then the mood label of the untagged reply.
     s.fake.enqueueFor(
       'fake/utility',
       '{"leaving": false, "confidence": 0.9, "activity": null}',
       JSON.stringify({ commitment: true, what: 'read the article later' }),
+      '{"mood": "none"}',
     );
     s.fake.enqueueFor('fake/chat', "i'll read it later, promise.", 'no tool');
     // When the reply goes out, note whether the promise check had been asked yet.
@@ -618,23 +620,32 @@ describe('end to end with FakeLlm', () => {
     expect(s.discord.sent.map((m) => m.content)).toEqual(["i'll read it later, promise."]);
     expect(checksBeforeSend).toEqual([0]);
     const trace = s.traces.read(s.lastRunId(), { kind: 'operator' });
+    // Recorded by code, as her own promise to the person she was talking to.
     expect(trace?.promise).toEqual({
       status: 'flagged',
       what: 'read the article later',
-      resolved: false,
+      resolved: true,
     });
+    const promises = s.daemon.db
+      .prepare<[], { content: string }>("SELECT content FROM memories WHERE kind = 'promise'")
+      .all();
+    expect(promises).toEqual([{ content: 'read the article later' }]);
+    expect(s.notices.some((n) => n.type === 'promise_unrecorded')).toBe(false);
     await s.daemon.stop();
   });
 
   it('closing classifier: a leaving owner gets a short-reply instruction, the activity becomes a thread, the trace keeps the verdict', async () => {
     const s = setup({ legacyContext: true });
-    // Utility calls in order: closing check, promise check after the reply, for each message.
+    // Utility calls in order: closing check, promise check and the untagged reply's mood label
+    // after the reply, for each message.
     s.fake.enqueueFor(
       'fake/utility',
       '{"leaving": false, "confidence": 0.9, "activity": "brewing coffee", "in_minutes": 60}',
       '{"commitment": false}',
+      '{"mood": "none"}',
       '{"leaving": true, "confidence": 0.95, "activity": "shower and GTA"}',
       '{"commitment": false}',
+      '{"mood": "none"}',
     );
     s.fake.enqueueFor('fake/chat', 'ok!', 'jó gamelést!');
     await s.daemon.start();
@@ -644,11 +655,14 @@ describe('end to end with FakeLlm', () => {
     await s.settle(4000);
     const chats = s.chatRequests().map((r) => JSON.stringify(r.request.messages));
     expect(chats).toHaveLength(2);
-    expect(chats[0]).toContain('Keep the conversation open');
+    expect(chats[0]).toContain('Do not wrap the conversation up');
+    expect(chats[0]).toContain('Their message is short');
     expect(chats[0]).not.toContain('is leaving the conversation now');
     expect(chats[1]).toContain('Morgan is leaving the conversation now.');
     expect(chats[1]).toContain('shower and GTA');
     expect(chats[1]).not.toContain('On your mind today');
+    // Leaving: the closing instruction says how to answer, no length guide on top.
+    expect(chats[1]).not.toContain('Their message is short');
     // The classifier reads the local time now and each line's time.
     const closingAsk = JSON.stringify(
       s.fake.requests.find((r) => r.model === 'fake/utility')?.request.messages,
@@ -1057,7 +1071,40 @@ describe('end to end with FakeLlm', () => {
     await s.daemon.stop();
   });
 
-  it('the mood of a reply is stored and shown in the inner state of the next turn', async () => {
+  it('a post_classify reply goes out before its mood is labelled; the mood is stored after', async () => {
+    const sentWhenLabelled: number[] = [];
+    const s = setup({
+      capabilities: { 'fake/chat': { images: true, mood_mode: 'post_classify' } },
+      utility: (req, model) => {
+        const sys = req.messages[0];
+        if (
+          model !== 'fake/utility' ||
+          typeof sys?.content !== 'string' ||
+          !sys.content.includes('label the conversational mood')
+        )
+          return undefined;
+        sentWhenLabelled.push(s.discord.sent.length);
+        return JSON.stringify({ mood: 'curious' });
+      },
+    });
+    s.fake.enqueueFor('fake/chat', 'wait, which album?');
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('the new album is out'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['wait, which album?']);
+    expect(sentWhenLabelled).toEqual([1]);
+    const rows = s.daemon.db
+      .prepare<[], { mood: string | null }>("SELECT mood FROM messages WHERE role = 'yuki'")
+      .all();
+    expect(rows).toEqual([{ mood: 'curious' }]);
+    expect(s.traces.read(s.lastRunId(), { kind: 'operator' })?.mood).toEqual({
+      source: 'classifier',
+      value: 'curious',
+    });
+    await s.daemon.stop();
+  });
+
+  it('the mood of a reply is stored but not fed back as her mood in the next turn', async () => {
     const s = setup({ legacyContext: true });
     s.fake.enqueueFor('fake/chat', '[mood: happy]\nszia! mi újság?', 'jó hallani');
     await s.daemon.start();
@@ -1074,7 +1121,7 @@ describe('end to end with FakeLlm', () => {
     const second = s.chatRequests()[1]?.request.messages.at(-1);
     const text = typeof second?.content === 'string' ? second.content : '';
     expect(text).toContain('<data source="inner_state">');
-    expect(text).toContain('Your mood: happy (your last message here)');
+    expect(text).not.toContain('Your mood');
     await s.daemon.stop();
   });
 
@@ -1250,6 +1297,100 @@ describe('end to end with FakeLlm', () => {
     expect(lines).toHaveLength(2);
     expect(lines.join(' ')).not.toMatch(/grobnak|gr0bnak|blorf/);
     expect(lines.join(' ')).toContain('deflected');
+    await s.daemon.stop();
+  });
+
+  it('a reply far longer than the message is written again once, shorter (length check)', async () => {
+    const s = setup();
+    await s.daemon.start();
+    const long = `omg yes!! ${'i have so many thoughts about this, honestly. '.repeat(8)}`;
+    s.fake.enqueueFor('fake/chat', long, 'yesss ❤️ same');
+    s.discord.emit(s.discord.dm('Yess yess'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['yesss ❤️ same']);
+    const purposes = s.daemon.db
+      .prepare<[], { purpose: string }>("SELECT purpose FROM llm_calls WHERE model = 'fake/chat'")
+      .all()
+      .map((r) => r.purpose);
+    expect(purposes).toEqual(['reply', 'reply_shorten']);
+    const retry = s.traces.read(s.lastRunId(), { kind: 'operator' });
+    expect(retry?.length).toMatchObject({
+      chars: long.trim().length,
+      limit: 250,
+      regenerated: true,
+      kept: 'shorter',
+    });
+    const first = s.traces.read(retry?.length?.shortenOf ?? '', { kind: 'operator' });
+    expect(first?.delivery).toMatchObject({ status: 'not_sent' });
+    await s.daemon.stop();
+  });
+
+  it('the length check keeps the first draft when the retry is not shorter', async () => {
+    const s = setup();
+    await s.daemon.start();
+    const long = 'a'.repeat(300);
+    s.fake.enqueueFor('fake/chat', long, 'b'.repeat(320));
+    s.discord.emit(s.discord.dm('ok'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual([long]);
+    expect(s.chatRequests()).toHaveLength(2);
+    await s.daemon.stop();
+  });
+
+  it('a reply within the length limit is kept as written', async () => {
+    const s = setup();
+    await s.daemon.start();
+    const reply = 'x'.repeat(240);
+    s.fake.enqueueFor('fake/chat', reply);
+    s.discord.emit(s.discord.dm('ok'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual([reply]);
+    expect(s.traces.read(s.lastRunId(), { kind: 'operator' })?.length).toEqual({
+      chars: 240,
+      limit: 250,
+      regenerated: false,
+    });
+    await s.daemon.stop();
+  });
+
+  it('a tool that failed in her last turn shows once in her next State', async () => {
+    const s = setup();
+    await s.daemon.start();
+    s.fake.enqueueFor(
+      'fake/chat',
+      { toolCalls: [{ name: 'remember', arguments: '{"kind":"gossip"}' }] },
+      'oops, ok',
+      'sure',
+      'yes',
+    );
+    s.discord.emit(s.discord.dm('remember my cat is called Pixel'));
+    await s.settle(4000);
+    s.discord.emit(s.discord.dm('thanks'));
+    await s.settle(4000);
+    s.discord.emit(s.discord.dm('ok'));
+    await s.settle(4000);
+    const asked = s.chatRequests().map((r) => JSON.stringify(r.request.messages));
+    expect(asked).toHaveLength(4);
+    const line = 'last time here: a tool you tried did not work (remember)';
+    expect(asked[2]).toContain(line);
+    expect(asked[3]).not.toContain(line);
+    await s.daemon.stop();
+  });
+
+  it('the trace keeps the State block and the full prompt of a reply', async () => {
+    const s = setup();
+    await s.daemon.start();
+    s.fake.enqueueFor('fake/chat', 'hey you');
+    s.discord.emit(s.discord.dm('hi'));
+    await s.settle(4000);
+    const t = s.traces.read(s.lastRunId(), { kind: 'operator' });
+    expect(t?.state?.text).toContain('## State');
+    expect(t?.state?.tokens).toBeGreaterThan(0);
+    expect(t?.state?.label).toBeDefined();
+    // The prompt as sent: the system message and the turn.
+    const sent = JSON.stringify(t?.llm[0]?.request);
+    expect(sent).toContain('## State');
+    expect(sent).toContain('Morgan: hi');
     await s.daemon.stop();
   });
 
@@ -1573,13 +1714,14 @@ describe('drawing and downloading in the daemon', () => {
     expect(
       s.daemon.db.prepare<[], { n: number }>('SELECT count(*) AS n FROM workspace_media').get()?.n,
     ).toBe(0);
+    // Not even offered in someone else's turn; a call anyway is refused without running it.
+    expect(s.chatRequests()[0]?.request.tools?.map((t) => t.name)).not.toContain('image_generate');
     const call = s.daemon.db
-      .prepare<[], { ok: number; result_summary: string | null }>(
-        "SELECT ok, result_summary FROM tool_calls WHERE tool = 'image_generate'",
+      .prepare<[], { n: number }>(
+        "SELECT count(*) AS n FROM tool_calls WHERE tool = 'image_generate' AND ok = 1",
       )
       .get();
-    expect(call?.ok).toBe(0);
-    expect(call?.result_summary ?? '').toContain('not_allowed');
+    expect(call?.n).toBe(0);
     await s.daemon.stop();
   });
 });
@@ -2165,7 +2307,7 @@ describe('observability API end to end', () => {
 
     const status = await get('/api/v1/status');
     expect(status).toMatchObject({
-      contractVersion: '2.36.0',
+      contractVersion: '2.37.0',
       logStore: true,
       traces: true,
       persona: { name: 'Yuki', epoch: null },

@@ -21,6 +21,7 @@ export const BUILTIN_MANIFESTS: readonly CapabilityManifest[] = [
       'You have a notes folder. notes_list shows what is in it, notes_read opens one note, notes_write writes one (notes are public, so private moments cannot write them). Use it for anything longer you want to keep and come back to.',
     tools: ['notes_list', 'notes_read', 'notes_write'],
     publicOnlyTools: ['notes_write'],
+    backgroundOnlyTools: ['notes_write'],
     version: '1',
   },
   {
@@ -48,6 +49,8 @@ export const BUILTIN_MANIFESTS: readonly CapabilityManifest[] = [
       'journal_write',
       'conversation_lookup',
     ],
+    // Her day and journal are kept by her background self; a conversation needs neither.
+    backgroundOnlyTools: ['today_log', 'journal_write'],
     version: '1',
   },
   {
@@ -76,6 +79,8 @@ export const BUILTIN_MANIFESTS: readonly CapabilityManifest[] = [
       'schedule_list',
       'schedule_cancel',
     ],
+    // Where her own work stands is bookkeeping of her background self.
+    backgroundOnlyTools: ['commitment_update'],
     version: '2',
   },
   {
@@ -85,6 +90,8 @@ export const BUILTIN_MANIFESTS: readonly CapabilityManifest[] = [
     introduction:
       'send_message asks to message someone later (it does not send at once); share_later keeps something for a person for the next good moment; ask_owner puts a question to the owner (say why, and which promise it blocks) — use it when you need something only they can give.',
     tools: ['send_message', 'share_later', 'ask_owner'],
+    // Talking with the owner, she just asks them.
+    othersTurnTools: ['ask_owner'],
     version: '1',
   },
   {
@@ -94,6 +101,13 @@ export const BUILTIN_MANIFESTS: readonly CapabilityManifest[] = [
     introduction:
       'You have a content hub: content_list shows your post ideas and drafts, content_view opens one, content_propose adds an idea (when the owner asks for a post, it goes straight to drafting), content_draft writes a version. download saves a picture, clip or document from the web into your media folder. You never publish: the owner approves and posts. In chat this is done only when the owner asks: in their DM, or in a public channel (then the draft is public from the start). When you draft a post you may look things up on the web.',
     tools: ['content_list', 'content_view', 'content_propose', 'content_draft', 'download'],
+    ownerTurnTools: [
+      'content_list',
+      'content_view',
+      'content_propose',
+      'content_draft',
+      'download',
+    ],
     version: '2',
   },
   {
@@ -103,6 +117,7 @@ export const BUILTIN_MANIFESTS: readonly CapabilityManifest[] = [
     introduction:
       'You can now make pictures: image_generate takes a description (what is in it, style, mood) and a shape, and saves the picture in your media folder. A picture made in a private moment stays private. Each one costs money, so make one when it is wanted.',
     tools: ['image_generate'],
+    ownerTurnTools: ['image_generate'],
     costNotes: 'About 4 cents a picture',
     version: '1',
   },
@@ -114,6 +129,8 @@ export const BUILTIN_MANIFESTS: readonly CapabilityManifest[] = [
     introduction:
       'time_now tells the time; my_appearance how you look; habit keeps a habit of yours; my_mind shows your focus, results, gaps and how your abilities are doing; propose_change suggests a change to your character or rules (the owner decides).',
     tools: ['time_now', 'my_appearance', 'habit', 'my_mind', 'propose_change'],
+    // The time is in every conversation's context; changes to her rules come from reflection.
+    backgroundOnlyTools: ['time_now', 'propose_change'],
     version: '1',
   },
   {

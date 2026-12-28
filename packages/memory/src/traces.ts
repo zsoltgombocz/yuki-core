@@ -229,6 +229,22 @@ export const runTraceSchema = z.strictObject({
       rephraseOf: z.string().optional(),
     })
     .optional(),
+  /**
+   * The length check: the draft's length against the limit for this turn, and whether it
+   * was written again shorter (`kept`: which of the two went out).
+   */
+  length: z
+    .strictObject({
+      chars: z.number().int(),
+      limit: z.number().int(),
+      regenerated: z.boolean(),
+      /** The length of the shorter attempt. */
+      retryChars: z.number().int().optional(),
+      kept: z.enum(['first', 'shorter']).optional(),
+      shortenRunId: z.string().optional(),
+      shortenOf: z.string().optional(),
+    })
+    .optional(),
   /** Output content filter hits: layer and category only, never the matched words. */
   contentFilter: z
     .array(

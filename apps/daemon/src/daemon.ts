@@ -246,6 +246,27 @@ function laneKindOf(turn: Turn, ownerId: PersonId): LaneKind {
   }
 }
 
+/**
+ * Whether a turn is the owner's own (the tools that answer only the owner may be offered):
+ * the owner's message (not a room turn of several people), or a message she starts to the
+ * owner alone. The tools check it again themselves when they run.
+ */
+export function isOwnerTurn(
+  turn: Pick<Turn, 'kind' | 'person' | 'room'>,
+  audience: Visibility,
+  ownerId: PersonId,
+): boolean {
+  if (turn.person?.id !== ownerId) return false;
+  if (turn.kind === 'message') return turn.room?.mixed !== true;
+  if (turn.kind === 'proactive')
+    return (
+      audience.kind === 'private' &&
+      audience.audience.length === 1 &&
+      audience.audience[0] === ownerId
+    );
+  return false;
+}
+
 /** Every activity log-worthy notice; routed to the log until the activity log exists. */
 export type DaemonNotice = { type: string } & Record<string, unknown>;
 
@@ -1251,6 +1272,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           laneKindOf(turn, config.owner.person_id),
           turn.kind === 'proactive' ? 'proactive' : 'chat',
           audience,
+          { ownerTurn: isOwnerTurn(turn, audience, config.owner.person_id) },
         )
         .map((t) => t.name),
     // With the mind store the replies carry the State block; the comprehension step reads it first.
@@ -1402,6 +1424,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     notify,
     dayEvents,
     repetitionThreshold: config.output_guard.repetition_threshold,
+    length: {
+      ratio: config.output_guard.length_ratio,
+      minChars: config.output_guard.length_min_chars,
+      proactiveMaxChars: config.output_guard.proactive_max_chars,
+    },
     ...(traces ? { traces } : {}),
     rationale: config.debug.rationale,
     contextLimit: () => contextLimitOf(config.llm.capabilities[config.llm.roles.chat.model]),

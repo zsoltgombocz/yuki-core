@@ -4,16 +4,23 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+Contract **2.37.0** (additions only).
+
 ### Added
 
 - **Speech through Deepgram** (`voice.tts.provider: deepgram`): Aura-2 voices over Deepgram's streaming socket, with the same `DEEPGRAM_API_KEY` as listening, so one vendor covers both. Each clause is sent as it is written and a sentence end brings its audio at once; voice channels get mono PCM at the output rate, the talk page a WAV file. Her voice is `voice.tts.deepgram.voice` (default `aura-2-thalia-en`); characters are metered live and recorded at 0.03 USD per 1,000. `yukictl doctor` checks the key.
 - New `loop` settings: `situation_stale_hours` (24), `stale_commitment_days` (7) and `deliver_full_max_chars` (500); the defaults apply when they are absent, so the current config loads as it is.
+- The analysis export (`yukictl export analysis`, `GET /api/v1/export/analysis`, and the anonymized variant) has a new `prompts` section: for every chat and proactive run with a trace, the prompt exactly as the model got it (the system core kept once per version, then the rest in order), with the model, the input tokens the provider counted, the estimated tokens per context layer and the tools offered. Long texts are cut; a prompt whose State named something since forgotten is redacted, as its State block is. The anonymizer covers it like every other section.
+- Chat and proactive run traces now keep the State block as sent (`state`), so `stateBlocks` in the analysis export and `GET /api/v1/mind/state` are no longer empty for replies.
 
 ### Changed
 
 - **Finished work is offered, not dumped.** When her loop hands over work longer than `loop.deliver_full_max_chars`, her message says in a line or two what it is and one highlight, and offers the rest ("want it?"); the work stays "offered" (not delivered) and is given when you want it, and it is not offered again. Short work is still given in full. Her message never mentions the instructions behind it.
 - **Old promises are not picked up silently.** A promise older than `loop.stale_commitment_days` that nobody brought up since (for example one moved back to open by hand) is not worked on: she asks you first whether it is still wanted, and your answer brings it back.
 - **Her unanswered messages are not chased.** When she writes to someone again while earlier messages of hers are unanswered, she is told they have them and not to ask any of it again; a reply after such messages no longer repeats their questions either.
+- Replies fit the message they answer. Every message turn now carries a short guide sized to what the person wrote ("their message is short: answer in one or two short sentences"; more room for a question or a long message), and the rule against winding the conversation down no longer pushes her to add a question or a new topic. A reply longer than 3× the message and longer than 250 characters, or a message she starts herself longer than 600 characters, is written again once, shorter; the shorter one goes out. New settings `output_guard.length_ratio` (3), `output_guard.length_min_chars` (250) and `output_guard.proactive_max_chars` (600); 0 turns a check off. A streamed reply (the talk page, voice) is never rewritten. The run trace records the check (`length`).
+- Fewer, clearer tools in conversation. A chat or proactive turn no longer gets the tools only her background self needs (`today_log`, `journal_write`, `commitment_update`, `time_now`, `propose_change`, `notes_write`); another person's turn no longer gets the tools that answer only the owner (content hub, `download`, `image_generate`, the X tools, `music_now`), and the owner's own turn no longer gets `ask_owner`. In the owner's DM that is 29 tools instead of 35 (about 930 fewer tokens of tool schemas per turn), in someone else's channel turn 21 instead of 33 (about 2,000 fewer). Her background runs keep every tool, the tools' own checks are unchanged, and the prompt marks which tools are for her background time.
+- What went wrong in her last turn in a conversation (a tool she tried that failed, a promise that could not be recorded) shows once as one line in her next State there ("last time here: …"), so she can take it into account. Shown only where its label may be seen, and for six hours at most.
 
 ### Fixed
 
@@ -24,6 +31,9 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 - **A question counts as asked only once it went out.** A question whose message was turned down (the minimum gap, quiet hours) stays a draft; only a message of the person after the question went out can answer it, and the digest model is shown when each question went out. Before, a question that never went out could be marked answered by an unrelated message.
 - **One unanswered message stands while someone sleeps.** While the person is asleep or away (quiet hours, or an away situation since they last wrote) and a message she wrote first is unanswered, she writes nothing new on top; and never a second message about the same thing (by the node it is about) until they answer. Refusals say why (`away_unanswered`, `already_unanswered`).
 - **Refused actions are not proposed again and again.** The next decision steps see the actions refused lately with their reasons, and the same action on the same target refused for a reason that cannot change (wrong type, unknown node, already delivered or offered, …) is refused at once when proposed again within a day (`repeated_refusal`), without being queued again.
+- A promise she makes in a reply without recording it is now recorded for her by code, as her own commitment to the person she was talking to (the same way `promise_add` keeps it, so an equal open promise is never recorded twice). Before, the chat model was asked in an extra call to record it, which some models (Gemma) never did, so promises went unrecorded. The "promise not recorded" alert now means the recording itself failed.
+- Her mood no longer sticks. The inner state no longer tells her "Your mood: …" from the label of her own last message, which made the same tone (often teasing) repeat turn after turn; each reply's mood is read fresh from the reply itself.
+- The mood of a reply from a `post_classify` model (Gemma) is labelled after the reply has gone out, so the label never delays it (it took up to several seconds before). The label is stored on the message once known. A message from a model that should tag its mood (`inline`) but wrote no tag is labelled the same way after delivery (a streamed one goes without, as before). Code-chosen expressions follow the mood known when the reply goes out, so a reply labelled after delivery gets none.
 
 ## [0.28.1] - 2026-12-28
 

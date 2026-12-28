@@ -51,6 +51,9 @@ export const capabilityManifestSchema = z.strictObject({
     })
     .optional(),
   publicOnlyTools: z.array(z.string()).optional(),
+  backgroundOnlyTools: z.array(z.string()).optional(),
+  ownerTurnTools: z.array(z.string()).optional(),
+  othersTurnTools: z.array(z.string()).optional(),
   costNotes: z.string().max(300).optional(),
   version: z.string().min(1).max(40),
   status: z.enum(['available', 'missing']).optional(),
@@ -76,6 +79,22 @@ export type CapabilityManifest = {
   lanes?: { allow?: LaneKind[]; deny?: LaneKind[] };
   /** Tools that write something public: not offered when the run's audience is private. */
   publicOnlyTools?: string[];
+  /**
+   * Tools offered only to her background runs: conversation turns get a focused set,
+   * so a chat model sees fewer, clearer tools. Not a safety rule: in a conversation she
+   * hands such work on as a promise.
+   */
+  backgroundOnlyTools?: string[];
+  /**
+   * Tools that answer only the owner's own turn in a conversation (the tool refuses
+   * anyone else's): not offered in another person's turn, where they could only fail.
+   */
+  ownerTurnTools?: string[];
+  /**
+   * Tools for someone else's turn (asking the owner something): not offered in the
+   * owner's own turn, where she simply asks them.
+   */
+  othersTurnTools?: string[];
   /** What it costs, if anything (shown in the list). */
   costNotes?: string;
   /** Changing it introduces the module again. */

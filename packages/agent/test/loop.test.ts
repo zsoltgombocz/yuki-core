@@ -242,6 +242,44 @@ describe('mood after the fact: post_classify', () => {
     });
   });
 
+  it('with deferMood the label waits for delivery and never delays the reply', async () => {
+    const c = classifier(ok('curious'));
+    const s = setup({ mood: { classifier: c, modeOf: () => 'post_classify' } });
+    s.fake.enqueue('wait, which one?');
+    const r = await s.agent.run(chatInput({ deferMood: true }));
+    expect(r.reply).toEqual({ text: 'wait, which one?' });
+    expect(c.calls).toEqual([]);
+    const after = await r.afterDelivery?.();
+    expect(after?.mood).toBe('curious');
+    expect(c.calls).toEqual(['wait, which one?']);
+    expect(s.traces.read(r.runId, { kind: 'operator' })?.mood).toEqual({
+      source: 'classifier',
+      value: 'curious',
+    });
+  });
+
+  it('an inline model that wrote no tag is labelled after delivery; without deferMood it is not', async () => {
+    const c = classifier(ok('happy'));
+    const s = setup({ mood: { classifier: c, modeOf: () => 'inline' } });
+    s.fake.enqueue('yay', 'yay again');
+    const r = await s.agent.run(chatInput({ deferMood: true }));
+    expect(r.reply?.mood).toBeUndefined();
+    expect((await r.afterDelivery?.())?.mood).toBe('happy');
+    const plain = await s.agent.run(chatInput());
+    expect(plain.afterDelivery).toBeUndefined();
+    expect(c.calls).toEqual(['yay']);
+  });
+
+  it('a tagged reply needs no label after delivery', async () => {
+    const c = classifier(ok('sad'));
+    const s = setup({ mood: { classifier: c, modeOf: () => 'inline' } });
+    s.fake.enqueue('[mood: happy]\nyay');
+    const r = await s.agent.run(chatInput({ deferMood: true }));
+    expect(r.reply).toEqual({ text: 'yay', mood: 'happy' });
+    expect(r.afterDelivery).toBeUndefined();
+    expect(c.calls).toEqual([]);
+  });
+
   it('the trace records the provider that served the call', async () => {
     const s = setup();
     s.fake.enqueue({ content: 'hi', provider: 'DeepInfra' });
@@ -406,28 +444,53 @@ describe('promise enforcement', () => {
     check: () => Promise.resolve(ok(verdict)),
   });
 
-  it('flags a commitment without promise_add and asks once for the call', async () => {
+  it('records a commitment she did not record herself, without asking the model again', async () => {
     const s = setup({ checker: checker({ commitment: true, what: 'read the lyrics' }) });
-    s.fake.enqueue("sure, I'll read the lyrics tonight!", {
-      toolCalls: [{ name: 'promise_add', arguments: '{"what":"read the lyrics"}' }],
-    });
+    s.fake.enqueue("sure, I'll read the lyrics tonight!");
     const r = await s.agent.run(chatInput());
     expect(r.promise).toEqual({ status: 'flagged', what: 'read the lyrics', resolved: true });
     expect(r.reply?.text).toBe("sure, I'll read the lyrics tonight!");
     expect(
       s.memories.list(privateTo(MORGAN.id), { kinds: ['promise'] }).map((m) => m.content),
     ).toEqual(['read the lyrics']);
-    expect(s.fake.requests[1]?.request.tools?.map((t) => t.name)).toEqual(['promise_add']);
+    // One model call: the reply. No follow-up asks the chat model to call promise_add.
+    expect(s.fake.requests).toHaveLength(1);
+    expect(s.notices.some((n) => n.type === 'promise_unrecorded')).toBe(false);
   });
 
-  it('warns in the activity log when the follow-up does not record it', async () => {
-    const s = setup({ checker: checker({ commitment: true, what: 'check the news' }) });
-    s.fake.enqueue("I'll check the news later", 'ok');
+  it('does not record an equal open promise twice', async () => {
+    const s = setup({ checker: checker({ commitment: true, what: 'read the lyrics' }) });
+    s.fake.enqueue("I'll read the lyrics", 'yes, the lyrics, promised');
+    await s.agent.run(chatInput());
     const r = await s.agent.run(chatInput());
-    expect(r.promise).toEqual({ status: 'flagged', what: 'check the news', resolved: false });
-    expect(s.notices).toContainEqual(
-      expect.objectContaining({ type: 'promise_unrecorded', what: 'check the news' }),
+    expect(r.promise).toEqual({ status: 'flagged', what: 'read the lyrics', resolved: true });
+    expect(s.memories.list(privateTo(MORGAN.id), { kinds: ['promise'] })).toHaveLength(1);
+  });
+
+  it('runs after delivery with deferPromiseCheck and records it then', async () => {
+    const s = setup({ checker: checker({ commitment: true, what: 'send the map' }) });
+    s.fake.enqueue("I'll send you the map tomorrow");
+    const r = await s.agent.run(chatInput({ deferPromiseCheck: true }));
+    expect(r.promise).toEqual({ status: 'not_checked' });
+    expect(s.memories.list(privateTo(MORGAN.id), { kinds: ['promise'] })).toHaveLength(0);
+    const after = await r.afterDelivery?.();
+    expect(after?.promise).toEqual({ status: 'flagged', what: 'send the map', resolved: true });
+    expect(s.traces.read(r.runId, { kind: 'operator' })?.promise).toEqual(after?.promise);
+    expect(
+      s.memories.list(privateTo(MORGAN.id), { kinds: ['promise'] }).map((m) => m.content),
+    ).toEqual(['send the map']);
+  });
+
+  it('warns in the activity log only when recording it fails', async () => {
+    const s = setup({ checker: checker({ commitment: true, what: 'x'.repeat(40) }) });
+    s.fake.enqueue("I'll check the news later");
+    // A run with no person to promise it to: the recording itself fails.
+    const audience = privateTo(MORGAN.id);
+    const r = await s.agent.run(
+      chatInput({ context: { audience, taint: createTaint(audience), lane: 'discord:dm:1' } }),
     );
+    expect(r.promise).toMatchObject({ status: 'flagged', resolved: false });
+    expect(s.notices).toContainEqual(expect.objectContaining({ type: 'promise_unrecorded' }));
   });
 
   it('does not flag when promise_add was called or there is no commitment', async () => {

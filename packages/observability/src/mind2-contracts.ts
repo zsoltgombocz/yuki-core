@@ -134,6 +134,48 @@ export const stateBlockRecordSchema = z
   })
   .meta({ title: 'StateBlockRecord' });
 
+/** One message of a recorded prompt, as text (images as a marker, tool calls by name). */
+const promptMessageSchema = z.strictObject({
+  role: z.enum(['system', 'user', 'assistant', 'tool']),
+  text: z.string(),
+});
+
+/** The prompt of one conversation run (chat or proactive) exactly as the model got it. */
+export const promptRecordSchema = z
+  .strictObject({
+    runId: z.string(),
+    at: iso,
+    kind: z.string().meta({ description: 'The run kind: chat | proactive.' }),
+    purpose: z.string(),
+    lane: z.string().nullable(),
+    laneName: z.string().nullable(),
+    personId: z.string().nullable(),
+    model: z.string().nullable().meta({ description: 'The model that answered the call.' }),
+    inputTokens: z
+      .number()
+      .nullable()
+      .meta({ description: 'Input tokens as the provider counted them.' }),
+    contextTokens: z
+      .number()
+      .int()
+      .nullable()
+      .meta({ description: "The builder's estimate of the assembled context." }),
+    layers: z
+      .array(z.strictObject({ layer: z.string(), tokens: z.number().int() }))
+      .meta({ description: 'Estimated tokens per context layer.' }),
+    tools: z.array(z.string()).meta({ description: 'The tools offered with the call.' }),
+    systemId: z
+      .string()
+      .nullable()
+      .meta({ description: 'Key into `prompts.systems`: the cached core of the system prompt.' }),
+    messages: z.array(promptMessageSchema).meta({
+      description:
+        'The rest of the prompt in order: the system parts after the core (now, style examples, the person, the State), then the conversation and the turn. Long texts are cut.',
+    }),
+    visibility: visibilitySchema,
+  })
+  .meta({ title: 'PromptRecord' });
+
 /** Query of `GET /mind/state`. */
 export const mindStateQuerySchema = z.strictObject({
   audience: audienceQuery,
@@ -573,6 +615,7 @@ export const modeSetParamsSchema = z
 export type MindNodeItem = z.infer<typeof mindNodeItemSchema>;
 export type MindNodeList = z.infer<typeof mindNodeListSchema>;
 export type StateBlockRecord = z.infer<typeof stateBlockRecordSchema>;
+export type PromptRecord = z.infer<typeof promptRecordSchema>;
 export type MindState = z.infer<typeof mindStateSchema>;
 export type MindStep = z.infer<typeof mindStepSchema>;
 export type NodeRef = z.infer<typeof nodeRefSchema>;
@@ -717,6 +760,12 @@ export const analysisBundleSchema = z
     mind: z.strictObject({ atStart: snapshot, atEnd: snapshot }),
     steps: z.array(mindStepSchema),
     stateBlocks: z.array(stateBlockRecordSchema),
+    prompts: z.strictObject({
+      systems: z
+        .record(z.string(), z.string())
+        .meta({ description: 'The cached cores of the system prompts, each kept once.' }),
+      items: z.array(promptRecordSchema),
+    }),
     conversations: z.array(
       z.strictObject({
         lane: z.string(),

@@ -638,6 +638,13 @@ output_guard:
   window_days: 30
   # A reply more similar than this (0-1, normalized) to Yuki's previous reply in the lane is regenerated once; 1 disables.
   repetition_threshold: 0.8
+  # A reply longer than length_ratio times the message it answers (and longer than
+  # length_min_chars) is written again once, shorter; the shorter one goes out. 0 disables.
+  length_ratio: 3
+  # Below this many characters a reply is never too long.
+  length_min_chars: 250
+  # A message she starts herself longer than this is written again once, shorter; 0 disables.
+  proactive_max_chars: 600
   # The meaning check: a public output with a sentence this close in meaning to a private
   # memory is held too, so a private fact retold in other words does not leave either. Needs
   # semantic recall (embeddings and its key); without it only the word check runs.

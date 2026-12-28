@@ -60,6 +60,7 @@ import { defaultLaneNamer, TALK_LANE_PREFIX, type LaneNamer } from './lanes.js';
 import { collectToday, renderToday, selectToday, type TodayItem } from './today.js';
 import { defaultEstimator, type TokenEstimator } from './tokens.js';
 import { closingInstruction, NO_SELF_CLOSING, type ClosingVerdict } from './closing.js';
+import { lengthGuide } from './length.js';
 import { localDate, relativeDay, relativeLocalDay } from './when.js';
 import { dataBlock, escapeData, visibilityAttr } from './wrap.js';
 import { assembleWorkingSet, type AssembledWorkingSet, type AssemblyPurpose } from './assembler.js';
@@ -127,6 +128,17 @@ export type ContextRequest = {
    * the turn carries {@link NO_SELF_CLOSING}.
    */
   closing?: ClosingVerdict;
+  /**
+   * What the person wrote in this turn, for the length guide of a message turn
+   * (default: the turn's text; a group turn passes the lines alone, without
+   * the notes about the room).
+   */
+  said?: string;
+  /**
+   * What went wrong in her last turn in this lane (a failed tool, a promise that could
+   * not be recorded), written by code with the label of that turn: one line in her State.
+   */
+  missed?: { text: string; visibility: Visibility };
   /** Which budget set to use; default `chat`. */
   budgetRole?: 'chat' | 'background';
   /**
@@ -642,6 +654,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         ...(req.budgetRole === 'background' || req.turn.kind === 'job'
           ? {}
           : { stateTokens: STATE_CHAT_BUDGETS.state }),
+        ...(req.missed ? { missed: req.missed } : {}),
       },
     );
   };
@@ -1054,16 +1067,8 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           const one = t.replace(/\s+/g, ' ').trim();
           return one.length > 160 ? `${one.slice(0, 160)}…` : one;
         };
-        const laneMood = deps.messages
-          .listChannel(req.lane, req.audience, { roles: ['yuki'], limit: 30 })
-          .filter((m) => m.mood !== null)
-          .at(-1);
-        const mood =
-          laneMood ??
-          deps.messages
-            .listSince(req.audience, dayStart)
-            .filter((m) => m.role === 'yuki' && m.mood !== null)
-            .at(-1);
+        // No "your mood" line: the label of her own last message, fed back as her mood, only
+        // made her keep the same tone turn after turn. Each reply's mood is read fresh from it.
         const mindItems = deps.memories.list(req.audience, {
           kinds: ['today', 'journal'],
           statuses: ['open', 'done'],
@@ -1140,9 +1145,6 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           : [];
         const hubLine = hub ? contentHubLine(hub.counts, hubItems) : undefined;
         const lines = [
-          mood?.mood
-            ? `Your mood: ${mood.mood} (${laneMood ? 'your last message here' : 'earlier today'})`
-            : 'Your mood: nothing stands out yet',
           ...(!leaving
             ? [
                 thought
@@ -1168,9 +1170,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         ];
         if (busy && busyShown) innerLabels.push(busy.visibility);
         if (hubLine !== undefined) for (const i of hubItems) innerLabels.push(i.visibility);
-        const shown = !leaving
-          ? [mood, mind, relation, ...selfItems]
-          : [mood, relation, ...selfItems];
+        const shown = !leaving ? [mind, relation, ...selfItems] : [relation, ...selfItems];
         for (const x of shown) if (x) innerLabels.push(x.visibility);
         if (!leaving) for (const x of [thought, finding]) if (x) innerLabels.push(x.visibility);
         inner = {
@@ -1191,7 +1191,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
             : {}),
         };
         innerText = [
-          dataBlock('inner_state', {}, lines.join('\n')),
+          ...(lines.length > 0 ? [dataBlock('inner_state', {}, lines.join('\n'))] : []),
           ...(deps.persona.voice !== '' ? [`Voice: ${deps.persona.voice}`] : []),
         ].join('\n');
       }
@@ -1271,9 +1271,13 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           ? renderComprehensionNote(req.comprehension)
           : '';
       const momentText = useState && innerText !== '' ? `## This moment\n${innerText}` : '';
+      // Not leaving: how long to answer, sized to what they wrote; right with the turn.
+      const guide =
+        req.turn.kind === 'message' && !leaving ? lengthGuide(req.said ?? req.turn.text) : '';
+      const withGuide = (t: string): string => [t, guide].filter((x) => x !== '').join('\n');
       const turnMessage = prependText(
         renderTurn(req.turn, tz, unanswered),
-        useState ? comprehensionNote : innerText,
+        withGuide(useState ? comprehensionNote : innerText),
       );
       const turnTokens = messageTokens(turnMessage, est);
       let awarenessText = '';

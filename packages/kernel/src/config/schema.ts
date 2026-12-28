@@ -923,6 +923,15 @@ export const configSchema = z
         /** A reply more similar than this to Yuki's previous reply in the lane is regenerated once; 1 disables. */
         repetition_threshold: z.number().min(0).max(1).default(0.8),
         /**
+         * A reply longer than this many times the message it answers, and longer than
+         * `length_min_chars`, is written again once, shorter (the shorter one goes out); 0 disables.
+         */
+        length_ratio: z.number().min(0).max(50).default(3),
+        /** Below this many characters a reply is never too long. */
+        length_min_chars: z.number().int().min(0).max(10_000).default(250),
+        /** A message she starts herself longer than this is written again once, shorter; 0 disables. */
+        proactive_max_chars: z.number().int().min(0).max(10_000).default(600),
+        /**
          * The meaning check: a public output with a sentence this close in meaning to a private
          * memory is held. Needs semantic recall (`embeddings`); without its key it is off.
          */

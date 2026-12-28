@@ -77,6 +77,8 @@ export interface MessageRepository {
   append(input: NewMessage): { id: string };
   /** Set the platform id of a sent message (for reactions and replies). */
   setPlatformMessageId(id: string, platformMessageId: string): void;
+  /** Set the mood of one of Yuki's messages once it is known (a label made after delivery). */
+  setMood(id: string, mood: string): void;
   /** Messages of a session visible to `audience`, oldest first; the newest `limit` when given. */
   listSession(sessionId: string, audience: Audience, opts?: { limit?: number }): MessageRecord[];
   /** Messages of a channel visible to `audience`, oldest first; the newest `limit` when given. */
@@ -213,6 +215,9 @@ export function createMessageRepository(
         platformMessageId,
         id,
       );
+    },
+    setMood(id, mood) {
+      db.prepare("UPDATE messages SET mood = ? WHERE id = ? AND role = 'yuki'").run(mood, id);
     },
     listSession(sessionId, audience, opts = {}) {
       const v = visibilitySql('visibility_json', audience);

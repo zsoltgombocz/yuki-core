@@ -177,8 +177,9 @@ usage:
       content: the file is written 0600. The same document as GET /api/v1/export.
   yukictl export analysis [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--anonymize] [--out <file>] [--config <file>]
       One JSON bundle for an AI to analyse (README header, mind at start and end, every loop
-      step, State blocks, conversations, commitments, capabilities, asks, costs, KPIs). Owner
-      only (0600); --anonymize replaces person ids, names and Discord ids for sharing.
+      step, State blocks, the prompts of her replies, conversations, commitments, capabilities,
+      asks, costs, KPIs). Owner only (0600); --anonymize replaces person ids, names and
+      Discord ids for sharing.
       The same document as GET /api/v1/export/analysis.
   yukictl web enable [--from <yuki-web-vX.Y.Z-linux-x64.tar.gz>] | disable | setup | reset-password
       The web platform (root, on the server). enable installs it next to yuki-core (own uid,

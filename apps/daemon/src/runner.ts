@@ -13,6 +13,7 @@ import type { FrontSource, YukiEvent } from '@yuki/events';
 import {
   dataBlock,
   imageMarker,
+  messageLength,
   shouldComprehend,
   type Comprehender,
   type Comprehension,
@@ -68,6 +69,9 @@ export type RunnerNotice =
       rule: string;
       action: 'rewritten' | 'deflected' | 'held' | 'logged';
     };
+
+/** How long what went wrong in her last turn in a lane is still shown in her next one. */
+const MISSED_FRESH_MS = 6 * 3_600_000;
 
 /** The one line sent when the budget stops replies. */
 export const BUDGET_APOLOGY =
@@ -159,7 +163,7 @@ export type TurnRunnerDeps = {
   sessions: Pick<SessionRepository, 'current'>;
   messages: Pick<
     MessageRepository,
-    'append' | 'setPlatformMessageId' | 'idForEvent' | 'listChannel'
+    'append' | 'setPlatformMessageId' | 'idForEvent' | 'listChannel' | 'setMood'
   >;
   builder: ContextBuilder;
   agent: Agent;
@@ -184,6 +188,13 @@ export type TurnRunnerDeps = {
   rationale?: boolean;
   /** Regenerate once when a reply is more similar than this to the previous one (1 disables). */
   repetitionThreshold?: number;
+  /**
+   * The length check: a reply longer than `ratio` times the message it answers and longer
+   * than `minChars`, or a message she starts herself longer than `proactiveMaxChars`, is
+   * written again once, shorter; the shorter one goes out. Absent or 0: off. Streamed
+   * replies are never rewritten.
+   */
+  length?: { ratio: number; minChars: number; proactiveMaxChars: number };
   /** Human lane name for event lines, e.g. `discord #general`. */
   laneLabel?: (lane: ChannelId) => string;
   /** Code-chosen expressions; absent: replies go out as written. */
@@ -288,6 +299,63 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     if (runId !== '') deps.traces?.amend(runId, patch);
   };
   const ownerOnly = privateTo(deps.ownerId);
+  /**
+   * The work of a run that waits for its delivery (the promise check, a mood label made
+   * after the fact): a mood found then goes on the stored message. Never delays the reply.
+   */
+  const afterDelivered = (
+    result: AgentResult,
+    messageId: string | undefined,
+    lane: ChannelId,
+    label: Turn['visibility'],
+  ): void => {
+    // A tool she tried that failed: she sees it in her next turn here.
+    const failed = [...new Set(result.toolCalls.filter((c) => !c.ok).map((c) => c.name))];
+    if (failed.length > 0)
+      noteMissed(lane, `a tool you tried did not work (${failed.join(', ')})`, label);
+    if (!result.afterDelivery) return;
+    result
+      .afterDelivery()
+      .then((after) => {
+        if (after.mood !== undefined && after.mood !== null && messageId !== undefined)
+          deps.messages.setMood(messageId, after.mood);
+        const p = after.promise;
+        if (p.status === 'flagged' && !p.resolved)
+          noteMissed(
+            lane,
+            `you said you would ${JSON.stringify(p.what)}, but it could not be kept as a promise: record it with promise_add if you still mean it`,
+            label,
+          );
+      })
+      .catch((e: unknown) => {
+        deps.logger.warn({ err: toError(e), run_id: result.runId }, 'after-delivery check failed');
+      });
+  };
+  /** What went wrong in her last turn per lane, shown once in her next State there. */
+  const missedByLane = new Map<
+    ChannelId,
+    { text: string; label: Turn['visibility']; atMs: number }
+  >();
+  const noteMissed = (lane: ChannelId, text: string, label: Turn['visibility']): void => {
+    const nowMs = deps.clock.nowMs();
+    const prev = missedByLane.get(lane);
+    const keep = prev && nowMs - prev.atMs <= MISSED_FRESH_MS ? prev : undefined;
+    const joined = keep ? joinTaint(keep.label, label) : undefined;
+    missedByLane.set(lane, {
+      text: keep ? `${keep.text}; ${text}` : text,
+      label: joined?.ok === true ? joined.value : label,
+      atMs: nowMs,
+    });
+  };
+  /** The lane's missed note, if fresh; taken once. */
+  const takeMissed = (
+    lane: ChannelId,
+  ): { text: string; visibility: Turn['visibility'] } | undefined => {
+    const m = missedByLane.get(lane);
+    missedByLane.delete(lane);
+    if (!m || deps.clock.nowMs() - m.atMs > MISSED_FRESH_MS) return undefined;
+    return { text: m.text, visibility: m.label };
+  };
   /** Notify the activity log; held and failed deliveries also go to Today, owner-only. */
   const notify = (n: RunnerNotice): void => {
     deps.notify(n);
@@ -659,10 +727,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     }
     if (result.outcome === 'replied' && x.stalePromiseIds.length > 0)
       deps.markPromisesAsked?.(x.stalePromiseIds);
-    if (result.afterDelivery)
-      result.afterDelivery().catch((e: unknown) => {
-        deps.logger.warn({ err: toError(e), run_id: result.runId }, 'promise check failed');
-      });
+    afterDelivered(result, turn.delivered?.messageId, turn.lane, labelNow());
     if (x.inner !== undefined && result.runId !== '')
       deps.noteInner?.({
         runId: result.runId,
@@ -756,7 +821,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         // Comprehension: read the message against the State (private turns that need it). It
         // starts now, beside the room check, the turn's vector and the closing check, and has a
         // hard time limit: past it the reply is written without it.
+        const missed = takeMissed(turn.lane);
         const stateInput = {
+          ...(missed ? { missed } : {}),
           audience,
           taint,
           lane: turn.lane,
@@ -813,6 +880,8 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         const modelLimit = deps.contextLimit?.();
         const buildInput = {
           ...stateInput,
+          // A group turn's text carries notes about the room: the length guide reads the lines alone.
+          ...(turn.room && turn.text !== '' ? { said: turn.text } : {}),
           ...(turn.room
             ? { participants: turn.room.participants }
             : audience.kind === 'public' && turn.person
@@ -847,6 +916,20 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           limitTokens: built.value.limitTokens,
           overBudget: built.value.overBudget,
         };
+        // The State block as the model saw it (the full prompt is in the trace's model calls).
+        const sb = built.value.state;
+        const stateTrace = sb
+          ? {
+              state: {
+                text: sb.text,
+                tokens: sb.tokens,
+                items: sb.items,
+                leftOut: sb.leftOut,
+                ...(turn.person ? { personId: turn.person.id } : {}),
+                label: sb.label,
+              },
+            }
+          : {};
         const turnTrace = describeTurn(turn, deps.clock.nowMs());
         // debug.rationale: ask for a private rationale; the agent splits it off into the trace.
         const finish = (m: LlmMessage[]): LlmMessage[] =>
@@ -880,8 +963,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             rebuildContext: rebuild,
             ...(turn.source === 'web_chat' ? { excludeTools: WEB_CHAT_EXCLUDED_TOOLS } : {}),
             ...((only) => (only ? { onlyTools: only } : {}))(deps.toolsFor?.(turn, audience)),
-            // The promise check never changes the reply: it runs after the reply has gone out.
+            // The promise check and a mood label never change the reply: they run after it went out.
             deferPromiseCheck: true,
+            deferMood: true,
             // The mood label reads her reply as an answer to this.
             ...(turn.kind !== 'proactive' && turn.text !== '' ? { said: turn.text } : {}),
             ...(deps.onToolCall
@@ -923,6 +1007,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
               trace(runId, {
                 turn: turnTrace,
                 context: contextTrace,
+                ...stateTrace,
                 ...(closing ? { closing: closing.trace } : {}),
               });
             },
@@ -937,6 +1022,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
         trace(result.runId, {
           turn: turnTrace,
           context: contextTrace,
+          ...stateTrace,
           ...(closing ? { closing: closing.trace } : {}),
         });
 
@@ -999,6 +1085,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             trace(retry.runId, {
               turn: turnTrace,
               context: contextTrace,
+              ...stateTrace,
               repetition: {
                 similarity: rounded,
                 threshold,
@@ -1012,6 +1099,80 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
                 { run_id: retry.runId, outcome: retry.outcome },
                 'rephrase failed; sending the first draft',
               );
+          }
+        }
+
+        // Length check: a reply far longer than the moment needs is written again once, shorter.
+        const longDraft = result.outcome === 'replied' ? result.reply : undefined;
+        const limit = longDraft ? lengthLimit(turn, deps.length) : undefined;
+        if (longDraft && limit !== undefined) {
+          const chars = longDraft.text.length;
+          if (chars <= limit) trace(result.runId, { length: { chars, limit, regenerated: false } });
+          else {
+            deps.logger.info(
+              { run_id: result.runId, lane: turn.lane, chars, limit },
+              'reply too long; writing it again shorter',
+            );
+            const first = result;
+            const note: LlmMessage[] = [
+              { role: 'assistant', content: longDraft.text },
+              { role: 'user', content: shortenNote(turn.kind === 'proactive') },
+            ];
+            const retry = await runAgent(
+              turn.kind === 'proactive' ? 'proactive_shorten' : 'reply_shorten',
+              [...messages0, ...note],
+              (l) => [...rebuildContext(l), ...note],
+            );
+            const shorter =
+              retry.outcome === 'replied' &&
+              retry.reply !== undefined &&
+              retry.reply.text.length < chars;
+            const retryChars = retry.reply?.text.length;
+            const at = deps.clock.now().toISOString();
+            trace(first.runId, {
+              length: {
+                chars,
+                limit,
+                regenerated: true,
+                kept: shorter ? 'shorter' : 'first',
+                shortenRunId: retry.runId,
+                ...(retryChars !== undefined ? { retryChars } : {}),
+              },
+              ...(shorter
+                ? {
+                    delivery: {
+                      status: 'not_sent' as const,
+                      text: longDraft.text,
+                      reason: 'replaced by the shorter version',
+                      at,
+                    },
+                  }
+                : {}),
+            });
+            trace(retry.runId, {
+              turn: turnTrace,
+              context: contextTrace,
+              ...stateTrace,
+              length: {
+                chars,
+                limit,
+                regenerated: true,
+                kept: shorter ? 'shorter' : 'first',
+                shortenOf: first.runId,
+                ...(retryChars !== undefined ? { retryChars } : {}),
+              },
+              ...(!shorter && retry.reply
+                ? {
+                    delivery: {
+                      status: 'not_sent' as const,
+                      text: retry.reply.text,
+                      reason: 'not shorter than the first draft',
+                      at,
+                    },
+                  }
+                : {}),
+            });
+            if (shorter) result = retry;
           }
         }
 
@@ -1166,10 +1327,13 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           result.reply.mood,
           expressed?.expression,
         );
-        if (sent && result.afterDelivery)
-          result.afterDelivery().catch((e: unknown) => {
-            deps.logger.warn({ err: toError(e), run_id: result.runId }, 'promise check failed');
-          });
+        if (sent)
+          afterDelivered(
+            result,
+            turn.delivered?.messageId,
+            turn.lane,
+            stricter.ok ? stricter.value : audience,
+          );
         if (sent && built.value.inner !== undefined && result.runId !== '')
           deps.noteInner?.({
             runId: result.runId,
@@ -1231,6 +1395,36 @@ function roomText(turn: Turn): string {
         : '') +
       ']',
   ].join('\n');
+}
+
+/**
+ * The most characters a reply of this turn may have before it is written again shorter:
+ * for a message, `ratio` times what the person wrote and at least `minChars`; for a message
+ * she starts herself, `proactiveMaxChars`. Undefined: no check for this turn.
+ */
+export function lengthLimit(
+  turn: Pick<Turn, 'kind' | 'text'>,
+  cfg: TurnRunnerDeps['length'],
+): number | undefined {
+  if (!cfg) return undefined;
+  if (turn.kind === 'message')
+    return cfg.ratio > 0
+      ? Math.max(cfg.minChars, Math.round(cfg.ratio * messageLength(turn.text)))
+      : undefined;
+  if (turn.kind === 'proactive')
+    return cfg.proactiveMaxChars > 0 ? cfg.proactiveMaxChars : undefined;
+  return undefined;
+}
+
+/** The note sent with the one retry of an over-long draft. */
+function shortenNote(proactive: boolean): string {
+  return (
+    '[system check] This draft is much longer than this moment needs. Say it again shorter, in your own words: ' +
+    (proactive
+      ? 'a message you start yourself is at most two short paragraphs; keep only what matters most. '
+      : 'keep only what matters most and match the length of what they wrote. ') +
+    'Write only the new message.'
+  );
 }
 
 /**

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/trace.schema.json",
-  "x-contract-version": "2.36.0",
+  "x-contract-version": "2.37.0",
   "type": "object",
   "properties": {
     "schemaVersion": {
@@ -701,6 +701,48 @@
       "required": [
         "similarity",
         "threshold",
+        "regenerated"
+      ],
+      "additionalProperties": false
+    },
+    "length": {
+      "type": "object",
+      "properties": {
+        "chars": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "regenerated": {
+          "type": "boolean"
+        },
+        "retryChars": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "kept": {
+          "type": "string",
+          "enum": [
+            "first",
+            "shorter"
+          ]
+        },
+        "shortenRunId": {
+          "type": "string"
+        },
+        "shortenOf": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "chars",
+        "limit",
         "regenerated"
       ],
       "additionalProperties": false

@@ -15,6 +15,7 @@ export * from './lanes.js';
 export * from './today.js';
 export * from './builder.js';
 export * from './closing.js';
+export * from './length.js';
 export * from './mind-port.js';
 export * from './time-digest.js';
 export * from './state.js';

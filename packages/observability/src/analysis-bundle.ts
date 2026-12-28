@@ -11,6 +11,7 @@ import { redactForgottenStates } from './forgotten-states.js';
 import { laneTitle, readCapabilities, readMindNodes, statesOfRuns } from './mind2-queries.js';
 import type { AnalysisBundle, AnalysisKpis, StateBlockRecord } from './mind2-contracts.js';
 import { anonymizeJsonText } from './anonymize.js';
+import { promptsOfRuns } from './analysis-prompts.js';
 import type { QueryContext } from './queries.js';
 
 /** What the analysis bundle reads. */
@@ -52,6 +53,7 @@ export const ANALYSIS_README: readonly string[] = [
   '- mind.atStart / mind.atEnd: every node of her mind just before `from` and at the end of `to` (or now). Node fields: type (commitment, deliverable, situation, fact, impression, curiosity, ask, result, capability, gap, episode, person, content, spark, opinion, project, habit, note), status, phase (active/waiting/done/closed), score, activation, dueAt, endsAt, deliveredAt, groundId (what a curiosity grew from), people with their role. In atStart, title/status/score are as they were then; the other fields are their current values.',
   '- steps: every step of the loop, oldest first: the stimulus (kind, key, priority, node, person), the working set she was shown (node ids with scores, and what was left out), the actions she chose and for each whether code accepted it (`accepted`), why not (`reason`, a code) and what happened (`outcome`), with the run id and cost.',
   '- stateBlocks: the State block (her digest of what is live) exactly as a model saw it with a run: text, tokens, the node ids with section and rank score, and what was left out.',
+  '- prompts: for every chat and proactive run with a trace, the prompt exactly as the model got it (its first call): `systems` keeps each cached system core once (by `systemId`); each item has the model, the input tokens the provider counted, the estimated context tokens per layer, the tools offered, and `messages` in order (the system parts after the core, then the conversation and the turn; long texts cut). A prompt whose State named something since forgotten is redacted.',
   '- conversations: every message of the range per lane, oldest first: role (user or yuki), person, text, mood (her mood tag) and run id (the run that wrote or answered it).',
   '- commitments: commitments and deliverables with their lifecycle (history of status changes) and `latencyMinutes` = deliveredAt − createdAt.',
   '- capabilities: per tool the calls, ok, failed, crashes (the tool threw), unknown (she called a tool that does not exist) and invalidArguments; her capability nodes with ok/fail counts; gaps (things she could not do).',
@@ -230,6 +232,9 @@ export function buildAnalysisBundle(
   const stateBlocks: StateBlockRecord[] = src.traces
     ? redactForgottenStates(db, statesOfRuns(runs, src.traces, src.query.laneName))
     : [];
+  const prompts = src.traces
+    ? promptsOfRuns(db, runs, src.traces, src.query.laneName)
+    : { systems: {}, items: [] };
 
   // Conversations.
   const messages = db
@@ -569,6 +574,7 @@ export function buildAnalysisBundle(
     ['mind', { atStart, atEnd }],
     ['steps', steps],
     ['stateBlocks', stateBlocks],
+    ['prompts', prompts],
     ['conversations', conversations],
     ['commitments', commitments],
     ['capabilities', { tools, nodes: caps.items, gaps: caps.gaps }],
