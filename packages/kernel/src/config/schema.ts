@@ -197,6 +197,43 @@ function layerBudgets(total: number) {
     });
 }
 
+/**
+ * How she takes part in a room (a text channel or a voice channel). `addressed` (default): she
+ * answers when mentioned or replied to (in voice: every listened speaker). `group`: the room is
+ * the unit of attention; she joins when it fits, within the limits below.
+ */
+const conversationConfig = z
+  .strictObject({
+    mode: z.enum(['addressed', 'group']).default('addressed'),
+    /** Other names she answers to as a word (her persona name always counts). */
+    aliases: z.array(z.string().trim().min(2).max(40)).max(10).default([]),
+    /** Who counts as in the room: wrote within this many minutes. */
+    active_window_minutes: z.number().int().positive().max(240).default(15),
+    /** At least this long between two of her turns in the channel. */
+    min_gap_seconds: z.number().int().nonnegative().max(3600).default(45),
+    /** At most this many of her turns in any 10 minutes. */
+    max_turns_per_10min: z.number().int().positive().max(30).default(4),
+    /** A busy room that goes quiet this long may get one turn from her (0: never). */
+    lull_after_seconds: z.number().int().nonnegative().max(3600).default(120),
+    /** After this many turns in a row to the same person, she turns to the room. */
+    fairness_last_turns: z.number().int().positive().max(10).default(3),
+  })
+  .prefault({});
+
+/** A voice channel she may join. Public: everyone in the server can hear what is said there. */
+const voiceChannelConfig = z
+  .strictObject({
+    id: snowflake,
+    /** Shown in Today and Recall lines, e.g. `lounge` → `discord voice lounge`. */
+    name: z.string().min(1).max(60).optional(),
+    visibility: z.enum(['public', 'private']).default('public'),
+    audience: z.array(personId).optional(),
+  })
+  .refine((c) => c.visibility === 'public' || (c.audience?.length ?? 0) > 0, {
+    error: 'private voice channels need a non-empty audience',
+    path: ['audience'],
+  });
+
 const channelConfig = z
   .strictObject({
     id: snowflake,
@@ -205,27 +242,8 @@ const channelConfig = z
     visibility: z.enum(['public', 'private']).default('public'),
     audience: z.array(personId).optional(),
     require_mention: z.boolean().default(true),
-    /**
-     * How she takes part. `addressed` (default): she answers when mentioned or replied to.
-     * `group`: the room is the unit of attention; she joins when it fits, within the limits below.
-     */
-    conversation: z
-      .strictObject({
-        mode: z.enum(['addressed', 'group']).default('addressed'),
-        /** Other names she answers to as a word (her persona name always counts). */
-        aliases: z.array(z.string().trim().min(2).max(40)).max(10).default([]),
-        /** Who counts as in the room: wrote within this many minutes. */
-        active_window_minutes: z.number().int().positive().max(240).default(15),
-        /** At least this long between two of her turns in the channel. */
-        min_gap_seconds: z.number().int().nonnegative().max(3600).default(45),
-        /** At most this many of her turns in any 10 minutes. */
-        max_turns_per_10min: z.number().int().positive().max(30).default(4),
-        /** A busy room that goes quiet this long may get one turn from her (0: never). */
-        lull_after_seconds: z.number().int().nonnegative().max(3600).default(120),
-        /** After this many turns in a row to the same person, she turns to the room. */
-        fairness_last_turns: z.number().int().positive().max(10).default(3),
-      })
-      .prefault({}),
+    /** How she takes part (see the conversation settings above). */
+    conversation: conversationConfig,
     /** Whether she may start a conversation here on her own (off by default). */
     proactive: z
       .strictObject({
@@ -365,6 +383,60 @@ export const configSchema = z
               fact_after_days: z.number().int().positive().max(30).default(3),
             })
             .prefault({}),
+        })
+        .prefault({}),
+      /**
+       * Discord voice channels (off by default): she joins when someone allowed summons her,
+       * hears the people she listens to through the streaming transcriber and answers in her
+       * voice. Needs the voice states intent and the Connect and Speak permissions.
+       */
+      voice: z
+        .strictObject({
+          enabled: z.boolean().default(false),
+          /** The voice channels she may join, each with who can hear what is said there. */
+          channels: z.array(voiceChannelConfig).default([]),
+          /** Discord user ids besides the owner who may summon her and send her away. */
+          summoners: z.array(snowflake).default([]),
+          /** She leaves on her own after this many minutes without anyone speaking (0: never). */
+          idle_leave_minutes: z.number().int().nonnegative().max(1440).default(10),
+          /**
+           * Whose speech she transcribes: `owner_only`, `allowlist` (the owner plus
+           * `listen_allowlist`) or `everyone_in_channel`. Nobody else's audio is decoded.
+           */
+          listen_to: z
+            .enum(['owner_only', 'allowlist', 'everyone_in_channel'])
+            .default('owner_only'),
+          /** Discord user ids heard with `allowlist`. */
+          listen_allowlist: z.array(snowflake).default([]),
+          /** ISO-639-1 language of the speech ("en", "hu"); null: `voice.stt.language`. */
+          language: z
+            .string()
+            .regex(/^[a-z]{2}$/)
+            .nullable()
+            .default(null),
+          /** A listened person speaking this long while she talks cuts her off (barge-in). */
+          barge_in_ms: z.number().int().min(0).max(5000).default(300),
+          /**
+           * When the transcriber cannot tell that a turn ended: what was said goes on as one
+           * utterance after this much quiet following the last transcript.
+           */
+          end_of_turn_ms: z.number().int().min(100).max(10_000).default(800),
+          /** A speaker's transcriber session closes after this much silence (it is billed while open). */
+          speaker_idle_seconds: z.number().int().min(5).max(600).default(30),
+          /** Sample rate her voice is asked for (raw PCM, mono); it is converted to Discord's 48 kHz. */
+          tts_sample_rate: z
+            .union([
+              z.literal(8000),
+              z.literal(12000),
+              z.literal(16000),
+              z.literal(24000),
+              z.literal(48000),
+            ])
+            .default(24000),
+          /** Sample rate the transcriber hears (raw PCM, mono, decoded from Discord's Opus). */
+          stt_sample_rate: z.union([z.literal(16000), z.literal(48000)]).default(16000),
+          /** How she takes part when several people talk (`group`: like a group text channel). */
+          conversation: conversationConfig,
         })
         .prefault({}),
       log_channel_id: snowflake,
@@ -1279,6 +1351,15 @@ export const configSchema = z
           message: 'a public channel needs output_guard.ngram: true',
         });
     });
+    if (c.discord.voice.enabled)
+      c.discord.voice.channels.forEach((ch, i) => {
+        if (ch.visibility === 'public')
+          ctx.addIssue({
+            code: 'custom',
+            path: ['discord', 'voice', 'channels', i, 'visibility'],
+            message: 'a public voice channel needs output_guard.ngram: true',
+          });
+      });
   });
 
 /** Validated configuration. */

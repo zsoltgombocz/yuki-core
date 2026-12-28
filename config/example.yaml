@@ -50,6 +50,65 @@ discord:
       keep_days: 30
       # A fact is written once something was seen on this many days.
       fact_after_days: 3
+  # Voice channels (off by default): she joins when summoned (!voice join, or the voice_join tool
+  # on the owner's turn), hears the people she listens to through the streaming transcriber and
+  # answers in her voice. Needs the voice states intent and the Connect and Speak permissions.
+  voice:
+    enabled: false
+    # The voice channels she may join (public: everyone in the server hears what is said there).
+    channels:
+      # Voice channel id.
+      - id: '1000000000000000021'
+        # Optional name shown in Yuki's context; default: the id.
+        name: lounge
+        # public | private (private needs an audience of person ids).
+        visibility: public
+      # A private voice channel: what is said there stays with its audience.
+      - id: '1000000000000000022'
+        # Optional name shown in Yuki's context; default: the id.
+        name: studio
+        # Only these people can hear it.
+        visibility: private
+        # Person ids of who is in it.
+        audience: ['discord:1000000000000000001']
+    # Discord user ids besides the owner who may summon her and send her away.
+    summoners: []
+    # She leaves on her own after this many minutes without speech (0: never).
+    idle_leave_minutes: 10
+    # Whose speech she transcribes: owner_only | allowlist | everyone_in_channel.
+    listen_to: owner_only
+    # Discord user ids heard with listen_to: allowlist.
+    listen_allowlist: []
+    # Language of the speech ("en", "hu"); null: voice.stt.language.
+    language: null
+    # A listened person speaking this long while she talks cuts her off.
+    barge_in_ms: 300
+    # Without an end-of-turn signal from the transcriber: quiet after the last transcript that
+    # ends an utterance.
+    end_of_turn_ms: 800
+    # A speaker's transcriber session closes after this much silence (it is billed while open).
+    speaker_idle_seconds: 30
+    # Sample rate her voice is asked for (raw mono PCM; converted to Discord's 48 kHz).
+    tts_sample_rate: 24000
+    # Sample rate the transcriber hears (16000 | 48000; raw mono PCM decoded from Opus).
+    stt_sample_rate: 16000
+    # How she takes part when several people talk: addressed (every listened speaker talks to
+    # her) or group (like a group text channel, with the same limits).
+    conversation:
+      # addressed | group
+      mode: addressed
+      # Other names she answers to as a word (her persona name always counts).
+      aliases: []
+      # Who counts as in the room: spoke within this many minutes.
+      active_window_minutes: 15
+      # At least this long between two of her turns here.
+      min_gap_seconds: 45
+      # At most this many of her turns in any 10 minutes.
+      max_turns_per_10min: 4
+      # A busy room that goes quiet this long may get one turn from her (0: never).
+      lull_after_seconds: 120
+      # After this many turns in a row to the same person, she turns to the room.
+      fairness_last_turns: 3
   # Guild channels Yuki listens to.
   channels:
     # Channel id.

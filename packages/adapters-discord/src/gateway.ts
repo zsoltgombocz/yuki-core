@@ -1,4 +1,5 @@
 import type { PresenceActivity } from './presence.js';
+import type { DiscordVoiceGateway } from './voice/voice-gateway.js';
 /** An attachment on an incoming Discord message. */
 export type IncomingAttachment = {
   name: string;
@@ -71,4 +72,6 @@ export interface DiscordGateway {
   typing(target: SendTarget): Promise<void>;
   /** Download an attachment, at most `maxBytes`; rejects when larger. */
   download(url: string, maxBytes: number): Promise<Buffer>;
+  /** Voice channels (only when the gateway was created with voice on). */
+  voice?(): DiscordVoiceGateway;
 }

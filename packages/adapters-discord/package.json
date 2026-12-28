@@ -2,7 +2,7 @@
   "name": "@yuki/adapters-discord",
   "version": "0.0.0",
   "private": true,
-  "description": "Discord text adapter (voice later).",
+  "description": "Discord text adapter and voice front.",
   "type": "module",
   "exports": {
     ".": {
@@ -18,10 +18,13 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
+    "@discordjs/voice": "^0.19.2",
     "@yuki/events": "workspace:*",
     "@yuki/memory": "workspace:*",
     "@yuki/outputs": "workspace:*",
+    "@yuki/voice": "workspace:*",
     "discord.js": "^14.28.1",
+    "opusscript": "^0.0.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {
