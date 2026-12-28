@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { ok } from '@yuki/kernel';
 import { privateTo } from '@yuki/memory';
 import {
+  actFor,
   collectReply,
+  createReplyChannel,
   createPerceptBus,
   gateClauses,
   policyFor,
@@ -369,5 +371,46 @@ describe('clause gate', () => {
       { type: 'text', text: 'Two.' },
       { type: 'control', value: 'end' },
     ]);
+  });
+});
+
+describe('act routing', () => {
+  const act = (target: string): ActAdapter => ({
+    target,
+    send: () => Promise.resolve(ok({ messageId: '', deliveredText: '' })),
+  });
+  const acts = new Map(
+    [act('discord'), act('discord:voice'), act('web')].map((a) => [a.target, a]),
+  );
+
+  it('a two-part prefix wins when an act serves it, else the first part', () => {
+    expect(actFor(acts, 'discord:voice:1:2')?.target).toBe('discord:voice');
+    expect(actFor(acts, 'discord:dm:7')?.target).toBe('discord');
+    expect(actFor(acts, 'discord:123')?.target).toBe('discord');
+    expect(actFor(acts, 'web:talk:discord:7')?.target).toBe('web');
+    expect(actFor(acts, 'twitch:chan')).toBeUndefined();
+  });
+
+  it('the act gets the lane interrupt; one that fires after the stream ended still counts', async () => {
+    const lane = new AbortController();
+    let seen: AbortSignal | undefined;
+    const speaking: ActAdapter = {
+      target: 'discord:voice',
+      async send(a) {
+        seen = a.signal;
+        await collectReply(a.stream ?? textStream(''));
+        lane.abort();
+        return ok({ messageId: '', deliveredText: 'Hi.' });
+      },
+    };
+    const r = await createReplyChannel(speaking, 'discord:voice:1', lane.signal).deliverText(
+      'Hi.',
+      {
+        runId: 'r',
+        audience: privateTo(OWNER.id),
+      },
+    );
+    expect(seen).toBe(lane.signal);
+    expect(r.ok && r.value.interrupted).toBe(true);
   });
 });

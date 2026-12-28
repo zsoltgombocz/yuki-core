@@ -12,7 +12,7 @@ import {
   withoutDmInvites,
   type RoomConfig,
 } from '../src/index.js';
-import { OWNER, TAYLOR, world } from './harness.js';
+import { OWNER, TAYLOR, VOICE_LANE, world } from './harness.js';
 
 const CFG: RoomConfig = {
   mode: 'group',
@@ -213,5 +213,51 @@ describe('channel proactivity', () => {
     const night = world({ start: '2026-12-11T01:00:00.000Z', proactive: {} });
     expect(night.orchestrator.checkChannels(() => 0)).toBe('nothing');
     expect(night.notices).toContainEqual(expect.objectContaining({ rule: 'quiet_hours' }));
+  });
+});
+
+describe('a voice channel', () => {
+  it('in addressed mode every utterance is its own turn, one at a time in the lane', async () => {
+    const w = world({ voice: {} });
+    await w.speak(OWNER, 'hey there', true);
+    await w.advance(10);
+    await w.speak(TAYLOR, 'hi everyone', true);
+    await w.advance(10);
+    // The lane answers one person at a time: the second waits for the first.
+    expect(w.started).toHaveLength(1);
+    expect(w.started[0]?.turn.lane).toBe(VOICE_LANE);
+    await w.finishAll();
+    await w.advance(10);
+    expect(w.started).toHaveLength(2);
+    expect(w.started[1]?.turn.person?.id).toBe(TAYLOR.id);
+  });
+
+  it('in group mode it is a room: her name starts a turn, chatter is a topic for the room check', async () => {
+    const w = world({ voice: { mode: 'group' } });
+    await w.speak(TAYLOR, 'did you see the match', false);
+    await w.advance(10);
+    expect(w.started[0]?.turn.room?.trigger).toBe('topic');
+    await w.finishAll();
+    await w.advance(60_000);
+    await w.speak(OWNER, 'yuki what do you think', false);
+    await w.advance(10);
+    expect(w.started[1]?.turn.room?.trigger).toBe('mention');
+  });
+
+  it('with a gathering window, several speakers become one room turn and speaking holds it open', async () => {
+    const w = world({
+      voice: { mode: 'group' },
+      sources: { voice: { aggregation_window_ms: 1500 } },
+    });
+    await w.speak(TAYLOR, 'the new album is out', false);
+    await w.advance(1000);
+    // Morgan is still talking: the room waits for them (a short hold, refreshed while they speak).
+    w.orchestrator.typing(VOICE_LANE, OWNER.id, 1000);
+    await w.advance(900);
+    expect(w.started).toHaveLength(0);
+    await w.speak(OWNER, 'finally', false);
+    await w.advance(1600);
+    expect(w.started).toHaveLength(1);
+    expect(w.started[0]?.turn.text).toBe('Taylor: the new album is out\nMorgan: finally');
   });
 });

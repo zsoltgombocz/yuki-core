@@ -63,15 +63,17 @@ export async function* interruptible(stream: ReplyStream, signal: AbortSignal): 
 }
 
 /**
- * The act adapter of a lane: by its prefix (`discord:dm:…` → `discord`,
- * `web:talk:…` → `web`), else none.
+ * The act adapter of a lane: by its two-part prefix when an act serves it
+ * (`discord:voice:…` → `discord:voice`), else by its first part
+ * (`discord:dm:…` → `discord`, `web:talk:…` → `web`), else none.
  */
 export function actFor(
   acts: ReadonlyMap<string, ActAdapter> | undefined,
   lane: string,
 ): ActAdapter | undefined {
-  const target = lane.split(':', 1)[0] ?? '';
-  return acts?.get(target);
+  const parts = lane.split(':');
+  const two = parts.length > 2 ? acts?.get(`${parts[0] ?? ''}:${parts[1] ?? ''}`) : undefined;
+  return two ?? acts?.get(parts[0] ?? '');
 }
 
 /** Who a reply is for and how to store it: everything of {@link ActSend} but the lane and the text. */
@@ -102,18 +104,19 @@ export function createReplyChannel(
     if (!act) return err({ code: 'no_act_adapter', message: `no act adapter for ${lane}` });
     // Count what passes through: the delivered text is never more than what went out.
     let passed = '';
-    let interrupted = false;
+    const seen = { interrupted: false };
     async function* counted(): ReplyStream {
       for await (const d of interruptible(stream, signal)) {
         if (d.type === 'text') passed += d.text;
-        if (d.type === 'control' && d.value === 'interrupt') interrupted = true;
+        if (d.type === 'control' && d.value === 'interrupt') seen.interrupted = true;
         yield d;
       }
     }
-    const r = await act.send({ ...meta, lane, stream: counted() });
+    const r = await act.send({ ...meta, lane, stream: counted(), signal });
     if (!r.ok) return r;
     const said = r.value.deliveredText.length <= passed.length ? r.value.deliveredText : passed;
-    return ok({ ...r.value, deliveredText: said, interrupted });
+    // Speech can be cut off after the stream ended (still playing): that is an interrupt too.
+    return ok({ ...r.value, deliveredText: said, interrupted: seen.interrupted || signal.aborted });
   };
   return {
     deliver,

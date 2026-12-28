@@ -64,6 +64,10 @@ const CATEGORY: Record<string, ActivityLogCategory> = {
   mind_digest: 'memory',
   mind_not_retried: 'decision',
   mind_stimulus_evicted: 'decision',
+  // Voice channels: joining, leaving and being talked over are decisions, never what was said.
+  voice_joined: 'decision',
+  voice_left: 'decision',
+  voice_barge_in: 'decision',
   // mind_gave_up (a stimulus let go after its retries) stays an alert: the owner should know.
   // Everything else (fallback, budget_*, reply_held, output_held, delivery_failed,
   // send_failed, run_failed, turn_failed, reminder_failed, promise_unrecorded,

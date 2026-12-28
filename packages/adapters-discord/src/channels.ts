@@ -5,6 +5,9 @@ import type { SendTarget } from './gateway.js';
 export const dmChannel = (userId: string): ChannelId => `discord:dm:${userId}`;
 /** Lane key of a guild channel. */
 export const guildChannel = (channelId: string): ChannelId => `discord:ch:${channelId}`;
+/** Lane key of a guild voice channel: `discord:voice:<guild id>:<channel id>`. */
+export const voiceChannel = (guildId: string, channelId: string): ChannelId =>
+  `discord:voice:${guildId}:${channelId}`;
 /** Person id of a Discord user. */
 export const discordPerson = (userId: string): string => `discord:${userId}`;
 

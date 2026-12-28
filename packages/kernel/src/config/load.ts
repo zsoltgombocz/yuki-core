@@ -29,6 +29,10 @@ export type Secrets = {
   readonly apiToken: string | undefined;
   /** Bearer token of the talk app: good only for the API's talk routes. */
   readonly talkToken?: string | undefined;
+  /** Key of the streaming speech vendor (`voice.tts.provider: dashscope`); absent: OpenRouter speaks. */
+  readonly dashscopeApiKey?: string | undefined;
+  /** Key of the streaming listening vendor (`voice.stt.provider: deepgram`); absent: OpenRouter listens. */
+  readonly deepgramApiKey?: string | undefined;
 };
 
 /** A validated config together with its resolved secrets. */
@@ -146,6 +150,8 @@ export function parseConfig(input: unknown, opts: LoadOptions): Result<LoadedCon
     embeddingsApiKey: opts.env[config.embeddings.api_key_env],
     apiToken: opts.env[config.observability.api.token_env],
     talkToken: opts.env[config.talk.token_env],
+    dashscopeApiKey: opts.env[config.voice.tts.dashscope.api_key_env],
+    deepgramApiKey: opts.env[config.voice.stt.deepgram.api_key_env],
   };
 
   if (opts.requireSecrets === true) {

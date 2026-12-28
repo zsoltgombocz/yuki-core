@@ -77,6 +77,12 @@ export type DiscordAdapterDeps = {
   random?: () => number;
   /** Someone allowed is typing in a lane Yuki listens to (orchestrator `typing`). */
   onTyping?: (lane: ChannelId, person: PersonId) => void;
+  /**
+   * `!voice …` (join, leave, status): handled before anything reaches the bus or
+   * a model. Returns the reply line, `null` for no reply, `undefined` when it is
+   * no voice command (see `DiscordVoice.command`). Absent: voice is off.
+   */
+  voiceCommand?: (userId: string, text: string) => Promise<string | null | undefined>;
 };
 
 /** Thrown by `start` when the configuration is unsafe. */
@@ -179,6 +185,27 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
     let channel: ChannelId;
     let visibility: Visibility;
     let addressed: boolean;
+    // `!voice …` from the owner or a summoner, in a DM or a configured channel: never stored.
+    if (
+      deps.voiceCommand &&
+      /^!voice\b/i.test(m.content.trim()) &&
+      (m.isDm || channels.has(m.channelId))
+    ) {
+      const reply = await deps.voiceCommand(m.author.id, m.content);
+      if (reply !== undefined) {
+        if (reply !== null) {
+          const target: SendTarget = m.isDm
+            ? { kind: 'dm', userId: m.author.id }
+            : { kind: 'channel', channelId: m.channelId };
+          try {
+            await gateway.send(target, reply);
+          } catch (e) {
+            logger.warn({ err: toError(e) }, 'voice command reply not sent');
+          }
+        }
+        return;
+      }
+    }
     // `!presence off|on` works for anyone, in a channel or any DM, before the DM policy;
     // it never reaches the bus or a model and gets a fixed confirmation.
     const presenceCmd = /^!presence\s+(on|off)\s*$/i.exec(m.content.trim());

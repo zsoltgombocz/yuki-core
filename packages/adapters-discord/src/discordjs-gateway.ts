@@ -16,6 +16,7 @@ import {
 } from 'discord.js';
 import { toError, type Logger } from '@yuki/kernel';
 import type { DiscordGateway, IncomingMessage, IncomingReaction, SendTarget } from './gateway.js';
+import { createDiscordJsVoice } from './voice/discordjs-voice.js';
 
 /** Hosts attachments may be downloaded from. */
 const ATTACHMENT_HOSTS = new Set(['cdn.discordapp.com', 'media.discordapp.net']);
@@ -55,12 +56,16 @@ export function createDiscordJsGateway(deps: {
   logger: Logger;
   /** Read members' presence (needs the privileged presence and members intents). */
   presence?: boolean;
+  /** Join voice channels (needs the voice states intent). */
+  voice?: boolean;
 }): DiscordGateway {
   const client = new Client({
     intents: [
       ...(deps.presence === true
         ? [GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildMembers]
         : []),
+      // Voice: who is in which voice channel (joining and summoning need it).
+      ...(deps.voice === true ? [GatewayIntentBits.GuildVoiceStates] : []),
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.MessageContent,
@@ -139,7 +144,11 @@ export function createDiscordJsGateway(deps: {
       }
     };
 
+  const voice =
+    deps.voice === true ? createDiscordJsVoice({ client, logger: deps.logger }) : undefined;
+
   return {
+    ...(voice ? { voice: () => voice } : {}),
     async login() {
       const ready = new Promise<string>((resolve) => {
         client.once(Events.ClientReady, (c) => {

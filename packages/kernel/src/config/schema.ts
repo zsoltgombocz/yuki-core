@@ -197,6 +197,43 @@ function layerBudgets(total: number) {
     });
 }
 
+/**
+ * How she takes part in a room (a text channel or a voice channel). `addressed` (default): she
+ * answers when mentioned or replied to (in voice: every listened speaker). `group`: the room is
+ * the unit of attention; she joins when it fits, within the limits below.
+ */
+const conversationConfig = z
+  .strictObject({
+    mode: z.enum(['addressed', 'group']).default('addressed'),
+    /** Other names she answers to as a word (her persona name always counts). */
+    aliases: z.array(z.string().trim().min(2).max(40)).max(10).default([]),
+    /** Who counts as in the room: wrote within this many minutes. */
+    active_window_minutes: z.number().int().positive().max(240).default(15),
+    /** At least this long between two of her turns in the channel. */
+    min_gap_seconds: z.number().int().nonnegative().max(3600).default(45),
+    /** At most this many of her turns in any 10 minutes. */
+    max_turns_per_10min: z.number().int().positive().max(30).default(4),
+    /** A busy room that goes quiet this long may get one turn from her (0: never). */
+    lull_after_seconds: z.number().int().nonnegative().max(3600).default(120),
+    /** After this many turns in a row to the same person, she turns to the room. */
+    fairness_last_turns: z.number().int().positive().max(10).default(3),
+  })
+  .prefault({});
+
+/** A voice channel she may join. Public: everyone in the server can hear what is said there. */
+const voiceChannelConfig = z
+  .strictObject({
+    id: snowflake,
+    /** Shown in Today and Recall lines, e.g. `lounge` → `discord voice lounge`. */
+    name: z.string().min(1).max(60).optional(),
+    visibility: z.enum(['public', 'private']).default('public'),
+    audience: z.array(personId).optional(),
+  })
+  .refine((c) => c.visibility === 'public' || (c.audience?.length ?? 0) > 0, {
+    error: 'private voice channels need a non-empty audience',
+    path: ['audience'],
+  });
+
 const channelConfig = z
   .strictObject({
     id: snowflake,
@@ -205,27 +242,8 @@ const channelConfig = z
     visibility: z.enum(['public', 'private']).default('public'),
     audience: z.array(personId).optional(),
     require_mention: z.boolean().default(true),
-    /**
-     * How she takes part. `addressed` (default): she answers when mentioned or replied to.
-     * `group`: the room is the unit of attention; she joins when it fits, within the limits below.
-     */
-    conversation: z
-      .strictObject({
-        mode: z.enum(['addressed', 'group']).default('addressed'),
-        /** Other names she answers to as a word (her persona name always counts). */
-        aliases: z.array(z.string().trim().min(2).max(40)).max(10).default([]),
-        /** Who counts as in the room: wrote within this many minutes. */
-        active_window_minutes: z.number().int().positive().max(240).default(15),
-        /** At least this long between two of her turns in the channel. */
-        min_gap_seconds: z.number().int().nonnegative().max(3600).default(45),
-        /** At most this many of her turns in any 10 minutes. */
-        max_turns_per_10min: z.number().int().positive().max(30).default(4),
-        /** A busy room that goes quiet this long may get one turn from her (0: never). */
-        lull_after_seconds: z.number().int().nonnegative().max(3600).default(120),
-        /** After this many turns in a row to the same person, she turns to the room. */
-        fairness_last_turns: z.number().int().positive().max(10).default(3),
-      })
-      .prefault({}),
+    /** How she takes part (see the conversation settings above). */
+    conversation: conversationConfig,
     /** Whether she may start a conversation here on her own (off by default). */
     proactive: z
       .strictObject({
@@ -365,6 +383,39 @@ export const configSchema = z
               fact_after_days: z.number().int().positive().max(30).default(3),
             })
             .prefault({}),
+        })
+        .prefault({}),
+      /**
+       * Discord voice channels (off by default): she joins when someone allowed summons her,
+       * hears the people she listens to through the streaming transcriber and answers in her
+       * voice. Needs the voice states intent and the Connect and Speak permissions.
+       */
+      voice: z
+        .strictObject({
+          enabled: z.boolean().default(false),
+          /** The voice channels she may join, each with who can hear what is said there. */
+          channels: z.array(voiceChannelConfig).default([]),
+          /** Discord user ids besides the owner who may summon her and send her away. */
+          summoners: z.array(snowflake).default([]),
+          /** She leaves on her own after this many minutes without anyone speaking (0: never). */
+          idle_leave_minutes: z.number().int().nonnegative().max(1440).default(10),
+          /**
+           * Whose speech she transcribes: `owner_only`, `allowlist` (the owner plus
+           * `listen_allowlist`) or `everyone_in_channel`. Nobody else's audio is decoded.
+           */
+          listen_to: z
+            .enum(['owner_only', 'allowlist', 'everyone_in_channel'])
+            .default('owner_only'),
+          /** Discord user ids heard with `allowlist`. */
+          listen_allowlist: z.array(snowflake).default([]),
+          /** A listened person speaking this long while she talks cuts her off (barge-in). */
+          barge_in_ms: z.number().int().min(0).max(5000).default(300),
+          /** A speaker's transcriber session closes after this much silence (it is billed while open). */
+          speaker_idle_seconds: z.number().int().min(5).max(600).default(30),
+          /** Sample rate the transcriber hears (raw PCM, mono, decoded from Discord's Opus). */
+          stt_sample_rate: z.union([z.literal(16000), z.literal(48000)]).default(16000),
+          /** How she takes part when several people talk (`group`: like a group text channel). */
+          conversation: conversationConfig,
         })
         .prefault({}),
       log_channel_id: snowflake,
@@ -711,15 +762,68 @@ export const configSchema = z
       .prefault({}),
 
     /**
-     * Her voice, for every place that speaks or listens (the talk page now; voice channels
-     * later): text to speech and speech to text through the LLM provider (`llm.base_url`, its
-     * key). Every call is recorded with its cost and stops when the day's budget is spent.
+     * Her voice, for every place that speaks or listens (the talk page, voice channels): text to
+     * speech and speech to text, through the LLM provider (`openrouter`, request by request) or a
+     * streaming vendor (`dashscope` for speech, `deepgram` for listening) with its own key. Every
+     * use is recorded with its cost; a live meter stops a voice session at its cap or when the
+     * day's budget is spent.
      */
     voice: z
       .strictObject({
+        /** Most one voice session (a call) may cost, in USD; null: only the day's budget. */
+        session_cap_usd: z.number().positive().nullable().default(2),
+        /**
+         * Play the acknowledgement clip (`ack_clip`) when no audio of a spoken reply exists this
+         * long after it started (stage behaviour only); null: off.
+         */
+        ack_after_ms: z.number().int().min(100).max(5000).nullable().default(null),
+        /** A short pre-recorded clip in her voice, in the voice output format (persona-relative path). */
+        ack_clip: z.string().min(1).nullable().default(null),
+        /** Her speaking rate at speed 1, characters per second: decides what she said when cut off. */
+        chars_per_second: z.number().min(5).max(40).default(15),
+        /** Audio format spoken into voice channels (`openrouter` speaks MP3 whatever is set here). */
+        output: z
+          .strictObject({
+            encoding: z.enum(['pcm_s16le', 'opus', 'mp3']).default('pcm_s16le'),
+            sample_rate: z.number().int().min(8000).max(48000).default(48000),
+            channels: z.union([z.literal(1), z.literal(2)]).default(1),
+          })
+          .prefault({}),
         tts: z
           .strictObject({
             enabled: z.boolean().default(false),
+            /**
+             * `openrouter`: sentence by sentence through the LLM provider; `dashscope`: Alibaba
+             * Model Studio's realtime WebSocket, audio while the reply is written (needs its key;
+             * without it `openrouter` is used).
+             */
+            provider: z.enum(['openrouter', 'dashscope']).default('openrouter'),
+            /** The streaming speech vendor (`provider: dashscope`). */
+            dashscope: z
+              .strictObject({
+                api_key_env: envName.default('DASHSCOPE_API_KEY'),
+                /** The region's endpoint (international by default; a workspace host also works). */
+                url: z
+                  .string()
+                  .regex(/^wss:\/\//)
+                  .default('wss://dashscope-intl.aliyuncs.com/api-ws/v1/inference'),
+                /** Workspace id (`X-DashScope-WorkSpace`), or null. */
+                workspace: z.string().min(1).max(120).nullable().default(null),
+                model: z.string().min(1).default('qwen-audio-3.1-tts-flash'),
+                voice: z.string().min(1).max(120).default('longanhuan_v3.1'),
+                /** Language hint (`en`, `zh`, …), or null. */
+                language: z
+                  .string()
+                  .regex(/^[a-z]{2}(-[a-z]{2,3})?$/)
+                  .nullable()
+                  .default(null),
+                /** Billed USD per million input / output tokens (the finished task reports its tokens). */
+                usd_per_million_input_tokens: z.number().nonnegative().default(0.23),
+                usd_per_million_output_tokens: z.number().nonnegative().default(1.87),
+                /** Estimated USD per 1,000 characters: the live meter, and the cost when no tokens come back. */
+                usd_per_1k_chars: z.number().nonnegative().default(0.015),
+              })
+              .prefault({}),
             /** A text-to-speech model of the provider (its `/audio/speech` catalog). */
             model: z.string().min(1).default('qwen/qwen-audio-3.1-tts-flash'),
             /** The model's voice id (see the provider's voice list); null: the model's default. */
@@ -740,6 +844,29 @@ export const configSchema = z
         stt: z
           .strictObject({
             enabled: z.boolean().default(false),
+            /**
+             * `openrouter`: a whole recording through the LLM provider; `deepgram`: Deepgram Flux
+             * streaming with end-of-turn detection (needs its key; without it `openrouter` is used).
+             */
+            provider: z.enum(['openrouter', 'deepgram']).default('openrouter'),
+            /** The streaming listening vendor (`provider: deepgram`). */
+            deepgram: z
+              .strictObject({
+                api_key_env: envName.default('DEEPGRAM_API_KEY'),
+                url: z
+                  .string()
+                  .regex(/^wss:\/\//)
+                  .default('wss://api.deepgram.com/v2/listen'),
+                /** `flux-general-en`, or `flux-general-multi` (uses `stt.language` as a hint). */
+                model: z.string().min(1).default('flux-general-en'),
+                /** Confidence needed to end a turn (higher: fewer early cuts, a little later). */
+                eot_threshold: z.number().min(0.5).max(1).default(0.7),
+                /** Silence after which a turn ends anyway. */
+                eot_timeout_ms: z.number().int().min(500).max(60_000).default(5000),
+                /** USD per streamed minute (billed per second, silence included). */
+                usd_per_minute: z.number().nonnegative().default(0.0065),
+              })
+              .prefault({}),
             /** A transcription model of the provider (its `/audio/transcriptions` catalog). */
             model: z.string().min(1).default('openai/whisper-large-v3-turbo'),
             /** ISO-639-1 language hint ("en", "hu"); null: detected. */
@@ -1279,6 +1406,15 @@ export const configSchema = z
           message: 'a public channel needs output_guard.ngram: true',
         });
     });
+    if (c.discord.voice.enabled)
+      c.discord.voice.channels.forEach((ch, i) => {
+        if (ch.visibility === 'public')
+          ctx.addIssue({
+            code: 'custom',
+            path: ['discord', 'voice', 'channels', i, 'visibility'],
+            message: 'a public voice channel needs output_guard.ngram: true',
+          });
+      });
   });
 
 /** Validated configuration. */
