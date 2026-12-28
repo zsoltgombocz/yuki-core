@@ -56,8 +56,14 @@ export type ContentWorkerDeps = {
 
 /** The content worker: one step of one item per call. */
 export interface ContentWorker {
-  /** Draft, check or revise the oldest item that has work; returns what it did. */
-  step(): Promise<string>;
+  /**
+   * Draft, check or revise the oldest item that has work; returns what it did.
+   * `checksOnly`: only an item waiting for its checks (they are code, not her
+   * choice, so they run on their own).
+   */
+  step(opts?: { checksOnly?: boolean }): Promise<string>;
+  /** Whether an item waits for its checks. */
+  checksWaiting(): boolean;
 }
 
 /** Statuses the worker moves on by itself. */
@@ -294,14 +300,24 @@ export function createContentWorker(deps: ContentWorkerDeps): ContentWorker {
   };
 
   return {
-    async step() {
+    checksWaiting() {
+      return (
+        cfg.enabled &&
+        deps.content
+          .listAll(['checking'])
+          .some((i) => i.kind !== 'short_video' && i.productionId === null)
+      );
+    },
+    async step(opts = {}) {
       if (!cfg.enabled) return 'off';
       const all = deps.content
         .listAll(CONTENT_WORKER_STATES)
         .filter((i) => i.kind !== 'short_video' && i.productionId === null)
         .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+      if (opts.checksOnly === true && !all.some((i) => i.status === 'checking'))
+        return 'nothing to check';
       // Checking always runs; new drafting waits while the owner has enough to review.
-      const full = deps.content.waitingForReview() >= cfg.max_waiting;
+      const full = deps.content.waitingForReview() >= cfg.max_waiting || opts.checksOnly === true;
       const item = all.find((i) => i.status === 'checking' || !full);
       if (!item) return full && all.length > 0 ? 'waiting for the owner' : 'nothing to do';
       const spent = deps.content.costUsd(item.id);

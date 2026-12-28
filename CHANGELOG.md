@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.28.4] - 2026-12-28
+
+### Fixed
+
+- A written post no longer waits in "checking" until her loop happens to take a content step: its checks (filters, private details, length) are code, so an item waiting for them is checked within a minute on its own (not while background work is paused). New drafting still starts only from her loop.
+
 ## [0.28.3] - 2026-12-28
 
 ### Fixed
@@ -1058,7 +1064,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.3...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.4...HEAD
+[0.28.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.3...v0.28.4
 [0.28.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.2...v0.28.3
 [0.28.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.1...v0.28.2
 [0.28.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.0...v0.28.1

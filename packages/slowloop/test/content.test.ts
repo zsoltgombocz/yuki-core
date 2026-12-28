@@ -223,6 +223,23 @@ describe('content worker', () => {
     expect(s.content.get(second, PUBLIC)?.status).toBe('drafting');
   });
 
+  it('checks run on their own: checksOnly checks a written version and never starts drafting', async () => {
+    const s = setup();
+    const first = s.item();
+    expect(s.worker.checksWaiting()).toBe(false);
+    // Nothing written yet: a checks-only step does not draft.
+    expect(await s.worker.step({ checksOnly: true })).toBe('nothing to check');
+    expect(s.content.get(first, PUBLIC)?.status).toBe('drafting');
+    await s.worker.step();
+    expect(s.content.get(first, PUBLIC)?.status).toBe('checking');
+    expect(s.worker.checksWaiting()).toBe(true);
+    const second = s.item();
+    await s.worker.step({ checksOnly: true });
+    expect(s.content.get(first, PUBLIC)?.status).toBe('review');
+    expect(s.content.get(second, PUBLIC)?.status).toBe('drafting');
+    expect(s.worker.checksWaiting()).toBe(false);
+  });
+
   it('a draft for a private item (the owner DM) stays private to the owner', async () => {
     const s = setup();
     const id = s.item('A hello post the owner asked for', privateTo(OWNER));

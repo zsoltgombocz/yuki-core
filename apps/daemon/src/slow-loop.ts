@@ -1339,6 +1339,23 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     notify: deps.notify,
   });
   let isPaused = false;
+  // The checks of a written post are code, not her choice: an item waiting for them is checked
+  // within a minute, whatever her loop is doing (paused background work waits).
+  const CHECK_EVERY_MS = 60_000;
+  let checkTimer: ReturnType<typeof clock.setTimeout> | undefined;
+  const checkContent = (): void => {
+    checkTimer = clock.setTimeout(checkContent, CHECK_EVERY_MS);
+    const worker = contentWorker;
+    if (isPaused || !worker?.checksWaiting()) return;
+    const ok = runner.submit({
+      key: 'content_check',
+      kind: 'content',
+      class: 'project',
+      ttlMs: 10 * 60_000,
+      run: () => worker.step({ checksOnly: true }),
+    });
+    if (ok) pump();
+  };
   return {
     ...scheduler,
     async start() {
@@ -1347,10 +1364,13 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       habits?.seed();
       await scheduler.start();
       loop?.start();
+      if (contentWorker) checkTimer = clock.setTimeout(checkContent, CHECK_EVERY_MS);
     },
     stop() {
       loop?.stop();
       scheduler.stop();
+      if (checkTimer !== undefined) clock.clearTimeout(checkTimer);
+      checkTimer = undefined;
     },
     loop,
     webSlot: () => (mindLoop ? webSlot.status() : null),
