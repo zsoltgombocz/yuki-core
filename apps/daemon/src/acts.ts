@@ -102,6 +102,7 @@ export function createTalkAct(deps: TalkActDeps): ActAdapter {
         if (d.type === 'mood') mood = d.mood;
         else if (d.type === 'text') {
           if (d.text === '') continue;
+          if (said === '') a.onStage?.('first_clause');
           deps.talk.delta(a.lane, a.runId, d.text);
           said += d.text;
         } else break;

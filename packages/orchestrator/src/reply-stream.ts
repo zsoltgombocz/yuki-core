@@ -137,6 +137,19 @@ export type ClauseCheck = (said: string, clause: string) => Promise<ClauseVerdic
 const CLAUSE_END = /[.!?…;:](?:["')\]]*)\s|\n/;
 /** A clause longer than this is checked at its last space anyway, so a long run-on still streams. */
 const CLAUSE_MAX = 240;
+/** A comma (closing quotes or brackets allowed) followed by a space: where a first chunk may end early. */
+const COMMA_END = /[,，](?:["')\]]*)\s/g;
+
+/** Options of {@link gateClauses}. */
+export type GateOptions = {
+  /**
+   * The first piece of a reply may end at a comma once it holds at least this
+   * many characters (or at a sentence end, whichever comes first), so speech can
+   * start sooner; every later piece still ends at a sentence mark. Each piece is
+   * checked before it leaves, whatever its length. Absent or 0: no early first piece.
+   */
+  firstChunkMinChars?: number;
+};
 
 /**
  * Gate a reply stream clause by clause: text is held until a whole clause is
@@ -150,6 +163,9 @@ const CLAUSE_MAX = 240;
  * clause; clauses still leave strictly in order, each only after its own check
  * and every earlier one passed.
  *
+ * With `opts.firstChunkMinChars`, the first piece may end at a comma once it is
+ * long enough (see {@link GateOptions}); it is checked like any other.
+ *
  * An `interrupt` coming from the writer means it started over (a reply a check
  * inside the run rejected): what is held and not yet out is dropped, what is out
  * stays said, and the new text follows. An `end`, or the source running out,
@@ -159,7 +175,9 @@ export async function* gateClauses(
   stream: ReplyStream,
   check: ClauseCheck,
   onStop?: (reason: string) => void,
+  opts: GateOptions = {},
 ): ReplyStream {
+  const firstMin = opts.firstChunkMinChars ?? 0;
   type Settled = { v: ClauseVerdict } | { e: unknown };
   type Entry =
     | { kind: 'text'; text: string; verdict: Promise<Settled> }
@@ -173,6 +191,8 @@ export async function* gateClauses(
   /** Every clause handed to a check so far, in order (what was said plus what waits). */
   let checked = '';
   let held = '';
+  /** Whether no piece was handed to a check yet (the early first-piece rule applies). */
+  let first = true;
   const push = (e: Entry): void => {
     queue.push(e);
     const w = wake;
@@ -181,6 +201,7 @@ export async function* gateClauses(
   };
   const enqueue = (clause: string): void => {
     if (clause === '') return;
+    first = false;
     checked += clause;
     const verdict = check(checked, clause).then(
       (v): Settled => ({ v }),
@@ -192,6 +213,18 @@ export async function* gateClauses(
   const nextClause = (): string | undefined => {
     const m = CLAUSE_END.exec(held);
     let cut = m ? m.index + m[0].length : -1;
+    if (first && firstMin > 0) {
+      // The first comma at or past the minimum, when it comes before the sentence end.
+      COMMA_END.lastIndex = 0;
+      for (let c = COMMA_END.exec(held); c !== null; c = COMMA_END.exec(held)) {
+        const end = c.index + c[0].length;
+        if (cut >= 0 && end >= cut) break;
+        if (end >= firstMin) {
+          cut = end;
+          break;
+        }
+      }
+    }
     if (cut < 0 && held.length > CLAUSE_MAX) {
       const space = held.lastIndexOf(' ');
       cut = space > 0 ? space + 1 : held.length;

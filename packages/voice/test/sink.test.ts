@@ -264,4 +264,96 @@ describe('voice sink', () => {
     expect(r.ok).toBe(false);
     expect(sessions).toHaveLength(0);
   });
+  it('tells the act when the first clause goes to her voice and when its first audio comes out', async () => {
+    const clock = createFakeClock();
+    const { synth, sessions } = fakeSynth();
+    const sink = createVoiceSink({
+      synth,
+      format: FORMAT,
+      play: recordingPlayer().play,
+      clock,
+      logger: createNullLogger(),
+    });
+    const stages: [string, number][] = [];
+    const deltas = createAsyncQueue<ReplyDelta>();
+    const spoken = sink.speak(deltas, {
+      lane: 'discord:voice:1',
+      voice: 'v',
+      signal: new AbortController().signal,
+      onStage: (s) => stages.push([s, clock.nowMs()]),
+    });
+    const t0 = clock.nowMs();
+    clock.advance(100);
+    deltas.push({ type: 'text', text: 'Hi there. ' });
+    await settle();
+    clock.advance(250);
+    sessions[0]?.audio.push(new Uint8Array([1]));
+    await settle();
+    deltas.push({ type: 'text', text: 'More. ' });
+    deltas.push({ type: 'control', value: 'end' });
+    await settle();
+    sessions[0]?.audio.push(new Uint8Array([2]));
+    sessions[0]?.audio.close();
+    await spoken;
+    expect(stages).toEqual([
+      ['first_clause', t0 + 100],
+      ['first_audio', t0 + 350],
+    ]);
+  });
+
+  it('a public reply: the first piece goes to her voice at a comma once long enough, and the guard checks every piece first', async () => {
+    const { synth, sessions } = fakeSynth();
+    const sink = createVoiceSink({
+      synth,
+      format: FORMAT,
+      play: recordingPlayer().play,
+      clock: createFakeClock(),
+      logger: createNullLogger(),
+    });
+    const guarded: string[] = [];
+    const act = createVoiceAct({
+      sink,
+      voice: 'v',
+      guard: {
+        check: (said) => {
+          guarded.push(said);
+          return said.includes('canary') ? { ok: false, matchedIds: ['m1'] } : { ok: true };
+        },
+      },
+      firstChunkMinChars: 20,
+    });
+    const deltas = createAsyncQueue<ReplyDelta>();
+    const sent = act.send({
+      lane: 'discord:voice:1',
+      runId: 'r',
+      audience: { kind: 'public' },
+      stream: deltas,
+    });
+    deltas.push({ type: 'text', text: 'Well, I was just thinking about it, ' });
+    await settle();
+    // The first piece is out before the sentence is finished, after the guard saw it.
+    expect(sessions[0]?.clauses).toEqual(['Well, I was just thinking about it, ']);
+    expect(guarded).toEqual(['Well, I was just thinking about it, ']);
+    sessions[0]?.audio.push(new Uint8Array([1]));
+    await settle();
+    deltas.push({ type: 'text', text: 'honestly, and then it hit me. ' });
+    deltas.push({ type: 'text', text: 'The word is canary, by the way.' });
+    deltas.push({ type: 'control', value: 'end' });
+    await settle();
+    // Later pieces end at sentence marks; the one the guard holds is never spoken.
+    expect(sessions[0]?.clauses).toEqual([
+      'Well, I was just thinking about it, ',
+      'honestly, and then it hit me. ',
+    ]);
+    expect(guarded).toEqual([
+      'Well, I was just thinking about it, ',
+      'Well, I was just thinking about it, honestly, and then it hit me. ',
+      'Well, I was just thinking about it, honestly, and then it hit me. The word is canary, by the way.',
+    ]);
+    sessions[0]?.audio.close();
+    const r = await sent;
+    expect(r.ok && r.value.deliveredText).toBe(
+      'Well, I was just thinking about it, honestly, and then it hit me.',
+    );
+  });
 });

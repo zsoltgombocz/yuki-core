@@ -4,6 +4,15 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- Every streamed reply (voice channels, the talk page) logs one `voice reply timing` line with the run id, the lane and the milliseconds from the end of the person's speech to each stage: turn started, context built, thinking step done (or skipped), first model token, first piece handed to her voice, first audio out, finished. It lands in the log store, so slow replies can be looked at later.
+- `voice.first_chunk_min_chars` (default 40): a spoken reply's first piece may end at a comma once it is that long (or at a sentence end, whichever comes first), so she starts speaking sooner; later pieces still end at sentence marks, and every piece still passes the checks (the output guard in public) before it is spoken. 0 turns it off.
+
+### Changed
+
+- `voice.stt.deepgram.eot_timeout_ms` now defaults to 2500 (was 5000): after an unclear ending she answers sooner. A pause longer than that mid-thought ends the turn; raise it for slow or hesitant speakers. A value set in the config is kept.
+
 ## [0.29.6] - 2026-12-28
 
 ### Fixed

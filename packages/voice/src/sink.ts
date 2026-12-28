@@ -90,6 +90,7 @@ export function createVoiceSink(deps: VoiceSinkDeps): VoiceSink {
           if (firstAudioMs === undefined) {
             firstAudioMs = deps.clock.nowMs();
             deps.onFirstAudio?.(opts.lane, firstAudioMs - began);
+            opts.onStage?.('first_audio');
           }
           yield r.value;
           first = it.next();
@@ -123,7 +124,10 @@ export function createVoiceSink(deps: VoiceSinkDeps): VoiceSink {
           }
           if (d.type === 'control') break;
           if (d.text.trim() === '') continue;
-          session ??= open(mood);
+          if (!session) {
+            session = open(mood);
+            opts.onStage?.('first_clause');
+          }
           clauses.push({ text: d.text, at: chars });
           chars += d.text.length;
           session.pushText(d.text);

@@ -54,6 +54,7 @@ import {
 } from '@yuki/orchestrator';
 import type { Perception } from '@yuki/perception';
 import type { ExpressionStage } from './expressions.js';
+import { createReplyTiming, type ReplyTiming } from './reply-timing.js';
 import type { ContentFilter } from '@yuki/outputs';
 import { withoutDmInvites } from '@yuki/orchestrator';
 
@@ -144,6 +145,11 @@ export type TurnRunnerDeps = {
     /** The definitions of the tools it may choose, of those the turn is offered. */
     definitions: (offered: readonly string[] | undefined) => ToolDefinition[];
   };
+  /**
+   * A streamed reply's first piece may end at a comma once it holds this many
+   * characters (still checked like every piece), so speech starts sooner; absent or 0: off.
+   */
+  firstChunkMinChars?: number;
   /** A tool is about to run in a lane's turn (the talk page shows her reading). */
   onToolCall?: (lane: ChannelId, name: string) => void;
   /**
@@ -612,6 +618,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     inner: BuiltContext['inner'];
     stalePromiseIds: readonly string[];
     signal: AbortSignal;
+    timing: ReplyTiming;
   }): Promise<TurnOutcome> => {
     const { turn, audience, taint } = x;
     const front = frontOf(turn.source);
@@ -649,6 +656,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       (reason) => {
         stopped = reason;
       },
+      { firstChunkMinChars: deps.firstChunkMinChars ?? 0 },
     );
     const lastEvent = turn.events.at(-1);
     const replyTo =
@@ -668,6 +676,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       delivery = x.channel.deliver(gated, {
         runId: id,
         audience,
+        onStage: (stage) => {
+          x.timing.mark(stage);
+        },
         ...(replyTo !== undefined ? { replyToEventId: replyTo } : {}),
         record: { sessionId: x.sessionId, eventIds: turn.eventIds, label: labelNow },
       });
@@ -676,6 +687,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     try {
       result = await x.run({
         onDelta: (d) => {
+          if (d.type === 'text' && d.text !== '') x.timing.mark('first_token');
           deltas.push(d);
         },
         onRunStarted: startDelivery,
@@ -690,6 +702,19 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
       : ({ ok: false, error: { code: 'not_started', message: 'the run did not start' } } as const);
     const at = deps.clock.now().toISOString();
     const said = sent.ok ? sent.value.deliveredText : '';
+    x.timing.mark('finished');
+    // One line per streamed reply: where the time between their last word and her voice went.
+    deps.logger.info(
+      {
+        run_id: result.runId,
+        lane: turn.lane,
+        source: turn.source,
+        delivered: said.trim() !== '',
+        interrupted: sent.ok && sent.value.interrupted,
+        ...x.timing.fields(),
+      },
+      'voice reply timing',
+    );
     if (!sent.ok || said.trim() === '') {
       const reason = stopped ?? (sent.ok ? (result.error ?? result.outcome) : sent.error.code);
       trace(result.runId, {
@@ -808,6 +833,12 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
 
   return {
     async run(turn, signal) {
+      // A streamed (spoken) reply is timed from the end of the person's speech (their last message).
+      const timing =
+        turn.policy?.stream === true
+          ? createReplyTiming({ clock: deps.clock, startMs: turnStartMs(turn, deps.clock.nowMs()) })
+          : undefined;
+      timing?.mark('received');
       const session = deps.sessions.current(turn.lane);
       const stored = storeIncoming(turn, session.id);
 
@@ -921,7 +952,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
               }),
             ]).finally(() => {
               if (timer !== undefined) deps.clock.clearTimeout(timer);
+              timing?.mark('pre_act');
             });
+            timing?.preActStarted();
           }
         }
         // A room turn on a topic: a cheap check decides whether she has something to add.
@@ -972,6 +1005,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           });
         const built = buildFor(modelLimit);
         if (!built.ok) return { status: 'failed', error: built.error.message };
+        timing?.mark('context_built');
         const contextTrace = {
           layers: built.value.layers,
           totalTokens: built.value.tokens.total,
@@ -1058,7 +1092,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           });
         // A lane whose sense streams (the talk page, voice): the reply goes out as it is written.
         const replyChannel = turn.policy?.stream === true ? turn.reply : undefined;
-        if (replyChannel)
+        if (replyChannel && timing)
           return await streamTurn({
             turn,
             channel: replyChannel,
@@ -1083,6 +1117,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             inner: built.value.inner,
             stalePromiseIds: built.value.included.stalePromiseIds,
             signal,
+            timing,
           });
         let result = await runAgent(turn.kind === 'message' ? 'reply' : turn.kind, messages0);
         // She was told to ask about these stale promises: not again for a while.
@@ -1504,6 +1539,14 @@ export const WEB_CHAT_EXCLUDED_TOOLS = ['shell', 'run_user_tool', 'tools_reload'
 
 function frontOf(source: FrontSource): FrontSource {
   return source === 'internal' ? 'discord_dm' : source;
+}
+
+/** When a turn's input ended: its last message's time, else when the turn was formed, else now. */
+function turnStartMs(turn: Turn, nowMs: number): number {
+  const last = turn.events.at(-1);
+  const ms = last ? Date.parse(last.ts) : Number.NaN;
+  if (Number.isFinite(ms)) return ms;
+  return Number.isFinite(turn.tsMs) ? turn.tsMs : nowMs;
 }
 
 /** Why the orchestrator ran this turn, for the trace. */

@@ -12,6 +12,11 @@ export type VoiceActDeps = {
   voice: string;
   /** The output guard; a public reply without one is not spoken. */
   guard: OutputGuard | undefined;
+  /**
+   * The first piece of a public reply may end at a comma once it holds this many
+   * characters, so she starts speaking sooner (still checked); absent or 0: off.
+   */
+  firstChunkMinChars?: number;
 };
 
 /**
@@ -30,15 +35,21 @@ export function createVoiceAct(deps: VoiceActDeps): ActAdapter {
         const guard = deps.guard;
         if (!guard)
           return err({ code: 'no_guard', message: 'public output needs the output guard' });
-        stream = gateClauses(stream, async (said) => {
-          const v = await guard.check(said);
-          return v.ok ? { ok: true } : { ok: false, reason: 'held_by_guard' };
-        });
+        stream = gateClauses(
+          stream,
+          async (said) => {
+            const v = await guard.check(said);
+            return v.ok ? { ok: true } : { ok: false, reason: 'held_by_guard' };
+          },
+          undefined,
+          { firstChunkMinChars: deps.firstChunkMinChars ?? 0 },
+        );
       }
       const r = await deps.sink.speak(stream, {
         lane: a.lane,
         voice: deps.voice,
         signal: a.signal ?? new AbortController().signal,
+        ...(a.onStage ? { onStage: a.onStage } : {}),
       });
       // Cut off before a word, or nothing to say: nothing is stored, nothing to alert.
       if (r.spokenText === '') return err({ code: 'empty', message: 'nothing was said' });

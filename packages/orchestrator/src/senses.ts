@@ -65,7 +65,15 @@ export type ActSend = {
    * stream ended (speech still playing): it stops at once when this aborts.
    */
   signal?: AbortSignal;
+  /**
+   * Told when the reply reaches a stage the act alone sees (its first piece
+   * handed to the voice or the page, its first audio out): for latency logs.
+   */
+  onStage?: (stage: ActStage) => void;
 };
+
+/** A moment of a streamed reply only the act sees. */
+export type ActStage = 'first_clause' | 'first_audio';
 
 /**
  * An act: sends her output somewhere (a Discord message, the talk page's

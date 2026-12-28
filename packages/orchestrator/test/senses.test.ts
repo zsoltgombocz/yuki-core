@@ -355,6 +355,103 @@ describe('clause gate', () => {
     expect(out).toEqual([{ type: 'control', value: 'interrupt' }]);
   });
 
+  it('the first piece may end at a comma once long enough; later pieces end at sentence marks; every piece is checked', async () => {
+    const checked: string[] = [];
+    const out = await read(
+      gateClauses(
+        from(
+          { type: 'text', text: 'Oh, hi. ' },
+          { type: 'text', text: 'Well, I was just thinking about it, honestly, ' },
+          { type: 'text', text: 'and then, out of nowhere, it hit me. Yes, really.' },
+          { type: 'control', value: 'end' },
+        ),
+        (all, clause) => {
+          checked.push(clause);
+          expect(all.endsWith(clause)).toBe(true);
+          return Promise.resolve({ ok: true });
+        },
+        undefined,
+        { firstChunkMinChars: 12 },
+      ),
+    );
+    // "Oh, " is shorter than the minimum, so the sentence end comes first.
+    expect(out).toEqual([
+      { type: 'text', text: 'Oh, hi. ' },
+      {
+        type: 'text',
+        text: 'Well, I was just thinking about it, honestly, and then, out of nowhere, it hit me. ',
+      },
+      { type: 'text', text: 'Yes, really.' },
+      { type: 'control', value: 'end' },
+    ]);
+    expect(checked).toEqual(out.flatMap((d) => (d.type === 'text' ? [d.text] : [])));
+  });
+
+  it('a first piece cut at a comma goes out (after its check) before the sentence is finished', async () => {
+    const checked: string[] = [];
+    const out = await read(
+      gateClauses(
+        from(
+          { type: 'text', text: 'Well, I was just thinking about it, ' },
+          { type: 'text', text: 'honestly, and it hit me. Then, later, more.' },
+          { type: 'control', value: 'end' },
+        ),
+        (_all, clause) => {
+          checked.push(clause);
+          return Promise.resolve({ ok: true });
+        },
+        undefined,
+        { firstChunkMinChars: 20 },
+      ),
+    );
+    expect(out).toEqual([
+      { type: 'text', text: 'Well, I was just thinking about it, ' },
+      { type: 'text', text: 'honestly, and it hit me. ' },
+      { type: 'text', text: 'Then, later, more.' },
+      { type: 'control', value: 'end' },
+    ]);
+    expect(checked).toEqual([
+      'Well, I was just thinking about it, ',
+      'honestly, and it hit me. ',
+      'Then, later, more.',
+    ]);
+  });
+
+  it('a failing early first piece says nothing', async () => {
+    const out = await read(
+      gateClauses(
+        from(
+          { type: 'text', text: 'The secret word is canary, ' },
+          { type: 'text', text: 'you know. Fine.' },
+          { type: 'control', value: 'end' },
+        ),
+        (_all, clause) =>
+          Promise.resolve(
+            clause.includes('canary') ? { ok: false, reason: 'guard' } : { ok: true },
+          ),
+        undefined,
+        { firstChunkMinChars: 10 },
+      ),
+    );
+    expect(out).toEqual([{ type: 'control', value: 'interrupt' }]);
+  });
+
+  it('without the option a comma never ends a piece', async () => {
+    const out = await read(
+      gateClauses(
+        from(
+          { type: 'text', text: 'Well, I was just thinking about it, honestly. ' },
+          { type: 'control', value: 'end' },
+        ),
+        () => Promise.resolve({ ok: true }),
+      ),
+    );
+    expect(out[0]).toEqual({
+      type: 'text',
+      text: 'Well, I was just thinking about it, honestly. ',
+    });
+  });
+
   it('a writer that starts over drops what is held; what is out stays said', async () => {
     const out = await read(
       gateClauses(

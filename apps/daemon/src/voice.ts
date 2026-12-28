@@ -193,6 +193,7 @@ export function createDaemonVoice(deps: DaemonVoiceDeps): DaemonVoice {
           }),
           voice: providers.voice,
           guard: deps.guard,
+          firstChunkMinChars: v.first_chunk_min_chars,
         })
       : undefined;
 

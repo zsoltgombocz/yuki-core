@@ -71,6 +71,12 @@ export interface SynthSession {
 export interface VoiceSink {
   speak(
     stream: AsyncIterable<ReplyDelta>,
-    opts: { lane: string; voice: string; signal: AbortSignal },
+    opts: {
+      lane: string;
+      voice: string;
+      signal: AbortSignal;
+      /** Told when the first clause goes to the synthesizer and when its first audio comes out. */
+      onStage?: (stage: 'first_clause' | 'first_audio') => void;
+    },
   ): Promise<{ spokenText: string; interrupted: boolean }>;
 }

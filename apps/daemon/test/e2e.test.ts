@@ -125,6 +125,8 @@ function setup(
     chatImages?: boolean;
     rationale?: boolean;
     api?: boolean;
+    /** Keep the daemon's log lines (`logLines`) without starting the API. */
+    logs?: boolean;
     capabilities?: Config['llm']['capabilities'];
     slowLoop?: boolean;
     /** Code-chosen expressions from persona/expressions.yaml; off by default here. */
@@ -300,7 +302,9 @@ function setup(
       ...(opts.voiceStream ? { dashscopeApiKey: 'ds', deepgramApiKey: 'dg' } : {}),
     },
     logger:
-      opts.api === true ? createLogger({ level: 'info', destination: logTee }) : createNullLogger(),
+      opts.api === true || opts.logs === true
+        ? createLogger({ level: 'info', destination: logTee })
+        : createNullLogger(),
     logTee,
     clock,
     dbFile: ':memory:',
@@ -2198,7 +2202,7 @@ describe('voice lanes end to end', () => {
     const player: AudioPlayer = async (_lane, audio) => {
       for await (const c of audio) played.push([...c]);
     };
-    const s = setup({ voiceStream: { socket: sockets.factory, player } });
+    const s = setup({ voiceStream: { socket: sockets.factory, player }, logs: true });
     s.fake.enqueueFor('fake/chat', '[mood: happy]\nI hear you. Loud and clear.');
     await s.daemon.start();
     expect(s.daemon.voice.providers).toMatchObject({ stt: 'deepgram', tts: 'dashscope' });
@@ -2252,6 +2256,8 @@ describe('voice lanes end to end', () => {
       .map((m) => m.payload.input?.text);
     expect(spoken.join('').trim()).toBe('I hear you. Loud and clear.');
     expect(json().at(-1)?.header.action).toBe('finish-task');
+    // Her first audio comes 300 ms after the text went to the vendor.
+    s.clock.advance(300);
     ds.server(new Uint8Array([7, 7]).buffer);
     ds.server(
       JSON.stringify({
@@ -2279,6 +2285,31 @@ describe('voice lanes end to end', () => {
       { role: 'stt', model: 'deepgram/flux-general-en' },
       { role: 'tts', model: 'dashscope/qwen-audio-3.1-tts-flash' },
     ]);
+    // One timing line for the spoken reply, in ms after the end of the speech.
+    const timing = s.logLines
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .filter((l) => l.msg === 'voice reply timing');
+    expect(timing).toHaveLength(1);
+    const t = timing[0] ?? {};
+    expect(t).toMatchObject({
+      run_id: s.lastRunId(),
+      lane,
+      source: 'discord_voice',
+      delivered: true,
+      interrupted: false,
+      received_ms: expect.any(Number),
+      context_ms: expect.any(Number),
+      first_token_ms: expect.any(Number),
+      first_clause_ms: expect.any(Number),
+      first_audio_ms: expect.any(Number),
+      finished_ms: expect.any(Number),
+    });
+    const n = (k: string): number => (typeof t[k] === 'number' ? t[k] : Number.NaN);
+    expect(n('received_ms')).toBeLessThanOrEqual(n('context_ms'));
+    expect(n('context_ms')).toBeLessThanOrEqual(n('first_token_ms'));
+    expect(n('first_token_ms')).toBeLessThanOrEqual(n('first_clause_ms'));
+    expect(n('first_audio_ms') - n('first_clause_ms')).toBeGreaterThanOrEqual(300);
+    expect(n('finished_ms')).toBeGreaterThanOrEqual(n('first_audio_ms'));
     await s.daemon.stop();
   });
 });

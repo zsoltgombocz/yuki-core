@@ -841,6 +841,12 @@ export const configSchema = z
         ack_clip: z.string().min(1).nullable().default(null),
         /** Her speaking rate at speed 1, characters per second: decides what she said when cut off. */
         chars_per_second: z.number().min(5).max(40).default(15),
+        /**
+         * A spoken reply's first piece may end at a comma once it holds this many characters
+         * (or at a sentence end, whichever comes first), so she starts speaking sooner; later
+         * pieces end at sentence marks. Every piece is checked before it is spoken. 0: off.
+         */
+        first_chunk_min_chars: z.number().int().min(0).max(240).default(40),
         /** Audio format spoken into voice channels (`openrouter` speaks MP3 whatever is set here). */
         output: z
           .strictObject({
@@ -938,8 +944,11 @@ export const configSchema = z
                 model: z.string().min(1).default('flux-general-en'),
                 /** Confidence needed to end a turn (higher: fewer early cuts, a little later). */
                 eot_threshold: z.number().min(0.5).max(1).default(0.7),
-                /** Silence after which a turn ends anyway. */
-                eot_timeout_ms: z.number().int().min(500).max(60_000).default(5000),
+                /**
+                 * Silence after which a turn ends anyway, however unsure the model is (lower: a
+                 * faster answer after an unclear ending, but a long pause mid-thought ends the turn).
+                 */
+                eot_timeout_ms: z.number().int().min(500).max(60_000).default(2500),
                 /** USD per streamed minute (billed per second, silence included). */
                 usd_per_minute: z.number().nonnegative().default(0.0065),
               })

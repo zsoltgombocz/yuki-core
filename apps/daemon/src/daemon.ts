@@ -1274,6 +1274,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   /** The runner asks the orchestrator for the mode; both are created here. */
   const orchestratorRef: { current?: Orchestrator } = {};
   const runner = createTurnRunner({
+    firstChunkMinChars: config.voice.first_chunk_min_chars,
     // The capability registry picks a turn's tools by lane kind and audience.
     toolsFor: (turn: Turn, audience: Visibility) =>
       caps

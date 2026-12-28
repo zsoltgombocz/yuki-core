@@ -574,6 +574,10 @@ voice:
   ack_clip: null
   # Her speaking rate at speed 1 (characters a second): decides what she said when cut off.
   chars_per_second: 15
+  # A spoken reply's first piece may end at a comma once it has this many characters (or at a
+  # sentence end, whichever comes first), so she starts speaking sooner; every piece is still
+  # checked before it is spoken. 0: off (the first piece waits for a sentence end too).
+  first_chunk_min_chars: 40
   # Audio spoken into voice channels (openrouter speaks MP3 whatever is set here).
   output:
     # pcm_s16le, opus or mp3.
@@ -643,8 +647,9 @@ voice:
       model: flux-general-en
       # Confidence needed to end a turn (0.5-1).
       eot_threshold: 0.7
-      # Silence after which a turn ends anyway.
-      eot_timeout_ms: 5000
+      # Silence after which a turn ends anyway, however unsure the model is: lower answers sooner
+      # after an unclear ending, but a pause longer than this mid-thought ends the turn.
+      eot_timeout_ms: 2500
       # USD per streamed minute (billed per second, silence included).
       usd_per_minute: 0.0065
     # A model of the provider's transcription catalog.
