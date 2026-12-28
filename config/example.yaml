@@ -530,13 +530,52 @@ talk:
   # Messages the page shows when it opens.
   history_limit: 50
 
-# Her voice, wherever she speaks or listens (the talk page now): through the LLM provider and its
-# key. Every call is recorded with its cost and stops when the day's budget is spent.
+# Her voice, wherever she speaks or listens (the talk page, voice channels): through the LLM
+# provider and its key, or a streaming vendor with its own key. Every use is recorded with its
+# cost; a live meter stops a voice session at its cap or when the day's budget is spent.
 voice:
+  # Most one voice session (a call) may cost, in USD; null: only the day's budget.
+  session_cap_usd: 2
+  # Play ack_clip when no audio of a spoken reply exists this long after it started; null: off.
+  ack_after_ms: null
+  # A short pre-recorded clip in her voice, in the output format (path relative to the persona).
+  ack_clip: null
+  # Her speaking rate at speed 1 (characters a second): decides what she said when cut off.
+  chars_per_second: 15
+  # Audio spoken into voice channels (openrouter speaks MP3 whatever is set here).
+  output:
+    # pcm_s16le, opus or mp3.
+    encoding: pcm_s16le
+    # Samples a second.
+    sample_rate: 48000
+    # 1 (mono) or 2.
+    channels: 1
   # Text to speech: her replies spoken.
   tts:
     # Speak her replies.
     enabled: false
+    # openrouter: sentence by sentence through the LLM provider; dashscope: streaming (own key).
+    provider: openrouter
+    # Alibaba Model Studio realtime WebSocket speech (provider: dashscope).
+    dashscope:
+      # Environment variable holding the key.
+      api_key_env: DASHSCOPE_API_KEY
+      # The region's endpoint; a workspace host (wss://<id>.ap-southeast-1.maas.aliyuncs.com/...) works too.
+      url: wss://dashscope-intl.aliyuncs.com/api-ws/v1/inference
+      # Workspace id (X-DashScope-WorkSpace), or null.
+      workspace: null
+      # The realtime speech model.
+      model: qwen-audio-3.1-tts-flash
+      # Her voice at the vendor.
+      voice: longanhuan_v3.1
+      # Language hint (en, zh, ...), or null.
+      language: null
+      # Billed USD per million input / output tokens (Singapore, 2026-09-22).
+      usd_per_million_input_tokens: 0.23
+      # Output tokens (the audio).
+      usd_per_million_output_tokens: 1.87
+      # Estimated USD per 1,000 characters (the live meter).
+      usd_per_1k_chars: 0.015
     # A model of the provider's text-to-speech catalog.
     model: qwen/qwen-audio-3.1-tts-flash
     # The model's voice id (see its voice list); null: the model's default.
@@ -553,6 +592,22 @@ voice:
   stt:
     # Transcribe recordings.
     enabled: false
+    # openrouter: a whole recording through the LLM provider; deepgram: streaming Flux (own key).
+    provider: openrouter
+    # Deepgram Flux streaming with end-of-turn detection (provider: deepgram).
+    deepgram:
+      # Environment variable holding the key.
+      api_key_env: DEEPGRAM_API_KEY
+      # The Flux streaming endpoint.
+      url: wss://api.deepgram.com/v2/listen
+      # flux-general-en, or flux-general-multi (stt.language is its hint).
+      model: flux-general-en
+      # Confidence needed to end a turn (0.5-1).
+      eot_threshold: 0.7
+      # Silence after which a turn ends anyway.
+      eot_timeout_ms: 5000
+      # USD per streamed minute (billed per second, silence included).
+      usd_per_minute: 0.0065
     # A model of the provider's transcription catalog.
     model: openai/whisper-large-v3-turbo
     # Language hint ("en", "hu"); null: detected.

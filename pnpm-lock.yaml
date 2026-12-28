@@ -488,6 +488,9 @@ importers:
       '@yuki/agent':
         specifier: workspace:*
         version: link:../agent
+      '@yuki/events':
+        specifier: workspace:*
+        version: link:../events
       '@yuki/kernel':
         specifier: workspace:*
         version: link:../kernel
@@ -497,6 +500,12 @@ importers:
       '@yuki/memory':
         specifier: workspace:*
         version: link:../memory
+      '@yuki/orchestrator':
+        specifier: workspace:*
+        version: link:../orchestrator
+      '@yuki/outputs':
+        specifier: workspace:*
+        version: link:../outputs
       zod:
         specifier: ^4.6.7
         version: 4.6.7

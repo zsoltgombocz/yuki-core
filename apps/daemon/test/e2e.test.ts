@@ -230,6 +230,7 @@ function setup(
     ...(opts.voiceFetch
       ? {
           voice: {
+            ...base.voice,
             tts: { ...base.voice.tts, enabled: true },
             stt: { ...base.voice.stt, enabled: true },
           },
