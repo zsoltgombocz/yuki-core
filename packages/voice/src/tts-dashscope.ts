@@ -179,8 +179,12 @@ export function createDashscopeSynth(deps: DashscopeSynthDeps): VoiceSynth & {
             },
             charged,
           );
-        audio.close();
-        if (ws.readyState === SOCKET_OPEN) ws.close();
+        // Audio cut short by a failure or the meter is an error for the reader: the sink then
+        // counts only what was played as said, never the clauses that were never synthesized.
+        if (outcome === 'ok' || outcome === 'interrupted') audio.close();
+        else audio.fail(new Error(`voice synthesis ended early: ${outcome}`));
+        // Also a socket still connecting (a reply cut before it opened): never left open.
+        if (ws.readyState <= SOCKET_OPEN) ws.close();
       };
       const onAbort = (): void => {
         finish('interrupted');

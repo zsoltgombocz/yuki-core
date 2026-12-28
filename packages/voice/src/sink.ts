@@ -39,8 +39,11 @@ export type VoiceSinkDeps = {
  * clause pushed the moment it arrives (audio of the first clause plays while
  * the rest is still being written). A barge-in (the signal) stops synthesis
  * and playback; what she said is then the clauses she reached while speaking,
- * never the whole reply. An `interrupt` from the stream itself (a clause the
- * gate held) ends the reply after what already passed.
+ * never the whole reply. Playback that ends early for any other reason (the
+ * player or the synthesizer failed, she left the channel) counts the same
+ * way, and a reply of which no audio played at all said nothing. An
+ * `interrupt` from the stream itself (a clause the gate held) ends the reply
+ * after what already passed.
  */
 export function createVoiceSink(deps: VoiceSinkDeps): VoiceSink {
   const cps = (deps.charsPerSecond ?? 15) * (deps.speed ?? 1);
@@ -101,6 +104,9 @@ export function createVoiceSink(deps: VoiceSinkDeps): VoiceSink {
         });
         playing = deps.play(opts.lane, output(s), ac.signal).catch((e: unknown) => {
           deps.logger.warn({ lane: opts.lane, err: e }, 'voice playback failed');
+          // Playback ended early (the synthesizer failed, she left the channel): treat it as a
+          // cut at this moment, and stop synthesizing (and paying for) the rest.
+          if (!ac.signal.aborted) cut();
         });
         return s;
       };
@@ -128,8 +134,9 @@ export function createVoiceSink(deps: VoiceSinkDeps): VoiceSink {
       if (ackTimer !== undefined) deps.clock.clearTimeout(ackTimer);
       const interrupted = ac.signal.aborted;
       let said: typeof clauses;
-      if (!interrupted) said = clauses;
-      else if (firstAudioMs === undefined) said = [];
+      // No audio was ever played: nothing was said, whatever the reason.
+      if (firstAudioMs === undefined) said = [];
+      else if (!interrupted) said = clauses;
       else {
         // She reached the clauses that started within the time she spoke.
         const reached = (((cutAt ?? deps.clock.nowMs()) - firstAudioMs) / 1000) * cps;

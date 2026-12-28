@@ -33,8 +33,11 @@ export type ListenOptions = {
   lane: string;
   speaker: VoiceSpeaker;
   format: AudioFormat;
-  /** Who hears the conversation (a public voice channel, a private call). */
-  visibility: Visibility;
+  /**
+   * Who hears the conversation (a public voice channel, a private call). A
+   * function is asked at each finished turn: who is in the room can change.
+   */
+  visibility: Visibility | (() => Visibility);
   /** Whether it is said to her (default true: a voice lane is a conversation with her). */
   addressed?: boolean;
 };
@@ -71,7 +74,7 @@ export function createVoiceListener(deps: VoiceListenerDeps): VoiceListener {
             person: { id: opts.speaker.personId, name: opts.speaker.name },
             text,
             addressed: opts.addressed ?? true,
-            visibility: opts.visibility,
+            visibility: typeof opts.visibility === 'function' ? opts.visibility() : opts.visibility,
           }),
         );
         if (!r.ok)

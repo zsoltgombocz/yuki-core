@@ -55,6 +55,10 @@ export function createDiscordJsVoice(deps: {
         selfDeaf: false,
         selfMute: false,
       });
+      // A networking error is emitted as 'error': without a listener Node throws and the daemon ends.
+      connection.on('error', (e) => {
+        logger.warn({ err: e }, 'voice connection error');
+      });
       try {
         await entersState(connection, VoiceConnectionStatus.Ready, JOIN_MS);
       } catch (e) {

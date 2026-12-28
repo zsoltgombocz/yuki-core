@@ -181,19 +181,42 @@ describe('Discord voice: ears', () => {
     expect(t.voice.status().lastHeardAt).toBe('2026-12-28T09:00:00.000Z');
   });
 
-  it('a private voice channel keeps its audience; a group voice room is not addressed by itself', async () => {
+  it('a private voice channel keeps its audience only while nobody else is in the room; a group voice room is not addressed by itself', async () => {
     const t = setup();
     unwrap(await t.voice.join('owner', STUDIO));
-    t.gateway.last().speak(OWNER);
-    t.gateway.last().packet(OWNER);
-    expect(t.listener.sessions[0]?.opts.visibility).toEqual(
-      privateTo(`discord:${OWNER}`, `discord:${TAYLOR}`),
-    );
+    const port = t.gateway.last();
+    // Only the audience (and bots) in the room.
+    port.members_ = port.members_.filter((m) => m.id !== STRANGER);
+    port.speak(OWNER);
+    port.packet(OWNER);
+    const session = t.listener.sessions[0];
+    expect(session?.opts.visibility).toEqual(privateTo(`discord:${OWNER}`, `discord:${TAYLOR}`));
+    // Someone outside the audience joins: they hear her out loud, so the room is public now
+    // (public context only, the output guard on every clause), even for the owner's own words.
+    port.members_ = [...port.members_, { id: STRANGER, displayName: 'Stranger', bot: false }];
+    expect(session?.visibilityNow()).toEqual(PUBLIC);
+    port.members_ = port.members_.filter((m) => m.id !== STRANGER);
+    expect(session?.visibilityNow()).toEqual(privateTo(`discord:${OWNER}`, `discord:${TAYLOR}`));
     const g = setup({ conversation: { ...voiceConfig().conversation, mode: 'group' } });
     unwrap(await g.voice.join('owner', LOUNGE));
     g.gateway.last().speak(OWNER);
     g.gateway.last().packet(OWNER);
     expect(g.listener.sessions[0]?.opts.addressed).toBe(false);
+  });
+
+  it('a session the provider closed is replaced at the next packet, so the next words are heard', async () => {
+    const t = setup();
+    unwrap(await t.voice.join('owner', LOUNGE));
+    const port = t.gateway.last();
+    port.speak(OWNER);
+    port.packet(OWNER);
+    expect(t.listener.sessions).toHaveLength(1);
+    const first = t.listener.sessions[0];
+    if (first) first.providerClosed = true;
+    port.packet(OWNER);
+    expect(t.listener.sessions).toHaveLength(2);
+    expect(first?.pushed).toHaveLength(1);
+    expect(t.listener.sessions[1]?.pushed).toHaveLength(1);
   });
 
   it('each speaker has their own session (everyone in the channel), audio routed by speaker', async () => {
@@ -286,6 +309,22 @@ describe('Discord voice: mouth, floor and barge-in', () => {
     expect(t.voice.floor(LOUNGE_LANE)).toBe('listening');
     await t.clock.advanceAsync(1500);
     expect(t.voice.floor(LOUNGE_LANE)).toBe('idle');
+  });
+
+  it('leaving mid-reply ends playback as an early stop, so the rest of the reply is not counted as said', async () => {
+    const t = setup();
+    unwrap(await t.voice.join('owner', LOUNGE));
+    const port = t.gateway.last();
+    port.hold = true;
+    const done = t.voice.play(
+      LOUNGE_LANE,
+      chunks(new Uint8Array(200), new Uint8Array(200)),
+      new AbortController().signal,
+    );
+    await flushMicrotasks();
+    expect(await t.voice.command(OWNER, '!voice leave')).toBe('Left the voice channel.');
+    await expect(done).rejects.toThrow('stopped early');
+    expect(port.played).toHaveLength(1);
   });
 
   it('MP3 (the request fallback) goes to the player as it is, for FFmpeg; another lane is refused', async () => {

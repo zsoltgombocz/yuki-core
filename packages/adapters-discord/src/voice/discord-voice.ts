@@ -82,7 +82,8 @@ export type DiscordVoiceDeps = {
   listener: VoiceListener;
   /** Absent: opusscript. */
   decoder?: OpusDecoderFactory;
-  persons: Pick<PersonRepository, 'ensure'>;
+  /** `resolve` (optional) maps a member to a merged person, to compare with a channel's audience. */
+  persons: Pick<PersonRepository, 'ensure'> & Partial<Pick<PersonRepository, 'resolve'>>;
   clock: Clock;
   logger: Logger;
   /**
@@ -189,6 +190,25 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
     const c = allowedChannels.get(channelId);
     return c?.visibility === 'private' ? privateTo(...(c.audience ?? [])) : PUBLIC;
   };
+  /**
+   * Who hears the room right now: a private voice channel stays private only
+   * while every person in it (bots and herself aside) is in its audience.
+   * Anyone else in the room hears her out loud, so it is public then: public
+   * context only, and the output guard before every spoken clause.
+   */
+  const roomVisibility = (c: Connection): Visibility => {
+    if (c.visibility.kind !== 'private') return c.visibility;
+    const audience = new Set<string>(c.visibility.audience);
+    const outsider = c.port
+      .members()
+      .some(
+        (m) =>
+          !m.bot &&
+          m.id !== gateway.botId() &&
+          !audience.has(deps.persons.resolve?.(discordPerson(m.id)) ?? discordPerson(m.id)),
+      );
+    return outsider ? PUBLIC : c.visibility;
+  };
 
   // ------------------------------------------------------------------ ears
 
@@ -202,7 +222,7 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
       lane: c.lane,
       speaker: { personId: s.personId, name: s.name },
       format: { encoding: 'pcm_s16le', sampleRate: cfg.stt_sample_rate, channels: 1 },
-      visibility: c.visibility,
+      visibility: () => roomVisibility(c),
       addressed: cfg.conversation.mode !== 'group',
     });
 
@@ -244,6 +264,8 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
       logger.debug({ err: toError(e) }, 'an Opus packet could not be decoded');
       return;
     }
+    // A session the provider closed (an idle stream, a drop) is replaced: the next words are heard.
+    if (s.session?.closed?.() === true) s.session = undefined;
     s.session ??= startSession(c, s);
     s.session.push(pcm);
     if (s.idleTimer !== undefined) clock.clearTimeout(s.idleTimer);
@@ -425,6 +447,11 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
       if (playback === p) playback = undefined;
       c.lastActivityMs = clock.nowMs();
     }
+    // Stopped here rather than by the reply's own signal (she left, or a barge-in not yet
+    // passed on): the caller must not count the rest of the reply as said.
+    // Read through a function: the signal changed while playback ran.
+    const replyAborted = (): boolean => signal.aborted;
+    if (abort.signal.aborted && !replyAborted()) throw new Error('voice playback stopped early');
   };
 
   const command: DiscordVoice['command'] = async (userId, text) => {

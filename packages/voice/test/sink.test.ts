@@ -102,6 +102,64 @@ describe('voice sink', () => {
     expect(r).toEqual({ spokenText: 'Hello there.', interrupted: true });
   });
 
+  it('synthesis failing mid-reply: only what played counts as said, and the rest is not synthesized', async () => {
+    const clock = createFakeClock();
+    const { synth, sessions } = fakeSynth();
+    const { play } = recordingPlayer();
+    const sink = createVoiceSink({
+      synth,
+      format: FORMAT,
+      play,
+      clock,
+      logger: createNullLogger(),
+      charsPerSecond: 10,
+    });
+    const deltas = createAsyncQueue<ReplyDelta>();
+    const spoken = sink.speak(deltas, {
+      lane: 'l',
+      voice: 'v',
+      signal: new AbortController().signal,
+    });
+    deltas.push({ type: 'text', text: 'Hello there. ' });
+    deltas.push({ type: 'text', text: 'How are you today? ' });
+    deltas.push({ type: 'text', text: 'Bye.' });
+    deltas.push({ type: 'control', value: 'end' });
+    await settle();
+    sessions[0]?.audio.push(new Uint8Array([1]));
+    await settle();
+    clock.advance(1000);
+    // The vendor gives up (task-failed, the meter, a closed socket): the audio ends in an error.
+    sessions[0]?.audio.fail(new Error('voice synthesis ended early: error'));
+    const r = await spoken;
+    expect(sessions[0]?.signal?.aborted).toBe(true);
+    expect(r).toEqual({ spokenText: 'Hello there.', interrupted: true });
+  });
+
+  it('no audio played at all (a refused or dead synthesis): nothing was said', async () => {
+    const clock = createFakeClock();
+    const { synth, sessions } = fakeSynth();
+    const { play } = recordingPlayer();
+    const sink = createVoiceSink({
+      synth,
+      format: FORMAT,
+      play,
+      clock,
+      logger: createNullLogger(),
+    });
+    const deltas = createAsyncQueue<ReplyDelta>();
+    const spoken = sink.speak(deltas, {
+      lane: 'l',
+      voice: 'v',
+      signal: new AbortController().signal,
+    });
+    deltas.push({ type: 'text', text: 'Well, ' });
+    deltas.push({ type: 'text', text: 'here goes.' });
+    deltas.push({ type: 'control', value: 'end' });
+    await settle();
+    sessions[0]?.audio.close();
+    expect(await spoken).toEqual({ spokenText: '', interrupted: false });
+  });
+
   it('cut off before any audio: nothing was said', async () => {
     const clock = createFakeClock();
     const { synth } = fakeSynth();

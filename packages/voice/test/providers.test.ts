@@ -98,6 +98,30 @@ describe('deepgram flux transcriber', () => {
     expect(turns).toBe(1);
   });
 
+  it('a socket the server closes ends the session: words so far handed on, audio recorded, closed() says so', () => {
+    const { t, sockets, calls } = deepgram();
+    const finals: string[] = [];
+    let turns = 0;
+    const s = t.start({
+      format: PCM16K,
+      onFinal: (x) => finals.push(x.text),
+      onEndOfTurn: () => turns++,
+    });
+    const sock = sockets.opened[0];
+    sock?.open();
+    s.push(new Uint8Array(3200));
+    sock?.json({ type: 'TurnInfo', event: 'Update', transcript: 'are you still' });
+    expect(s.closed?.()).toBe(false);
+    sock?.emit('close', { code: 1011, reason: 'idle' });
+    expect(finals).toEqual(['are you still']);
+    expect(turns).toBe(1);
+    expect(s.closed?.()).toBe(true);
+    expect(calls.rows).toHaveLength(1);
+    // Audio pushed now is not queued or charged on a dead socket.
+    s.push(new Uint8Array(3200));
+    expect(sock?.sent).toHaveLength(1);
+  });
+
   it('the live meter stops the session at its cap, and the audio heard is recorded', () => {
     const clock = createFakeClock();
     const budget = fakeBudget();
@@ -122,6 +146,19 @@ describe('deepgram flux transcriber', () => {
     meter.reset();
     t.start({ format: PCM16K, onFinal: () => undefined });
     expect(sockets.opened).toHaveLength(2);
+  });
+
+  it('a listener of the meter hears the stop of every call, not only the first (she leaves each time)', () => {
+    const clock = createFakeClock();
+    const meter = createVoiceMeter({ capUsd: 0.01, budget: fakeBudget(), clock });
+    const stops: string[] = [];
+    meter.onStop((why) => stops.push(why));
+    expect(meter.charge(0.02)).toBe(false);
+    expect(stops).toEqual(['session_cap']);
+    meter.reset();
+    expect(meter.charge(0.005)).toBe(true);
+    expect(meter.charge(0.01)).toBe(false);
+    expect(stops).toEqual(['session_cap', 'session_cap']);
   });
 
   it('the meter stops when the day’s budget runs out mid-session', () => {
@@ -233,6 +270,40 @@ describe('dashscope realtime synthesizer', () => {
     expect(sockets.opened).toHaveLength(1);
     // Already open: the task starts at once.
     expect(sockets.opened[0]?.jsonSent()).toHaveLength(1);
+  });
+
+  it('a failed task ends the audio in an error (not a clean end), and the failure is recorded', async () => {
+    const { synth, sockets, calls } = make();
+    const s = synth.stream({
+      voice: 'v',
+      format: { encoding: 'mp3', sampleRate: 24_000, channels: 1 },
+    });
+    const sock = sockets.opened[0];
+    sock?.open();
+    sock?.json({ header: { event: 'task-started' } });
+    s.pushText('First clause. ');
+    sock?.binary([1]);
+    sock?.json({ header: { event: 'task-failed', error_code: 'InternalError' } });
+    const got: number[][] = [];
+    await expect(
+      (async () => {
+        for await (const c of s.audio) got.push([...c]);
+      })(),
+    ).rejects.toThrow('ended early');
+    expect(got).toEqual([[1]]);
+    expect(calls.rows[0]).toMatchObject({ outcome: 'error', error: 'InternalError' });
+  });
+
+  it('a reply cut while the socket is still connecting closes it (never left open)', () => {
+    const { synth, sockets } = make();
+    const ac = new AbortController();
+    synth.stream({
+      voice: 'v',
+      format: { encoding: 'mp3', sampleRate: 24_000, channels: 1 },
+      signal: ac.signal,
+    });
+    ac.abort();
+    expect(sockets.opened[0]?.closedByClient).toBe(true);
   });
 
   it('an abort ends the audio, closes the socket and records the characters sent', async () => {

@@ -89,6 +89,8 @@ export function createDeepgramTranscriber(deps: DeepgramTranscriberDeps): Transc
         return dead;
       }
       let finished = false;
+      /** `end()` is under way: its own close is expected. */
+      let ending = false;
       let pending: Uint8Array[] = [];
       let pendingBytes = 0;
       /** Seconds of audio streamed and not yet recorded, and what they cost live. */
@@ -179,6 +181,21 @@ export function createDeepgramTranscriber(deps: DeepgramTranscriberDeps): Transc
       });
       ws.addEventListener('close', () => {
         closed();
+        if (finished || ending) return;
+        // Closed by the server (an idle stream, a network drop): the session is over. The words
+        // heard so far are handed on, and the caller opens a new session for the next audio.
+        finished = true;
+        log.warn({ provider: 'deepgram' }, 'voice listening socket closed by the server');
+        if (lastUpdate !== '') {
+          opts.onFinal({
+            text: lastUpdate,
+            startMs: Math.round(lastWindow.start * 1000),
+            endMs: Math.round(lastWindow.end * 1000),
+          });
+          lastUpdate = '';
+          opts.onEndOfTurn?.();
+        }
+        finalize();
       });
 
       const session: TranscriberSession = {
@@ -200,6 +217,7 @@ export function createDeepgramTranscriber(deps: DeepgramTranscriberDeps): Transc
         },
         async end() {
           if (finished) return;
+          ending = true;
           if (ws.readyState === SOCKET_OPEN) ws.send(JSON.stringify({ type: 'CloseStream' }));
           else ws.close();
           let handle: ReturnType<typeof deps.clock.setTimeout> | undefined;
@@ -222,6 +240,7 @@ export function createDeepgramTranscriber(deps: DeepgramTranscriberDeps): Transc
           finalize();
           ws.close();
         },
+        closed: () => finished,
         abort() {
           if (finished) return;
           finished = true;

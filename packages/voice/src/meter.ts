@@ -24,7 +24,10 @@ export interface VoiceMeter {
   stopped(): MeterStop | null;
   /** Spent in this session so far (USD, estimated live). */
   spentUsd(): number;
-  /** Hear the stop (called once); returns the unsubscribe function. */
+  /**
+   * Hear the stop (once per session); the listener stays across {@link reset},
+   * so the next session's stop is heard too. Returns the unsubscribe function.
+   */
   onStop(fn: (why: MeterStop) => void): () => void;
   /** Start a new session: spend back to 0, stopped cleared. */
   reset(): void;
@@ -65,8 +68,8 @@ export function createVoiceMeter(deps: VoiceMeterDeps): VoiceMeter {
   const stop = (w: MeterStop): void => {
     if (why !== null) return;
     why = w;
+    // Listeners stay: a later session (after reset) must still be stopped by them.
     for (const fn of [...listeners]) fn(w);
-    listeners.clear();
   };
   /** Read through a function: `stop` changes it behind the checks. */
   const current = (): MeterStop | null => why;
@@ -99,11 +102,8 @@ export function createVoiceMeter(deps: VoiceMeterDeps): VoiceMeter {
     stopped: () => why,
     spentUsd: () => spent,
     onStop(fn) {
-      if (why !== null) {
-        fn(why);
-        return () => undefined;
-      }
       listeners.add(fn);
+      if (why !== null) fn(why);
       return () => {
         listeners.delete(fn);
       };

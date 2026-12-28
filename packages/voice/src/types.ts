@@ -33,6 +33,12 @@ export interface TranscriberSession {
   end(): Promise<void>;
   /** Stop at once; nothing more is delivered. */
   abort(): void;
+  /**
+   * Whether the session is over (ended, aborted, or closed by the provider):
+   * audio pushed now is lost, so the caller opens a new session. Absent: never
+   * closes by itself.
+   */
+  closed?(): boolean;
 }
 
 /** Text to speech that starts speaking before the whole text is known (the mouth). */

@@ -14,6 +14,7 @@ import type {
   VoiceMember,
 } from '../src/index.js';
 
+import type { Visibility } from '@yuki/events';
 export const VOICE_BOT_ID = '400000000000000009';
 
 /** A fake voice connection: the test drives speaking and packets, and watches playback. */
@@ -137,9 +138,14 @@ export function createFakeVoiceGateway(opts: {
 
 /** One listening session the fake listener opened: what it was for and what it heard. */
 export type FakeListenSession = {
-  opts: ListenOptions;
+  /** The options, with the visibility as it was when the session opened. */
+  opts: ListenOptions & { visibility: Visibility };
+  /** The visibility a turn finished now would get (who is in the room can change). */
+  visibilityNow: () => Visibility;
   pushed: Uint8Array[];
   ended: boolean;
+  /** Set by a test: the provider closed the session by itself. */
+  providerClosed: boolean;
 };
 
 /** A fake of the shared voice listener: records each speaker's session and audio. */
@@ -148,7 +154,15 @@ export function createFakeListener(): VoiceListener & { sessions: FakeListenSess
   return {
     sessions,
     listen(opts) {
-      const s: FakeListenSession = { opts, pushed: [], ended: false };
+      const visibilityNow = (): Visibility =>
+        typeof opts.visibility === 'function' ? opts.visibility() : opts.visibility;
+      const s: FakeListenSession = {
+        opts: { ...opts, visibility: visibilityNow() },
+        visibilityNow,
+        pushed: [],
+        ended: false,
+        providerClosed: false,
+      };
       sessions.push(s);
       const session: TranscriberSession = {
         push: (c) => {
@@ -161,6 +175,7 @@ export function createFakeListener(): VoiceListener & { sessions: FakeListenSess
         abort: () => {
           s.ended = true;
         },
+        closed: () => s.providerClosed,
       };
       return session;
     },
