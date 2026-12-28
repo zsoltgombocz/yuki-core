@@ -32,6 +32,8 @@ export type VoiceSinkDeps = {
   ack?: { afterMs: number; clip: Uint8Array };
   /** Time from the start of the reply to its first audio (for latency logs and tests). */
   onFirstAudio?: (lane: string, ms: number) => void;
+  /** Each clause as it goes to her voice (her echo is told from it). */
+  onClause?: (lane: string, clause: string) => void;
 };
 
 /**
@@ -125,6 +127,7 @@ export function createVoiceSink(deps: VoiceSinkDeps): VoiceSink {
           clauses.push({ text: d.text, at: chars });
           chars += d.text.length;
           session.pushText(d.text);
+          deps.onClause?.(opts.lane, d.text);
         }
       } finally {
         session?.end();

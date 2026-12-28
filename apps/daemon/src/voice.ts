@@ -19,6 +19,7 @@ import {
 } from '@yuki/persona';
 import type { EventFactory, EventPublisher } from '@yuki/events';
 import {
+  createEchoGuard,
   createVoiceAct,
   createVoiceListener,
   createVoiceMeter,
@@ -167,6 +168,8 @@ export function createDaemonVoice(deps: DaemonVoiceDeps): DaemonVoice {
     else logger.warn({ path }, 'voice acknowledgement clip not found: off');
   }
 
+  // Her own voice coming back through someone's microphone is told apart from their words.
+  const echo = createEchoGuard({ clock: deps.clock });
   const synth = providers.synth;
   const act =
     synth && deps.player
@@ -183,6 +186,9 @@ export function createDaemonVoice(deps: DaemonVoiceDeps): DaemonVoice {
             ...(ack ? { ack } : {}),
             onFirstAudio: (lane, ms) => {
               logger.info({ lane, first_audio_ms: ms }, 'voice reply started');
+            },
+            onClause: (lane, clause) => {
+              echo.note(lane, clause);
             },
           }),
           voice: providers.voice,
@@ -207,6 +213,7 @@ export function createDaemonVoice(deps: DaemonVoiceDeps): DaemonVoice {
         logger,
         language: v.stt.language,
         interrupt: l.interrupt,
+        echo,
         onSpeechStart: () => {
           providers.warm();
         },

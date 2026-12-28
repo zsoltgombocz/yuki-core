@@ -41,6 +41,7 @@ function voiceConfig(over: Partial<DiscordVoiceConfig> = {}): DiscordVoiceConfig
     listen_to: 'owner_only',
     listen_allowlist: [],
     barge_in_ms: 300,
+    barge_in: 'words',
     speaker_idle_seconds: 30,
     stt_sample_rate: 16000,
     conversation: {
@@ -342,8 +343,8 @@ describe('Discord voice: mouth, floor and barge-in', () => {
     ).rejects.toThrow();
   });
 
-  it('a listened person talking over her stops her voice and cuts the reply; the sink keeps only what she said', async () => {
-    const t = setup();
+  it('with barge_in audio, a listened person talking over her stops her voice and cuts the reply; the sink keeps only what she said', async () => {
+    const t = setup({ barge_in: 'audio' });
     unwrap(await t.voice.join('owner', LOUNGE));
     const port = t.gateway.last();
     port.hold = true;
@@ -378,6 +379,18 @@ describe('Discord voice: mouth, floor and barge-in', () => {
       lane: LOUNGE_LANE,
       person: `discord:${OWNER}`,
     });
+  });
+
+  it('with barge_in words (the default), sound alone never stops her: the listener does, on their words', async () => {
+    const t = setup();
+    unwrap(await t.voice.join('owner', LOUNGE));
+    const port = t.gateway.last();
+    port.hold = true;
+    void t.voice.play(LOUNGE_LANE, chunks(new Uint8Array(200)), new AbortController().signal);
+    await flushMicrotasks();
+    port.speak(OWNER);
+    for (let i = 0; i < 30; i++) port.packet(OWNER);
+    expect(t.bargeIns).toHaveLength(0);
   });
 
   it('someone she does not listen to cannot barge in', async () => {

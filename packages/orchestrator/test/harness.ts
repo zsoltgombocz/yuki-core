@@ -115,6 +115,7 @@ export function world(
                 listen_to: 'everyone_in_channel' as const,
                 listen_allowlist: [],
                 barge_in_ms: 300,
+                barge_in: 'words' as const,
                 speaker_idle_seconds: 30,
                 stt_sample_rate: 16000 as const,
                 conversation: {

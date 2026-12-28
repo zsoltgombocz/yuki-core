@@ -245,7 +245,13 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
     lastHeardMs = now;
     s.heardMs += OPUS_FRAME_MS;
     const p = playback;
-    if (p?.lane === c.lane && !p.bargedIn && s.heardMs >= cfg.barge_in_ms) {
+    // With `words` the listener stops her once it recognises their words (her echo aside).
+    if (
+      cfg.barge_in === 'audio' &&
+      p?.lane === c.lane &&
+      !p.bargedIn &&
+      s.heardMs >= cfg.barge_in_ms
+    ) {
       // They talk over her: her voice stops at once, the reply in the lane is cut.
       p.bargedIn = true;
       p.abort.abort(new Error('barge-in'));

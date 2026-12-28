@@ -1,3 +1,4 @@
+import type { EchoGuard } from './echo.js';
 import type { Logger } from '@yuki/kernel';
 import type { EventFactory, EventPublisher, Visibility } from '@yuki/events';
 import type { AudioFormat, Transcriber, TranscriberSession } from './types.js';
@@ -26,6 +27,11 @@ export type VoiceListenerDeps = {
   interrupt?: (lane: string) => void;
   /** Characters of a partial transcript before it counts as speech (default 2: not a cough). */
   minChars?: number;
+  /**
+   * Her own voice coming back through a microphone: such words neither stop her
+   * nor become a message (absent: everything heard counts).
+   */
+  echo?: Pick<EchoGuard, 'isEcho'>;
 };
 
 /** What one listening session is for. */
@@ -66,6 +72,10 @@ export function createVoiceListener(deps: VoiceListenerDeps): VoiceListener {
         words = [];
         speaking = false;
         if (text === '') return;
+        if (deps.echo?.isEcho(opts.lane, text) === true) {
+          deps.logger.info({ lane: opts.lane, chars: text.length }, 'her own echo heard: ignored');
+          return;
+        }
         const r = deps.bus.publish(
           deps.events.make({
             kind: 'message',
@@ -90,10 +100,11 @@ export function createVoiceListener(deps: VoiceListenerDeps): VoiceListener {
         language: deps.language ?? null,
         format: opts.format,
         onPartial: (t) => {
-          if (t.trim().length >= minChars) heard();
+          if (t.trim().length >= minChars && deps.echo?.isEcho(opts.lane, t) !== true) heard();
         },
         onFinal: (t) => {
-          if (t.text.trim().length >= minChars) heard();
+          if (t.text.trim().length >= minChars && deps.echo?.isEcho(opts.lane, t.text) !== true)
+            heard();
           words.push(t.text);
         },
         onEndOfTurn: publish,

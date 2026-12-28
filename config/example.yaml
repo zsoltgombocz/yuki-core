@@ -79,14 +79,17 @@ discord:
     listen_to: owner_only
     # Discord user ids heard with listen_to: allowlist.
     listen_allowlist: []
-    # A listened person speaking this long while she talks cuts her off.
+    # What stops her when someone talks over her: words (their recognised words, never her own
+    # voice coming back through their microphone) or audio (any sound lasting barge_in_ms).
+    barge_in: words
+    # With barge_in: audio, a listened person speaking this long while she talks cuts her off.
     barge_in_ms: 300
     # A speaker's transcriber session closes after this much silence (it is billed while open).
     speaker_idle_seconds: 30
     # Sample rate the transcriber hears (16000 | 48000; raw mono PCM decoded from Opus).
     stt_sample_rate: 16000
     # How she takes part when several people talk: addressed (every listened speaker talks to
-    # her) or group (like a group text channel, with the same limits).
+    # her) or group (like a group text channel, with faster defaults for talking).
     conversation:
       # addressed | group
       mode: addressed
@@ -95,11 +98,11 @@ discord:
       # Who counts as in the room: spoke within this many minutes.
       active_window_minutes: 15
       # At least this long between two of her turns here.
-      min_gap_seconds: 45
-      # At most this many of her turns in any 10 minutes.
-      max_turns_per_10min: 4
+      min_gap_seconds: 5
+      # At most this many of her turns in any 10 minutes (called by name she always answers).
+      max_turns_per_10min: 20
       # A busy room that goes quiet this long may get one turn from her (0: never).
-      lull_after_seconds: 120
+      lull_after_seconds: 30
       # After this many turns in a row to the same person, she turns to the room.
       fairness_last_turns: 3
   # Guild channels Yuki listens to.

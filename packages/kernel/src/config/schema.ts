@@ -202,23 +202,32 @@ function layerBudgets(total: number) {
  * answers when mentioned or replied to (in voice: every listened speaker). `group`: the room is
  * the unit of attention; she joins when it fits, within the limits below.
  */
-const conversationConfig = z
-  .strictObject({
-    mode: z.enum(['addressed', 'group']).default('addressed'),
-    /** Other names she answers to as a word (her persona name always counts). */
-    aliases: z.array(z.string().trim().min(2).max(40)).max(10).default([]),
-    /** Who counts as in the room: wrote within this many minutes. */
-    active_window_minutes: z.number().int().positive().max(240).default(15),
-    /** At least this long between two of her turns in the channel. */
-    min_gap_seconds: z.number().int().nonnegative().max(3600).default(45),
-    /** At most this many of her turns in any 10 minutes. */
-    max_turns_per_10min: z.number().int().positive().max(30).default(4),
-    /** A busy room that goes quiet this long may get one turn from her (0: never). */
-    lull_after_seconds: z.number().int().nonnegative().max(3600).default(120),
-    /** After this many turns in a row to the same person, she turns to the room. */
-    fairness_last_turns: z.number().int().positive().max(10).default(3),
-  })
-  .prefault({});
+/**
+ * How she takes part when several people talk. A voice room talks faster than a text
+ * channel, so it gets shorter gaps and more turns by default.
+ */
+const conversationConfigWith = (d: { minGap: number; maxTurns: number; lull: number }) =>
+  z
+    .strictObject({
+      mode: z.enum(['addressed', 'group']).default('addressed'),
+      /** Other names she answers to as a word (her persona name always counts). */
+      aliases: z.array(z.string().trim().min(2).max(40)).max(10).default([]),
+      /** Who counts as in the room: wrote within this many minutes. */
+      active_window_minutes: z.number().int().positive().max(240).default(15),
+      /** At least this long between two of her turns in the channel. */
+      min_gap_seconds: z.number().int().nonnegative().max(3600).default(d.minGap),
+      /** At most this many of her turns in any 10 minutes (being called by name is always answered). */
+      max_turns_per_10min: z.number().int().positive().max(60).default(d.maxTurns),
+      /** A busy room that goes quiet this long may get one turn from her (0: never). */
+      lull_after_seconds: z.number().int().nonnegative().max(3600).default(d.lull),
+      /** After this many turns in a row to the same person, she turns to the room. */
+      fairness_last_turns: z.number().int().positive().max(10).default(3),
+    })
+    .prefault({});
+
+const conversationConfig = conversationConfigWith({ minGap: 45, maxTurns: 4, lull: 120 });
+/** A voice room: seconds between turns, not most of a minute. */
+const voiceConversationConfig = conversationConfigWith({ minGap: 5, maxTurns: 20, lull: 30 });
 
 /** A voice channel she may join. Public: everyone in the server can hear what is said there. */
 const voiceChannelConfig = z
@@ -410,12 +419,18 @@ export const configSchema = z
           listen_allowlist: z.array(snowflake).default([]),
           /** A listened person speaking this long while she talks cuts her off (barge-in). */
           barge_in_ms: z.number().int().min(0).max(5000).default(300),
+          /**
+           * What stops her when someone talks over her: `words` (default) only words
+           * recognised from them that are not her own voice coming back through their
+           * microphone; `audio` any sound from them lasting `barge_in_ms`.
+           */
+          barge_in: z.enum(['words', 'audio']).default('words'),
           /** A speaker's transcriber session closes after this much silence (it is billed while open). */
           speaker_idle_seconds: z.number().int().min(5).max(600).default(30),
           /** Sample rate the transcriber hears (raw PCM, mono, decoded from Discord's Opus). */
           stt_sample_rate: z.union([z.literal(16000), z.literal(48000)]).default(16000),
-          /** How she takes part when several people talk (`group`: like a group text channel). */
-          conversation: conversationConfig,
+          /** How she takes part when several people talk (`group`: like a group text channel, faster). */
+          conversation: voiceConversationConfig,
         })
         .prefault({}),
       log_channel_id: snowflake,

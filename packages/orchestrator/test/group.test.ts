@@ -43,6 +43,9 @@ describe('the room (pure rules)', () => {
     expect(gate(r, T0 + 10_000, CFG)).toBe('min_gap');
     for (let i = 1; i < 4; i++) noteTurn(r, T0 + i * 60_000, []);
     expect(gate(r, T0 + 5 * 60_000, CFG)).toBe('max_turns');
+    // Called by name she answers: the cap holds back only her own joining in (the gap still holds).
+    expect(gate(r, T0 + 5 * 60_000, CFG, { mention: true })).toBe('ok');
+    expect(gate(r, T0 + 3 * 60_000 + 10_000, CFG, { mention: true })).toBe('min_gap');
     expect(gate(r, T0 + 11 * 60_000, CFG)).toBe('ok');
   });
 

@@ -22,5 +22,6 @@ export * from './tts-openrouter.js';
 export * from './sink.js';
 export * from './act.js';
 export * from './listener.js';
+export * from './echo.js';
 export * from './select.js';
 export * from './speech.js';

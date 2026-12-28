@@ -82,9 +82,16 @@ export function participants(
 export type RoomGate = 'ok' | 'min_gap' | 'max_turns';
 
 /** Code's gates before any model call: the minimum gap and the turns per 10 minutes. */
-export function gate(room: RoomState, nowMs: number, cfg: RoomConfig): RoomGate {
+export function gate(
+  room: RoomState,
+  nowMs: number,
+  cfg: RoomConfig,
+  opts: { mention?: boolean } = {},
+): RoomGate {
   const last = room.turns.at(-1);
   if (last && nowMs - last.ms < cfg.min_gap_seconds * 1000) return 'min_gap';
+  // Someone calling her by name is answered: the turn cap only holds back her own joining in.
+  if (opts.mention === true) return 'ok';
   if (room.turns.filter((t) => nowMs - t.ms < 600_000).length >= cfg.max_turns_per_10min)
     return 'max_turns';
   return 'ok';

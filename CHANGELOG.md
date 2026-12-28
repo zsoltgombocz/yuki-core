@@ -4,6 +4,14 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.28.6] - 2026-12-28
+
+### Changed
+
+- **Voice rooms talk at the speed of talk.** `discord.voice.conversation` has its own defaults: `min_gap_seconds` 5 (was 45), `max_turns_per_10min` 20 (was 4, now up to 60), `lull_after_seconds` 30 (was 120). Text channels keep theirs. A value you set yourself stays.
+- **Called by name, she answers.** In a group channel or voice room, a turn that calls her by name is no longer held back by `max_turns_per_10min` (only the short `min_gap_seconds` still holds); the cap now limits only her joining in on her own.
+- **Talking over her takes words, not noise** (`discord.voice.barge_in: words`, the default). She stops when the listener recognises words from someone she listens to, and her own voice coming back through their microphone (speakers, no headphones) is told apart from what she just said: it neither stops her nor becomes a message she answers. `barge_in: audio` keeps the old rule (any sound lasting `barge_in_ms`).
+
 ## [0.28.5] - 2026-12-28
 
 ### Changed
@@ -1074,7 +1082,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.5...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.6...HEAD
+[0.28.6]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.5...v0.28.6
 [0.28.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.4...v0.28.5
 [0.28.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.3...v0.28.4
 [0.28.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.2...v0.28.3

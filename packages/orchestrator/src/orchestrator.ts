@@ -705,7 +705,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       nowMs,
       cfg,
     );
-    const g = trigger === undefined ? 'ok' : gate(room, nowMs, cfg);
+    const g =
+      trigger === undefined ? 'ok' : gate(room, nowMs, cfg, { mention: trigger === 'mention' });
     const respond = trigger !== undefined && g === 'ok';
     const tsMs = Date.parse(first.ts);
     const turn: Turn = {
@@ -746,7 +747,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       const waitMs = Math.max(0, last + cfg.min_gap_seconds * 1000 - nowMs);
       deps.notify({ type: 'room_decision', lane, trigger, gate: 'held' });
       clock.setTimeout(() => {
-        turn.respond = gate(roomOf(lane), clock.nowMs(), cfg) === 'ok';
+        turn.respond = gate(roomOf(lane), clock.nowMs(), cfg, { mention: true }) === 'ok';
         enqueue(turn);
         pump();
       }, waitMs);
