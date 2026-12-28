@@ -14,9 +14,8 @@ export * from './presence.js';
 export * from './voice/voice-gateway.js';
 export * from './voice/discord-voice.js';
 export {
-  createPcmUpsampler,
+  createPcmConverter,
   createOpusScriptDecoder,
-  DISCORD_PCM_BYTES_PER_MS,
   type OpusDecoder,
   type OpusDecoderFactory,
 } from './voice/audio.js';

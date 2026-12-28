@@ -14,13 +14,13 @@ export type LaneNamer = (channel: ChannelId) => LaneLabel;
 
 /**
  * `discord:dm:<id>` → discord DM, `discord:ch:<id>` → discord #<id>,
- * `discord:voice:<id>` → discord voice <id>; anything else as is.
+ * `discord:voice:<guild>:<id>` → discord voice <id>; anything else as is.
  */
 export const defaultLaneNamer: LaneNamer = (channel) => {
   if (channel.startsWith(TALK_LANE_PREFIX)) return { platform: 'web', name: 'talk page' };
   const m = /^([a-z]+):(dm|ch|voice):(.+)$/.exec(channel);
   if (!m?.[1] || !m[3]) return { platform: 'internal', name: channel };
-  if (m[2] === 'voice') return { platform: m[1], name: `voice ${m[3]}` };
+  if (m[2] === 'voice') return { platform: m[1], name: `voice ${m[3].split(':').at(-1) ?? m[3]}` };
   return m[2] === 'dm' ? { platform: m[1], name: 'DM' } : { platform: m[1], name: `#${m[3]}` };
 };
 
@@ -44,7 +44,7 @@ export function createLaneNamer(deps: {
       };
     if (m?.[1] === 'ch' && id !== undefined)
       return { platform: 'discord', name: `#${deps.channelNames.get(id) ?? id}` };
-    const voice = /^discord:voice:(\d+)$/.exec(lane)?.[1];
+    const voice = /^discord:voice:\d+:(\d+)$/.exec(lane)?.[1];
     if (voice !== undefined)
       return { platform: 'discord', name: `voice ${deps.channelNames.get(voice) ?? voice}` };
     if (lane.startsWith(TALK_LANE_PREFIX))

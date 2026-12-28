@@ -110,13 +110,13 @@ export function createDiscordJsVoice(deps: {
             stream.destroy();
           };
         },
-        async play(pcm, signal) {
+        async play(pcm, signal, input) {
           if (signal.aborted) return;
           async function* buffers(): AsyncIterable<Buffer> {
             for await (const c of pcm) yield Buffer.from(c.buffer, c.byteOffset, c.byteLength);
           }
           const resource = createAudioResource(Readable.from(buffers(), { objectMode: false }), {
-            inputType: StreamType.Raw,
+            inputType: input === 'raw' ? StreamType.Raw : StreamType.Arbitrary,
           });
           const stop = (): void => {
             player.stop(true);

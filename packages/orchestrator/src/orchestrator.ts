@@ -294,18 +294,27 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   const lanes = new Map<ChannelId, Lane>();
   const aggregations = new Map<string, Aggregation>();
   // Group channels: the room is the unit of attention (one aggregation per channel).
-  // A voice channel in group mode is a room too: who spoke, and when she joins in.
-  const voiceRoom = config.discord.voice?.conversation;
-  const groupCfg = new Map<string, RoomConfig>([
-    ...(config.discord.channels ?? []).flatMap((c) =>
+  const textRooms = new Map<string, RoomConfig>(
+    (config.discord.channels ?? []).flatMap((c) =>
       c.conversation.mode === 'group' ? [[`discord:ch:${c.id}`, c.conversation] as const] : [],
     ),
-    ...(voiceRoom?.mode === 'group'
-      ? (config.discord.voice?.channels ?? []).map(
-          (c) => [`discord:voice:${c.id}`, voiceRoom] as const,
-        )
-      : []),
-  ]);
+  );
+  // A voice channel in group mode is a room too (lanes `discord:voice:<guild>:<channel>`).
+  const voiceRoom = config.discord.voice?.conversation;
+  const voiceRoomChannels = new Set(
+    voiceRoom?.mode === 'group' ? (config.discord.voice?.channels ?? []).map((c) => c.id) : [],
+  );
+  /** The room settings of a group lane (a group text channel or a group voice channel), if it is one. */
+  const roomCfgOf = (lane: string): RoomConfig | undefined => {
+    const text = textRooms.get(lane);
+    if (text) return text;
+    const ch = /^discord:voice:\d+:(\d+)$/.exec(lane)?.[1];
+    return ch !== undefined && voiceRoomChannels.has(ch) ? voiceRoom : undefined;
+  };
+  const groupCfg = {
+    get: roomCfgOf,
+    has: (lane: string): boolean => roomCfgOf(lane) !== undefined,
+  };
   const rooms = new Map<string, RoomState>();
   const lullTimers = new Map<string, TimerHandle>();
   const lastSpeaker = new Map<string, PersonRef>();

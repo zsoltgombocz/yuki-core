@@ -37,7 +37,7 @@ export const TAYLOR = { id: 'discord:222222222222222222', name: 'Taylor' };
 export const STRANGER = { id: 'discord:999999999999999999', name: 'Idegen' };
 export const dmLane = (p: { id: string }) => `discord:dm:${p.id.split(':')[1] ?? ''}`;
 export const PUBLIC_CH = 'discord:ch:555';
-export const VOICE_LANE = 'discord:voice:777';
+export const VOICE_LANE = 'discord:voice:1:777';
 
 type Running = {
   turn: Turn;
@@ -114,11 +114,8 @@ export function world(
                 idle_leave_minutes: 10,
                 listen_to: 'everyone_in_channel' as const,
                 listen_allowlist: [],
-                language: null,
                 barge_in_ms: 300,
-                end_of_turn_ms: 800,
                 speaker_idle_seconds: 30,
-                tts_sample_rate: 24000 as const,
                 stt_sample_rate: 16000 as const,
                 conversation: {
                   mode: 'addressed' as const,

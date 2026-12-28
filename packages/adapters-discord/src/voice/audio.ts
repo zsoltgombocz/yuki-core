@@ -2,8 +2,6 @@ import OpusScript from 'opusscript';
 
 /** Discord's voice audio: 48 kHz, two channels, 20 ms Opus frames. */
 export const DISCORD_SAMPLE_RATE = 48_000;
-/** Bytes of one millisecond of Discord PCM (48 kHz, stereo, 16-bit). */
-export const DISCORD_PCM_BYTES_PER_MS = (DISCORD_SAMPLE_RATE * 2 * 2) / 1000;
 /** One received Opus packet holds this much audio. */
 export const OPUS_FRAME_MS = 20;
 
@@ -30,36 +28,43 @@ export const createOpusScriptDecoder: OpusDecoderFactory = (sampleRate, channels
 };
 
 /**
- * Turns raw mono 16-bit PCM at `fromRate` into Discord's 48 kHz stereo PCM,
- * chunk by chunk (a sample split across two chunks is kept for the next one).
- * `fromRate` must divide 48 kHz (8, 12, 16, 24 or 48 kHz); samples in between
- * are interpolated linearly.
+ * Turns raw 16-bit PCM (mono or stereo) at `fromRate` into Discord's 48 kHz
+ * stereo PCM, chunk by chunk (a frame split across two chunks is kept for the
+ * next one). `fromRate` must divide 48 kHz (8, 12, 16, 24 or 48 kHz); samples
+ * in between are interpolated linearly, mono is played on both sides.
  */
-export function createPcmUpsampler(fromRate: number): (chunk: Uint8Array) => Uint8Array {
+export function createPcmConverter(
+  fromRate: number,
+  channels: 1 | 2 = 1,
+): (chunk: Uint8Array) => Uint8Array {
   const factor = DISCORD_SAMPLE_RATE / fromRate;
   if (!Number.isInteger(factor) || factor < 1)
     throw new Error(`sample rate ${String(fromRate)} does not divide 48000`);
+  const frameBytes = channels * 2;
   let carry: Uint8Array = new Uint8Array(0);
-  let prev: number | undefined;
+  let prevL: number | undefined;
+  let prevR: number | undefined;
   return (chunk) => {
     const bytes = carry.length > 0 ? concat(carry, chunk) : chunk;
-    const whole = bytes.length - (bytes.length % 2);
+    const whole = bytes.length - (bytes.length % frameBytes);
     carry = bytes.slice(whole);
     const inView = new DataView(bytes.buffer, bytes.byteOffset, whole);
-    const n = whole / 2;
+    const n = whole / frameBytes;
     const out = new Uint8Array(n * factor * 4);
     const outView = new DataView(out.buffer);
     let o = 0;
     for (let i = 0; i < n; i++) {
-      const cur = inView.getInt16(i * 2, true);
-      const from = prev ?? cur;
+      const l = inView.getInt16(i * frameBytes, true);
+      const r = channels === 2 ? inView.getInt16(i * frameBytes + 2, true) : l;
+      const fromL = prevL ?? l;
+      const fromR = prevR ?? r;
       for (let k = 1; k <= factor; k++) {
-        const v = Math.round(from + ((cur - from) * k) / factor);
-        outView.setInt16(o, v, true);
-        outView.setInt16(o + 2, v, true);
+        outView.setInt16(o, Math.round(fromL + ((l - fromL) * k) / factor), true);
+        outView.setInt16(o + 2, Math.round(fromR + ((r - fromR) * k) / factor), true);
         o += 4;
       }
-      prev = cur;
+      prevL = l;
+      prevR = r;
     }
     return out;
   };

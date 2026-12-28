@@ -28,6 +28,8 @@ export type DashscopeSynthDeps = VoiceProviderDeps &
     usdPer1kChars: number;
     /** Give up when the task has not started after this long (default 10 s). */
     startTimeoutMs?: number;
+    /** How long a connection opened ahead is kept (default 20 s). */
+    warmMs?: number;
     purpose?: string;
   };
 
@@ -57,13 +59,50 @@ const eventSchema = z.looseObject({
  * characters pushed are metered live; the finished task's reported usage is
  * recorded (or the character estimate when it reports none, or when cut off).
  */
-export function createDashscopeSynth(deps: DashscopeSynthDeps): VoiceSynth {
+export function createDashscopeSynth(deps: DashscopeSynthDeps): VoiceSynth & {
+  /**
+   * Open a connection ahead of the next reply (someone started speaking), so
+   * the reply does not wait for the handshake. Kept at most `warmMs`; free.
+   */
+  warm(): void;
+} {
   const open = deps.socket ?? nodeSocketFactory;
   const purpose = deps.purpose ?? 'voice_tts';
   const log = deps.logger;
   const perChar = deps.usdPer1kChars / 1000;
+  const headers: Record<string, string> = { authorization: `Bearer ${deps.apiKey}` };
+  if (deps.workspace) headers['X-DashScope-WorkSpace'] = deps.workspace;
+  /** A connection opened ahead, while it is fresh. */
+  let warmed: { ws: VoiceSocket; timer: ReturnType<typeof deps.clock.setTimeout> } | undefined;
+  const takeWarm = (): VoiceSocket | undefined => {
+    const w = warmed;
+    warmed = undefined;
+    if (!w) return undefined;
+    deps.clock.clearTimeout(w.timer);
+    return w.ws.readyState <= SOCKET_OPEN ? w.ws : undefined;
+  };
 
   return {
+    warm() {
+      if (warmed || !mayStart(deps)) return;
+      try {
+        const ws = open(deps.url, headers);
+        const timer = deps.clock.setTimeout(() => {
+          if (warmed?.ws === ws) warmed = undefined;
+          ws.close();
+        }, deps.warmMs ?? 20_000);
+        ws.addEventListener('close', () => {
+          if (warmed?.ws === ws) {
+            deps.clock.clearTimeout(warmed.timer);
+            warmed = undefined;
+          }
+        });
+        ws.addEventListener('error', () => undefined);
+        warmed = { ws, timer };
+      } catch (e) {
+        log.debug({ provider: 'dashscope', err: e }, 'voice synthesis warm-up failed');
+      }
+    },
     stream(opts): SynthSession {
       const audio = createAsyncQueue<Uint8Array>();
       const dead: SynthSession = { pushText: () => undefined, end: () => undefined, audio };
@@ -78,11 +117,9 @@ export function createDashscopeSynth(deps: DashscopeSynthDeps): VoiceSynth {
       }
       const taskId = randomUUID();
       const started = deps.clock.nowMs();
-      const headers: Record<string, string> = { authorization: `Bearer ${deps.apiKey}` };
-      if (deps.workspace) headers['X-DashScope-WorkSpace'] = deps.workspace;
       let ws: VoiceSocket;
       try {
-        ws = open(deps.url, headers);
+        ws = takeWarm() ?? open(deps.url, headers);
       } catch (e) {
         log.warn({ provider: 'dashscope', err: e }, 'voice synthesis could not connect');
         audio.close();
@@ -160,7 +197,7 @@ export function createDashscopeSynth(deps: DashscopeSynthDeps): VoiceSynth {
         }
       }, deps.startTimeoutMs ?? 10_000);
 
-      ws.addEventListener('open', () => {
+      const runTask = (): void => {
         if (over) return;
         command('run-task', {
           task_group: 'audio',
@@ -180,7 +217,10 @@ export function createDashscopeSynth(deps: DashscopeSynthDeps): VoiceSynth {
           },
           input: {},
         });
-      });
+      };
+      // A warmed connection may be open already.
+      if (ws.readyState === SOCKET_OPEN) runTask();
+      else ws.addEventListener('open', runTask);
       ws.addEventListener('message', (e) => {
         if (over) return;
         const bytes = bytesOf(e.data);

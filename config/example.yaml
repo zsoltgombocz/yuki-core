@@ -79,17 +79,10 @@ discord:
     listen_to: owner_only
     # Discord user ids heard with listen_to: allowlist.
     listen_allowlist: []
-    # Language of the speech ("en", "hu"); null: voice.stt.language.
-    language: null
     # A listened person speaking this long while she talks cuts her off.
     barge_in_ms: 300
-    # Without an end-of-turn signal from the transcriber: quiet after the last transcript that
-    # ends an utterance.
-    end_of_turn_ms: 800
     # A speaker's transcriber session closes after this much silence (it is billed while open).
     speaker_idle_seconds: 30
-    # Sample rate her voice is asked for (raw mono PCM; converted to Discord's 48 kHz).
-    tts_sample_rate: 24000
     # Sample rate the transcriber hears (16000 | 48000; raw mono PCM decoded from Opus).
     stt_sample_rate: 16000
     # How she takes part when several people talk: addressed (every listened speaker talks to

@@ -223,6 +223,18 @@ describe('dashscope realtime synthesizer', () => {
     expect(calls.rows[0]?.costUsd).toBeCloseTo((10 * 0.23 + 1000 * 1.87) / 1e6, 9);
   });
 
+  it('a connection opened ahead is used by the next reply', () => {
+    const { synth, sockets } = make();
+    synth.warm();
+    synth.warm();
+    expect(sockets.opened).toHaveLength(1);
+    sockets.opened[0]?.open();
+    synth.stream({ voice: 'v', format: { encoding: 'mp3', sampleRate: 24_000, channels: 1 } });
+    expect(sockets.opened).toHaveLength(1);
+    // Already open: the task starts at once.
+    expect(sockets.opened[0]?.jsonSent()).toHaveLength(1);
+  });
+
   it('an abort ends the audio, closes the socket and records the characters sent', async () => {
     const { synth, sockets, calls } = make();
     const ac = new AbortController();

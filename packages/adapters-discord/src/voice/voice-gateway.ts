@@ -18,10 +18,15 @@ export interface VoiceConnectionPort {
    */
   subscribe(userId: string, handler: (packet: Uint8Array) => void): () => void;
   /**
-   * Play raw PCM (48 kHz, stereo, 16-bit little-endian) until it ends or the
-   * signal aborts; resolves when playback stopped.
+   * Play audio until it ends or the signal aborts; resolves when playback
+   * stopped. `raw`: PCM at 48 kHz, stereo, 16-bit little-endian; `arbitrary`:
+   * any container FFmpeg reads (MP3, Ogg Opus), which needs FFmpeg installed.
    */
-  play(pcm: AsyncIterable<Uint8Array>, signal: AbortSignal): Promise<void>;
+  play(
+    audio: AsyncIterable<Uint8Array>,
+    signal: AbortSignal,
+    input: 'raw' | 'arbitrary',
+  ): Promise<void>;
   /** Who is in the channel now. */
   members(): VoiceMember[];
   /** The connection was lost for good (kicked, channel deleted, gave up reconnecting). */

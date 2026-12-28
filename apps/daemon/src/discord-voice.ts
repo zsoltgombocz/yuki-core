@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { err, ok, type PersonId } from '@yuki/kernel';
+import type { ActAdapter } from '@yuki/orchestrator';
 import { defineTool, toolError, type AnyTool } from '@yuki/agent';
 import type { CapabilityModule } from '@yuki/capabilities';
 import type { DiscordVoice, DiscordVoiceStatus } from '@yuki/adapters-discord';
@@ -86,7 +87,7 @@ export function voiceModule(ref: VoiceRef, ownerId: PersonId): CapabilityModule 
 
 /**
  * The voice front as the monitor's `/fronts` shows it: connected or not, the
- * channel, who she listens to there, the floor, and when the last utterance came.
+ * channel, who she listens to there, the floor, and when she last heard someone.
  */
 export function voiceFront(s: DiscordVoiceStatus): {
   source: string;
@@ -99,9 +100,28 @@ export function voiceFront(s: DiscordVoiceStatus): {
     source: 'discord_voice',
     ...(s.channelName !== undefined ? { name: s.channelName } : {}),
     connected: s.connected,
-    ...(s.lastUtteranceAt !== undefined ? { lastEventAt: s.lastUtteranceAt } : {}),
+    ...(s.lastHeardAt !== undefined ? { lastEventAt: s.lastHeardAt } : {}),
     detail: s.connected
-      ? `${s.floor}; listening to ${s.listeners.length > 0 ? s.listeners.join(', ') : 'nobody here'}; ${String(s.sessions)} open transcriber session(s)`
+      ? `${s.floor}; listening to ${s.listeners.length > 0 ? s.listeners.join(', ') : 'nobody here'}; ${String(s.sessions)} open listening session(s)`
       : 'not in a voice channel',
+  };
+}
+
+/**
+ * The voice act, only for the channel the Discord voice front is in: a reply
+ * for a voice lane she has left is not spoken (and not stored as said). With
+ * no front (a player given from outside) every voice lane goes through.
+ */
+export function onlyWhereConnected(act: ActAdapter, ref: VoiceRef): ActAdapter {
+  return {
+    target: act.target,
+    send(a) {
+      const front = ref.current;
+      if (front && front.connectedLane() !== a.lane)
+        return Promise.resolve(
+          err({ code: 'not_connected', message: 'she is not in that voice channel' }),
+        );
+      return act.send(a);
+    },
   };
 }

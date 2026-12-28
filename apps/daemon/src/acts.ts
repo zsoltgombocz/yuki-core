@@ -9,7 +9,6 @@ import {
 } from '@yuki/orchestrator';
 import type { OutputGuard, TextSink, YukiOutput } from '@yuki/outputs';
 import type { Mood } from '@yuki/persona';
-import type { VoiceSink } from '@yuki/voice';
 import type { TalkFront } from './talk.js';
 
 /** The output for the guarded sink: who it is for and how to store it. */
@@ -115,51 +114,6 @@ export function createTalkAct(deps: TalkActDeps): ActAdapter {
         deps.onRetract?.({ lane: a.lane, runId: a.runId, code: r.error.code, chars: said.length });
       }
       return r;
-    },
-  };
-}
-
-/** Dependencies of {@link createVoiceAct}. */
-export type VoiceActDeps = {
-  /** Her mouth in voice channels, and the lane of the channel she is in. */
-  voice: { sink: VoiceSink; connectedLane(): string | undefined };
-  /** Her voice id for the synthesizer. */
-  voiceId: string;
-  /** The output guard; a public voice channel without one hears nothing. */
-  guard: OutputGuard | undefined;
-};
-
-/**
- * The voice channel's act (`discord:voice:…`): the reply is spoken clause by
- * clause as it is written. A public channel's reply passes the output guard
- * clause by clause (everything said so far) before it is spoken, since speech
- * cannot be taken back. The delivered text is only what she actually said: a
- * barge-in or an interrupt keeps the part before it.
- */
-export function createVoiceAct(deps: VoiceActDeps): ActAdapter {
-  return {
-    target: 'discord:voice',
-    async send(a) {
-      if (deps.voice.connectedLane() !== a.lane)
-        return err({ code: 'not_connected', message: 'she is not in that voice channel' });
-      let stream: ReplyStream = a.stream ?? textStream(a.text ?? '');
-      if (a.audience.kind === 'public') {
-        const guard = deps.guard;
-        if (!guard)
-          return err({ code: 'no_guard', message: 'public output needs the output guard' });
-        stream = gateClauses(stream, async (said) => {
-          const v = await guard.check(said);
-          return v.ok ? { ok: true } : { ok: false, reason: 'held_by_guard' };
-        });
-      }
-      const spoken = await deps.voice.sink.speak(stream, {
-        lane: a.lane,
-        voice: deps.voiceId,
-        signal: new AbortController().signal,
-      });
-      if (spoken.spokenText.trim() === '')
-        return err({ code: 'empty', message: 'nothing was said' });
-      return ok({ messageId: '', deliveredText: spoken.spokenText });
     },
   };
 }

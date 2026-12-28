@@ -243,6 +243,7 @@ Secrets go in `/etc/yuki/env`, as named by the `*_env` keys:
 | `OPENROUTER_API_KEY`                         | models                                                          |
 | `WEB_SEARCH_API_KEY`                         | Tavily or Brave (optional; without it there is no `web_search`) |
 | `YUKI_API_TOKEN`                             | the read-only API (≥ 32 characters)                             |
+| `DASHSCOPE_API_KEY`, `DEEPGRAM_API_KEY`      | streaming voice (optional; `voice.tts/stt.provider`)            |
 | `RESTIC_PASSWORD`, `RESTIC_REST_CREDENTIALS` | backups                                                         |
 
 Set `llm.budget.daily_usd` (default $2.50) deliberately before going live.

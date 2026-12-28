@@ -1,108 +1,48 @@
 import { describe, expect, it } from 'vitest';
-import { createFakeClock, ok, type Result, type AppError } from '@yuki/kernel';
+import { createFakeClock, ok } from '@yuki/kernel';
 import { PUBLIC, privateTo } from '@yuki/memory';
-import type { ReplyDelta } from '@yuki/orchestrator';
-import type { OutputGuard } from '@yuki/outputs';
-import type { VoiceSink } from '@yuki/voice';
+import type { ActAdapter } from '@yuki/orchestrator';
 import type { AnyTool, ToolContext } from '@yuki/agent';
 import type { DiscordVoice } from '@yuki/adapters-discord';
-import { createVoiceAct } from '../src/acts.js';
-import { voiceFront, voiceModule, voiceTools, type VoiceRef } from '../src/discord-voice.js';
+import {
+  onlyWhereConnected,
+  voiceFront,
+  voiceModule,
+  voiceTools,
+  type VoiceRef,
+} from '../src/discord-voice.js';
 
-const LANE = 'discord:voice:500000000000000001';
+const LANE = 'discord:voice:400000000000000001:500000000000000001';
 const OWNER = 'discord:1000000000000000001';
 
-async function* from(...ds: ReplyDelta[]): AsyncIterable<ReplyDelta> {
-  for (const d of ds) yield await Promise.resolve(d);
-}
-
-/** A sink that "speaks" every clause it gets, or stops after `cutAfter` clauses (barge-in). */
-function fakeSink(cutAfter?: number): VoiceSink & { heard: string[] } {
-  const heard: string[] = [];
-  return {
-    heard,
-    async speak(stream) {
-      let said = '';
-      for await (const d of stream) {
-        if (d.type === 'text') {
-          if (cutAfter !== undefined && heard.length >= cutAfter)
-            return { spokenText: said.trim(), interrupted: true };
-          heard.push(d.text);
-          said += d.text;
-        } else if (d.type === 'control') {
-          if (d.value === 'interrupt') return { spokenText: said.trim(), interrupted: true };
-          break;
-        }
-      }
-      return { spokenText: said.trim(), interrupted: false };
-    },
-  };
-}
-
-const canaryGuard: OutputGuard = {
-  check: (text) =>
-    Promise.resolve(
-      text.includes('greenbanana42') ? { ok: false, matchedIds: ['m1'] } : { ok: true },
-    ),
-};
-
-describe('the voice act', () => {
-  it('speaks a public reply only after the guard passed each clause; nothing private is said', async () => {
-    const sink = fakeSink();
-    const act = createVoiceAct({
-      voice: { sink, connectedLane: () => LANE },
-      voiceId: 'v1',
-      guard: canaryGuard,
-    });
-    const r = await act.send({
-      lane: LANE,
-      runId: 'R1',
-      audience: PUBLIC,
-      stream: from(
-        { type: 'text', text: 'Hello there. ' },
-        { type: 'text', text: 'The secret is greenbanana42. ' },
-        { type: 'text', text: 'Bye.' },
-        { type: 'control', value: 'end' },
-      ),
-    });
-    expect(sink.heard).toEqual(['Hello there. ']);
-    expect(r).toEqual(ok({ messageId: '', deliveredText: 'Hello there.' }));
-  });
-
-  it('a barge-in keeps only what she said; elsewhere, without a guard or with nothing said it fails', async () => {
-    const act = createVoiceAct({
-      voice: { sink: fakeSink(1), connectedLane: () => LANE },
-      voiceId: 'v1',
-      guard: undefined,
-    });
-    const r = await act.send({
-      lane: LANE,
-      runId: 'R1',
+describe('the voice act in the daemon', () => {
+  it('speaks only in the channel the voice front is in; with no front every voice lane goes through', async () => {
+    const sent: string[] = [];
+    const inner: ActAdapter = {
+      target: 'discord:voice',
+      send: (a) => {
+        sent.push(a.lane);
+        return Promise.resolve(ok({ messageId: '', deliveredText: 'hi' }));
+      },
+    };
+    const front = { connectedLane: () => LANE } as unknown as DiscordVoice;
+    const act = onlyWhereConnected(inner, { current: front });
+    expect(act.target).toBe('discord:voice');
+    const elsewhere = await act.send({
+      lane: 'discord:voice:1:9',
+      runId: 'R',
       audience: privateTo(OWNER),
-      stream: from(
-        { type: 'text', text: 'First. ' },
-        { type: 'text', text: 'Second.' },
-        { type: 'control', value: 'end' },
-      ),
+      text: 'hi',
     });
-    expect(r).toEqual(ok({ messageId: '', deliveredText: 'First.' }));
-    const code = (x: Result<unknown, AppError>) => (x.ok ? 'ok' : x.error.code);
-    expect(code(await act.send({ lane: LANE, runId: 'R', audience: PUBLIC, text: 'hi' }))).toBe(
-      'no_guard',
+    expect(elsewhere.ok ? '' : elsewhere.error.code).toBe('not_connected');
+    expect((await act.send({ lane: LANE, runId: 'R', audience: PUBLIC, text: 'hi' })).ok).toBe(
+      true,
     );
+    const free = onlyWhereConnected(inner, {});
     expect(
-      code(
-        await act.send({
-          lane: 'discord:voice:9',
-          runId: 'R',
-          audience: privateTo(OWNER),
-          text: 'hi',
-        }),
-      ),
-    ).toBe('not_connected');
-    expect(
-      code(await act.send({ lane: LANE, runId: 'R', audience: privateTo(OWNER), text: ' ' })),
-    ).toBe('empty');
+      (await free.send({ lane: 'discord:voice:1:9', runId: 'R', audience: PUBLIC, text: 'x' })).ok,
+    ).toBe(true);
+    expect(sent).toEqual([LANE, 'discord:voice:1:9']);
   });
 });
 
@@ -166,14 +106,14 @@ describe('the voice front on the monitor', () => {
         floor: 'listening',
         listeners: ['Morgan'],
         sessions: 1,
-        lastUtteranceAt: '2026-12-28T09:00:00.000Z',
+        lastHeardAt: '2026-12-28T09:00:00.000Z',
       }),
     ).toEqual({
       source: 'discord_voice',
       name: 'lounge',
       connected: true,
       lastEventAt: '2026-12-28T09:00:00.000Z',
-      detail: 'listening; listening to Morgan; 1 open transcriber session(s)',
+      detail: 'listening; listening to Morgan; 1 open listening session(s)',
     });
     expect(voiceFront({ connected: false, floor: 'idle', listeners: [], sessions: 0 })).toEqual({
       source: 'discord_voice',

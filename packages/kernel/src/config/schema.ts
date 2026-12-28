@@ -408,31 +408,10 @@ export const configSchema = z
             .default('owner_only'),
           /** Discord user ids heard with `allowlist`. */
           listen_allowlist: z.array(snowflake).default([]),
-          /** ISO-639-1 language of the speech ("en", "hu"); null: `voice.stt.language`. */
-          language: z
-            .string()
-            .regex(/^[a-z]{2}$/)
-            .nullable()
-            .default(null),
           /** A listened person speaking this long while she talks cuts her off (barge-in). */
           barge_in_ms: z.number().int().min(0).max(5000).default(300),
-          /**
-           * When the transcriber cannot tell that a turn ended: what was said goes on as one
-           * utterance after this much quiet following the last transcript.
-           */
-          end_of_turn_ms: z.number().int().min(100).max(10_000).default(800),
           /** A speaker's transcriber session closes after this much silence (it is billed while open). */
           speaker_idle_seconds: z.number().int().min(5).max(600).default(30),
-          /** Sample rate her voice is asked for (raw PCM, mono); it is converted to Discord's 48 kHz. */
-          tts_sample_rate: z
-            .union([
-              z.literal(8000),
-              z.literal(12000),
-              z.literal(16000),
-              z.literal(24000),
-              z.literal(48000),
-            ])
-            .default(24000),
           /** Sample rate the transcriber hears (raw PCM, mono, decoded from Discord's Opus). */
           stt_sample_rate: z.union([z.literal(16000), z.literal(48000)]).default(16000),
           /** How she takes part when several people talk (`group`: like a group text channel). */

@@ -11,15 +11,14 @@ import {
   type Result,
   type TimerHandle,
 } from '@yuki/kernel';
-import type { EventFactory, EventPublisher, Visibility } from '@yuki/events';
+import type { Visibility } from '@yuki/events';
 import { PUBLIC, privateTo, type PersonRepository } from '@yuki/memory';
-import type { Transcriber, TranscriberSession, VoiceSink, VoiceSynth } from '@yuki/voice';
+import type { AudioFormat, TranscriberSession, VoiceListener } from '@yuki/voice';
 import { discordPerson, voiceChannel } from '../channels.js';
 import {
-  DISCORD_PCM_BYTES_PER_MS,
   OPUS_FRAME_MS,
   createOpusScriptDecoder,
-  createPcmUpsampler,
+  createPcmConverter,
   type OpusDecoder,
   type OpusDecoderFactory,
 } from './audio.js';
@@ -48,10 +47,10 @@ export type DiscordVoiceStatus = {
   floor: VoiceFloor;
   /** Display names of the people in the channel she listens to. */
   listeners: string[];
-  /** Open transcriber sessions (one per speaker who spoke lately). */
+  /** Open listening sessions (one per speaker who spoke lately; each is billed while open). */
   sessions: number;
-  /** When the last utterance became a message (ISO). */
-  lastUtteranceAt?: string;
+  /** When she last heard someone she listens to (ISO). */
+  lastHeardAt?: string;
 };
 
 /** Voice notices for the activity log (never what was said). */
@@ -68,19 +67,22 @@ export type DiscordVoiceDeps = {
   config: {
     ownerId: PersonId;
     voice: DiscordVoiceConfig;
-    /** The general speech-to-text language (`voice.stt.language`), used when `discord.voice.language` is null. */
-    sttLanguage: string | null;
-    /** Speaking speed of her voice (`voice.tts.speed`). */
-    speed?: number;
+    /**
+     * The format her voice arrives in (the synthesizer's): raw PCM at a rate
+     * that divides 48 kHz is converted here; anything else (MP3) is played
+     * through FFmpeg.
+     */
+    output: AudioFormat;
   };
   gateway: DiscordVoiceGateway;
-  transcriber: Transcriber;
-  synth: VoiceSynth;
+  /**
+   * The ears: one listening session per speaker; each finished turn becomes a
+   * speech message (and speech while she talks interrupts her lane).
+   */
+  listener: VoiceListener;
   /** Absent: opusscript. */
   decoder?: OpusDecoderFactory;
   persons: Pick<PersonRepository, 'ensure'>;
-  events: EventFactory;
-  publisher: EventPublisher;
   clock: Clock;
   logger: Logger;
   /**
@@ -93,7 +95,10 @@ export type DiscordVoiceDeps = {
   notify?: (n: DiscordVoiceNotice) => void;
 };
 
-/** The Discord voice front: ears (per-speaker transcription) and mouth (a {@link VoiceSink}). */
+/**
+ * The Discord voice front: ears (per-speaker transcription into voice
+ * messages) and mouth (the player the shared voice sink speaks through).
+ */
 export interface DiscordVoice {
   /**
    * Join a voice channel: the given one, else the requester's current one,
@@ -108,8 +113,12 @@ export interface DiscordVoice {
    * `undefined` when the text is no voice command.
    */
   command(userId: string, text: string): Promise<string | null | undefined>;
-  /** Her mouth in the voice channel. */
-  sink: VoiceSink;
+  /**
+   * Play her voice into the channel of `lane` (the player of the voice sink):
+   * resolves when it played out, was aborted, or was cut off by a barge-in.
+   * Throws when she is not in that channel.
+   */
+  play(lane: string, audio: AsyncIterable<Uint8Array>, signal: AbortSignal): Promise<void>;
   /** The lane of the channel she is in, if any. */
   connectedLane(): ChannelId | undefined;
   /** The floor of a voice lane. */
@@ -119,9 +128,6 @@ export interface DiscordVoice {
   stop(): void;
 }
 
-/** Thrown at creation when the voice config cannot work. */
-export class VoiceConfigError extends Error {}
-
 type Speaker = {
   userId: string;
   personId: PersonId;
@@ -129,9 +135,6 @@ type Speaker = {
   decoder: OpusDecoder;
   unsubscribe: () => void;
   session: TranscriberSession | undefined;
-  /** Final transcripts not yet handed on as one utterance. */
-  pending: string[];
-  flushTimer: TimerHandle | undefined;
   idleTimer: TimerHandle | undefined;
   /** Audio heard since their last speaking start (ms), for barge-in. */
   heardMs: number;
@@ -155,8 +158,6 @@ type Connection = {
 const LISTENING_MS = 1000;
 /** How often the orchestrator hears that someone is still speaking. */
 const SPEAKING_SIGNAL_MS = 500;
-/** Characters per millisecond of speech, when the synthesizer has not told us yet. */
-const CHARS_PER_MS = 0.015;
 
 /** The command text of `!voice …`, or undefined. */
 const VOICE_CMD = /^!voice(?:\s+(join|leave|status)(?:\s+(\d{5,25}))?)?\s*$/i;
@@ -168,14 +169,12 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
   const decoderFor = deps.decoder ?? createOpusScriptDecoder;
   const allowedChannels = new Map(cfg.channels.map((c) => [c.id, c]));
   const ownerDiscordId = /^discord:(\d+)$/.exec(config.ownerId)?.[1];
-  const language = cfg.language ?? config.sttLanguage;
+  const output = config.output;
   // Fail early on a rate that cannot be converted, not at her first word.
-  createPcmUpsampler(cfg.tts_sample_rate);
+  if (output.encoding === 'pcm_s16le') createPcmConverter(output.sampleRate, output.channels);
   let conn: Connection | undefined;
   let playback: Playback | undefined;
-  /** Replies are spoken one after another, never over each other. */
-  let speaking: Promise<unknown> = Promise.resolve();
-  let lastUtteranceMs: number | undefined;
+  let lastHeardMs: number | undefined;
 
   const isOwner = (userId: string): boolean => userId === ownerDiscordId;
   const maySummon = (by: VoiceRequester): boolean =>
@@ -193,78 +192,29 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
 
   // ------------------------------------------------------------------ ears
 
-  const publish = (c: Connection, s: Speaker, text: string): void => {
-    const published = deps.publisher.publish(
-      deps.events.make({
-        kind: 'message',
-        source: 'discord_voice',
-        channel: c.lane,
-        person: { id: s.personId, name: s.name },
-        text,
-        // In a group voice room the room decides; otherwise every listened speaker talks to her.
-        addressed: cfg.conversation.mode !== 'group',
-        visibility: c.visibility,
-      }),
-    );
-    if (!published.ok) {
-      logger.error(
-        { code: published.error.code, error: published.error.message },
-        'could not publish a voice utterance',
-      );
-      return;
-    }
-    lastUtteranceMs = clock.nowMs();
-  };
-
-  /** Hand on what the speaker said since the last utterance, as one message. */
-  const flush = (c: Connection, s: Speaker): void => {
-    if (s.flushTimer !== undefined) clock.clearTimeout(s.flushTimer);
-    s.flushTimer = undefined;
-    const text = s.pending.join(' ').replace(/\s+/g, ' ').trim();
-    s.pending = [];
-    // Said while she was there: handed on even when the last words arrive after she left.
-    if (text !== '') publish(c, s, text);
-  };
-
-  const scheduleFlush = (c: Connection, s: Speaker): void => {
-    if (s.flushTimer !== undefined) clock.clearTimeout(s.flushTimer);
-    s.flushTimer = clock.setTimeout(() => {
-      s.flushTimer = undefined;
-      flush(c, s);
-    }, cfg.end_of_turn_ms);
-  };
-
+  /**
+   * A speaker's listening session: the shared listener turns each finished
+   * turn into a speech message from them in the voice lane (in a group voice
+   * room the room decides; otherwise every listened speaker talks to her).
+   */
   const startSession = (c: Connection, s: Speaker): TranscriberSession =>
-    deps.transcriber.start({
-      language,
+    deps.listener.listen({
+      lane: c.lane,
+      speaker: { personId: s.personId, name: s.name },
       format: { encoding: 'pcm_s16le', sampleRate: cfg.stt_sample_rate, channels: 1 },
-      onFinal: (t) => {
-        const text = t.text.trim();
-        if (text === '') return;
-        s.pending.push(text);
-        scheduleFlush(c, s);
-      },
-      onEndOfTurn: () => {
-        flush(c, s);
-      },
+      visibility: c.visibility,
+      addressed: cfg.conversation.mode !== 'group',
     });
 
-  /** Close a speaker's transcriber session (silence, leave); what it still delivers is handed on. */
-  const endSession = (c: Connection, s: Speaker): void => {
+  /** Close a speaker's session (silence, leave); the turn it still finishes is handed on. */
+  const endSession = (s: Speaker): void => {
     const session = s.session;
     s.session = undefined;
     if (s.idleTimer !== undefined) clock.clearTimeout(s.idleTimer);
     s.idleTimer = undefined;
-    if (!session) return;
-    session.end().then(
-      () => {
-        flush(c, s);
-      },
-      (e: unknown) => {
-        logger.warn({ err: toError(e) }, 'transcriber session did not end cleanly');
-        flush(c, s);
-      },
-    );
+    session?.end().catch((e: unknown) => {
+      logger.warn({ err: toError(e) }, 'listening session did not end cleanly');
+    });
   };
 
   const onPacket = (c: Connection, s: Speaker, packet: Uint8Array): void => {
@@ -272,6 +222,7 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
     const now = clock.nowMs();
     s.lastPacketMs = now;
     c.lastActivityMs = now;
+    lastHeardMs = now;
     s.heardMs += OPUS_FRAME_MS;
     const p = playback;
     if (p?.lane === c.lane && !p.bargedIn && s.heardMs >= cfg.barge_in_ms) {
@@ -295,12 +246,10 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
     }
     s.session ??= startSession(c, s);
     s.session.push(pcm);
-    // They are still talking: what they said so far waits for the end of their turn.
-    if (s.pending.length > 0) scheduleFlush(c, s);
     if (s.idleTimer !== undefined) clock.clearTimeout(s.idleTimer);
     s.idleTimer = clock.setTimeout(() => {
       s.idleTimer = undefined;
-      endSession(c, s);
+      endSession(s);
     }, cfg.speaker_idle_seconds * 1000);
   };
 
@@ -319,8 +268,6 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
         decoder: decoderFor(cfg.stt_sample_rate, 1),
         unsubscribe: () => undefined,
         session: undefined,
-        pending: [],
-        flushTimer: undefined,
         idleTimer: undefined,
         heardMs: 0,
         lastPacketMs: 0,
@@ -344,8 +291,7 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
     // Hand on what was already said before the connection goes.
     for (const s of c.speakers.values()) {
       s.unsubscribe();
-      endSession(c, s);
-      flush(c, s);
+      endSession(s);
       s.decoder.close();
     }
     c.speakers.clear();
@@ -408,7 +354,7 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
     }
     const c: Connection = {
       info,
-      lane: voiceChannel(info.channelId),
+      lane: voiceChannel(info.guildId, info.channelId),
       visibility: visibilityOf(info.channelId),
       port,
       speakers: new Map(),
@@ -445,86 +391,40 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
 
   // ----------------------------------------------------------------- mouth
 
-  const speakNow: VoiceSink['speak'] = async (stream, opts) => {
+  /** Bytes of her voice as it arrives, turned into what the connection plays. */
+  const toDiscord = (): ((chunk: Uint8Array) => Uint8Array) | undefined =>
+    output.encoding === 'pcm_s16le'
+      ? createPcmConverter(output.sampleRate, output.channels)
+      : undefined;
+
+  const play: DiscordVoice['play'] = async (lane, audio, signal) => {
     const c = conn;
-    if (c?.lane !== opts.lane) return { spokenText: '', interrupted: false };
+    if (c?.lane !== lane) throw new Error(`not in the voice channel of ${lane}`);
+    if (signal.aborted) return;
     const abort = new AbortController();
     const onAbort = (): void => {
-      abort.abort(opts.signal.reason);
+      abort.abort(signal.reason);
     };
-    if (opts.signal.aborted) return { spokenText: '', interrupted: true };
-    opts.signal.addEventListener('abort', onAbort, { once: true });
-    const p: Playback = { lane: c.lane, abort, bargedIn: false };
+    signal.addEventListener('abort', onAbort, { once: true });
+    const p: Playback = { lane, abort, bargedIn: false };
     playback = p;
     // Barge-in counts from now: speech heard before she started is not talking over her.
     for (const s of c.speakers.values()) s.heardMs = 0;
-    const session = deps.synth.stream({
-      voice: opts.voice,
-      ...(config.speed !== undefined ? { speed: config.speed } : {}),
-      format: { encoding: 'pcm_s16le', sampleRate: cfg.tts_sample_rate, channels: 1 },
-      signal: abort.signal,
-    });
-    let pushed = '';
-    let producedBytes = 0;
-    let playedBytes = 0;
-    let synthDone = false;
-    const feed = (async () => {
-      try {
-        for await (const d of stream) {
-          if (abort.signal.aborted) break;
-          if (d.type === 'text') {
-            if (d.text.trim() === '') {
-              pushed += d.text;
-              continue;
-            }
-            session.pushText(d.text);
-            pushed += d.text;
-          } else if (d.type === 'control') {
-            if (d.value === 'interrupt') abort.abort(new Error('interrupted'));
-            break;
-          }
-        }
-      } finally {
-        session.end();
-      }
-    })();
-    const upsample = createPcmUpsampler(cfg.tts_sample_rate);
-    async function* pcm(): AsyncIterable<Uint8Array> {
-      for await (const chunk of session.audio) {
+    const convert = toDiscord();
+    async function* bytes(): AsyncIterable<Uint8Array> {
+      for await (const chunk of audio) {
         if (abort.signal.aborted) return;
-        const out = upsample(chunk);
-        if (out.length === 0) continue;
-        producedBytes += out.length;
-        yield out;
-        // The player asked for more: the chunk before went out.
-        playedBytes += out.length;
+        const out = convert ? convert(chunk) : chunk;
+        if (out.length > 0) yield out;
       }
-      synthDone = true;
     }
     try {
-      await c.port.play(pcm(), abort.signal);
-      await feed;
-    } catch (e) {
-      logger.warn({ err: toError(e) }, 'speaking in the voice channel failed');
-      abort.abort(e);
-      await feed.catch(() => undefined);
+      await c.port.play(bytes(), abort.signal, convert ? 'raw' : 'arbitrary');
     } finally {
-      opts.signal.removeEventListener('abort', onAbort);
+      signal.removeEventListener('abort', onAbort);
       if (playback === p) playback = undefined;
       c.lastActivityMs = clock.nowMs();
     }
-    const interrupted = abort.signal.aborted;
-    const text = pushed.trim();
-    if (!interrupted) return { spokenText: text, interrupted: false };
-    return { spokenText: spokenPart(text, playedBytes, producedBytes, synthDone), interrupted };
-  };
-
-  const sink: VoiceSink = {
-    speak(stream, opts) {
-      const run = speaking.then(() => speakNow(stream, opts));
-      speaking = run.catch(() => undefined);
-      return run;
-    },
   };
 
   const command: DiscordVoice['command'] = async (userId, text) => {
@@ -578,9 +478,7 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
       floor: floor(c.lane),
       listeners,
       sessions: [...c.speakers.values()].filter((s) => s.session !== undefined).length,
-      ...(lastUtteranceMs !== undefined
-        ? { lastUtteranceAt: new Date(lastUtteranceMs).toISOString() }
-        : {}),
+      ...(lastHeardMs !== undefined ? { lastHeardAt: new Date(lastHeardMs).toISOString() } : {}),
     };
   };
 
@@ -588,7 +486,7 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
     join,
     leave,
     command,
-    sink,
+    play,
     connectedLane: () => conn?.lane,
     floor,
     status,
@@ -596,27 +494,4 @@ export function createDiscordVoice(deps: DiscordVoiceDeps): DiscordVoice {
       if (conn) closeConnection(conn, 'stop');
     },
   };
-}
-
-/**
- * The part of a reply she actually said before she was cut off: the share of
- * the text matching the share of audio played (the synthesizer does not tell
- * which word each sound belongs to), cut back to a whole word. While synthesis
- * was still running the share is estimated from the time played.
- */
-export function spokenPart(
-  text: string,
-  playedBytes: number,
-  producedBytes: number,
-  synthDone: boolean,
-): string {
-  if (playedBytes <= 0 || text === '') return '';
-  const playedMs = playedBytes / DISCORD_PCM_BYTES_PER_MS;
-  const chars =
-    synthDone && producedBytes > 0
-      ? (text.length * playedBytes) / producedBytes
-      : playedMs * CHARS_PER_MS;
-  if (chars >= text.length) return text;
-  const cut = text.lastIndexOf(' ', Math.floor(chars));
-  return cut <= 0 ? '' : text.slice(0, cut).trimEnd();
 }

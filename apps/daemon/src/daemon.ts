@@ -77,8 +77,6 @@ import {
   createLlmClient,
   completeStructured,
   createOpenAiEmbedder,
-  createSpeechSynthesizer,
-  createSpeechTranscriber,
   createOpenRouterBackend,
   type ModelBackend,
   moodModeOf,
@@ -116,11 +114,10 @@ import {
   loadPersona,
   loadPersonaModes,
   loadStageProfile,
-  loadVoiceStyle,
   DEFAULT_STAGE_PROFILE,
-  DEFAULT_VOICE_STYLE,
   STAGE_FILE,
 } from '@yuki/persona';
+import type { AudioPlayer, VoiceListener, VoiceSocketFactory } from '@yuki/voice';
 import { createStageHub } from '@yuki/stage';
 import {
   createAgent,
@@ -168,6 +165,7 @@ import {
   createDiscordVoice,
   createPresenceStore,
   type DiscordGateway,
+  type DiscordVoiceGateway,
   type OpusDecoderFactory,
   type PresenceActivity,
   type FrontAdapter,
@@ -206,9 +204,9 @@ import { createDeliveryRecorder, createTurnRunner } from './runner.js';
 import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
 import { createTalkFront, routeSink, type TalkFront } from './talk.js';
-import { createTalkAct, createTextAct, createVoiceAct } from './acts.js';
-import { voiceFront, voiceModule, type VoiceRef } from './discord-voice.js';
-import type { Transcriber, VoiceSynth } from '@yuki/voice';
+import { createTalkAct, createTextAct } from './acts.js';
+import { onlyWhereConnected, voiceFront, voiceModule, type VoiceRef } from './discord-voice.js';
+import { createDaemonVoice, type DaemonVoice } from './voice.js';
 import {
   createBuiltinModules,
   createCapabilityMindAdapter,
@@ -274,13 +272,13 @@ export type DaemonOptions = {
   discordWhoAmI?: DiscordWhoAmI;
   /** The HTTP client of her voice (text to speech, transcription); tests use a fake. */
   voiceFetch?: typeof fetch;
+  /** The WebSocket client of the streaming voice vendors; tests use a fake. */
+  voiceSocket?: VoiceSocketFactory;
   /**
-   * Streaming speech to text for Discord voice channels (one session per speaker). Without
-   * it (and {@link DaemonOptions.voiceSynth}) `discord.voice` stays off with a warning.
+   * Plays her voice into voice lanes (`discord:voice:…`): supplied by a voice
+   * front. Absent: voice lanes get no act and are not spoken.
    */
-  transcriber?: Transcriber;
-  /** Streaming text to speech for Discord voice channels: her voice there. */
-  voiceSynth?: VoiceSynth;
+  voicePlayer?: AudioPlayer;
   /** Decodes received Opus (default: opusscript); tests pass one through. */
   opusDecoder?: OpusDecoderFactory;
   /**
@@ -301,6 +299,11 @@ export type Daemon = {
   readonly talk: TalkFront | undefined;
   /** The talk page as the API serves it (Discord logins, sessions); absent when off. */
   readonly talkApi: TalkApi | undefined;
+  /** Her voice: providers, the call meter, and the listener a voice front pushes audio into. */
+  readonly voice: Omit<DaemonVoice, 'listener'> & {
+    /** Ears for a voice front (absent when listening is off): turns become speech messages. */
+    readonly listener: VoiceListener | undefined;
+  };
   readonly orchestrator: Orchestrator;
   readonly sink: TextSink;
   /** Closes and summarizes lane segments. */
@@ -906,6 +909,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const guard = ngramGuard && semanticGuard ? combineGuards(ngramGuard, semanticGuard) : ngramGuard;
   let adapter: FrontAdapter | undefined;
   let gateway: DiscordGateway | undefined;
+  /** Discord voice channels, when `discord.voice` is on (the front is built with her voice below). */
+  let discordVoiceGateway: DiscordVoiceGateway | undefined;
   if (config.discord.enabled) {
     gateway =
       opts.gateway ??
@@ -957,39 +962,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       voiceCommand: (userId, text) =>
         voiceRef.current ? voiceRef.current.command(userId, text) : Promise.resolve(undefined),
     });
-    const voiceGateway = gateway.voice?.();
-    if (voiceWanted) {
-      if (!voiceGateway || !opts.transcriber || !opts.voiceSynth)
-        log('voice').warn(
-          'discord.voice is on but no streaming transcriber and voice are set up: voice channels stay off',
-        );
-      else
-        voiceRef.current = createDiscordVoice({
-          config: {
-            ownerId: config.owner.person_id,
-            voice: config.discord.voice,
-            sttLanguage: config.voice.stt.language,
-            speed: config.voice.tts.speed,
-          },
-          gateway: voiceGateway,
-          transcriber: opts.transcriber,
-          synth: opts.voiceSynth,
-          ...(opts.opusDecoder ? { decoder: opts.opusDecoder } : {}),
-          persons,
-          events,
-          publisher: bus,
-          clock,
-          logger: log('voice'),
-          // While someone speaks, the turn waits for them (a short hold, refreshed as they go on).
-          onSpeaking: (lane, person) => {
-            orchestratorRef.current?.typing(lane, person, 1500);
-          },
-          onBargeIn: (lane) => {
-            orchestratorRef.current?.interrupt(lane);
-          },
-          notify,
-        });
-    }
+    discordVoiceGateway = gateway.voice?.();
   }
   const laneLabel = (lane: string): string => {
     const l = laneName(lane);
@@ -1108,18 +1081,79 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   });
   const sink = createGuardedSink(outbox, { guard, notify });
   // Act adapters per front: Discord gets whole messages, the talk page a checked stream.
+  const voice = createDaemonVoice({
+    config,
+    secrets,
+    calls,
+    budget,
+    clock,
+    logger: log('voice'),
+    guard,
+    // A given player wins; else the Discord voice front plays into the channel she is in.
+    ...(opts.voicePlayer
+      ? { player: opts.voicePlayer }
+      : voiceWanted && discordVoiceGateway
+        ? {
+            player: (lane: string, audio: AsyncIterable<Uint8Array>, signal: AbortSignal) => {
+              const front = voiceRef.current;
+              if (!front) return Promise.reject(new Error('voice channels are off'));
+              return front.play(lane, audio, signal);
+            },
+          }
+        : {}),
+    ...(opts.voiceFetch ? { fetch: opts.voiceFetch } : {}),
+    ...(opts.voiceSocket ? { socket: opts.voiceSocket } : {}),
+  });
+  if (voiceWanted) {
+    const ears = voice.listener({
+      bus,
+      events,
+      interrupt: (lane) => {
+        orchestratorRef.current?.interrupt(lane);
+      },
+    });
+    if (!discordVoiceGateway || !ears || !voice.act)
+      log('voice').warn(
+        { stt: voice.providers.stt, tts: voice.providers.tts },
+        'discord.voice is on but listening (voice.stt) or speaking (voice.tts) is off: voice channels stay off',
+      );
+    else {
+      voiceRef.current = createDiscordVoice({
+        config: {
+          ownerId: config.owner.person_id,
+          voice: config.discord.voice,
+          output: voice.providers.format,
+        },
+        gateway: discordVoiceGateway,
+        listener: ears,
+        ...(opts.opusDecoder ? { decoder: opts.opusDecoder } : {}),
+        persons,
+        clock,
+        logger: log('voice'),
+        // While someone speaks, the turn waits for them (a short hold, refreshed as they go on).
+        onSpeaking: (lane, person) => {
+          orchestratorRef.current?.typing(lane, person, 1500);
+        },
+        onBargeIn: (lane) => {
+          orchestratorRef.current?.interrupt(lane);
+        },
+        notify: (n) => {
+          // Each call has its own cost meter: it starts from zero when she joins.
+          if (n.type === 'voice_joined') voice.meter.reset();
+          notify(n);
+        },
+      });
+      // The call's cap (or the day's budget) is reached: she leaves the channel.
+      voice.meter.onStop((why) => {
+        log('voice').warn({ reason: why }, 'voice call stopped by its meter: leaving the channel');
+        voiceRef.current?.stop();
+      });
+    }
+  }
   const acts: ActAdapter[] = [
     createTextAct('discord', sink),
-    // A voice channel: spoken clause by clause, only what she said is stored.
-    ...(voiceRef.current
-      ? [
-          createVoiceAct({
-            voice: voiceRef.current,
-            voiceId: config.voice.tts.voice ?? 'default',
-            guard,
-          }),
-        ]
-      : []),
+    // Voice lanes (`discord:voice:…`) are spoken clause by clause (only in the channel she is in).
+    ...(voice.act ? [onlyWhereConnected(voice.act, voiceRef)] : []),
     ...(talk
       ? [
           createTalkAct({
@@ -1987,42 +2021,10 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       facing: readThoughtFacing(queryContext, clock.nowMs() - 86_400_000),
     };
   }
-  // Her voice goes through the LLM provider with its key; with the fake provider only a test's
-  // fake client speaks.
-  const voiceOn = config.llm.provider !== 'fake' || opts.voiceFetch !== undefined;
-  const voiceBase = {
-    apiKey: secrets.llmApiKey ?? '',
-    baseUrl: config.llm.base_url,
-    calls,
-    budget,
-    clock,
-    ...(opts.voiceFetch ? { fetch: opts.voiceFetch } : {}),
-  };
+  const synthesizer = voice.talkSpeech;
+  const transcriber = voice.talkTranscriber;
   const ttsCfg = config.voice.tts;
   const sttCfg = config.voice.stt;
-  const synthesizer =
-    voiceOn && ttsCfg.enabled
-      ? createSpeechSynthesizer({
-          ...voiceBase,
-          model: ttsCfg.model,
-          voice: ttsCfg.voice,
-          speed: ttsCfg.speed,
-          usdPer1kChars: ttsCfg.usd_per_1k_chars,
-          timeoutMs: ttsCfg.timeout_ms,
-          logger: log('voice'),
-        })
-      : undefined;
-  const transcriber =
-    voiceOn && sttCfg.enabled
-      ? createSpeechTranscriber({
-          ...voiceBase,
-          model: sttCfg.model,
-          language: sttCfg.language,
-          usdPerMinute: sttCfg.usd_per_minute,
-          timeoutMs: sttCfg.timeout_ms,
-          logger: log('voice'),
-        })
-      : undefined;
   const talkApi = talk
     ? createTalkApi({
         ...(synthesizer
@@ -2031,15 +2033,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
                 synthesizer,
                 maxPartChars: ttsCfg.max_part_chars,
                 // Read for each piece, so an edit of speech.yaml counts without a restart.
-                style: () => {
-                  const v = loadVoiceStyle(config.paths.persona_dir);
-                  if (v.ok) return v.value;
-                  log('voice').warn(
-                    { code: v.error.code, error: v.error.message },
-                    'speech.yaml not used',
-                  );
-                  return DEFAULT_VOICE_STYLE;
-                },
+                style: voice.style,
               },
             }
           : {}),
@@ -2172,6 +2166,16 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     status,
     talk,
     talkApi,
+    voice: {
+      ...voice,
+      listener: voice.listener({
+        bus,
+        events,
+        interrupt: (lane) => {
+          orch.interrupt(lane);
+        },
+      }),
+    },
     db,
     bus,
     segmenter,

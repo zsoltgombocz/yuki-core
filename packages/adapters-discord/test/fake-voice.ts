@@ -1,9 +1,10 @@
 import type {
-  SynthSession,
-  Transcriber,
-  TranscriberSession,
-  VoiceSynth,
   AudioFormat,
+  ListenOptions,
+  SynthSession,
+  TranscriberSession,
+  VoiceListener,
+  VoiceSynth,
 } from '@yuki/voice';
 import type {
   DiscordVoiceGateway,
@@ -28,6 +29,8 @@ export type FakePort = VoiceConnectionPort & {
   close(reason: string): void;
   subscribed: Set<string>;
   members_: VoiceMember[];
+  /** How each playback was handed over (`raw` PCM or `arbitrary` through FFmpeg). */
+  inputs: ('raw' | 'arbitrary')[];
 };
 
 function createFakePort(channelId: string, members: VoiceMember[]): FakePort {
@@ -38,6 +41,7 @@ function createFakePort(channelId: string, members: VoiceMember[]): FakePort {
   const port: FakePort = {
     channelId,
     played: [],
+    inputs: [],
     hold: false,
     destroyed: false,
     subscribed: new Set(),
@@ -53,7 +57,8 @@ function createFakePort(channelId: string, members: VoiceMember[]): FakePort {
         port.subscribed.delete(userId);
       };
     },
-    async play(pcm, signal) {
+    async play(pcm, signal, input) {
+      port.inputs.push(input);
       // Read through a function: the signal changes while playback waits.
       const aborted = (): boolean => signal.aborted;
       for await (const c of pcm) {
@@ -130,33 +135,20 @@ export function createFakeVoiceGateway(opts: {
   return gateway;
 }
 
-/** One fake transcriber session: what it heard, and its callbacks to drive transcripts. */
-export type FakeTranscriberSession = {
-  format: AudioFormat;
-  language: string | null | undefined;
+/** One listening session the fake listener opened: what it was for and what it heard. */
+export type FakeListenSession = {
+  opts: ListenOptions;
   pushed: Uint8Array[];
   ended: boolean;
-  final(text: string): void;
-  endOfTurn(): void;
 };
 
-export function createFakeTranscriber(): Transcriber & { sessions: FakeTranscriberSession[] } {
-  const sessions: FakeTranscriberSession[] = [];
+/** A fake of the shared voice listener: records each speaker's session and audio. */
+export function createFakeListener(): VoiceListener & { sessions: FakeListenSession[] } {
+  const sessions: FakeListenSession[] = [];
   return {
     sessions,
-    start(opts) {
-      const s: FakeTranscriberSession = {
-        format: opts.format,
-        language: opts.language,
-        pushed: [],
-        ended: false,
-        final: (text) => {
-          opts.onFinal({ text, startMs: 0, endMs: 0 });
-        },
-        endOfTurn: () => {
-          opts.onEndOfTurn?.();
-        },
-      };
+    listen(opts) {
+      const s: FakeListenSession = { opts, pushed: [], ended: false };
       sessions.push(s);
       const session: TranscriberSession = {
         push: (c) => {

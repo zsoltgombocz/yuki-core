@@ -17,6 +17,8 @@ export type VoiceProviders = {
   voice: string;
   /** The format voice channels get (MP3 for `openrouter`, which speaks nothing else). */
   format: AudioFormat;
+  /** Get the synthesizer ready for a reply (someone started speaking); a no-op where nothing helps. */
+  warm: () => void;
 };
 
 /** Dependencies of {@link selectVoiceProviders}. */
@@ -55,12 +57,13 @@ export function selectVoiceProviders(deps: SelectVoiceDeps): VoiceProviders {
       sampleRate: v.output.sample_rate,
       channels: v.output.channels,
     },
+    warm: () => undefined,
   };
 
   if (v.tts.enabled) {
     if (v.tts.provider === 'dashscope' && has(deps.keys.dashscope)) {
       const d = v.tts.dashscope;
-      out.synth = createDashscopeSynth({
+      const ds = createDashscopeSynth({
         ...base,
         ...socket,
         apiKey: deps.keys.dashscope,
@@ -72,6 +75,10 @@ export function selectVoiceProviders(deps: SelectVoiceDeps): VoiceProviders {
         usdPerMillionOutput: d.usd_per_million_output_tokens,
         usdPer1kChars: d.usd_per_1k_chars,
       });
+      out.synth = ds;
+      out.warm = () => {
+        ds.warm();
+      };
       out.tts = 'dashscope';
       out.voice = d.voice;
     } else {
