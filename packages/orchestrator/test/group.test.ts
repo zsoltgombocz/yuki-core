@@ -235,8 +235,20 @@ describe('a voice channel', () => {
     expect(w.started[1]?.turn.person?.id).toBe(TAYLOR.id);
   });
 
+  it('in group mode with nobody else in the room, whoever talks is talking to her', async () => {
+    const w = world({ voice: { mode: 'group' } });
+    await w.speak(OWNER, 'leave the channel', false);
+    await w.advance(10);
+    expect(w.started[0]?.turn.room?.trigger).toBe('mention');
+  });
+
   it('in group mode it is a room: her name starts a turn, chatter is a topic for the room check', async () => {
     const w = world({ voice: { mode: 'group' } });
+    await w.speak(OWNER, 'hey all', false);
+    await w.advance(10);
+    await w.finishAll();
+    await w.advance(60_000);
+    w.started.length = 0;
     await w.speak(TAYLOR, 'did you see the match', false);
     await w.advance(10);
     expect(w.started[0]?.turn.room?.trigger).toBe('topic');

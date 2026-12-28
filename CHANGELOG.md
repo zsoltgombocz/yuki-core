@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-28
+
+### Fixed
+
+- A group channel or voice room with nobody else in it talks to her: when the only person active in the room is the one speaking, every message counts as said to her (like `addressed`), so nothing is skipped as "nothing to add" and her thinking step runs on it. Before, in a voice room alone with her, a sentence without her name ("leave the channel") could get no answer.
+
 ## [0.29.0] - 2026-12-28
 
 ### Added
@@ -1092,7 +1098,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.1...HEAD
+[0.29.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.6...v0.29.0
 [0.28.6]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.5...v0.28.6
 [0.28.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.28.4...v0.28.5

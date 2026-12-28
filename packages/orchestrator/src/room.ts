@@ -129,6 +129,12 @@ export function triggerOf(
   const fav = favoured(room, nowMs, cfg);
   if (batch.some((m) => m.addressed || namesHer(m.text, names)))
     return { trigger: 'mention', fairness: fav };
+  // Nobody else in the room: whoever talks is talking to her.
+  const people = new Set([
+    ...participants(room, nowMs, cfg).map((p) => p.id),
+    ...batch.map((m) => m.person),
+  ]);
+  if (people.size === 1) return { trigger: 'mention', fairness: undefined };
   const last = batch.at(-1);
   if (last && isRoomQuestion(last.text, last.toSomeone))
     return { trigger: 'question', fairness: fav };
