@@ -159,7 +159,7 @@ export type TurnRunnerDeps = {
   sessions: Pick<SessionRepository, 'current'>;
   messages: Pick<
     MessageRepository,
-    'append' | 'setPlatformMessageId' | 'idForEvent' | 'listChannel'
+    'append' | 'setPlatformMessageId' | 'idForEvent' | 'listChannel' | 'setMood'
   >;
   builder: ContextBuilder;
   agent: Agent;
@@ -288,6 +288,22 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     if (runId !== '') deps.traces?.amend(runId, patch);
   };
   const ownerOnly = privateTo(deps.ownerId);
+  /**
+   * The work of a run that waits for its delivery (the promise check, a mood label made
+   * after the fact): a mood found then goes on the stored message. Never delays the reply.
+   */
+  const afterDelivered = (result: AgentResult, messageId: string | undefined): void => {
+    if (!result.afterDelivery) return;
+    result
+      .afterDelivery()
+      .then((after) => {
+        if (after.mood !== undefined && after.mood !== null && messageId !== undefined)
+          deps.messages.setMood(messageId, after.mood);
+      })
+      .catch((e: unknown) => {
+        deps.logger.warn({ err: toError(e), run_id: result.runId }, 'after-delivery check failed');
+      });
+  };
   /** Notify the activity log; held and failed deliveries also go to Today, owner-only. */
   const notify = (n: RunnerNotice): void => {
     deps.notify(n);
@@ -659,10 +675,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     }
     if (result.outcome === 'replied' && x.stalePromiseIds.length > 0)
       deps.markPromisesAsked?.(x.stalePromiseIds);
-    if (result.afterDelivery)
-      result.afterDelivery().catch((e: unknown) => {
-        deps.logger.warn({ err: toError(e), run_id: result.runId }, 'promise check failed');
-      });
+    afterDelivered(result, turn.delivered?.messageId);
     if (x.inner !== undefined && result.runId !== '')
       deps.noteInner?.({
         runId: result.runId,
@@ -880,8 +893,9 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
             rebuildContext: rebuild,
             ...(turn.source === 'web_chat' ? { excludeTools: WEB_CHAT_EXCLUDED_TOOLS } : {}),
             ...((only) => (only ? { onlyTools: only } : {}))(deps.toolsFor?.(turn, audience)),
-            // The promise check never changes the reply: it runs after the reply has gone out.
+            // The promise check and a mood label never change the reply: they run after it went out.
             deferPromiseCheck: true,
+            deferMood: true,
             // The mood label reads her reply as an answer to this.
             ...(turn.kind !== 'proactive' && turn.text !== '' ? { said: turn.text } : {}),
             ...(deps.onToolCall
@@ -1166,10 +1180,7 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
           result.reply.mood,
           expressed?.expression,
         );
-        if (sent && result.afterDelivery)
-          result.afterDelivery().catch((e: unknown) => {
-            deps.logger.warn({ err: toError(e), run_id: result.runId }, 'promise check failed');
-          });
+        if (sent) afterDelivered(result, turn.delivered?.messageId);
         if (sent && built.value.inner !== undefined && result.runId !== '')
           deps.noteInner?.({
             runId: result.runId,

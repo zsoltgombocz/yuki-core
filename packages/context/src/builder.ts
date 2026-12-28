@@ -1054,16 +1054,8 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           const one = t.replace(/\s+/g, ' ').trim();
           return one.length > 160 ? `${one.slice(0, 160)}…` : one;
         };
-        const laneMood = deps.messages
-          .listChannel(req.lane, req.audience, { roles: ['yuki'], limit: 30 })
-          .filter((m) => m.mood !== null)
-          .at(-1);
-        const mood =
-          laneMood ??
-          deps.messages
-            .listSince(req.audience, dayStart)
-            .filter((m) => m.role === 'yuki' && m.mood !== null)
-            .at(-1);
+        // No "your mood" line: the label of her own last message, fed back as her mood, only
+        // made her keep the same tone turn after turn. Each reply's mood is read fresh from it.
         const mindItems = deps.memories.list(req.audience, {
           kinds: ['today', 'journal'],
           statuses: ['open', 'done'],
@@ -1140,9 +1132,6 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           : [];
         const hubLine = hub ? contentHubLine(hub.counts, hubItems) : undefined;
         const lines = [
-          mood?.mood
-            ? `Your mood: ${mood.mood} (${laneMood ? 'your last message here' : 'earlier today'})`
-            : 'Your mood: nothing stands out yet',
           ...(!leaving
             ? [
                 thought
@@ -1168,9 +1157,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         ];
         if (busy && busyShown) innerLabels.push(busy.visibility);
         if (hubLine !== undefined) for (const i of hubItems) innerLabels.push(i.visibility);
-        const shown = !leaving
-          ? [mood, mind, relation, ...selfItems]
-          : [mood, relation, ...selfItems];
+        const shown = !leaving ? [mind, relation, ...selfItems] : [relation, ...selfItems];
         for (const x of shown) if (x) innerLabels.push(x.visibility);
         if (!leaving) for (const x of [thought, finding]) if (x) innerLabels.push(x.visibility);
         inner = {
@@ -1191,7 +1178,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
             : {}),
         };
         innerText = [
-          dataBlock('inner_state', {}, lines.join('\n')),
+          ...(lines.length > 0 ? [dataBlock('inner_state', {}, lines.join('\n'))] : []),
           ...(deps.persona.voice !== '' ? [`Voice: ${deps.persona.voice}`] : []),
         ].join('\n');
       }

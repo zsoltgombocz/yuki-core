@@ -9,7 +9,7 @@ import type {
   ToolTrace,
   TraceStore,
 } from '@yuki/memory';
-import { parseMoodTag, type ParsedReply } from '@yuki/persona';
+import { parseMoodTag, type Mood, type ParsedReply } from '@yuki/persona';
 import { stripSpeakerPrefix } from './speaker-prefix.js';
 import type { PromiseChecker } from './promise-check.js';
 import type { MoodClassifier } from './mood-classify.js';
@@ -60,11 +60,25 @@ export function messagesTokens(messages: readonly LlmMessage[]): number {
 export type RunOutcome =
   'replied' | 'no_reply' | 'step_limit' | 'time_limit' | 'llm_error' | 'aborted';
 
-/** Promise-enforcement result for a run. */
+/**
+ * Promise-enforcement result for a run. `flagged`: the reply committed her to
+ * something she did not record herself; `resolved` says whether the code
+ * recorded it for her (or found it already recorded).
+ */
 export type PromiseCheck =
   | { status: 'not_checked' }
   | { status: 'ok' }
   | { status: 'flagged'; what: string; resolved: boolean };
+
+/** What the after-delivery work of a run found (see {@link AgentResult.afterDelivery}). */
+export type AfterDeliveryResult = {
+  promise: PromiseCheck;
+  /**
+   * The reply's mood, labelled after delivery (`deferMood`); `null`: no mood stands
+   * out; absent: not labelled after delivery (or the label failed).
+   */
+  mood?: Mood | null;
+};
 
 /** Result of one agent run. */
 export type AgentResult = {
@@ -76,11 +90,12 @@ export type AgentResult = {
   promise: PromiseCheck;
   error?: string;
   /**
-   * With `deferPromiseCheck`: the promise check of the reply, to run once it has gone out (it
-   * never changes the reply's text, so the person does not wait for it). It records its result
-   * in the trace; the run's `promise` stays `not_checked` until then.
+   * With `deferPromiseCheck` or `deferMood`: the promise check and the mood label of the
+   * reply, to run once it has gone out (neither changes the reply's text, so the person does
+   * not wait for them). They record their results in the trace; the run's `promise` stays
+   * `not_checked` and the reply has no mood until then.
    */
-  afterDelivery?: () => Promise<PromiseCheck>;
+  afterDelivery?: () => Promise<AfterDeliveryResult>;
 };
 
 /** Input of {@link Agent.run}. The run id and lifecycle are owned by the agent. */
@@ -105,6 +120,13 @@ export type AgentRunInput = {
   said?: string;
   /** Check the reply for an unrecorded promise after delivery (`afterDelivery`), not before. */
   deferPromiseCheck?: boolean;
+  /**
+   * Label the mood of a reply the model did not tag after delivery (`afterDelivery`), so
+   * the label never delays the reply. A streamed run labels it before its end instead (its
+   * text has already gone out). Without it, only a `post_classify` model is labelled, before
+   * the run returns.
+   */
+  deferMood?: boolean;
   /** Tools not offered in this run; a call to one anyway is refused (e.g. `today_log` in a heartbeat). */
   excludeTools?: readonly string[];
   /**
@@ -639,20 +661,19 @@ export function createAgent(deps: AgentDeps): Agent {
             return finish({ outcome: 'no_reply', promise: { status: 'not_checked' } });
           }
           if (parsed.mood !== undefined) moodTrace = { source: 'tag', value: parsed.mood };
-          else if (deps.mood?.modeOf(reply.model) === 'post_classify') {
-            const m = await deps.mood.classifier.classify(
-              parsed.text,
-              ac.signal,
-              runId,
-              input.said,
-            );
-            if (m.ok) {
-              moodTrace = { source: 'classifier', value: m.value };
-              moodClassified = m.value !== null;
-              if (m.value !== null) parsed = { ...parsed, mood: m.value };
-            } else {
-              deps.logger.warn({ run_id: runId, code: m.error.code }, 'mood classification failed');
-              moodTrace = { source: 'classifier', value: null, error: m.error.code };
+          const moodMode = deps.mood?.modeOf(reply.model);
+          // A model that should tag its mood but did not is labelled like a post_classify one,
+          // where that costs the reply nothing (after delivery, or after its streamed text).
+          const label =
+            parsed.mood === undefined &&
+            (moodMode === 'post_classify' ||
+              (moodMode === 'inline' && (input.onDelta !== undefined || input.deferMood === true)));
+          const moodLater = label && input.deferMood === true && input.onDelta === undefined;
+          if (label && !moodLater) {
+            const m = await classifyMood(parsed.text);
+            if (m !== undefined) {
+              moodClassified = m !== null;
+              if (m !== null) parsed = { ...parsed, mood: m };
             }
           }
           if (input.onDelta) {
@@ -661,21 +682,30 @@ export function createAgent(deps: AgentDeps): Agent {
             if (streamed.lastStep && parsed.mood !== undefined && moodClassified)
               emit({ type: 'mood', mood: parsed.mood, intensity: 1 });
           }
-          if (input.deferPromiseCheck === true && input.kind !== 'slow' && deps.promiseChecker) {
+          const promiseLater =
+            input.deferPromiseCheck === true &&
+            input.kind !== 'slow' &&
+            deps.promiseChecker !== undefined;
+          if (promiseLater || moodLater) {
             const h = stopped();
             if (h) return { ...h, reply: parsed };
             const text = parsed.text;
-            const raw = reply.content;
             return {
               ...finish({ outcome: 'replied', reply: parsed, promise: { status: 'not_checked' } }),
               afterDelivery: async () => {
-                const p = await enforcePromises(text, raw);
-                deps.traces?.amend(runId, { promise: p });
-                return p;
+                // One after the other: both are utility calls, and a fixed order keeps them predictable.
+                const promise: PromiseCheck = promiseLater
+                  ? await enforcePromises(text)
+                  : { status: 'not_checked' };
+                if (promiseLater) deps.traces?.amend(runId, { promise });
+                const mood = moodLater ? await classifyMood(text) : undefined;
+                if (moodLater && moodTrace !== undefined)
+                  deps.traces?.amend(runId, { mood: moodTrace });
+                return { promise, ...(mood !== undefined ? { mood } : {}) };
               },
             };
           }
-          const promise = await enforcePromises(parsed.text, reply.content);
+          const promise = await enforcePromises(parsed.text);
           const h = stopped();
           if (h) return { ...h, reply: parsed };
           return finish({ outcome: 'replied', reply: parsed, promise });
@@ -690,8 +720,28 @@ export function createAgent(deps: AgentDeps): Agent {
         });
       }
 
-      /** Post-run check: a commitment without promise_add gets one follow-up, then a warning. */
-      async function enforcePromises(text: string, raw: string): Promise<PromiseCheck> {
+      /**
+       * The mood label of a finished reply (utility classifier). Undefined when it failed;
+       * the trace records either way.
+       */
+      async function classifyMood(text: string): Promise<Mood | null | undefined> {
+        if (!deps.mood) return undefined;
+        const m = await deps.mood.classifier.classify(text, ac.signal, runId, input.said);
+        if (m.ok) {
+          moodTrace = { source: 'classifier', value: m.value };
+          return m.value;
+        }
+        deps.logger.warn({ run_id: runId, code: m.error.code }, 'mood classification failed');
+        moodTrace = { source: 'classifier', value: null, error: m.error.code };
+        return undefined;
+      }
+
+      /**
+       * Post-run check: a commitment she did not record herself is recorded by code, through
+       * the same tool she would have called (it keeps one entry per promise: an equal open
+       * one is not recorded again). Only a failed recording warns the owner.
+       */
+      async function enforcePromises(text: string): Promise<PromiseCheck> {
         if (input.kind === 'slow' || !deps.promiseChecker) return { status: 'not_checked' };
         if (toolCalls.some((c) => c.name === 'promise_add' && c.ok)) return { status: 'ok' };
         const verdict = await deps.promiseChecker.check(text, ac.signal, runId);
@@ -700,45 +750,15 @@ export function createAgent(deps: AgentDeps): Agent {
           return { status: 'not_checked' };
         }
         if (!verdict.value.commitment) return { status: 'ok' };
-        const what = verdict.value.what ?? text.slice(0, 120);
-        let resolved = false;
-        if (steps < limits.maxSteps) {
-          steps++;
-          const followUp = await complete(
-            {
-              messages: [
-                ...messages,
-                { role: 'assistant', content: raw },
-                {
-                  role: 'user',
-                  content:
-                    `[system check] Your reply may commit you to: "${what}". Only if YOU promised to do it, call promise_add now. ` +
-                    'If it is something the other person will do, or you asked them to do it, do not record a promise. ' +
-                    'Do not write another message.',
-                },
-              ],
-              tools: tools.filter((t) => t.name === 'promise_add'),
-            },
-            {
-              role: input.role,
-              purpose: 'promise_followup',
-              origin: input.origin,
-              runId,
-              signal: ac.signal,
-              ...skip(),
-            },
-          );
-          if (followUp.ok) {
-            for (const call of followUp.value.toolCalls) {
-              if (call.name !== 'promise_add') continue;
-              const r = await deps.registry.call(call.name, call.arguments, ctx);
-              toolCalls.push({ name: call.name, ok: r.ok });
-              if (r.ok) resolved = true;
-            }
-          }
+        const named = verdict.value.what?.trim() ?? '';
+        const what = (named !== '' ? named : text.slice(0, 120)).slice(0, 500);
+        const r = await deps.registry.call('promise_add', JSON.stringify({ what }), ctx);
+        toolCalls.push({ name: 'promise_add', ok: r.ok });
+        if (!r.ok) {
+          deps.logger.warn({ run_id: runId, code: r.code }, 'promise not recorded');
+          deps.notify({ type: 'promise_unrecorded', runId, what });
         }
-        if (!resolved) deps.notify({ type: 'promise_unrecorded', runId, what });
-        return { status: 'flagged', what, resolved };
+        return { status: 'flagged', what, resolved: r.ok };
       }
     },
   };

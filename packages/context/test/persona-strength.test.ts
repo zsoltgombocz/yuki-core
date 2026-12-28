@@ -60,22 +60,27 @@ const yukiSays = (s: S, channel: string, text: string, mood: string, vis = audie
 };
 
 describe('inner state block', () => {
-  it('sits just before the turn text: mood, what is on her mind, the speaker, the voice reminder', () => {
+  it('sits just before the turn text: what is on her mind, the speaker, the voice reminder', () => {
     const s = setup();
     seedWorld(s);
     yukiSays(s, DM_Z, 'ooh nice', 'excited');
     const text = lastUser(build(s, dm(s, 'hey')));
     expect(text).toMatch(
-      /^<data source="inner_state">\nYour mood: excited \(your last message here\)\nOn your mind today: 08:13 roamed: JWST exomoons article, wrote a note\nYou and Morgan, from yesterday \(Thursday\): gold reserve project: Working on the gold reserve project at work\.\n<\/data>\nVoice: React first with feeling, then say something real\.\nKeep the conversation open: do not wrap it up or say goodbye yourself/,
+      /^<data source="inner_state">\nOn your mind today: 08:13 roamed: JWST exomoons article, wrote a note\nYou and Morgan, from yesterday \(Thursday\): gold reserve project: Working on the gold reserve project at work\.\n<\/data>\nVoice: React first with feeling, then say something real\.\nKeep the conversation open: do not wrap it up or say goodbye yourself/,
     );
     expect(text.endsWith('hey')).toBe(true);
   });
 
-  it('falls back to her latest mood today from another lane she may show here', () => {
+  it('never feeds the mood label of her own earlier messages back to her', () => {
     const s = setup();
     seedWorld(s);
     yukiSays(s, PUBLIC_CH, 'launch!!', 'happy', PUBLIC);
-    expect(lastUser(build(s, dm(s, 'hey')))).toContain('Your mood: happy (earlier today)');
+    yukiSays(s, DM_Z, 'ooh nice', 'teasing');
+    const text = lastUser(build(s, dm(s, 'hey')));
+    expect(text).toContain('<data source="inner_state">');
+    expect(text).not.toContain('Your mood');
+    expect(text).not.toContain('teasing');
+    expect(text).not.toContain('happy');
   });
 
   it('never leaks private state into a public context', () => {
@@ -112,7 +117,7 @@ describe('inner state block', () => {
     expect(inPublic).not.toContain('teased');
   });
 
-  it('a private mood or thread taints the run with its label', () => {
+  it('a private thread taints the run with its label', () => {
     const s = setup();
     seedWorld(s);
     yukiSays(s, DM_Z, 'hm', 'thinking');

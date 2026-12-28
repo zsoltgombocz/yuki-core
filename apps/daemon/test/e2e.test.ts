@@ -590,11 +590,13 @@ describe('end to end with FakeLlm', () => {
 
   it('the promise check runs after the reply has gone out, and its verdict lands in the trace', async () => {
     const s = setup({ legacyContext: true });
-    // Utility answers in order: the closing check, then the promise check (a commitment).
+    // Utility answers in order: the closing check, then the promise check (a commitment),
+    // then the mood label of the untagged reply.
     s.fake.enqueueFor(
       'fake/utility',
       '{"leaving": false, "confidence": 0.9, "activity": null}',
       JSON.stringify({ commitment: true, what: 'read the article later' }),
+      '{"mood": "none"}',
     );
     s.fake.enqueueFor('fake/chat', "i'll read it later, promise.", 'no tool');
     // When the reply goes out, note whether the promise check had been asked yet.
@@ -618,23 +620,32 @@ describe('end to end with FakeLlm', () => {
     expect(s.discord.sent.map((m) => m.content)).toEqual(["i'll read it later, promise."]);
     expect(checksBeforeSend).toEqual([0]);
     const trace = s.traces.read(s.lastRunId(), { kind: 'operator' });
+    // Recorded by code, as her own promise to the person she was talking to.
     expect(trace?.promise).toEqual({
       status: 'flagged',
       what: 'read the article later',
-      resolved: false,
+      resolved: true,
     });
+    const promises = s.daemon.db
+      .prepare<[], { content: string }>("SELECT content FROM memories WHERE kind = 'promise'")
+      .all();
+    expect(promises).toEqual([{ content: 'read the article later' }]);
+    expect(s.notices.some((n) => n.type === 'promise_unrecorded')).toBe(false);
     await s.daemon.stop();
   });
 
   it('closing classifier: a leaving owner gets a short-reply instruction, the activity becomes a thread, the trace keeps the verdict', async () => {
     const s = setup({ legacyContext: true });
-    // Utility calls in order: closing check, promise check after the reply, for each message.
+    // Utility calls in order: closing check, promise check and the untagged reply's mood label
+    // after the reply, for each message.
     s.fake.enqueueFor(
       'fake/utility',
       '{"leaving": false, "confidence": 0.9, "activity": "brewing coffee", "in_minutes": 60}',
       '{"commitment": false}',
+      '{"mood": "none"}',
       '{"leaving": true, "confidence": 0.95, "activity": "shower and GTA"}',
       '{"commitment": false}',
+      '{"mood": "none"}',
     );
     s.fake.enqueueFor('fake/chat', 'ok!', 'jó gamelést!');
     await s.daemon.start();
@@ -1057,7 +1068,40 @@ describe('end to end with FakeLlm', () => {
     await s.daemon.stop();
   });
 
-  it('the mood of a reply is stored and shown in the inner state of the next turn', async () => {
+  it('a post_classify reply goes out before its mood is labelled; the mood is stored after', async () => {
+    const sentWhenLabelled: number[] = [];
+    const s = setup({
+      capabilities: { 'fake/chat': { images: true, mood_mode: 'post_classify' } },
+      utility: (req, model) => {
+        const sys = req.messages[0];
+        if (
+          model !== 'fake/utility' ||
+          typeof sys?.content !== 'string' ||
+          !sys.content.includes('label the conversational mood')
+        )
+          return undefined;
+        sentWhenLabelled.push(s.discord.sent.length);
+        return JSON.stringify({ mood: 'curious' });
+      },
+    });
+    s.fake.enqueueFor('fake/chat', 'wait, which album?');
+    await s.daemon.start();
+    s.discord.emit(s.discord.dm('the new album is out'));
+    await s.settle(4000);
+    expect(s.discord.sent.map((m) => m.content)).toEqual(['wait, which album?']);
+    expect(sentWhenLabelled).toEqual([1]);
+    const rows = s.daemon.db
+      .prepare<[], { mood: string | null }>("SELECT mood FROM messages WHERE role = 'yuki'")
+      .all();
+    expect(rows).toEqual([{ mood: 'curious' }]);
+    expect(s.traces.read(s.lastRunId(), { kind: 'operator' })?.mood).toEqual({
+      source: 'classifier',
+      value: 'curious',
+    });
+    await s.daemon.stop();
+  });
+
+  it('the mood of a reply is stored but not fed back as her mood in the next turn', async () => {
     const s = setup({ legacyContext: true });
     s.fake.enqueueFor('fake/chat', '[mood: happy]\nszia! mi újság?', 'jó hallani');
     await s.daemon.start();
@@ -1074,7 +1118,7 @@ describe('end to end with FakeLlm', () => {
     const second = s.chatRequests()[1]?.request.messages.at(-1);
     const text = typeof second?.content === 'string' ? second.content : '';
     expect(text).toContain('<data source="inner_state">');
-    expect(text).toContain('Your mood: happy (your last message here)');
+    expect(text).not.toContain('Your mood');
     await s.daemon.stop();
   });
 
