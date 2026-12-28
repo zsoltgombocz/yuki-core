@@ -506,4 +506,43 @@ export interface MindStore extends MindRepository {
    * same as `what`, among those `audience` may see.
    */
   findCommitment(personId: PersonId, what: string, audience: Audience): MindNode | undefined;
+  /**
+   * A newer node replaces an older one of the same type (a situation said
+   * again): links `newId` `supersedes` `oldId` and closes the old one (facts
+   * and impressions become `superseded`). Both must be visible to the run.
+   */
+  supersede(
+    newId: string,
+    oldId: string,
+    taint: Taint,
+    meta?: MindChangeMeta,
+  ): Result<void, MindStoreError>;
+  /**
+   * Situation upkeep across every compartment (bookkeeping: each node keeps its
+   * own label). A live situation whose end (or old `validUntil`) has passed is
+   * `ended`; one without an end that nothing refreshed for `staleHours` is
+   * `closed`; one ended for `staleHours` is `closed`. Returns the ids moved.
+   */
+  expireSituations(
+    nowMs: number,
+    opts: { staleHours: number },
+  ): { ended: string[]; closed: string[] };
+  /**
+   * The person wrote again at `atMs`: their live situations flagged `away`
+   * (asleep, away, unreachable) that started before it are over (`closed`).
+   * Returns the ids closed.
+   */
+  endAwaySituations(personId: PersonId, atMs: number): string[];
+  /**
+   * A question went out in message `messageId`: a pending ask becomes `asked`
+   * with `data.askedAt` (now) and the message as a reference. Only an asked
+   * question can be answered by a later message.
+   */
+  markAsked(askId: string, messageId: string, taint: Taint): Result<MindNode, MindStoreError>;
+  /**
+   * Finished work was offered (a short line, the rest on request) in message
+   * `messageId`: ready deliverables become `offered` with `data.offeredAt`.
+   * They stay undelivered until the work itself is handed over.
+   */
+  markOffered(ids: string[], messageId: string, taint: Taint): Result<void, MindStoreError>;
 }
