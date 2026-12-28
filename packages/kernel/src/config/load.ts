@@ -29,6 +29,8 @@ export type Secrets = {
   readonly apiToken: string | undefined;
   /** Bearer token of the talk app: good only for the API's talk routes. */
   readonly talkToken?: string | undefined;
+  /** The X app's bearer token (read-only X access); absent: the X ability stays missing. */
+  readonly xBearerToken?: string | undefined;
 };
 
 /** A validated config together with its resolved secrets. */
@@ -146,6 +148,7 @@ export function parseConfig(input: unknown, opts: LoadOptions): Result<LoadedCon
     embeddingsApiKey: opts.env[config.embeddings.api_key_env],
     apiToken: opts.env[config.observability.api.token_env],
     talkToken: opts.env[config.talk.token_env],
+    xBearerToken: opts.env[config.x.bearer_token_env],
   };
 
   if (opts.requireSecrets === true) {

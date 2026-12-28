@@ -172,6 +172,11 @@ export type SlowLoopDeps = {
   clock: Clock;
   logger: Logger;
   notify: (n: { type: string } & Record<string, unknown>) => void;
+  /**
+   * A reply draft from a post on X (the episode of an X percept): a content item of
+   * kind reply the owner approves and posts by hand. Absent: X is not read.
+   */
+  xReply?: (episodeId: string) => { ok: true } | { ok: false; code: string };
   random?: () => number;
 };
 
@@ -1071,6 +1076,13 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     };
     executors.content_step = (a, s) => {
       if (a.kind !== 'content_step' || !contentWorker) return fail('no_content_worker');
+      // A post on X she wants to answer: first it becomes a reply item, then it is drafted.
+      const target = loopMind.get(a.nodeId, PUBLIC);
+      if (target?.type === 'episode') {
+        if (!deps.xReply) return fail('x_not_read');
+        const r = deps.xReply(target.id);
+        if (!r.ok) return fail(r.code);
+      }
       const ok = submitReported(s, {
         key: 'content',
         kind: 'content',

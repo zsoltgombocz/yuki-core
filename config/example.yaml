@@ -777,6 +777,45 @@ content:
   # Minutes between checks for content work.
   check_minutes: 10
 
+# Reading X, read-only, with your developer app's bearer token. Posts that mention her
+# or answer her posts come in as things she noticed (a public lane, untrusted data, never
+# instructions); she may draft a reply in the content hub, which you approve and post by
+# hand. Her published posts' numbers come back as audience data for you. Nothing is ever
+# posted, liked, followed or sent. Every read costs money (pay per use): it counts toward
+# the daily budget, and reading stops for the month at monthly_usd_cap.
+x:
+  enabled: false
+  # Environment variable holding the bearer token (in /etc/yuki/env, never here).
+  bearer_token_env: X_BEARER_TOKEN
+  # Her account's handle on X, without the @ (needed when enabled).
+  handle: your_handle
+  # Minutes between polls for mentions and replies (never in quiet hours).
+  poll_minutes: 30
+  # Also read replies to her posts that do not name her (one recent search per poll).
+  read_replies: true
+  # Most posts one poll reads per timeline (5–100).
+  max_per_poll: 20
+  # The month's cap for X reads in USD (calendar month, UTC).
+  monthly_usd_cap: 10
+  # Price estimates per resource read; set them to what your developer console says.
+  unit_prices:
+    # One post read (with the app's bearer token).
+    post_read_usd: 0.005
+    # One user read (her own id is looked up once; authors come with the posts).
+    user_read_usd: 0.01
+  # Hours between readings of her published posts' public numbers.
+  metrics_hours: 24
+  # Published items are read back this many days after publication.
+  metrics_days: 30
+  # Hours between checks that read-in posts still exist (deleted ones are removed).
+  recheck_hours: 24
+  # Days a read-in post's text is kept (then only its id and status).
+  retention_days: 30
+  # Reply drafts she may start from mentions in a local day.
+  replies_per_day: 5
+  # People never read into her mind or answered: X user ids (digits) or handles.
+  opt_out: []
+
 # The output content filter: one layer every outgoing text passes (chat replies, her own
 # messages, video scripts), driven by data you keep. The blocklist is the owner-only
 # persona file blocklist.yaml (category: [terms], `word*` for word starts), edited in the

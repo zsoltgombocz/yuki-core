@@ -23,10 +23,18 @@ const node = (id: string, title: string, visibility: Audience): MindNode => ({
   lastTouchedAt: '2026-12-11T12:00:00.000Z',
 });
 
+const episode = (id: string, title: string, source: string): MindNode => ({
+  ...node(id, title, PUBLIC),
+  type: 'episode',
+  data: { source },
+});
+
 const nodes = [
   node('own1', 'OWNER-SECRET-CANARY surgery on Friday', privateTo(OWNER)),
   node('pub1', 'the new album is out', PUBLIC),
   node('tay1', 'Taylor moves house', privateTo(TAYLOR)),
+  episode('xep1', '@someone mentioned you on X: hi', 'x'),
+  episode('dep1', 'a Discord burst', 'discord_text'),
 ];
 const mind: Pick<LoopMind, 'get' | 'personNow'> = {
   get: (id, a) => nodes.find((n) => n.id === id && canSee(n.visibility, a)),
@@ -115,5 +123,19 @@ describe('reach-out across compartments', () => {
       mind,
     );
     expect(r).toEqual({ ok: false, error: 'wrong_compartment' });
+  });
+});
+
+describe('content_step on a post from X', () => {
+  it('is allowed on an X episode (it becomes a reply draft) and refused on any other episode', () => {
+    expect(gateAction({ kind: 'content_step', nodeId: 'xep1' }, ctx(PUBLIC)).ok).toBe(true);
+    expect(gateAction({ kind: 'content_step', nodeId: 'dep1' }, ctx(PUBLIC))).toMatchObject({
+      ok: false,
+      code: 'wrong_type',
+    });
+    expect(gateAction({ kind: 'content_step', nodeId: 'pub1' }, ctx(PUBLIC))).toMatchObject({
+      ok: false,
+      code: 'wrong_type',
+    });
   });
 });

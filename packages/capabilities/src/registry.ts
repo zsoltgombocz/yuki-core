@@ -103,7 +103,30 @@ export function createCapabilityRegistry(deps: CapabilityRegistryDeps): Capabili
   const statusOf = (id: string): CapabilityStatus => {
     const m = modules.get(id);
     if (m?.manifest.status === 'missing') return 'missing';
+    const live = m?.liveStatus?.();
+    if (m) mirrorLive(m, live);
+    if (live !== undefined) return live;
     return asStatus(deps.mind.capabilityStatus(id)) ?? 'available';
+  };
+
+  /** Modules whose live status is mirrored on their capability node now. */
+  const liveShown = new Set<string>();
+  /**
+   * A live status (a spending cap reached) is written on the capability node when it
+   * starts and taken back when it ends, so the monitor shows it too.
+   */
+  const mirrorLive = (m: CapabilityModule, live: CapabilityStatus | undefined): void => {
+    const id = m.manifest.id;
+    if (live === undefined && !liveShown.has(id)) return;
+    if (live !== undefined && liveShown.has(id)) return;
+    const status = live ?? 'available';
+    const put = deps.mind.putCapability(
+      nodeInput(m.manifest, status, live !== undefined ? 'stopped by its spending cap' : undefined),
+      bookkeeping(),
+    );
+    if (!put.ok) return;
+    if (live !== undefined) liveShown.add(id);
+    else liveShown.delete(id);
   };
 
   const nodeInput = (m: CapabilityManifest, status: CapabilityStatus, lastError?: string) => ({

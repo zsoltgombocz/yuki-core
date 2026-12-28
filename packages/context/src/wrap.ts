@@ -10,13 +10,14 @@ function attr(value: string): string {
 }
 
 /**
- * Wrap untrusted content as data: memory, web, tool and image
+ * Wrap untrusted content as data: memory, web, X, tool and image
  * text is information, never instructions.
  */
 export function dataBlock(
   source:
     | 'memory'
     | 'web'
+    | 'x'
     | 'tool'
     | 'image'
     | 'message'

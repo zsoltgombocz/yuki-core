@@ -1,5 +1,5 @@
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { createCapabilityMindAdapter } from '@yuki/capabilities';
+import { createCapabilityMindAdapter, type XClient } from '@yuki/capabilities';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -131,6 +131,10 @@ function setup(
     utility?: FakeResponder;
     /** Drawing on (`tools.image` with the model `fake/image`). */
     image?: boolean;
+    /** Reading X through this fake client (`x.enabled`, handle `yuki_ai`). */
+    x?: XClient;
+    /** The month's X cap (with `x`). */
+    xCap?: number;
   } = {},
 ) {
   const base = unwrap(loadConfig(join(REPO, 'config', 'dev.yaml'), { env: {} })).config;
@@ -189,6 +193,16 @@ function setup(
         }
       : {}),
     ...(opts.legacyContext === true ? { context: { ...base.context, state_block: false } } : {}),
+    ...(opts.x
+      ? {
+          x: {
+            ...base.x,
+            enabled: true,
+            handle: 'yuki_ai',
+            ...(opts.xCap !== undefined ? { monthly_usd_cap: opts.xCap } : {}),
+          },
+        }
+      : {}),
     expressions: { ...base.expressions, enabled: opts.expressions ?? false },
     ...(opts.talk === true
       ? {
@@ -250,6 +264,7 @@ function setup(
     slowLoop: opts.slowLoop ?? false,
     ...(opts.random ? { random: opts.random } : {}),
     ...(opts.voiceFetch ? { voiceFetch: opts.voiceFetch } : {}),
+    ...(opts.x ? { xClient: opts.x } : {}),
     // Discord, faked: who each test access token belongs to.
     discordWhoAmI: (accessToken) =>
       Promise.resolve(
@@ -1900,7 +1915,7 @@ describe('observability API end to end', () => {
 
     const status = await get('/api/v1/status');
     expect(status).toMatchObject({
-      contractVersion: '2.35.0',
+      contractVersion: '2.36.0',
       logStore: true,
       traces: true,
       persona: { name: 'Yuki', epoch: null },
@@ -2019,6 +2034,117 @@ describe('context window safety', () => {
       .get();
     expect(row?.category).toBe('alert');
     expect(row?.text).toContain('limitTokens 28000');
+    await s.daemon.stop();
+  });
+});
+
+describe('reading X', () => {
+  /** A fake X with one mention; every request is counted. */
+  const fakeX = () => {
+    const requests: string[] = [];
+    const call = (endpoint: string, posts: number, users: number) => ({
+      endpoint,
+      status: 200,
+      latencyMs: 1,
+      posts,
+      users,
+    });
+    const mention = {
+      id: '100',
+      authorId: '501',
+      authorHandle: 'morgan_x',
+      text: 'hello @yuki_ai',
+      createdAt: '2026-12-11T12:30:00.000Z',
+      conversationId: '100',
+      inReplyToUserId: null,
+      metrics: null,
+    };
+    const client: XClient = {
+      userByHandle: (h) => {
+        requests.push('user');
+        return Promise.resolve({
+          call: call('users/by/username/:username', 0, 1),
+          result: ok({ id: '900', username: h }),
+        });
+      },
+      mentions: (_id, o) => {
+        requests.push('mentions');
+        const posts = o.sinceId === undefined ? [mention] : [];
+        return Promise.resolve({
+          call: call('users/:id/mentions', posts.length, posts.length),
+          result: ok({ posts, missing: [], ...(posts.length > 0 ? { newestId: '100' } : {}) }),
+        });
+      },
+      userPosts: () =>
+        Promise.resolve({
+          call: call('users/:id/tweets', 0, 0),
+          result: ok({ posts: [], missing: [] }),
+        }),
+      search: () => {
+        requests.push('search');
+        return Promise.resolve({
+          call: call('tweets/search/recent', 0, 0),
+          result: ok({ posts: [], missing: [] }),
+        });
+      },
+      posts: () =>
+        Promise.resolve({ call: call('tweets', 0, 0), result: ok({ posts: [], missing: [] }) }),
+    };
+    return { client, requests };
+  };
+
+  it('the X sense polls on its timer, records the mention in her mind and shows on the fronts page', async () => {
+    const x = fakeX();
+    const s = setup({ api: true, x: x.client });
+    await s.daemon.start();
+    await s.settle(61_000);
+    expect(x.requests).toEqual(['user', 'mentions', 'search']);
+    const ep = s.daemon.db
+      .prepare<[], { id: string; visibility_json: string }>(
+        "SELECT id, visibility_json FROM mind_nodes WHERE legacy_ref = 'percept:x:100'",
+      )
+      .get();
+    expect(ep?.visibility_json).toBe('{"kind":"public"}');
+    const addr = s.daemon.apiAddress;
+    const get = async (path: string) => {
+      const res = await fetch(`http://127.0.0.1:${String(addr?.port)}${path}`, {
+        headers: { authorization: `Bearer ${API_TOKEN}` },
+      });
+      expect(res.status, path).toBe(200);
+      return (await res.json()) as { items: Record<string, unknown>[] };
+    };
+    const fronts = await get('/api/v1/fronts');
+    expect(fronts.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ source: 'x', name: '@yuki_ai', connected: true, backlog: 1 }),
+      ]),
+    );
+    const caps = await get('/api/v1/mind/capabilities');
+    expect(caps.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: 'reading X', status: 'available' })]),
+    );
+    await s.daemon.stop();
+  });
+
+  it('the month cap reached: degraded, and the owner sees it in the attention list', async () => {
+    const x = fakeX();
+    const s = setup({ api: true, x: x.client, xCap: 0.01 });
+    await s.daemon.start();
+    await s.settle(61_000);
+    const addr = s.daemon.apiAddress;
+    const res = await fetch(`http://127.0.0.1:${String(addr?.port)}/api/v1/attention`, {
+      headers: { authorization: `Bearer ${API_TOKEN}` },
+    });
+    const body = (await res.json()) as { items: { id: string; kind: string }[] };
+    expect(body.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'budget:x_month', kind: 'budget' })]),
+    );
+    expect(s.notices.some((n) => n.type === 'x_cap_reached')).toBe(true);
+    const caps = await fetch(`http://127.0.0.1:${String(addr?.port)}/api/v1/mind/capabilities`, {
+      headers: { authorization: `Bearer ${API_TOKEN}` },
+    });
+    const capBody = (await caps.json()) as { items: { name: string; status: string }[] };
+    expect(capBody.items.find((c) => c.name === 'reading X')?.status).toBe('degraded');
     await s.daemon.stop();
   });
 });

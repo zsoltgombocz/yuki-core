@@ -1101,6 +1101,70 @@ export const configSchema = z
       })
       .prefault({}),
     /**
+     * Reading X (read-only, with the app's bearer token): posts that mention her or
+     * answer her posts come in as percepts of a public lane; she may draft a reply the
+     * owner approves and posts by hand. Her own posts' numbers come back as audience
+     * data. Nothing is ever posted, liked, followed or sent from here. Off by default:
+     * every read costs money (pay per use), under the daily budget and a monthly cap.
+     */
+    x: z
+      .strictObject({
+        enabled: z.boolean().default(false),
+        /** Environment variable holding the app's bearer token (never in the config). */
+        bearer_token_env: envName.default('X_BEARER_TOKEN'),
+        /** Her account's handle on X, without the @. */
+        handle: z
+          .string()
+          .regex(/^@?[A-Za-z0-9_]{1,15}$/, 'an X handle: letters, digits and _, at most 15')
+          .transform((h) => h.replace(/^@/, ''))
+          .optional(),
+        /** Minutes between polls for mentions and replies (never in quiet hours). */
+        poll_minutes: z.number().int().min(5).max(1440).default(30),
+        /** Also read replies to her posts that do not name her (a recent search). */
+        read_replies: z.boolean().default(true),
+        /** Most posts one poll reads per timeline. */
+        max_per_poll: z.number().int().min(5).max(100).default(20),
+        /**
+         * The month's cap for X reads in USD (calendar month, UTC). When the recorded
+         * estimate reaches it, reading stops until the next month: the ability shows as
+         * degraded and the owner's attention list says so.
+         */
+        monthly_usd_cap: z.number().positive().max(1000).default(10),
+        /**
+         * Price estimates per resource read (pay per use). Set them to what the
+         * developer console says; owned reads may be cheaper than these defaults.
+         */
+        unit_prices: z
+          .strictObject({
+            post_read_usd: z.number().nonnegative().max(1).default(0.005),
+            user_read_usd: z.number().nonnegative().max(1).default(0.01),
+          })
+          .prefault({}),
+        /** Hours between readings of her published posts' public numbers. */
+        metrics_hours: z.number().int().min(1).max(720).default(24),
+        /** Published items are read back this many days after publication. */
+        metrics_days: z.number().int().min(1).max(365).default(30),
+        /** Hours between checks that read-in posts still exist (deleted ones are removed). */
+        recheck_hours: z.number().int().min(1).max(720).default(24),
+        /** Days a read-in post's text is kept (then only its id and status). */
+        retention_days: z.number().int().min(1).max(365).default(30),
+        /** Reply drafts she may start from mentions in a day (local day). */
+        replies_per_day: z.number().int().nonnegative().max(50).default(5),
+        /**
+         * People never read into her mind or answered: X user ids (digits) or handles
+         * (with or without @). Their posts are dropped, only the post id is kept.
+         */
+        opt_out: z
+          .array(z.string().regex(/^(@?[A-Za-z0-9_]{1,15}|\d{1,20})$/))
+          .max(1000)
+          .default([]),
+      })
+      .prefault({})
+      .superRefine((x, ctx) => {
+        if (x.enabled && x.handle === undefined)
+          ctx.addIssue({ code: 'custom', path: ['handle'], message: 'x.enabled needs x.handle' });
+      }),
+    /**
      * The output content filter: one layer every outgoing text passes (chat replies, her own
      * messages, video scripts), driven by data the owner keeps.
      */

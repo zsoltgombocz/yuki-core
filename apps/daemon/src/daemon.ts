@@ -196,6 +196,7 @@ import {
 import { createAdminResultsReader } from './admin-results.js';
 import { createDaemonMindApi, initiativeStatus } from './api-mind.js';
 import { createMediaTools } from './media-tools.js';
+import { createXReading, xAttention, xFront } from './x-reading.js';
 import { startFeedbackRecorder } from './feedback.js';
 import { startSparkDetector } from './sparks.js';
 import { createDaemonContentFilter } from './content-filter.js';
@@ -207,6 +208,8 @@ import { createTalkFront, routeSink, type TalkFront } from './talk.js';
 import { createTalkAct, createTextAct } from './acts.js';
 import {
   createBuiltinModules,
+  type XClient,
+  X_MANIFEST,
   createCapabilityMindAdapter,
   createCapabilityRegistry,
   createCapabilityStateStore,
@@ -259,6 +262,8 @@ export type DaemonOptions = {
   search?: WebSearchProvider;
   /** The `download` tool's fetcher (default: the real one, with the `web_fetch` address rules). */
   downloader?: WebDownloader;
+  /** Injected X client (tests): X reads without the network. */
+  xClient?: XClient;
   notify?: (n: DaemonNotice) => void;
   /** The process logger's tee; the daemon stores every line in the log store. */
   logTee?: LogTee;
@@ -653,6 +658,34 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     ...mediaTools,
   }))
     caps.install(m);
+  // Reading X (x.enabled): read-only, costed, stopped at the month's cap; mentions become percepts.
+  const xQuiet = parseQuietHours(config.orchestrator.quiet_hours);
+  const xPendingRef: { current?: (episodeIds: string[]) => void } = {};
+  const xReading = createXReading(config, {
+    db,
+    clock,
+    ids,
+    content: contentRepo,
+    ownerId: config.owner.person_id,
+    bearerToken: secrets.xBearerToken,
+    ...(opts.xClient ? { client: opts.xClient } : {}),
+    quiet: () => inQuietHours(xQuiet, clock.now(), tz),
+    budgetStopped: () =>
+      budget.status().level === 'exceeded' && config.llm.budget.on_exceeded !== 'downgrade',
+    dayStart: () => startOfLocalDay(clock.now(), tz).toISOString(),
+    onPending: (ids) => xPendingRef.current?.(ids),
+    onCapReached: (spend) => {
+      // Shown as degraded on its capability node right away (the monitor reads the node).
+      caps.status(X_MANIFEST.id);
+      notify({
+        type: 'x_cap_reached',
+        month_usd: Number(spend.monthUsd.toFixed(2)),
+        cap_usd: spend.capUsd,
+      });
+    },
+    logger: log('x'),
+  });
+  if (xReading) caps.install(xReading.module);
   const registry = createToolRegistry({
     tools: caps.allTools(),
     toolCalls,
@@ -1622,6 +1655,14 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     clock,
     logger: log('slowloop'),
     notify,
+    ...(xReading
+      ? {
+          xReply: (episodeId: string) => {
+            const r = xReading.service.replyFromEpisode(episodeId);
+            return r.ok ? { ok: true as const } : { ok: false as const, code: r.error.code };
+          },
+        }
+      : {}),
   });
   sparkRef.current = slowLoop.spark;
   busyRef.current = () => slowLoop.busy();
@@ -1630,6 +1671,18 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   if (cognitive)
     attendRef.current = (n) => {
       cognitive.attend(n);
+    };
+  // Posts on X that mention her and wait for a decision: one stimulus (node ids only, never text).
+  if (cognitive && xReading)
+    xPendingRef.current = (nodeIds) => {
+      cognitive.enqueue({
+        key: `sensed:${xReading.service.lane()}`,
+        kind: 'percept_burst',
+        priority: 2,
+        dueAt: clock.now().toISOString(),
+        audience: PUBLIC,
+        payload: { source: 'x', lane: xReading.service.lane(), nodeIds },
+      });
     };
 
   // Every sense's percepts meet here: the mind records them and the loop hears conversations pause.
@@ -1649,11 +1702,16 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           ? (['discord_dm', 'discord_text'] as const).map((source) => ({ source, connected: true }))
           : []),
         ...(talk ? [{ source: 'web_talk', connected: true }] : []),
-        ...percepts.senses().map((source) => ({ source, connected: true })),
-      ].map((f) => {
-        const at = lastPercept.get(f.source);
-        return { ...f, ...(at !== undefined ? { lastEventAt: at } : {}) };
-      }),
+        ...percepts
+          .senses()
+          .filter((source) => source !== 'x')
+          .map((source) => ({ source, connected: true })),
+      ]
+        .map((f) => {
+          const at = lastPercept.get(f.source);
+          return { ...f, ...(at !== undefined ? { lastEventAt: at } : {}) };
+        })
+        .concat(xReading ? [xFront(xReading.service)] : []),
   };
   const orch = createOrchestrator({
     config,
@@ -2031,6 +2089,9 @@ export function createDaemon(opts: DaemonOptions): Daemon {
             fronts,
             ...(slowLoop.loop ? { stimuli: slowLoop.loop } : {}),
             today: () => slowLoop.loop?.status().today,
+            ...(xReading
+              ? { attention: () => xAttention(xReading.service, config.owner.person_id) }
+              : {}),
           }),
           bundleSettings: bundleSettingsOf(config),
           talkSessions: () => {
@@ -2147,6 +2208,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           logger.error({ err: toError(e) }, 'slow loop failed to start');
         });
       if (adapter) await adapter.start(bus);
+      if (xReading) await percepts.attach(xReading.sense);
       if (gateway) {
         const g = gateway;
         const summaries = createNaploSummaries({
@@ -2197,6 +2259,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         const left = await slowLoop.drain(graceMs);
         if (left.length > 0) logger.warn({ jobs: left }, 'jobs still running at shutdown');
       }
+      await percepts.stop();
       if (talkServer) await talkServer.stop();
       if (api) await api.stop();
       await publisher?.stop();

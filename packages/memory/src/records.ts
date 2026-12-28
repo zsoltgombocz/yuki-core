@@ -162,6 +162,17 @@ export function createLlmCallRepository(
         total += r.cost;
         innerLife += r.inner;
       }
+      // Paid reads of outside APIs (X) count toward the same daily budget, by service.
+      const api = db
+        .prepare<[number], { service: string; cost: number }>(
+          'SELECT service, sum(cost_usd) AS cost FROM api_calls WHERE ts_ms >= ? GROUP BY service',
+        )
+        .all(sinceMs);
+      for (const r of api) {
+        if (r.cost <= 0) continue;
+        byRole[r.service] = (byRole[r.service] ?? 0) + r.cost;
+        total += r.cost;
+      }
       return { total, byRole, innerLife };
     },
   };
