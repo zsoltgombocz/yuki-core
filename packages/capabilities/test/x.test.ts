@@ -254,6 +254,30 @@ describe('the X client', () => {
     expect(new URL(seen[2]?.url ?? '').pathname).toBe('/2/tweets/search/recent');
   });
 
+  it('names the failure: no credits (402), X down (5xx), X unreachable', async () => {
+    const answers: (Response | Error)[] = [
+      new Response('{"title":"CreditsDepleted"}', { status: 402 }),
+      new Response('oops', { status: 503 }),
+      new Error('getaddrinfo ENOTFOUND api.x.com'),
+    ];
+    const client = createXHttpClient({
+      bearerToken: 'secret-bearer-token-123456',
+      nowMs: () => 0,
+      fetch: () => {
+        const next = answers.shift();
+        return next instanceof Response
+          ? Promise.resolve(next)
+          : Promise.reject(next ?? new Error('none'));
+      },
+    });
+    const codes: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const r = await client.search('tide pools', { max: 10 });
+      codes.push(r.result.ok ? 'ok' : r.result.error.code);
+    }
+    expect(codes).toEqual(['payment_required', 'server_error', 'unreachable']);
+  });
+
   it('reads post ids only from X status URLs', () => {
     expect(xPostIdOf('https://x.com/yuki_ai/status/1234567890')).toBe('1234567890');
     expect(xPostIdOf('https://twitter.com/i/web/status/42?s=20')).toBe('42');

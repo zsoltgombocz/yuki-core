@@ -41,7 +41,15 @@ export type XCall = {
 
 /** Why a request to X failed. */
 export type XError = AppError<
-  'unauthorized' | 'forbidden' | 'not_found' | 'rate_limited' | 'invalid' | 'failed'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'not_found'
+  | 'rate_limited'
+  | 'payment_required'
+  | 'server_error'
+  | 'unreachable'
+  | 'invalid'
+  | 'failed'
 >;
 
 /** A request's answer together with what it cost to make. */
@@ -221,11 +229,15 @@ export function createXHttpClient(o: XHttpClientOptions): XClient {
       if (res.status === 403) return fail('forbidden', 'X does not allow this read');
       if (res.status === 404) return fail('not_found', 'not found on X');
       if (res.status === 429) return fail('rate_limited', 'X asks to wait (rate limit)');
+      // Pay-per-use apps read only with credits bought in the developer console.
+      if (res.status === 402)
+        return fail('payment_required', 'no X credits left (buy credits in the developer console)');
+      if (res.status >= 500) return fail('server_error', `X answered ${String(res.status)}`);
       if (!res.ok) return fail('failed', `X answered ${String(res.status)}`);
       return { call, body: ok(await res.json()) };
     } catch {
       call.latencyMs = nowMs() - started;
-      return { call, body: err({ code: 'failed', message: 'X could not be reached' }) };
+      return { call, body: err({ code: 'unreachable', message: 'X could not be reached' }) };
     }
   };
 
