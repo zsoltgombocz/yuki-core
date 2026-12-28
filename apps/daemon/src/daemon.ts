@@ -201,6 +201,7 @@ import { startFeedbackRecorder } from './feedback.js';
 import { startSparkDetector } from './sparks.js';
 import { createDaemonContentFilter } from './content-filter.js';
 import { createPresenceMemory } from './presence-memory.js';
+import { createMusic } from './music.js';
 import { createDeliveryRecorder, createTurnRunner } from './runner.js';
 import { createExpressionStage } from './expressions.js';
 import { createSlowLoop } from './slow-loop.js';
@@ -212,6 +213,7 @@ import {
   createBuiltinModules,
   type XClient,
   X_MANIFEST,
+  MUSIC_SOURCE,
   createCapabilityMindAdapter,
   createCapabilityRegistry,
   createCapabilityStateStore,
@@ -292,6 +294,8 @@ export type DaemonOptions = {
    * from the database, tests may pass their own.
    */
   mindStore?: MindStore;
+  /** The Last.fm HTTP client of the music sense; tests use a fake. */
+  musicFetch?: typeof fetch;
 };
 
 /** A composed daemon. */
@@ -708,6 +712,18 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     logger: log('x'),
   });
   if (xReading) caps.install(xReading.module);
+  // The owner's music (music.enabled): Last.fm scrobbles into her mind, private to the owner.
+  const music = createMusic(config, secrets, {
+    db,
+    mind: mindV2,
+    toolCalls,
+    clock,
+    ids,
+    spark: (input) => sparkRef.current?.(input),
+    ...(opts.musicFetch ? { fetch: opts.musicFetch } : {}),
+    logger: log('music'),
+  });
+  if (music) caps.install(music.module);
   const registry = createToolRegistry({
     tools: caps.allTools(),
     toolCalls,
@@ -960,12 +976,28 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     const markRedirect = db.prepare(
       'INSERT INTO dm_redirects (platform_user_id, last_day) VALUES (?, ?) ON CONFLICT(platform_user_id) DO UPDATE SET last_day = excluded.last_day',
     );
-    adapter = createDiscordAdapter({
-      ...(presenceStore
+    // The owner's "listening" goes to the music sense, never into public presence.
+    const ps = presenceStore;
+    const presence =
+      ps && music
         ? {
-            presence: presenceStore,
+            ...ps,
+            set: (id: string, activities: readonly PresenceActivity[]) => {
+              music.noticePresence(id, activities);
+              ps.set(id, music.filterPresence(id, activities));
+            },
+          }
+        : ps;
+    adapter = createDiscordAdapter({
+      ...(presence
+        ? {
+            presence,
             onPresence: (id: PersonId, name: string, activities: readonly PresenceActivity[]) => {
-              presenceMemory.observe(id, name, activities);
+              presenceMemory.observe(
+                id,
+                name,
+                music ? music.filterPresence(id, activities) : activities,
+              );
             },
             onPresenceOff: (id: PersonId) => {
               presenceMemory.forget(id);
@@ -1805,7 +1837,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         ...percepts
           .senses()
           .filter((source) => source !== 'x')
-          .map((source) => ({ source, connected: true })),
+          .map((source) =>
+            source === MUSIC_SOURCE && music?.sense
+              ? { source, ...music.sense.health() }
+              : { source, connected: true },
+          ),
       ]
         .map((f) => {
           const at = lastPercept.get(f.source);
@@ -2279,6 +2315,12 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         });
       if (adapter) await adapter.start(bus);
       if (xReading) await percepts.attach(xReading.sense);
+      // The music sense looks at Last.fm in the background (its first look right away).
+      const musicSense = music?.sense;
+      if (musicSense)
+        void percepts.attach(musicSense).catch((e: unknown) => {
+          logger.error({ err: toError(e) }, 'music sense failed to start');
+        });
       if (gateway) {
         const g = gateway;
         const summaries = createNaploSummaries({
@@ -2335,6 +2377,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       await publisher?.stop();
       voiceRef.current?.stop();
       if (adapter) await adapter.stop();
+      await percepts.stop();
       reminderService.stop();
       slowLoop.stop();
       segmenter.stop();

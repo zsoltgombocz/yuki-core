@@ -4,7 +4,7 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
-Contract **2.36.0** (additions only). New migration 0051 runs at the first start.
+Contract **2.36.0** (additions only). New migrations 0051 (X) and 0052 (music) run at the first start.
 
 ### Added
 
@@ -24,6 +24,9 @@ Contract **2.36.0** (additions only). New migration 0051 runs at the first start
 - Voice lanes (`discord:voice:<guild>:<channel>`): a speaker's finished turn becomes a speech message with the `voice` policy (no aggregation wait, lean context, clause-checked streaming); someone speaking over her stops synthesis and playback at once, and only the clauses she reached are stored. A speech connection is opened ahead when someone starts speaking. Optional pre-recorded acknowledgement clip when no audio is ready in time (`voice.ack_after_ms`, `voice.ack_clip`; off by default; never counted as said).
 - A live cost meter per voice session: every second heard and character spoken is counted as it happens, and the session stops at `voice.session_cap_usd` (2) or the moment the day's budget is spent. Every use is recorded in `llm_calls` with its cost (speech per reply from the vendor's reported tokens, listening per turn by streamed seconds).
 - New config: `voice.session_cap_usd`, `voice.ack_after_ms`, `voice.ack_clip`, `voice.chars_per_second`, `voice.output`, `voice.tts.provider`, `voice.tts.dashscope.*`, `voice.stt.provider`, `voice.stt.deepgram.*`. `yukictl doctor` checks the vendor keys when a vendor is chosen.
+- **The owner's music (optional, off by default).** Config `music` (`enabled`, `provider: lastfm`, `api_key_env` = `LASTFM_API_KEY`, `lastfm_user`, `poll_minutes` 10, `idle_poll_minutes` 30, `keep_days` 30). With a Last.fm API key and the owner's user name she sees what they listen to: while music plays, one situation in her mind with an end ("listening to … by … since 21:10"), moved on with each track and ended when it stops; an artist new to them or a song played again and again becomes a spark grounded on the owner. No looks in quiet hours; Last.fm calls are free but recorded in `tool_calls` (`lastfm:<method>`), at most 20 a minute, with a pause when Last.fm asks for one.
+- Tools `music_now` (what plays now and what was played today; only in a moment with the owner alone), `music_lookup` (an artist or track on Last.fm: tags, a short bio, similar artists) and `music_listen` (what is known about one track: tags and mood words, length, album, what is written about it). She can read about music, not hear it, and gets no lyrics; what Last.fm writes is wrapped as data. A capability module with its introduction; installed as missing when music is on without the key or the user name.
+- The music sense shows in `GET /api/v1/fronts` (source `music`) with a short health line, never the track.
 
 ### Changed
 
@@ -31,6 +34,7 @@ Contract **2.36.0** (additions only). New migration 0051 runs at the first start
 - The daily budget counts paid API reads (X) besides model calls.
 - The talk page speaks with the chosen speech vendor and voice (`voice.tts.provider`); transcription of its recordings stays with the LLM provider.
 - An act adapter now gets the lane's interrupt, so speech still playing after the reply was written stops at once; lanes are routed to an act by a two-part prefix first (`discord:voice`), then by the first part.
+- With music running, the owner's Discord "listening to" goes into the same music item (one item for the same track) and is no longer kept in Discord presence or presence facts, so it never surfaces publicly. Migration 0051 adds the owner's play counts by the day (`music_plays`, `music_sparks`, `music_state`).
 
 ## [0.27.1] - 2026-12-28
 

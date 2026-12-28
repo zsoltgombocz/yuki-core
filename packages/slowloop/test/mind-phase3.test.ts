@@ -331,4 +331,39 @@ describe('sparks', () => {
     ).toEqual(['Morgan plays Hades now', 'Taylor is new here', 'Taylor listens to Artist B now']);
     expect(second).toBeDefined();
   });
+
+  it('a music spark keeps its ground and replaces only the older music spark', () => {
+    const s = setup();
+    const owner = privateTo('discord:3');
+    const music = (text: string) =>
+      s.sparks.add({
+        kind: 'music',
+        text,
+        strength: 0.5,
+        audience: owner,
+        personId: 'discord:3',
+        groundId: 'anchor-3',
+      });
+    s.sparks.add({
+      kind: 'presence',
+      text: 'Morgan plays Hades now',
+      strength: 0.4,
+      audience: owner,
+      personId: 'discord:3',
+    });
+    const first = music('The owner is listening to an artist new to them: A');
+    s.clock.advance(60_000);
+    const second = music('The owner keeps playing B today');
+    expect(s.mind.get(first ?? '', owner)?.status).toBe('faded');
+    const node = s.mind.get(second ?? '', owner);
+    expect(node?.groundId).toBe('anchor-3');
+    expect(node?.visibility).toEqual(owner);
+    expect(s.mind.get(second ?? '', PUBLIC)).toBeUndefined();
+    expect(
+      s.sparks
+        .open(owner, 10)
+        .map((n) => n.title)
+        .sort(),
+    ).toEqual(['Morgan plays Hades now', 'The owner keeps playing B today']);
+  });
 });

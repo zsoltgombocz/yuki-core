@@ -145,6 +145,22 @@ A public voice channel requires `output_guard.ngram: true`. While someone she li
 | `media.downloads_per_day` | `100`                             | files `download` may save in any 24 hours                                                                                                  |
 | `media.max_folder_mb`     | `500`                             | size limit of the workspace `media/` folder                                                                                                |
 
+## `music`
+
+The owner's listening from their Last.fm scrobbles (an API key only, no login). Everything about it is private to the owner. Last.fm calls are free but recorded in `tool_calls` as `lastfm:<method>`; the client keeps to 20 calls a minute and pauses five minutes when Last.fm says it gets too many.
+
+| Key                 | Default          | Meaning                                                                                      |
+| ------------------- | ---------------- | -------------------------------------------------------------------------------------------- |
+| `enabled`           | `false`          | the music sense and tools; on without the key or the user name, music shows as missing       |
+| `provider`          | `lastfm`         | where the listening comes from (Last.fm only)                                                |
+| `api_key_env`       | `LASTFM_API_KEY` | env var with the Last.fm API key                                                             |
+| `lastfm_user`       | `null`           | the owner's Last.fm user name                                                                |
+| `poll_minutes`      | `10`             | minutes between looks while there is music (a Discord "listening" brings the next look near) |
+| `idle_poll_minutes` | `30`             | minutes between looks after two hours without music                                          |
+| `keep_days`         | `30`             | days of play counts kept (`music_plays`), to tell a new artist from a favourite              |
+
+No looks happen in quiet hours (`orchestrator.quiet_hours`).
+
 ## The loop (`loop`)
 
 One cognitive loop drives her own behaviour; there is no behaviour cron. Each stimulus (a conversation that paused and was digested, a finished job, a deadline, a wake she set herself, a rejected action, the closed day) gets one decision step; code gates every action it returns and sends a rejected one back to her with its reason. The maintenance jobs (embeddings, mind vectors, presence digest, backups, nightly, weekly) stay on the scheduler; the nightly ends with a `day_closed` stimulus.
@@ -358,5 +374,6 @@ The blocklist is the owner-only persona file `blocklist.yaml` (`category: [terms
 | `DASHSCOPE_API_KEY`                          | streaming speech (optional)         |
 | `DEEPGRAM_API_KEY`                           | streaming listening (optional)      |
 | `X_BEARER_TOKEN`                             | reading X (optional, `x.enabled`)   |
+| `LASTFM_API_KEY`                             | the owner's music (optional)        |
 | `YUKI_API_TOKEN`                             | the read-only API (≥ 32 characters) |
 | `RESTIC_PASSWORD`, `RESTIC_REST_CREDENTIALS` | backups                             |

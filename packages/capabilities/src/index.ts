@@ -25,3 +25,4 @@ export * from './x/client.js';
 export * from './x/service.js';
 export * from './x/tools.js';
 export * from './x/module.js';
+export * from './music/index.js';
