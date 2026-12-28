@@ -121,11 +121,74 @@ describe('capability registry: lanes', () => {
   });
 
   it('offers the same tools everywhere else, minus public writes in private runs', () => {
+    const pub = s.registry.toolsFor('background', 'slow', PUBLIC).map((t) => t.name);
+    const priv = s.registry.toolsFor('background', 'slow', privateTo(OWNER.id)).map((t) => t.name);
+    expect(pub).toContain('notes_write');
+    expect(priv).not.toContain('notes_write');
+    expect(new Set(pub.filter((n) => n !== 'notes_write'))).toEqual(new Set(priv));
     const channel = s.registry.toolsFor('channel', 'chat', PUBLIC).map((t) => t.name);
     const dm = s.registry.toolsFor('dm', 'chat', privateTo(OWNER.id)).map((t) => t.name);
-    expect(channel).toContain('notes_write');
-    expect(dm).not.toContain('notes_write');
-    expect(new Set(channel.filter((n) => n !== 'notes_write'))).toEqual(new Set(dm));
+    expect(new Set(channel)).toEqual(new Set(dm));
+  });
+
+  it('a conversation gets the focused set: background-only tools stay with her background runs', () => {
+    const chat = s.registry.toolsFor('owner_dm', 'chat', privateTo(OWNER.id)).map((t) => t.name);
+    const slow = s.registry.toolsFor('background', 'slow', PUBLIC).map((t) => t.name);
+    for (const t of [
+      'today_log',
+      'journal_write',
+      'commitment_update',
+      'time_now',
+      'propose_change',
+    ]) {
+      expect(chat).not.toContain(t);
+      expect(slow).toContain(t);
+    }
+    // What a conversation asks for stays: memory, the web, promises, reminders, her mind.
+    for (const t of [
+      'memory_search',
+      'remember',
+      'forget',
+      'web_search',
+      'web_fetch',
+      'promise_add',
+      'promise_done',
+      'task_status',
+      'schedule_once',
+      'schedule_cancel',
+      'my_mind',
+      'notes_read',
+    ])
+      expect(chat).toContain(t);
+    expect(s.registry.toolsFor('owner_dm', 'proactive').map((t) => t.name)).not.toContain(
+      'today_log',
+    );
+  });
+
+  it("tools that answer only the owner are left out of another person's turn", () => {
+    const names = (ownerTurn?: boolean) =>
+      s.registry
+        .toolsFor('channel', 'chat', PUBLIC, ownerTurn === undefined ? undefined : { ownerTurn })
+        .map((t) => t.name);
+    expect(names(true)).toContain('content_draft');
+    expect(names(undefined)).toContain('content_draft');
+    expect(names(false)).not.toContain('content_draft');
+    expect(names(false)).not.toContain('download');
+    expect(names(false)).toContain('memory_search');
+    // Asking the owner is for someone else's turn: with the owner she just asks.
+    expect(names(false)).toContain('ask_owner');
+    expect(names(true)).not.toContain('ask_owner');
+    // Her background runs keep them.
+    expect(
+      s.registry.toolsFor('background', 'slow', PUBLIC, { ownerTurn: false }).map((t) => t.name),
+    ).toContain('content_draft');
+  });
+
+  it('a module whose every tool is background-only is not here in a conversation', () => {
+    const r = setup().make();
+    r.install(mod('diary', '1', [tool('today_log')], { backgroundOnlyTools: ['today_log'] }));
+    expect(r.abilities('owner_dm', 'chat')[0]?.notHere).toBe('run');
+    expect(r.abilities('background', 'slow')[0]?.notHere).toBeUndefined();
   });
 
   it('names what a lane cannot do in her abilities line', () => {
@@ -140,7 +203,7 @@ describe('capability registry: lanes', () => {
   it('builds the tool guidance from the manifests, with the commit-means-act rule', () => {
     const text = renderToolInstructions(s.registry.list());
     expect(text).toContain('- your notes: keep longer texts of your own');
-    expect(text).toContain('notes_list, notes_read, notes_write');
+    expect(text).toContain('(notes_list, notes_read; in your background time: notes_write)');
     expect(text).toContain('Commit means act');
     expect(text).not.toContain('drawing pictures'); // missing modules are not listed
   });

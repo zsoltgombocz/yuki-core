@@ -44,6 +44,15 @@ export type Ability = {
   notHere?: 'lane' | 'run' | 'private' | 'missing';
 };
 
+/** What the tool choice knows about a conversation turn. */
+export type TurnTools = {
+  /**
+   * The owner's own turn (or a message she starts to the owner alone). False: another
+   * person's turn, without the tools that answer only the owner. Absent: not known, all offered.
+   */
+  ownerTurn?: boolean;
+};
+
 /** The capability registry. */
 export interface CapabilityRegistry {
   /**
@@ -58,11 +67,14 @@ export interface CapabilityRegistry {
   allTools(): AnyTool[];
   /**
    * The tools a run may be offered: the same set everywhere except for safety
-   * (code only in trusted lanes) and privacy (public writes not in private runs).
+   * (code only in trusted lanes) and privacy (public writes not in private runs);
+   * a conversation turn gets the focused set (no background-only tools), tools
+   * that answer only the owner are left out of another person's turn, and tools for
+   * asking the owner out of the owner's own turn.
    */
-  toolsFor(lane: LaneKind, runKind: RunKind, audience?: Audience): AnyTool[];
+  toolsFor(lane: LaneKind, runKind: RunKind, audience?: Audience, turn?: TurnTools): AnyTool[];
   /** Every capability with whether this lane and run can use it (her "abilities" line). */
-  abilities(lane: LaneKind, runKind: RunKind, audience?: Audience): Ability[];
+  abilities(lane: LaneKind, runKind: RunKind, audience?: Audience, turn?: TurnTools): Ability[];
   /** The capability a tool belongs to. */
   capabilityOf(tool: string): CapabilityManifest | undefined;
   /** Current status of a capability. */
@@ -198,16 +210,32 @@ export function createCapabilityRegistry(deps: CapabilityRegistryDeps): Capabili
     return true;
   };
 
+  /** A tool this kind of run is not offered: its run kinds, or background-only in a conversation. */
+  const notForRun = (m: CapabilityManifest, t: AnyTool, runKind: RunKind): boolean =>
+    !runAllows(t, runKind) ||
+    (runKind !== 'slow' && (m.backgroundOnlyTools ?? []).includes(t.name));
+
   const offered = (
     mod: CapabilityModule,
     lane: LaneKind,
     runKind: RunKind,
     audience: Audience | undefined,
+    turn: TurnTools | undefined,
   ): AnyTool[] => {
     if (statusOf(mod.manifest.id) === 'missing' || !laneAllows(mod.manifest, lane)) return [];
     const publicOnly = new Set(mod.manifest.publicOnlyTools ?? []);
+    const notThisTurn = new Set(
+      runKind === 'slow' || turn?.ownerTurn === undefined
+        ? []
+        : turn.ownerTurn
+          ? (mod.manifest.othersTurnTools ?? [])
+          : (mod.manifest.ownerTurnTools ?? []),
+    );
     return mod.tools.filter(
-      (t) => runAllows(t, runKind) && !(audience?.kind === 'private' && publicOnly.has(t.name)),
+      (t) =>
+        !notForRun(mod.manifest, t, runKind) &&
+        !(audience?.kind === 'private' && publicOnly.has(t.name)) &&
+        !notThisTurn.has(t.name),
     );
   };
 
@@ -268,18 +296,18 @@ export function createCapabilityRegistry(deps: CapabilityRegistryDeps): Capabili
     },
     list: () => [...modules.values()].map((m) => m.manifest),
     allTools: () => [...modules.values()].flatMap((m) => m.tools),
-    toolsFor: (lane, runKind, audience) =>
-      [...modules.values()].flatMap((m) => offered(m, lane, runKind, audience)),
-    abilities(lane, runKind, audience) {
+    toolsFor: (lane, runKind, audience, turn) =>
+      [...modules.values()].flatMap((m) => offered(m, lane, runKind, audience, turn)),
+    abilities(lane, runKind, audience, turn) {
       return [...modules.values()].map((mod) => {
         const m = mod.manifest;
         const status = statusOf(m.id);
         const base = { id: m.id, name: m.name, status };
         if (status === 'missing') return { ...base, notHere: 'missing' as const };
         if (!laneAllows(m, lane)) return { ...base, notHere: 'lane' as const };
-        if (mod.tools.every((t) => !runAllows(t, runKind)))
+        if (mod.tools.every((t) => notForRun(m, t, runKind)))
           return { ...base, notHere: 'run' as const };
-        if (offered(mod, lane, runKind, audience).length === 0)
+        if (offered(mod, lane, runKind, audience, turn).length === 0)
           return { ...base, notHere: 'private' as const };
         return base;
       });

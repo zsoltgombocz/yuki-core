@@ -1673,13 +1673,14 @@ describe('drawing and downloading in the daemon', () => {
     expect(
       s.daemon.db.prepare<[], { n: number }>('SELECT count(*) AS n FROM workspace_media').get()?.n,
     ).toBe(0);
+    // Not even offered in someone else's turn; a call anyway is refused without running it.
+    expect(s.chatRequests()[0]?.request.tools?.map((t) => t.name)).not.toContain('image_generate');
     const call = s.daemon.db
-      .prepare<[], { ok: number; result_summary: string | null }>(
-        "SELECT ok, result_summary FROM tool_calls WHERE tool = 'image_generate'",
+      .prepare<[], { n: number }>(
+        "SELECT count(*) AS n FROM tool_calls WHERE tool = 'image_generate' AND ok = 1",
       )
       .get();
-    expect(call?.ok).toBe(0);
-    expect(call?.result_summary ?? '').toContain('not_allowed');
+    expect(call?.n).toBe(0);
     await s.daemon.stop();
   });
 });
