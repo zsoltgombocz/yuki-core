@@ -430,6 +430,29 @@ describe('provider selection', () => {
     expect(p.format).toEqual({ encoding: 'pcm_s16le', sampleRate: 48_000, channels: 1 });
   });
 
+  it('deepgram speaks too, with the listening key, in mono PCM at the output rate', () => {
+    const v = voiceConfig({
+      tts: { enabled: true, provider: 'deepgram', deepgram: { voice: 'aura-2-luna-en' } },
+      stt: { enabled: true, provider: 'deepgram' },
+      output: { encoding: 'opus', sample_rate: 44_100, channels: 2 },
+    });
+    const p = selectVoiceProviders({
+      ...base,
+      voice: v,
+      keys: { deepgram: 'b' },
+      openrouter: stubs,
+    });
+    expect(p).toMatchObject({ tts: 'deepgram', stt: 'deepgram', voice: 'aura-2-luna-en' });
+    expect(p.format).toEqual({ encoding: 'pcm_s16le', sampleRate: 48_000, channels: 1 });
+    const none = selectVoiceProviders({
+      ...base,
+      voice: voiceConfig({ tts: { enabled: true, provider: 'deepgram' } }),
+      keys: {},
+      openrouter: stubs,
+    });
+    expect(none.tts).toBe('openrouter');
+  });
+
   it('falls back to the LLM provider when a vendor key is missing', () => {
     const v = voiceConfig({
       tts: { enabled: true, provider: 'dashscope' },

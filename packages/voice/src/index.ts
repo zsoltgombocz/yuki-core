@@ -17,6 +17,7 @@ export * from './wav.js';
 export * from './stt-deepgram.js';
 export * from './stt-openrouter.js';
 export * from './tts-dashscope.js';
+export * from './tts-deepgram.js';
 export * from './tts-openrouter.js';
 export * from './sink.js';
 export * from './act.js';

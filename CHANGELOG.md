@@ -4,6 +4,15 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- **Speech through Deepgram** (`voice.tts.provider: deepgram`): Aura-2 voices over Deepgram's streaming socket, with the same `DEEPGRAM_API_KEY` as listening, so one vendor covers both. Each clause is sent as it is written and a sentence end brings its audio at once; voice channels get mono PCM at the output rate, the talk page a WAV file. Her voice is `voice.tts.deepgram.voice` (default `aura-2-thalia-en`); characters are metered live and recorded at 0.03 USD per 1,000. `yukictl doctor` checks the key.
+
+### Fixed
+
+- Reading X says why it failed: `payment_required` when the app has no credits left, `server_error` when X is down, `unreachable` when it cannot be reached (before: `failed` for all of them).
+- An ability is no longer shown as failing because she used it wrongly (bad arguments, a person page update that would drop items, a refused call): those are kept as errors but never degrade it.
+
 ## [0.28.1] - 2026-12-28
 
 ### Fixed

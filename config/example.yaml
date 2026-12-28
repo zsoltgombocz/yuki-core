@@ -547,8 +547,15 @@ voice:
   tts:
     # Speak her replies.
     enabled: false
-    # openrouter: sentence by sentence through the LLM provider; dashscope: streaming (own key).
+    # openrouter: sentence by sentence through the LLM provider; dashscope or deepgram: streaming (own key).
     provider: openrouter
+    # Deepgram Aura-2 streaming speech (provider: deepgram); the key is stt.deepgram.api_key_env.
+    deepgram:
+      url: wss://api.deepgram.com/v1/speak
+      # Her voice: a Deepgram Aura-2 model id (aura-2-<name>-en).
+      voice: aura-2-thalia-en
+      # USD per 1,000 characters sent.
+      usd_per_1k_chars: 0.03
     # Alibaba Model Studio realtime WebSocket speech (provider: dashscope).
     dashscope:
       # Environment variable holding the key.

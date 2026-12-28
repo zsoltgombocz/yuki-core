@@ -764,7 +764,7 @@ export const configSchema = z
     /**
      * Her voice, for every place that speaks or listens (the talk page, voice channels): text to
      * speech and speech to text, through the LLM provider (`openrouter`, request by request) or a
-     * streaming vendor (`dashscope` for speech, `deepgram` for listening) with its own key. Every
+     * streaming vendor (`dashscope` or `deepgram` for speech, `deepgram` for listening) with its own key. Every
      * use is recorded with its cost; a live meter stops a voice session at its cap or when the
      * day's budget is spent.
      */
@@ -795,9 +795,26 @@ export const configSchema = z
             /**
              * `openrouter`: sentence by sentence through the LLM provider; `dashscope`: Alibaba
              * Model Studio's realtime WebSocket, audio while the reply is written (needs its key;
-             * without it `openrouter` is used).
+             * without it `openrouter` is used); `deepgram`: Deepgram Aura-2 over its WebSocket,
+             * with the same key as listening (`stt.deepgram.api_key_env`).
              */
-            provider: z.enum(['openrouter', 'dashscope']).default('openrouter'),
+            provider: z.enum(['openrouter', 'dashscope', 'deepgram']).default('openrouter'),
+            /** The streaming speech vendor (`provider: deepgram`); one key for listening and speech. */
+            deepgram: z
+              .strictObject({
+                url: z
+                  .string()
+                  .regex(/^wss:\/\//)
+                  .default('wss://api.deepgram.com/v1/speak'),
+                /** Her voice: a Deepgram model id, e.g. `aura-2-thalia-en` (see Deepgram's voice list). */
+                voice: z
+                  .string()
+                  .regex(/^[a-z0-9-]{3,80}$/)
+                  .default('aura-2-thalia-en'),
+                /** USD per 1,000 characters sent (Aura-2 pay as you go). */
+                usd_per_1k_chars: z.number().nonnegative().default(0.03),
+              })
+              .prefault({}),
             /** The streaming speech vendor (`provider: dashscope`). */
             dashscope: z
               .strictObject({

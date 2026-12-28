@@ -147,9 +147,16 @@ export function createDaemonVoice(deps: DaemonVoiceDeps): DaemonVoice {
 
   // The talk page speaks with the chosen vendor and voice too; a call's meter does not stop it
   // (the day's budget does).
-  const talkSynth = providers.tts === 'dashscope' ? select().synth : undefined;
+  const talkSynth =
+    providers.tts === 'dashscope' || providers.tts === 'deepgram' ? select().synth : undefined;
   const talkSpeech = talkSynth
-    ? speechFromSynth(talkSynth, providers.voice, deps.budget, v.tts.speed)
+    ? speechFromSynth(
+        talkSynth,
+        providers.voice,
+        deps.budget,
+        v.tts.speed,
+        providers.tts === 'deepgram' ? 'wav' : 'mp3',
+      )
     : synthesizer;
 
   let ack: { afterMs: number; clip: Uint8Array } | undefined;

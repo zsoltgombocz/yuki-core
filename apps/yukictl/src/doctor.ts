@@ -447,7 +447,8 @@ export function runDoctor(config: Config, sys: DoctorSystem): DoctorResult[] {
       ...(config.voice.tts.enabled && config.voice.tts.provider === 'dashscope'
         ? [config.voice.tts.dashscope.api_key_env]
         : []),
-      ...(config.voice.stt.enabled && config.voice.stt.provider === 'deepgram'
+      ...((config.voice.stt.enabled && config.voice.stt.provider === 'deepgram') ||
+      (config.voice.tts.enabled && config.voice.tts.provider === 'deepgram')
         ? [config.voice.stt.deepgram.api_key_env]
         : []),
       ...(config.observability.api.enabled || config.web.enabled
