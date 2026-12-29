@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- `yukictl web enable` (also run by `yukictl update`) no longer reports a failed `systemctl restart yuki-core` with an empty message when the restart only took long: a daemon that waits for its background jobs could take longer than the 120 seconds allowed. It now waits up to 300 seconds and says when a command timed out.
+
 ## [0.30.3] - 2026-12-29
 
 ### Fixed

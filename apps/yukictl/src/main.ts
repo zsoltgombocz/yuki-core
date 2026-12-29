@@ -323,8 +323,17 @@ function main(): number | Promise<number> {
   if (cmd === 'web') {
     const sub = positionals[1];
     const sys = realWebSystem((c, a) => {
-      const r = spawnSync(c, a, { encoding: 'utf8', timeout: 120_000 });
-      return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
+      // Longer than yuki-core's stop timeout (TimeoutStopSec=120) plus a start: a restart that
+      // waits for running background jobs must not be cut off and reported as a failure.
+      const r = spawnSync(c, a, { encoding: 'utf8', timeout: 300_000 });
+      const timedOut = r.error !== undefined && r.status === null;
+      return {
+        code: r.status ?? -1,
+        stdout: r.stdout,
+        stderr: timedOut
+          ? `timed out after 300 s; it may still finish: check systemctl status`
+          : r.stderr,
+      };
     });
     const io = {
       out: (l: string) => {
