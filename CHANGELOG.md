@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.30.3] - 2026-12-29
+
+### Fixed
+
+- A clean start (a new persona epoch) no longer archives the built-in habits (reflect, my day, creative, own question and the others). They are the core's own routines, not the old persona's memories, and once archived they were never made again. Her own habits are still archived.
+
 ## [0.30.2] - 2026-12-29
 
 ### Fixed
@@ -1175,7 +1181,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.2...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.3...HEAD
+[0.30.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.2...v0.30.3
 [0.30.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.1...v0.30.2
 [0.30.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.0...v0.30.1
 [0.30.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.7...v0.30.0

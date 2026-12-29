@@ -117,13 +117,15 @@ export function createPersonaEpochRepository(
         }
         // Her own inner life goes too, except curiosities about a person (they belong to that
         // person's thread). Content items (the owner's work queue), what concerns people
-        // (commitments, work, situations, facts, asks, anchors) and nodes that mirror an old
-        // row (they follow that row) stay.
+        // (commitments, work, situations, facts, asks, anchors), nodes that mirror an old
+        // row (they follow that row) and built-in habits (the core's own routines, never
+        // made again once archived) stay.
         const nodes = db
           .prepare<[], { id: string; status: string; visibility_json: string }>(
             `SELECT id, status, visibility_json FROM mind_nodes WHERE status <> 'archived'
                AND type IN ('curiosity', 'opinion', 'project', 'habit', 'spark', 'note', 'result')
-               AND legacy_ref IS NULL AND NOT (type = 'curiosity' AND person_id IS NOT NULL)`,
+               AND legacy_ref IS NULL AND NOT (type = 'curiosity' AND person_id IS NOT NULL)
+               AND NOT (type = 'habit' AND origin = 'builtin')`,
           )
           .all();
         const mindItem = db.prepare(

@@ -161,12 +161,27 @@ describe('content nodes in the mind', () => {
         createTaint(PUBLIC),
       ),
     ).id;
+    const builtin = unwrap(
+      mind.createNode(
+        { type: 'habit', title: 'reflect', status: 'active', origin: 'builtin' },
+        createTaint(PUBLIC),
+      ),
+    ).id;
+    const ownHabit = unwrap(
+      mind.createNode(
+        { type: 'habit', title: 'sketch', status: 'active', origin: 'own_thought' },
+        createTaint(PUBLIC),
+      ),
+    ).id;
     createPersonaEpochRepository(db, { clock, ids: createIdGenerator({ clock }) }).start({
       name: 'Next',
       notesArchive: null,
     });
     expect(mind.get(content, PUBLIC)?.status).toBe('review');
     expect(mind.get(thought, PUBLIC)?.status).toBe('archived');
+    // A built-in habit is the core's routine, not the old persona's: it stays.
+    expect(mind.get(builtin, PUBLIC)?.status).toBe('active');
+    expect(mind.get(ownHabit, PUBLIC)?.status).toBe('archived');
   });
 
   it('an unknown node type or edge kind is refused by the code (the table takes any text)', () => {
