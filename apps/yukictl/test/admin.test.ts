@@ -336,6 +336,20 @@ describe('yukictl admin process-requests', () => {
     writeFileSync(join(w.paths.adminDir, '.lock'), '1');
     expect(await w.run()).toEqual({ ok: true, value: { skipped: 'locked', results: [] } });
   });
+
+  it('reaches a new request behind more answered ones than one run reads', async () => {
+    const w = world();
+    // yuki-web keeps every row as pending forever; the result file is the answer.
+    for (let i = 0; i < 230; i++) w.insert('no_such_action', {});
+    const first = await w.run();
+    expect(first.ok && first.value.results).toHaveLength(200);
+    const second = await w.run();
+    expect(second.ok && second.value.results).toHaveLength(30);
+    const fresh = w.insert('no_such_action', {}, { created_at: '2026-12-15T09:59:30.000Z' });
+    const third = await w.run();
+    expect(third.ok && third.value.results.map((r) => r.id)).toEqual([fresh]);
+    expect(w.result(fresh)).toMatchObject({ code: 'unknown_action' });
+  });
 });
 
 /** A fake host for updates: a release list, an installed version, and what was started. */

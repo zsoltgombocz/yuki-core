@@ -478,8 +478,16 @@ function copyRequestsDb(
   }
 }
 
-/** Pending rows of the copy, by explicit columns, oldest first. */
-function readPending(copy: string): Result<Row[], AdminError> {
+/** Most rows read in one run. */
+const MAX_ROWS_PER_RUN = 200;
+
+/**
+ * Pending rows of the copy that have no result yet, by explicit columns, oldest first.
+ * yuki-web never changes or removes a row (every row stays `pending`; the result file is
+ * the answer), so the rows already answered are left out by id first: a limit over all
+ * rows would fill up with old, answered ones and never reach a new request.
+ */
+function readPending(copy: string, answered: (id: string) => boolean): Result<Row[], AdminError> {
   let db;
   try {
     db = openUntrustedCopy(copy);
@@ -487,11 +495,21 @@ function readPending(copy: string): Result<Row[], AdminError> {
       { type: string } | undefined;
     if (table?.type !== 'table')
       return err({ code: 'unreadable_db', message: 'requests.db has no requests table' });
-    const rows = db
-      .prepare(
-        "SELECT id, action, params, requested_by, created_at, status FROM requests WHERE status = 'pending' ORDER BY created_at, id LIMIT 200",
-      )
-      .all() as Row[];
+    const ids = db
+      .prepare("SELECT id FROM requests WHERE status = 'pending' ORDER BY created_at, id")
+      .pluck()
+      .all();
+    // An id that cannot name a result file is still read once per run, so it is audited.
+    const open = ids
+      .filter((id) => typeof id !== 'string' || !ADMIN_REQUEST_ID.test(id) || !answered(id))
+      .slice(0, MAX_ROWS_PER_RUN);
+    const one = db.prepare(
+      "SELECT id, action, params, requested_by, created_at, status FROM requests WHERE status = 'pending' AND id IS ?",
+    );
+    const rows = open.flatMap((id) => {
+      const row = one.get(id) as Row | undefined;
+      return row ? [row] : [];
+    });
     return ok(rows);
   } catch (e) {
     return err({
@@ -612,7 +630,9 @@ export async function processAdminRequests(deps: {
     }
     let rows: Row[];
     try {
-      const read = readPending(copied.value.copy);
+      const read = readPending(copied.value.copy, (id) =>
+        existsSync(join(resultsDir, `${id}.json`)),
+      );
       if (!read.ok) {
         audit({ event: 'refused_db', code: read.error.code, message: read.error.message });
         return read;

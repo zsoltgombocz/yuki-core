@@ -4,6 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.30.2] - 2026-12-29
+
+### Fixed
+
+- Requests from the web platform (updates, content, persona, mind and every other admin action) stopped being processed once yuki-web had recorded more than 200 of them: root read the oldest 200 rows, all already answered, and never reached a new one. Root now leaves out the answered rows before taking a run's batch, so a waiting request is processed within a minute again.
+
+### Upgrade notes
+
+- Requests from the web are not processed until this release is installed: update with `sudo yukictl update` on the server, not with the web's update button. Requests made in the last 24 hours are then processed; older ones are marked expired.
+
 ## [0.30.1] - 2026-12-29
 
 ### Changed
@@ -1165,7 +1175,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.2...HEAD
+[0.30.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.1...v0.30.2
 [0.30.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.0...v0.30.1
 [0.30.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.7...v0.30.0
 [0.29.7]: https://github.com/zsoltgombocz/yuki-core/compare/v0.29.6...v0.29.7
