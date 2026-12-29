@@ -11,6 +11,7 @@ import {
   createEventFactory,
   createInMemoryEventStore,
   type EventDraft,
+  type OutreachMeta,
 } from '@yuki/events';
 import {
   createJobRepository,
@@ -301,6 +302,7 @@ export function world(
     late?: boolean;
     initiative?: boolean;
     draft?: string;
+    outreach?: OutreachMeta;
   }) =>
     publish({
       kind: 'proactive_request',

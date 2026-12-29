@@ -1,6 +1,6 @@
 {
   "name": "yuki-core",
-  "version": "0.30.3",
+  "version": "0.31.0",
   "releaseRepo": "zsoltgombocz/yuki-core",
   "yukiWeb": {
     "repo": "zsoltgombocz/yuki-web",

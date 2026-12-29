@@ -883,8 +883,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       reject('quiet_hours', 'quiet hours', nextQuietEnd(quiet, now, tz).getTime());
       return;
     }
+    // Work they asked for is welcome while they talk with her or are busy: it is a message
+    // they read when they like. Held back, it bounced for hours while she kept retrying.
+    const handover = event.meta.outreach?.kind === 'deliver';
     // They are in the middle of something they told her about: it waits until it ends.
-    const busyUntil = deps.activityUntil?.(person, nowMs);
+    const busyUntil = handover ? undefined : deps.activityUntil?.(person, nowMs);
     if (busyUntil !== undefined && busyUntil > nowMs) {
       reject('activity_running', 'they are doing something until then', busyUntil);
       return;
@@ -902,7 +905,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       nowMs,
       inQuietHours: false,
       quietMode: mode === 'quiet',
-      lastLaneActivityMs: lastActivity,
+      lastLaneActivityMs: handover ? undefined : lastActivity,
       lastSelfMs: persistent.lastSelf[person],
       outreach,
       approvalsToday: approvals?.day === day ? approvals.count : 0,
@@ -1087,7 +1090,15 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       }
     }
     // A self-initiated message is checked once more at send: a conversation may have started.
-    if (turn.kind === 'proactive' && turn.proactive?.origin === 'self' && turn.person) {
+    // Work they asked for still goes (see evaluateSelf).
+    if (
+      turn.kind === 'proactive' &&
+      turn.proactive?.origin === 'self' &&
+      turn.person &&
+      !turn.events.some(
+        (e) => e.kind === 'proactive_request' && e.meta.outreach?.kind === 'deliver',
+      )
+    ) {
       const act = activityOf(l.id);
       const nowMs = clock.nowMs();
       const activeMs = oc.conversation_active_minutes * 60_000;

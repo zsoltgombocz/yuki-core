@@ -4,6 +4,17 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-29
+
+### Added
+
+- Her own time: after `loop.own_time_hours` (default 3) without anything of her own (a habit, research on a curiosity, a project step, a drawing or a text), the loop wakes for a step that is hers alone. Promises, deliveries and messages are refused in that step and wait for the next one. On a day full of requests her curiosities and habits otherwise never got a turn. `0` turns it off.
+
+### Changed
+
+- Finished work a person asked for is handed over even while they are talking with her or are busy with something they told her about. It is a message they read when they like; held back, it bounced for hours while the loop kept retrying. Quiet hours, quiet mode, the outreach setting, the budget and the per-person brake still apply.
+- What is "on her mind" (in the reply state and in the loop) no longer counts content items. They are the owner's work queue, which the content hub and the content worker carry, and they crowded her own curiosities, projects and habits out.
+
 ### Fixed
 
 - `yukictl web enable` (also run by `yukictl update`) no longer reports a failed `systemctl restart yuki-core` with an empty message when the restart only took long: a daemon that waits for its background jobs could take longer than the 120 seconds allowed. It now waits up to 300 seconds and says when a command timed out.
@@ -1185,7 +1196,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.3...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.3...v0.31.0
 [0.30.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.2...v0.30.3
 [0.30.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.1...v0.30.2
 [0.30.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.0...v0.30.1

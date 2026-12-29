@@ -32,6 +32,8 @@ const loopConfig = (over: Partial<Config['loop']> = {}): Config['loop'] => ({
   wake_min_minutes: 10,
   wake_max_minutes: 90,
   idle_wake_minutes: 60,
+  // Off unless a test turns it on (it adds a wake of its own).
+  own_time_hours: 0,
   chain_depth_max: 3,
   queue_max: 200,
   turn_digest_after_minutes: 3,
@@ -261,6 +263,7 @@ function setup(
     digestReply?: string;
     material?: Parameters<typeof createTurnDigest>[0]['material'];
     quietMode?: () => boolean;
+    conversationUntil?: (personId: string, nowMs: number) => number | undefined;
     initiative?: (nowMs: number) => { paused: boolean; quiet: boolean; untilMs: number | null };
     outreachAllowed?: (p: string) => boolean;
     onGiveUp?: (g: {
@@ -320,7 +323,7 @@ function setup(
     },
     gates: {
       quietUntil: opts.quietUntil ?? (() => undefined),
-      conversationUntil: () => undefined,
+      conversationUntil: opts.conversationUntil ?? (() => undefined),
       outreachAllowed: opts.outreachAllowed ?? (() => true),
       budgetStopped: () => false,
       ...(opts.quietMode ? { quietMode: opts.quietMode } : {}),
@@ -800,7 +803,91 @@ describe('backoff, quiet mode and the night', () => {
   });
 });
 
+describe('her own time', () => {
+  it('after hours without anything of her own, a wake that is hers: work for others waits, a habit runs', async () => {
+    const w = setup({
+      config: { own_time_hours: 3 },
+      script: (st) =>
+        st.payload.why === 'own_time'
+          ? {
+              actions: [
+                { kind: 'deliver', personId: OWNER, nodeIds: ['d1'] },
+                { kind: 'habit', nodeId: 'h1' },
+              ],
+            }
+          : {},
+    });
+    w.m.node({
+      id: 'd1',
+      type: 'deliverable',
+      title: 'the X list',
+      status: 'ready',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.m.node({
+      id: 'h1',
+      type: 'habit',
+      title: 'own question',
+      status: 'active',
+      visibility: PUBLIC,
+    });
+    w.loop.start();
+    const own = w.queued().find((q) => q.key === 'own_time');
+    expect(own?.dueAt).toBe(new Date(Date.parse(START) + 3 * 3_600_000).toISOString());
+    await w.clock.advanceAsync(3 * 3_600_000);
+    const step = w.steps().find((st) => st.stimulus.kind === 'wake' && st.actions.length === 2);
+    expect(step?.actions).toEqual([
+      expect.objectContaining({ kind: 'deliver', outcome: 'rejected', code: 'own_time' }),
+      expect.objectContaining({ kind: 'habit', outcome: 'accepted' }),
+    ]);
+    expect(w.executed).toContainEqual({ kind: 'habit', nodeId: 'h1' });
+    // The next one is three hours after what she just did.
+    const next = w.queued().find((q) => q.key === 'own_time');
+    expect(Date.parse(next?.dueAt ?? '')).toBeGreaterThanOrEqual(
+      w.clock.nowMs() + 3 * 3_600_000 - 1000,
+    );
+  });
+
+  it('is off at 0', () => {
+    const w = setup({ config: { own_time_hours: 0 } });
+    w.loop.start();
+    expect(w.queued().some((q) => q.key === 'own_time')).toBe(false);
+  });
+});
+
 describe('replays', () => {
+  it('finished work goes to them while they are talking; a plain check-in waits', async () => {
+    const w = setup({
+      conversationUntil: () => Date.parse(START) + 10 * 60_000,
+      script: (_s, call) =>
+        call === 0
+          ? {
+              actions: [
+                { kind: 'deliver', personId: OWNER, nodeIds: ['d1'] },
+                { kind: 'reach_out', personId: OWNER, reason: 'check in' },
+              ],
+            }
+          : {},
+    });
+    w.m.node({
+      id: 'd1',
+      type: 'deliverable',
+      title: 'the X list',
+      status: 'ready',
+      personId: OWNER,
+      visibility: privateTo(OWNER),
+    });
+    w.loop.enqueue(stim('wake', 'wake', 3));
+    w.loop.start();
+    await w.clock.advanceAsync(0);
+    expect(w.executed).toEqual([{ kind: 'deliver', personId: OWNER, nodeIds: ['d1'] }]);
+    expect(w.steps()[0]?.actions[1]).toMatchObject({
+      outcome: 'rejected',
+      code: 'conversation_active',
+    });
+  });
+
   it('X list: finished, undelivered work for the owner makes the next reach-out a delivery carrying it', async () => {
     const w = setup({
       script: (_s, call) =>

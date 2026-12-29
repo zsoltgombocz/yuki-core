@@ -801,6 +801,8 @@ loop:
   wake_max_minutes: 90
   # With nothing else waiting she wakes after this long.
   idle_wake_minutes: 60
+  # After this many hours without anything of her own, a wake that is her own time (0: off).
+  own_time_hours: 3
   # Rejected actions that may follow one another before the chain stops (logged).
   chain_depth_max: 2
   # Most stimuli kept waiting (the least urgent goes first, logged).

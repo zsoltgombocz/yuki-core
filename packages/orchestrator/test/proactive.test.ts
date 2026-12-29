@@ -322,4 +322,28 @@ describe('self-initiated requests during an activity', () => {
     const again = await w.proactive({ person: OWNER.id, reason: 'how was it', origin: 'self' });
     expect(w.decisions().at(-1)).toMatchObject({ eventId: again.id, rule: 'approved' });
   });
+
+  it('hands over finished work they asked for even while they are busy or talking', async () => {
+    const end = Date.parse(local('16:30'));
+    const w = world({
+      start: local('14:00'),
+      runMs: 1000,
+      activityUntil: (person, nowMs) => (person === OWNER.id && nowMs < end ? end : undefined),
+    });
+    const deliver = {
+      kind: 'deliver' as const,
+      deliver: { ids: ['d1'], title: 'The list', body: 'one, two, three' },
+    };
+    const busy = await w.proactive({
+      person: OWNER.id,
+      reason: 'hand it over',
+      origin: 'self',
+      outreach: deliver,
+    });
+    expect(w.decisions().at(-1)).toMatchObject({ eventId: busy.id, rule: 'approved' });
+    await w.finishAll();
+    // Right after her message the lane is active: a plain check-in waits, the work does not.
+    const plain = await w.proactive({ person: OWNER.id, reason: 'hi', origin: 'self' });
+    expect(w.decisions().at(-1)).toMatchObject({ eventId: plain.id, rule: 'activity_running' });
+  });
 });

@@ -1139,6 +1139,12 @@ export const configSchema = z
         wake_max_minutes: z.number().int().positive().default(90),
         /** With nothing else waiting, she wakes after this many minutes. */
         idle_wake_minutes: z.number().int().positive().default(60),
+        /**
+         * After this many hours without anything of her own (a habit, research, a project, a
+         * drawing or text), a wake that is her own time: work for others and messages wait.
+         * 0 turns it off.
+         */
+        own_time_hours: z.number().min(0).max(24).default(3),
         /** How many rejected actions may follow one another before the chain stops (logged). */
         chain_depth_max: z.number().int().min(1).max(10).default(2),
         /** Most stimuli kept waiting; the lowest priority, latest due go first (logged). */

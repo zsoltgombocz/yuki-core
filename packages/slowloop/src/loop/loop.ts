@@ -291,6 +291,12 @@ const UNANSWERED_TTL_MS = 7 * 24 * 60 * 60_000;
 const UPKEEP_EVERY_MS = 10 * 60_000;
 /** Kinds that send a message to someone. */
 const OUTBOUND: ReadonlySet<string> = new Set(['deliver', 'reach_out', 'ask_owner']);
+/** Her own kinds of action: what her own time is for. */
+const OWN_KINDS = ['research', 'habit', 'project_step', 'draw', 'write'] as const;
+/** The wake reason of her own time. */
+export const OWN_TIME = 'own_time';
+/** What an own-time wake may do: her own things, setting a wake, or resting. */
+const OWN_TIME_KINDS: ReadonlySet<string> = new Set([...OWN_KINDS, 'rest', 'wake_at']);
 /** Attempts of a failed step before it is given up. */
 const STEP_TRIES = 3;
 /** A pause without an end is looked at again this often. */
@@ -492,6 +498,35 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       dueAt: iso(due),
       audience: ownerAudience,
       payload: { why: 'idle' },
+    });
+  };
+
+  /** When she last did something of her own (a habit, research, a project, a drawing or text). */
+  const lastOwnMs = (): number => Math.max(0, ...OWN_KINDS.map((k) => state.lastAccepted[k] ?? 0));
+
+  /**
+   * Keep her own time coming: after `own_time_hours` without anything of her own, a wake
+   * that is hers alone (work for others and messages wait; see the gate in the step). On a
+   * day full of promises her curiosities and habits otherwise never got a turn.
+   */
+  const ensureOwnTime = (): void => {
+    const hours = cfg.own_time_hours;
+    if (hours <= 0) return;
+    const nowMs = clock.nowMs();
+    if (queue.list().some((q) => q.key === 'own_time')) return;
+    const last = lastOwnMs();
+    const due = Math.max(
+      last > 0 ? last + hours * 60 * MINUTE : nowMs + hours * 60 * MINUTE,
+      nowMs,
+      nightUntil(nowMs) ?? 0,
+    );
+    add({
+      key: 'own_time',
+      kind: 'wake',
+      priority: 3,
+      dueAt: iso(due),
+      audience: ownerAudience,
+      payload: { why: OWN_TIME },
     });
   };
 
@@ -867,7 +902,10 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       defer(s, owner.untilMs ?? nowMs + PAUSED_RECHECK_MS, 'paused');
       return;
     }
-    if (s.kind === 'wake' && state.wakeNotBefore !== undefined) {
+    // Her own time came while she had just done something of her own: the next one is set later.
+    if (s.payload.why === OWN_TIME && nowMs - lastOwnMs() < cfg.own_time_hours * 60 * MINUTE)
+      return;
+    if (s.kind === 'wake' && s.payload.why !== OWN_TIME && state.wakeNotBefore !== undefined) {
       if (nowMs < state.wakeNotBefore) {
         defer(s, state.wakeNotBefore, 'wake_moved');
         return;
@@ -963,13 +1001,16 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       const verdict:
         | GateVerdict
         | { ok: false; code: 'quiet_mode'; retryAtMs: number }
-        | { ok: false; code: 'repeated_refusal'; detail: string } =
+        | { ok: false; code: 'repeated_refusal'; detail: string }
+        | { ok: false; code: 'own_time'; detail: string } =
         before !== undefined
           ? { ok: false, code: 'repeated_refusal', detail: before }
           : OUTBOUND.has(parsed.data.kind) &&
               (deps.gates.quietMode?.() === true || owner?.quiet === true)
             ? { ok: false, code: 'quiet_mode', retryAtMs: Number.POSITIVE_INFINITY }
-            : gateAction(parsed.data as MindAction, gateCtx);
+            : s.payload.why === OWN_TIME && !OWN_TIME_KINDS.has(parsed.data.kind)
+              ? { ok: false, code: 'own_time', detail: 'this wake is your own time' }
+              : gateAction(parsed.data as MindAction, gateCtx);
       if (!verdict.ok) {
         const a = parsed.data as MindAction;
         actions.push({
@@ -1106,6 +1147,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         if (isStopped()) break;
       }
       ensureWake();
+      ensureOwnTime();
     } finally {
       running = false;
       arm();
@@ -1285,6 +1327,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       for (const key of Object.keys(state.jobs)) jobEnded(key, 'interrupted', true);
       for (const lane of Object.keys(state.digests)) armDigest(lane);
       ensureWake();
+      ensureOwnTime();
       arm();
     },
     stop() {
@@ -1466,7 +1509,17 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
     running: () => current,
     nextWake: () => {
       const w = queue.list().find((q) => q.kind === 'wake');
-      return w ? { at: w.dueAt, why: w.payload.why === 'idle' ? 'idle' : 'set by her' } : undefined;
+      return w
+        ? {
+            at: w.dueAt,
+            why:
+              w.payload.why === 'idle'
+                ? 'idle'
+                : w.payload.why === OWN_TIME
+                  ? 'her own time'
+                  : 'set by her',
+          }
+        : undefined;
     },
   };
 }

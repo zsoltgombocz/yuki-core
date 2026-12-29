@@ -1185,8 +1185,10 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
     },
 
     selfNow(audience, nowMs): SelfNow {
+      // Her own inner life: content items are the owner's work queue (the hub and the content
+      // worker carry them); counted here they crowded her curiosities out of "on her mind".
       const focus = select(
-        "type IN ('curiosity', 'project', 'content', 'habit') AND phase = 'active'",
+        "type IN ('curiosity', 'project', 'habit') AND phase = 'active'",
         [],
         audience,
         'ORDER BY last_touched_at DESC LIMIT 200',

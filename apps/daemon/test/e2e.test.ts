@@ -838,8 +838,8 @@ describe('end to end with FakeLlm', () => {
     s.fake.enqueueFor(
       'fake/chat',
       'sure, you get it by tomorrow!',
-      'anytime',
       `here it is, done: ${LIST_BODY}`,
+      'anytime',
       'glad you like it',
       'hi everyone!',
     );
@@ -862,10 +862,14 @@ describe('end to end with FakeLlm', () => {
     // 2. The loop works on it at once (not at its due time tomorrow): a background step on the
     //    commitment itself, which finishes it with commitment_fulfil and the list.
     await s.settleUntil(() =>
-      commitments().some((c) => c.id === promised.id && c.status === 'fulfilled'),
+      commitments().some(
+        (c) => c.id === promised.id && (c.status === 'fulfilled' || c.status === 'delivered'),
+      ),
     );
     expect(background).toContain(promised.id);
-    expect(commitments().find((c) => c.id === promised.id)?.status).toBe('fulfilled');
+    expect(['fulfilled', 'delivered']).toContain(
+      commitments().find((c) => c.id === promised.id)?.status,
+    );
     const stepped = s.daemon.db
       .prepare<[], { n: number }>(
         `SELECT count(*) AS n FROM mind_steps WHERE actions_json LIKE '%commitment_step%'`,
@@ -873,13 +877,13 @@ describe('end to end with FakeLlm', () => {
       .get();
     expect(stepped?.n).toBeGreaterThan(0);
 
-    // 3. The next step after a conversation delivers it: the outreach carries the work itself.
-    s.discord.emit(s.discord.dm('ok thanks'));
-    await s.settle(4000);
+    // 3. The step after the job delivers it, even though they were just talking: the outreach
+    //    carries the work itself.
     const delivered = () =>
       s.discord.sent.some((m) => m.content === `here it is, done: ${LIST_BODY}`);
-    // The conversation is still active: the loop is told when it may go and decides again then.
-    for (let i = 0; i < 8 && !delivered(); i++) await s.settle(5 * 60_000);
+    for (let i = 0; i < 8 && !delivered(); i++) await s.settle(60_000);
+    s.discord.emit(s.discord.dm('ok thanks'));
+    await s.settle(4000);
     expect(steps.some((t) => t.includes(LIST_TITLE))).toBe(true);
     const outreach = s.daemon.db
       .prepare<[], { meta_json: string }>(

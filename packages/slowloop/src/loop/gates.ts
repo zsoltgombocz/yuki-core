@@ -153,10 +153,17 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
       return { ok: false, code: 'away_unanswered', detail: person };
     return undefined;
   };
-  const outbound = (person: PersonId): GateVerdict | undefined => {
+  /**
+   * Whether a message to them may go now. Work they asked for (`handover`) passes their
+   * activity and a conversation in progress: it is a message they read when they like, and
+   * held back it bounced for hours while she kept retrying.
+   */
+  const outbound = (person: PersonId, handover = false): GateVerdict | undefined => {
     if (!ctx.outreachAllowed(person)) return { ok: false, code: 'outreach_disabled' };
     const quiet = ctx.quietUntil(ctx.nowMs);
     if (quiet !== undefined) return { ok: false, code: 'quiet_hours', retryAtMs: quiet };
+    if (ctx.budgetStopped()) return { ok: false, code: 'budget', retryAtMs: ctx.nowMs + HOUR };
+    if (handover) return undefined;
     const busy = ctx.busyUntil(person, ctx.nowMs);
     if (busy !== undefined && busy > ctx.nowMs)
       return { ok: false, code: 'activity_running', retryAtMs: busy };
@@ -188,7 +195,8 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
           return { ok: false, code: 'already_delivered', detail: id };
       }
       return (
-        outbound(action.personId) ?? brake(action.personId, action.nodeIds) ?? { ok: true, action }
+        outbound(action.personId, true) ??
+        brake(action.personId, action.nodeIds) ?? { ok: true, action }
       );
     }
     case 'reach_out': {
