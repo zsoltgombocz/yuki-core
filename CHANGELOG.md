@@ -4,9 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-30
+
 ### Added
 
 - People on the talk page can download and delete their own data themselves, from the page, instead of asking by e-mail. "Download my data" gives one JSON file: their request to talk, their sessions (never a token), their conversation on the page, and what she remembers that is private to them alone (memory entries, her page about them, mind nodes). Nothing shared with anyone else, nothing of the owner's and nothing of another person is ever in it. "Delete my data" (they type DELETE to confirm) deletes their conversation on the page with its summaries and the stored text and pictures of what they sent, forgets for good what is private to them alone (the same way as her forget tool), ends all their sessions and removes their request to talk, so logging in again files a new request for the owner to decide. What they share with other people stays. The owner and the accounts on `talk.discord_login` cannot delete themselves from the page. Each deletion is recorded in the activity log with ids and counts only. Contract 2.41.0 (additive): `GET /talk/my-data`, `POST /talk/delete-me` and the error code `listed_account`.
+- Pins yuki-web 0.25.0: the new admin look, the app shell (sidebar with counters, a top bar with Needs you, her state and today's cost) and the Content page after the admin design.
+
+### Upgrade notes
+
+- Update the talk page to yuki-public-web 0.6.0 for Your data (download and delete).
 
 ## [0.34.0] - 2026-12-30
 
@@ -1231,7 +1238,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.34.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.31.1...v0.32.0
