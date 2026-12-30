@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-30
+
+### Changed
+
+- Pins yuki-web 0.27.0: the rest of the admin design. People, Health, Costs, Config (with history, YAML and the authenticator dialog), Persona, Access, Account, logging in and the first setup, and every Advanced page (Runs & traces, Activity, Logs, Memory & merges, Jobs, Analysis, Backup, Update, Doctor, Export), on the shared look with its loading, failure and empty states; tables stack on a phone; Esc closes only the topmost drawer.
+
 ## [0.36.0] - 2026-12-30
 
 ### Changed
@@ -1247,7 +1253,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.36.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.33.0...v0.34.0
