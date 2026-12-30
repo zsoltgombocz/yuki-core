@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createWebSlot } from '../src/index.js';
 
 /** Budapest is UTC+1 in December: 10:00Z is 11:00 local. Quiet hours 00–06 local. */
-function setup(perDay = 10) {
+function setup(perDay = 10, perHour?: number) {
   const clock = createFakeClock('2026-12-20T10:05:00.000Z');
   const db = openDatabase(':memory:');
   unwrap(migrate(db, { clock }));
@@ -13,7 +13,14 @@ function setup(perDay = 10) {
     const h = (d.getUTCHours() + 1) % 24;
     return h < 6;
   };
-  const slot = createWebSlot({ jobs, clock, timezone: 'Europe/Budapest', quietAt, perDay });
+  const slot = createWebSlot({
+    jobs,
+    clock,
+    timezone: 'Europe/Budapest',
+    quietAt,
+    perDay,
+    ...(perHour !== undefined ? { perHour } : {}),
+  });
   return { clock, slot, jobs };
 }
 
@@ -43,6 +50,34 @@ describe('web slot', () => {
     expect(s.slot.status()).toMatchObject({ free: true, usedToday: 1 });
   });
 
+  it('with several runs an hour, a follow-up reads at once until the hour is full', () => {
+    const s = setup(10, 3);
+    const first = s.slot.take({ by: 'mind', kind: 'research', node: 'N1', title: 'Tides' });
+    s.slot.finish(first ?? '');
+    expect(s.slot.status()).toMatchObject({ free: true, usedToday: 1 });
+    expect(s.slot.take({ by: 'mind', kind: 'research', node: 'N2' })).toBeDefined();
+    // A given-back run frees its place in the hour.
+    s.slot.giveBack(s.slot.take({ by: 'heartbeat', kind: 'discovery' }) ?? '');
+    expect(s.slot.take({ by: 'heartbeat', kind: 'discovery' })).toBeDefined();
+    expect(s.slot.take({ by: 'mind', kind: 'research', node: 'N3' })).toBeUndefined();
+    expect(s.slot.status()).toMatchObject({
+      free: false,
+      reason: 'used',
+      used: { by: 'heartbeat', kind: 'discovery' },
+      usedToday: 3,
+      nextAt: '2026-12-20T11:00:00.000Z',
+    });
+    s.clock.advance(55 * 60_000);
+    expect(s.slot.status()).toMatchObject({ free: true, usedToday: 3 });
+  });
+
+  it('the daily cap counts runs, not hours', () => {
+    const s = setup(2, 3);
+    s.slot.take({ by: 'mind', kind: 'discovery' });
+    s.slot.take({ by: 'mind', kind: 'discovery' });
+    expect(s.slot.status()).toMatchObject({ free: false, reason: 'daily_cap', usedToday: 2 });
+  });
+
   it('a given-back use counts for nothing; the daily cap and quiet hours close the slot', () => {
     const s = setup(2);
     s.slot.giveBack(s.slot.take({ by: 'mind', kind: 'discovery' }) ?? '');
@@ -68,7 +103,7 @@ describe('web slot', () => {
     expect(s.slot.recover()).toEqual(['N7']);
     expect(s.slot.status()).toMatchObject({ free: true, usedToday: 0, queued: 'N7' });
     expect(s.slot.describe((id) => (id === 'N7' ? 'Salt' : undefined))).toBe(
-      'The web is open this hour (0 of 10 web hours used today); planned for it: "Salt".',
+      'The web is open this hour (0 of 10 web runs used today); planned for it: "Salt".',
     );
     expect(s.slot.recover()).toEqual([]);
     // Research on the planned curiosity uses up the plan.

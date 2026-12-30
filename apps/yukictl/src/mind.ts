@@ -406,7 +406,7 @@ export function mindCommand(
         return 0;
       }
       deps.out(
-        `mind ${config.mind.enabled ? 'on' : 'off'}; inner state lines ${config.mind.inner_state ? 'on' : 'off'}; today ${String(state.ticks ?? 0)} ticks, ${String(webHours)} of ${String(config.mind.research.web_slots_per_day)} web hours`,
+        `mind ${config.mind.enabled ? 'on' : 'off'}; inner state lines ${config.mind.inner_state ? 'on' : 'off'}; today ${String(state.ticks ?? 0)} ticks, ${String(webHours)} of ${String(config.mind.research.web_slots_per_day)} web runs`,
       );
       for (const [k, v] of Object.entries(counts).sort()) deps.out(`  ${k}: ${String(v)}`);
       deps.out(`  links: ${String(g.edges.length)}`);

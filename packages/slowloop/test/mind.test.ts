@@ -49,7 +49,12 @@ const MIND: Config['mind'] = {
   tick: { curiosities: 5, recent_thoughts: 5, daily_usd: 0.2, max_per_day: 60 },
   itch: { decay_per_day: 0.93 },
   curiosities: { max_open: 40, self_share: 0.2 },
-  research: { itch_threshold: 0.6, web_slots_per_day: 10, discovery_share: 0.2 },
+  research: {
+    itch_threshold: 0.6,
+    web_slots_per_day: 10,
+    web_slots_per_hour: 1,
+    discovery_share: 0.2,
+  },
   opinion: { major_delta: 0.3 },
   projects: { max_active: 3 },
   cascade: { max_fanout: 5 },

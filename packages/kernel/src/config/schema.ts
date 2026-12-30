@@ -1253,10 +1253,15 @@ export const configSchema = z
           .strictObject({
             itch_threshold: ratio.default(0.6),
             /**
-             * Web-using runs (research or roam) per day at most; on top of that, at most one per
-             * clock hour, whoever starts it, and none in quiet hours.
+             * Web-using runs (research or roam) per day at most; on top of that, at most
+             * `web_slots_per_hour` per clock hour, whoever starts them, and none in quiet hours.
              */
             web_slots_per_day: z.number().int().nonnegative().default(10),
+            /**
+             * Web-using runs per clock hour. More than one lets a research that raised a
+             * follow-up question go on at once instead of waiting for the next hour.
+             */
+            web_slots_per_hour: z.number().int().min(1).max(12).default(3),
             /** At least this share of the heartbeat's mind work is a discovery roam. */
             discovery_share: ratio.default(0.2),
           })

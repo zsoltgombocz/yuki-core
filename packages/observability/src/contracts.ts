@@ -397,7 +397,7 @@ export const statusSchema = z
           .nullable()
           .meta({
             description:
-              'The hourly web slot: at most one web-using run (research or roam) per clock hour, a daily cap, none in quiet hours. Null without the mind loop.',
+              'The hourly web slot: at most mind.research.web_slots_per_hour web-using runs (research or roam) per clock hour, a daily cap, none in quiet hours. Null without the mind loop.',
           }),
         facing: z
           .strictObject({

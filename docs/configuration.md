@@ -198,29 +198,30 @@ Besides these settings, code keeps a few rules that need no configuration. Finis
 
 The mind loop: her own open questions, short thoughts between conversations, research.
 
-| Key                                        | Default      | Meaning                                                                            |
-| ------------------------------------------ | ------------ | ---------------------------------------------------------------------------------- |
-| `enabled`                                  | `true`       | run thought ticks and research; the heartbeat's roam hours become mind work        |
-| `inner_state`                              | `false`      | show her latest thought and finding in the chat inner state                        |
-| `tick_minutes`                             | `20`         | **no longer used**: the loop starts her own work (still accepted)                  |
-| `foreground_minutes`                       | `15`         | a lane she took part in within this is in the foreground: ticks and research wait  |
-| `foreground_tick_minutes`                  | `20`         | **no longer used**: there is no scheduled tick (still accepted)                    |
-| `tick.curiosities`, `tick.recent_thoughts` | `5`, `5`     | **no longer used** (the retired tick; still accepted)                              |
-| `tick.daily_usd`, `tick.max_per_day`       | `0.20`, `60` | **no longer used** (the retired tick; the budget guard still caps every call)      |
-| `itch.decay_per_day`                       | `0.93`       | open questions fade by this per day (faster without progress)                      |
-| `curiosities.max_open`                     | `40`         | open questions per compartment; the least itchy is dropped beyond it               |
-| `curiosities.self_share`                   | `0.2`        | at most this share of open questions about herself; beyond it new ones merge       |
-| `research.itch_threshold`                  | `0.6`        | a question this itchy is offered for research                                      |
-| `research.web_slots_per_day`               | `10`         | web-using runs (research or roam) a day; at most one per clock hour, none at night |
-| `research.discovery_share`                 | `0.2`        | at least this share of the web-using runs reads something new                      |
-| `opinion.major_delta`                      | `0.3`        | a confidence change this large (or a new statement) is a major opinion change      |
-| `projects.max_active`                      | `3`          | active projects at most                                                            |
-| `cascade.max_fanout`                       | `5`          | linked nodes looked at again after a major opinion change (one level)              |
-| `habits.max_active`                        | `12`         | active habits at most                                                              |
-| `habits.max_share`                         | `0.25`       | no habit takes more of the heartbeats of 48 hours                                  |
-| `boredom.drop_after`                       | `3`          | dropped after this many runs in a row without progress                             |
-| `boredom.max_topic_share`                  | `0.4`        | no topic takes more of the research of 48 hours                                    |
-| `thoughts.keep_days`                       | `90`         | how long thoughts are kept                                                         |
+| Key                                        | Default      | Meaning                                                                           |
+| ------------------------------------------ | ------------ | --------------------------------------------------------------------------------- |
+| `enabled`                                  | `true`       | run thought ticks and research; the heartbeat's roam hours become mind work       |
+| `inner_state`                              | `false`      | show her latest thought and finding in the chat inner state                       |
+| `tick_minutes`                             | `20`         | **no longer used**: the loop starts her own work (still accepted)                 |
+| `foreground_minutes`                       | `15`         | a lane she took part in within this is in the foreground: ticks and research wait |
+| `foreground_tick_minutes`                  | `20`         | **no longer used**: there is no scheduled tick (still accepted)                   |
+| `tick.curiosities`, `tick.recent_thoughts` | `5`, `5`     | **no longer used** (the retired tick; still accepted)                             |
+| `tick.daily_usd`, `tick.max_per_day`       | `0.20`, `60` | **no longer used** (the retired tick; the budget guard still caps every call)     |
+| `itch.decay_per_day`                       | `0.93`       | open questions fade by this per day (faster without progress)                     |
+| `curiosities.max_open`                     | `40`         | open questions per compartment; the least itchy is dropped beyond it              |
+| `curiosities.self_share`                   | `0.2`        | at most this share of open questions about herself; beyond it new ones merge      |
+| `research.itch_threshold`                  | `0.6`        | a question this itchy is offered for research                                     |
+| `research.web_slots_per_day`               | `10`         | web-using runs (research or roam) a day; none at night                            |
+| `research.web_slots_per_hour`              | `3`          | web-using runs per clock hour                                                     |
+| `research.discovery_share`                 | `0.2`        | at least this share of the web-using runs reads something new                     |
+| `opinion.major_delta`                      | `0.3`        | a confidence change this large (or a new statement) is a major opinion change     |
+| `projects.max_active`                      | `3`          | active projects at most                                                           |
+| `cascade.max_fanout`                       | `5`          | linked nodes looked at again after a major opinion change (one level)             |
+| `habits.max_active`                        | `12`         | active habits at most                                                             |
+| `habits.max_share`                         | `0.25`       | no habit takes more of the heartbeats of 48 hours                                 |
+| `boredom.drop_after`                       | `3`          | dropped after this many runs in a row without progress                            |
+| `boredom.max_topic_share`                  | `0.4`        | no topic takes more of the research of 48 hours                                   |
+| `thoughts.keep_days`                       | `90`         | how long thoughts are kept                                                        |
 
 ## `embeddings`
 

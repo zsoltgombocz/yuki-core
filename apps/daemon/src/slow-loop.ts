@@ -395,13 +395,14 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
     notify: deps.notify,
   });
 
-  // One web-using run per clock hour, whoever starts it (a thought tick or the heartbeat).
+  // A few web-using runs per clock hour (`web_slots_per_hour`), whoever starts them (a thought tick or the heartbeat).
   const webSlot = createWebSlot({
     jobs: deps.jobs,
     clock,
     timezone: tz,
     quietAt: (at) => inQuietHours(quietHours, at, tz),
     perDay: config.mind.research.web_slots_per_day,
+    perHour: config.mind.research.web_slots_per_hour,
     logger: log,
   });
   // The scheduler: the thought tick is the one clock that starts her own work, one runner

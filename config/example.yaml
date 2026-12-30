@@ -877,8 +877,10 @@ mind:
   research:
     # A question this itchy is offered for research.
     itch_threshold: 0.6
-    # Web-using runs (research or roam) per day; at most one per clock hour, none in quiet hours.
+    # Web-using runs (research or roam) per day; none in quiet hours.
     web_slots_per_day: 10
+    # Web-using runs per clock hour (a follow-up question can be read at once).
+    web_slots_per_hour: 3
     # At least this share of the web-using runs reads something new.
     discovery_share: 0.2
   # Her opinions: a change of confidence this large, or a new statement, is a major change (activity log, timeline, cascade).

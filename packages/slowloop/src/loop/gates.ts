@@ -281,7 +281,7 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
             ok: false,
             code: 'no_web_slot',
             retryAtMs: next,
-            detail: 'one web run an hour: this hour is used, the web itself works',
+            detail: "this hour's web runs are used; the web itself works",
           };
       }
       return { ok: true, action };

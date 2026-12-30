@@ -55,7 +55,8 @@ describe('config edits from the web', () => {
       { key: 'x[0].k_env', name: 'K' },
     ]);
     const d = configDescriptions(example);
-    expect(d['mind.research.web_slots_per_day']).toContain('one per clock hour');
+    expect(d['mind.research.web_slots_per_day']).toContain('none in quiet hours');
+    expect(d['mind.research.web_slots_per_hour']).toContain('per clock hour');
     expect(d['slowloop.shutdown_grace_seconds']).toBeDefined();
     const schema = configJsonSchema() as { properties: Record<string, unknown> };
     expect(Object.keys(schema.properties)).toContain('mind');

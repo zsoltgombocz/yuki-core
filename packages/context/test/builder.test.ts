@@ -668,7 +668,9 @@ describe('model window clamp', () => {
 });
 
 describe('public audiences see no private items (property test)', () => {
-  it('holds for random worlds', () => {
+  // 60 worlds with their own databases: about 2 s alone, but past the default 5 s when the
+  // whole suite runs in parallel. Every world is still checked; only the time limit is longer.
+  it('holds for random worlds', { timeout: 30_000 }, () => {
     for (let seed = 1; seed <= 60; seed++) {
       let x = seed;
       const rnd = () => {

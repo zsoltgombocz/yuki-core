@@ -5,7 +5,12 @@ import { z } from 'zod';
 export type CuriosityConfig = {
   itch: { decay_per_day: number };
   curiosities: { max_open: number; self_share: number };
-  research: { itch_threshold: number; web_slots_per_day: number; discovery_share: number };
+  research: {
+    itch_threshold: number;
+    web_slots_per_day: number;
+    web_slots_per_hour?: number;
+    discovery_share: number;
+  };
   boredom: { drop_after: number; max_topic_share: number };
 };
 

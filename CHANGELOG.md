@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-30
+
+### Changed
+
+- Up to `mind.research.web_slots_per_hour` (new, default 3) web-using runs per clock hour instead of one. A research that raised a follow-up question can go on at once instead of waiting for the next hour. `mind.research.web_slots_per_day` (10) still caps the day, and quiet hours still have none.
+
 ## [0.31.1] - 2026-12-30
 
 ### Fixed
@@ -1203,7 +1209,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.31.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.31.1...v0.32.0
 [0.31.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.31.0...v0.31.1
 [0.31.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.3...v0.31.0
 [0.30.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.2...v0.30.3

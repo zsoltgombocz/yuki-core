@@ -70,7 +70,7 @@ export type WebSlotStatus = {
   queued: string | null;
 };
 
-/** The hourly web slot: at most one web-using run per clock hour and a daily cap. */
+/** The hourly web slot: at most `perHour` web-using runs per clock hour and a daily cap. */
 export interface WebSlot {
   status(): WebSlotStatus;
   /** Take this hour's slot; undefined when it is not free. Returns the use's id. */
@@ -103,6 +103,8 @@ export function createWebSlot(deps: {
   quietAt: (at: Date) => boolean;
   /** `mind.research.web_slots_per_day`. */
   perDay: number;
+  /** `mind.research.web_slots_per_hour` (absent: one). */
+  perHour?: number;
   /** Each slot event (taken, done, given back, interrupted by a restart) is logged here, ids only. */
   logger?: Pick<Logger, 'info'>;
 }): WebSlot {
@@ -122,6 +124,10 @@ export function createWebSlot(deps: {
     return `${localDayKey(d, tz)}T${String(p.hour).padStart(2, '0')}`;
   };
   const counts = (e: Entry): boolean => e.status !== 'interrupted';
+  const perHour = Math.max(1, deps.perHour ?? 1);
+  /** Uses that count in the clock hour of `t`. */
+  const inHour = (entries: readonly Entry[], t: Date): Entry[] =>
+    entries.filter((e) => counts(e) && e.hour === hourKey(t));
   /** The start of the clock hour after `d` (local hours are whole hours of UTC in every zone used). */
   const nextHour = (d: Date): Date => {
     const p = zonedParts(d, tz);
@@ -134,12 +140,7 @@ export function createWebSlot(deps: {
     for (let i = 0; i < 48; i++) {
       const day = localDayKey(t, tz);
       const used = entries.filter((e) => counts(e) && e.day === day).length;
-      if (
-        !deps.quietAt(t) &&
-        used < deps.perDay &&
-        !entries.some((e) => counts(e) && e.hour === hourKey(t))
-      )
-        return t;
+      if (!deps.quietAt(t) && used < deps.perDay && inHour(entries, t).length < perHour) return t;
       t = nextHour(t);
     }
     return null;
@@ -150,7 +151,9 @@ export function createWebSlot(deps: {
     const now = deps.clock.now();
     const day = localDayKey(now, tz);
     const usedToday = s.entries.filter((e) => counts(e) && e.day === day).length;
-    const current = s.entries.find((e) => counts(e) && e.hour === hourKey(now));
+    const thisHour = inHour(s.entries, now);
+    // The latest use of this hour: what the hour's reading went to, as the status shows it.
+    const current = thisHour[thisHour.length - 1];
     const base = { usedToday, perDay: deps.perDay, queued: s.queued };
     const used = current
       ? {
@@ -165,12 +168,16 @@ export function createWebSlot(deps: {
         }
       : {};
     const blocked = (reason: WebSlotStatus['reason']): WebSlotStatus => {
-      const next = nextOpen(nextHour(now), s.entries);
+      // Still room this hour (only quiet hours or the daily cap closed it): look from now on.
+      const next = nextOpen(
+        thisHour.length < perHour && reason !== 'quiet_hours' ? now : nextHour(now),
+        s.entries,
+      );
       return { free: false, reason, ...used, ...base, nextAt: next ? next.toISOString() : null };
     };
     if (deps.perDay === 0) return { free: false, reason: 'off', ...base, nextAt: null };
     if (deps.quietAt(now)) return blocked('quiet_hours');
-    if (current) return blocked('used');
+    if (thisHour.length >= perHour) return blocked('used');
     if (usedToday >= deps.perDay) return blocked('daily_cap');
     return { free: true, reason: 'free', ...base, nextAt: null };
   };
@@ -249,7 +256,7 @@ export function createWebSlot(deps: {
       const plan = queued !== undefined ? `; planned for it: "${queued}"` : '';
       switch (st.reason) {
         case 'free':
-          return `The web is open this hour (${String(st.usedToday)} of ${String(st.perDay)} web hours used today)${plan}.`;
+          return `The web is open this hour (${String(st.usedToday)} of ${String(st.perDay)} web runs used today)${plan}.`;
         case 'used':
           return `No web this hour: ${
             usedTitle !== undefined
@@ -259,7 +266,7 @@ export function createWebSlot(deps: {
         case 'quiet_hours':
           return `No web now (quiet hours). Next web hour at ${when}${plan}.`;
         case 'daily_cap':
-          return `No more web today (${String(st.perDay)} web hours used). Next web hour at ${when}${plan}.`;
+          return `No more web today (${String(st.perDay)} web runs used). Next web hour at ${when}${plan}.`;
         case 'off':
           return 'Web reading of your own is off.';
       }
