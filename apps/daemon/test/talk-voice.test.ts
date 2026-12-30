@@ -36,6 +36,7 @@ function setup(opts: { spent?: boolean } = {}) {
     },
     delta: () => undefined,
     retract: () => undefined,
+    forget: () => undefined,
   };
   const styles: (string | null | undefined)[] = [];
   const synthesizer: SpeechSynthesizer = {
@@ -62,6 +63,7 @@ function setup(opts: { spent?: boolean } = {}) {
     discordWhoAmI: () => Promise.resolve(err({ code: 'unavailable', message: 'x' })),
     access: {} as never,
     applicants: { get: () => undefined } as never,
+    personData: {} as never,
     freeMessagesPerDay: 20,
     timezone: 'Europe/Budapest',
     persons: { ensure: () => ({}) as never },

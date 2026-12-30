@@ -1,7 +1,9 @@
-import { err, ok, startOfLocalDay, type Clock, type Result } from '@yuki/kernel';
+import { err, ok, startOfLocalDay, type Clock, type Logger, type Result } from '@yuki/kernel';
 import {
   hashTalkSecret,
   newTalkSecret,
+  type PersonDataLimits,
+  type PersonDataStore,
   type PersonRepository,
   type TalkAccessRepository,
   type TalkApplicantRepository,
@@ -12,6 +14,7 @@ import type {
   StageProfileContract,
   TalkApi,
   TalkMessage,
+  TalkMyData,
   TalkStreamEvent,
 } from '@yuki/observability';
 import type { TalkFront } from './talk.js';
@@ -26,6 +29,36 @@ const MAX_REFUSED_LOGINS = 20;
 const REFUSED_WINDOW_MS = 10 * 60_000;
 /** New requests to talk allowed in {@link REFUSED_WINDOW_MS} before filing pauses. */
 const MAX_NEW_REQUESTS = 30;
+
+/** How much of each part a person's copy of their data holds at most (the newest). */
+const MY_DATA_LIMITS: PersonDataLimits = { messages: 2000, memories: 500, mindNodes: 500 };
+/** A person's copy of their data is cut (newest kept) to stay under this many bytes of JSON. */
+const MY_DATA_BYTES = 3_000_000;
+
+/**
+ * Cut a person's copy of their data to {@link MY_DATA_BYTES}: a tenth of the largest part at a
+ * time, the oldest messages first and the oldest entries of the other parts.
+ */
+function fitMyData(doc: TalkMyData, maxBytes: number): TalkMyData {
+  let out = doc;
+  while (Buffer.byteLength(JSON.stringify(out)) > maxBytes) {
+    const parts = [
+      { key: 'messages' as const, n: out.messages.length },
+      { key: 'memories' as const, n: out.memories.length },
+      { key: 'mindNodes' as const, n: out.mindNodes.length },
+    ].sort((a, b) => b.n - a.n);
+    const largest = parts[0];
+    if (largest === undefined || largest.n === 0) break;
+    const drop = Math.max(1, Math.floor(largest.n / 10));
+    out =
+      largest.key === 'messages'
+        ? { ...out, messages: out.messages.slice(drop), truncated: true }
+        : largest.key === 'memories'
+          ? { ...out, memories: out.memories.slice(0, -drop), truncated: true }
+          : { ...out, mindNodes: out.mindNodes.slice(0, -drop), truncated: true };
+  }
+  return out;
+}
 
 /** Who a Discord OAuth access token belongs to (id and display name), asked of Discord itself. */
 export type DiscordWhoAmI = (
@@ -64,6 +97,11 @@ export type TalkApiDeps = {
   };
   /** Transcription (`voice.stt`); absent: recordings are refused. */
   transcription?: { transcriber: SpeechTranscriber; maxSeconds: number; perMinute: number };
+  /** A person's own data: their copy of it, and deleting it at their request. */
+  personData: PersonDataStore;
+  /** The activity log: a deletion is recorded there with ids and counts only. */
+  notify?: (n: { type: string } & Record<string, unknown>) => void;
+  logger?: Logger;
 };
 
 /**
@@ -271,6 +309,84 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
           ? { code: 'budget', message: "the day's budget is spent" }
           : { code: 'failed', message: 'the transcription did not answer; try again' },
       );
+    },
+    myData(session) {
+      const personId = session.personId;
+      // Only what is private to this person alone; the store checks every label in code too.
+      const found = deps.personData.collect(personId, deps.talk.laneOf(personId), MY_DATA_LIMITS);
+      const request = deps.applicants.get(personId);
+      return fitMyData(
+        {
+          exportedAt: deps.clock.now().toISOString(),
+          person: { personId, name: session.personName },
+          request:
+            request === undefined
+              ? null
+              : {
+                  discordName: request.discordName,
+                  email: request.email,
+                  accountCreatedAt: request.accountCreatedAt,
+                  adultConfirmedAt: request.adultConfirmedAt,
+                  status: request.status,
+                  appliedAt: request.appliedAt,
+                  decidedAt: request.decidedAt,
+                  logins: request.logins,
+                },
+          sessions: deps.access
+            .sessions()
+            .filter((s) => s.personId === personId)
+            .map((s) => ({
+              id: s.id,
+              createdAt: s.createdAt,
+              lastSeenAt: s.lastSeenAt,
+              revokedAt: s.revokedAt,
+            })),
+          messages: found.messages,
+          memories: found.memories,
+          mindNodes: found.mindNodes,
+          truncated:
+            found.truncated.messages || found.truncated.memories || found.truncated.mindNodes,
+        },
+        MY_DATA_BYTES,
+      );
+    },
+    deleteMe(session) {
+      const personId = session.personId;
+      // The owner and the people they listed never wipe themselves from the web.
+      if (listed.has(personId))
+        return err({
+          code: 'listed_account' as const,
+          message: "an account on the owner's list cannot delete its data here; ask the owner",
+        });
+      const lane = deps.talk.laneOf(personId);
+      const erased = deps.personData.erase(personId, lane);
+      let ended = 0;
+      for (const s of deps.access.sessions())
+        if (s.personId === personId && s.revokedAt === null && deps.access.revoke(s.id).ok) ended++;
+      // Without the request a later login files a new one: the owner decides again.
+      deps.applicants.remove(personId);
+      deps.talk.forget(personId);
+      for (const key of [...spoken.keys()]) if (key.startsWith(`${lane} `)) spoken.delete(key);
+      recordings.delete(session.sessionId);
+      const counts = {
+        messages: erased.messages,
+        memories: erased.memories,
+        mindNodes: erased.mindNodes,
+        sessions: ended,
+      };
+      deps.notify?.({
+        type: 'talk_data_deleted',
+        person: personId,
+        messages: counts.messages,
+        memories: counts.memories,
+        nodes: counts.mindNodes,
+        sessions: counts.sessions,
+      });
+      deps.logger?.info(
+        { person: personId, ...counts, thoughts: erased.thoughts },
+        'talk data deleted at the person request',
+      );
+      return ok({ deleted: true as const, ...counts });
     },
   };
 }

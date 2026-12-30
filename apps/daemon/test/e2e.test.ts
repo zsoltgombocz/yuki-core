@@ -18,8 +18,10 @@ import {
   createJobRepository,
   createLlmCallRepository,
   createMemoryRepository,
+  createMessageRepository,
   createMindStore,
   createTaint,
+  createPersonDataStore,
   createPersonRepository,
   createTalkAccessRepository,
   createTalkApplicantRepository,
@@ -2097,6 +2099,113 @@ describe('the talk page', () => {
     await s.daemon.stop();
   });
 
+  it('an approved person downloads only their own data, then deletes it; a listed account cannot', async () => {
+    const s = setup({ talk: true, discordLogin: [OWNER_ID, TAYLOR_DISCORD] });
+    await s.daemon.start();
+    const api = s.daemon.talkApi;
+    const talk = s.daemon.talk;
+    if (!api || !talk) throw new Error('talk page off');
+    const STRANGER = 'discord:1000000000000000999';
+    const TAYLOR = `discord:${TAYLOR_DISCORD}`;
+    const applicants = createTalkApplicantRepository(s.daemon.db, { clock: s.clock });
+    await api.loginDiscord('access-of-stranger', { adultConfirmed: true });
+    unwrap(applicants.decide(STRANGER, 'approve'));
+    const { token, session } = await login(s, 'access-of-stranger');
+    s.fake.enqueueFor('fake/chat', 'bees? tell me more');
+    expect(api.send(session, 'I keep bees on my roof').ok).toBe(true);
+    await s.settle(4000);
+    await s.settleUntil(() => api.history(STRANGER).some((m) => m.role === 'yuki'));
+    const ids = createIdGenerator({ clock: s.clock });
+    const memories = createMemoryRepository(s.daemon.db, { clock: s.clock, ids });
+    const write = (content: string, audience: string[]) =>
+      unwrap(
+        memories.write(
+          { kind: 'person_fact', personId: STRANGER, content },
+          createTaint(privateTo(...audience)),
+        ),
+      ).id;
+    const mine = write('keeps bees on the roof (honeycomb77)', [STRANGER]);
+    const taylors = write("Taylor's locker code is bluepear7", [TAYLOR]);
+    const shared = write('the group plans a trip (sharedfig5)', [STRANGER, OWNER]);
+    const owners = write("the owner's own note: lemonkite3", [OWNER]);
+    const mind = createMindStore(s.daemon.db, { clock: s.clock, ids });
+    const node = unwrap(
+      mind.createNode(
+        {
+          type: 'situation',
+          title: 'Their bees swarm in spring (waxmoth21)',
+          status: 'ongoing',
+          origin: 'conversation',
+          people: [{ personId: STRANGER, role: 'about' }],
+        },
+        createTaint(privateTo(STRANGER)),
+      ),
+    ).id;
+
+    const data = api.myData(session);
+    const text = JSON.stringify(data);
+    expect(data.person.personId).toBe(STRANGER);
+    expect(data.request).toMatchObject({ status: 'approved', discordName: 'Stranger' });
+    expect(data.sessions.map((x) => x.id)).toEqual([session.sessionId]);
+    expect(data.messages.map((m) => [m.role, m.text])).toEqual([
+      ['person', 'I keep bees on my roof'],
+      ['yuki', 'bees? tell me more'],
+    ]);
+    expect(data.memories.map((m) => m.id)).toContain(mine);
+    expect(data.mindNodes.map((n) => n.id)).toContain(node);
+    // Never anything private to someone else, shared with a group, or the owner's.
+    for (const leak of ['bluepear7', 'sharedfig5', 'lemonkite3']) expect(text).not.toContain(leak);
+    // Never a session token or its hash.
+    expect(text).not.toContain(token);
+
+    // The owner and the people they listed cannot wipe themselves from the web.
+    const taylor = await login(s, 'access-of-taylor');
+    expect(api.deleteMe(taylor.session)).toMatchObject({
+      ok: false,
+      error: { code: 'listed_account' },
+    });
+    const owner = await login(s, 'access-of-owner');
+    expect(api.deleteMe(owner.session)).toMatchObject({
+      ok: false,
+      error: { code: 'listed_account' },
+    });
+    expect(api.session(taylor.token)).toBeDefined();
+
+    const done = api.deleteMe(session);
+    expect(done).toMatchObject({ ok: true, value: { deleted: true, sessions: 1 } });
+    expect(done.ok && done.value.messages).toBe(2);
+    // Their session ended, their lane is empty, what was theirs alone is forgotten.
+    expect(api.session(token)).toBeUndefined();
+    expect(api.history(STRANGER)).toEqual([]);
+    const lane = talk.laneOf(STRANGER);
+    const left = (sql: string, ...args: string[]) =>
+      s.daemon.db.prepare<string[], { n: number }>(sql).get(...args)?.n;
+    expect(left('SELECT COUNT(*) AS n FROM messages WHERE channel = ?', lane)).toBe(0);
+    expect(
+      left('SELECT COUNT(*) AS n FROM events WHERE channel = ? AND text IS NOT NULL', lane),
+    ).toBe(0);
+    expect(memories.get(mine, privateTo(STRANGER))).toBeUndefined();
+    expect(JSON.stringify(s.daemon.db.prepare('SELECT content FROM memories').all())).not.toContain(
+      'honeycomb77',
+    );
+    expect(left('SELECT COUNT(*) AS n FROM mind_nodes WHERE id = ?', node)).toBe(0);
+    // Shared with others, someone else's, the owner's: all kept.
+    expect(memories.get(taylors, privateTo(TAYLOR))?.content).toContain('bluepear7');
+    expect(memories.get(shared, privateTo(STRANGER, OWNER))?.content).toContain('sharedfig5');
+    expect(memories.get(owners, privateTo(OWNER))?.content).toContain('lemonkite3');
+    // Their request is gone: a new login files a new one for the owner to decide.
+    expect(applicants.get(STRANGER)).toBeUndefined();
+    expect(await api.loginDiscord('access-of-stranger', { adultConfirmed: true })).toMatchObject({
+      ok: false,
+      error: { code: 'pending' },
+    });
+    // The activity log has ids and counts only.
+    const notice = s.notices.find((n) => n.type === 'talk_data_deleted');
+    expect(notice).toMatchObject({ person: STRANGER, messages: 2, sessions: 1 });
+    expect(JSON.stringify(s.notices)).not.toContain('bees');
+    await s.daemon.stop();
+  });
+
   it('an ended session talks no more, and an id taken off the list loses its sessions', async () => {
     const s = setup({ talk: true, discordLogin: [TAYLOR_DISCORD, CASEY_DISCORD] });
     await s.daemon.start();
@@ -2119,6 +2228,16 @@ describe('the talk page', () => {
       discordWhoAmI: () => Promise.resolve(err({ code: 'unavailable' as const, message: 'x' })),
       access,
       applicants: createTalkApplicantRepository(s.daemon.db, { clock: s.clock }),
+      personData: createPersonDataStore(s.daemon.db, {
+        memories: createMemoryRepository(s.daemon.db, {
+          clock: s.clock,
+          ids: createIdGenerator({ clock: s.clock }),
+        }),
+        messages: createMessageRepository(s.daemon.db, {
+          clock: s.clock,
+          ids: createIdGenerator({ clock: s.clock }),
+        }),
+      }),
       freeMessagesPerDay: 20,
       timezone: 'Europe/Budapest',
       persons: createPersonRepository(s.daemon.db, { clock: s.clock }),
@@ -2437,7 +2556,7 @@ describe('observability API end to end', () => {
 
     const status = await get('/api/v1/status');
     expect(status).toMatchObject({
-      contractVersion: '2.40.0',
+      contractVersion: '2.41.0',
       logStore: true,
       traces: true,
       persona: { name: 'Yuki', epoch: null },

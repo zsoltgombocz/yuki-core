@@ -31,7 +31,8 @@ export type MindPurgeResult = {
  * id, an ability holds names and codes, and a content item lives on the
  * owner's desk with its versions.
  */
-const KEPT_TYPES = ['person', 'capability', 'content'] as const;
+export const MIND_FORGET_KEPT_TYPES = ['person', 'capability', 'content'] as const;
+const KEPT_TYPES = MIND_FORGET_KEPT_TYPES;
 
 /** Titles shorter than this are not used to find derived text (too many false hits). */
 const MIN_TITLE_MATCH = 8;

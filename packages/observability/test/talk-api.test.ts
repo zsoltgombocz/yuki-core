@@ -28,6 +28,9 @@ function fakeTalk() {
   const spoken: { personId: string; id: string; part: number }[] = [];
   const heard: { personId: string; bytes: number[]; format: string }[] = [];
   const pictures: { mime: string; bytes: number }[] = [];
+  const deleted: string[] = [];
+  /** Whether the session's person is on the owner's list (deleting is refused then). */
+  const listed = { value: false };
   const talk: TalkApi = {
     loginDiscord: (accessToken) =>
       Promise.resolve(
@@ -80,8 +83,43 @@ function fakeTalk() {
       heard.push({ personId: session.personId, bytes: [...audio], format });
       return Promise.resolve(ok({ text: 'good morning' }));
     },
+    myData: (session) => ({
+      exportedAt: '2026-12-30T10:00:00.000Z',
+      person: { personId: session.personId, name: session.personName },
+      request: null,
+      sessions: [
+        {
+          id: session.sessionId,
+          createdAt: '2026-12-30T09:00:00.000Z',
+          lastSeenAt: '2026-12-30T10:00:00.000Z',
+          revokedAt: null,
+        },
+      ],
+      messages: [
+        { id: 'M1', role: 'person', text: 'hi', time: '2026-12-30T09:30:00.000Z' },
+        { id: 'R1', role: 'yuki', text: 'oh. you.', time: '2026-12-30T09:30:05.000Z' },
+      ],
+      memories: [
+        {
+          id: 'MEM1',
+          kind: 'person_fact',
+          title: null,
+          content: 'Taylor plays the cello',
+          status: 'open',
+          createdAt: '2026-12-30T09:31:00.000Z',
+          updatedAt: '2026-12-30T09:31:00.000Z',
+        },
+      ],
+      mindNodes: [],
+      truncated: false,
+    }),
+    deleteMe: (session) => {
+      if (listed.value) return err({ code: 'listed_account' as const, message: 'ask the owner' });
+      deleted.push(session.personId);
+      return ok({ deleted: true as const, messages: 2, memories: 1, mindNodes: 0, sessions: 1 });
+    },
   };
-  return { talk, sent, listeners, watched, spoken, heard, pictures };
+  return { talk, sent, listeners, watched, spoken, heard, pictures, deleted, listed };
 }
 
 async function start(withTalk: boolean) {
@@ -142,9 +180,47 @@ const TALK_GETS = [
   '/api/v1/talk/stream',
   '/api/v1/talk/session',
   '/api/v1/talk/voice',
+  '/api/v1/talk/my-data',
 ];
 
 describe('talk page API', () => {
+  it('gives the session person their own data, and deletes it only with DELETE typed', async () => {
+    const { post, talkGet, deleted, listed } = await start(true);
+    const res = await talkGet('/api/v1/talk/my-data');
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(contractValidator().validate(schema('talk-my-data'), body)).toBe(true);
+    expect(body).toMatchObject({ person: { personId: TAYLOR.personId }, truncated: false });
+    // A wrong confirmation, none, or an extra field: nothing is deleted.
+    for (const b of ['{"confirm":"delete"}', '{}', '{"confirm":"DELETE","all":true}', 'x'])
+      expect((await post('/api/v1/talk/delete-me', b)).status, b).toBe(400);
+    expect(deleted).toEqual([]);
+    // GET is not a deletion.
+    expect((await talkGet('/api/v1/talk/delete-me')).status).toBe(405);
+    const done = await post('/api/v1/talk/delete-me', '{"confirm":"DELETE"}');
+    expect(done.status).toBe(200);
+    const result = await done.json();
+    expect(contractValidator().validate(schema('talk-deleted'), result)).toBe(true);
+    expect(deleted).toEqual([TAYLOR.personId]);
+    // An account on the owner's list is refused with its own code.
+    listed.value = true;
+    const refused = await post('/api/v1/talk/delete-me', '{"confirm":"DELETE"}');
+    expect(refused.status).toBe(403);
+    const error = await refused.json();
+    expect(contractValidator().validate(schema('error'), error)).toBe(true);
+    expect((error as { error: { code: string } }).error.code).toBe('listed_account');
+    // Without a session: 401, nothing deleted.
+    expect(
+      (
+        await post('/api/v1/talk/delete-me', '{"confirm":"DELETE"}', {
+          authorization: `Bearer ${TALK_TOKEN}`,
+          'content-type': 'application/json',
+        })
+      ).status,
+    ).toBe(401);
+    expect(deleted).toEqual([TAYLOR.personId]);
+  });
+
   it('answers 503 on every talk route while the talk page is off', async () => {
     const { post, talkGet } = await start(false);
     expect((await post('/api/v1/talk/messages', '{"text":"hi"}')).status).toBe(503);

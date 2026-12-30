@@ -15,6 +15,8 @@ const CATEGORY: Record<string, ActivityLogCategory> = {
   owner_command: 'decision',
   expired: 'decision',
   forgotten: 'memory',
+  // A talk page person deleted their data: ids and counts only.
+  talk_data_deleted: 'memory',
   notes_write: 'memory',
   proposal: 'memory',
   heartbeat: 'heartbeat',
@@ -160,6 +162,10 @@ const SAFE_KEYS = [
   'value',
   'stepsToday',
   'key',
+  'messages',
+  'memories',
+  'nodes',
+  'sessions',
 ];
 // A key listed twice would print twice: keep SAFE_KEYS unique (checked by a test).
 

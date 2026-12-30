@@ -36,7 +36,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.40.0';
+export const CONTRACT_VERSION = '2.41.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -62,6 +62,7 @@ export const errorBodySchema = z
         'pending',
         'adult_required',
         'daily_limit',
+        'listed_account',
       ]),
       message: z.string(),
       issues: z.array(z.strictObject({ path: z.string(), message: z.string() })).optional(),
@@ -775,6 +776,116 @@ export const talkLoggedInSchema = z
 export const talkSessionSchema = z
   .strictObject({ sessionId: z.string(), personName: z.string() })
   .meta({ title: 'TalkSession' });
+
+/**
+ * Since 2.41.0: the session person's own data, as `GET /talk/my-data` gives it for download.
+ * Only what is private to that person alone: never anything shared with someone else, a group
+ * or a channel, never the owner's notes, never another person's messages.
+ */
+export const talkMyDataSchema = z
+  .strictObject({
+    exportedAt: iso,
+    person: z.strictObject({
+      personId: z.string().meta({ description: 'Their id here (`discord:<id>`).' }),
+      name: z.string().meta({ description: 'The name she knows them by.' }),
+    }),
+    request: z
+      .strictObject({
+        discordName: z.string(),
+        email: z.string().nullable(),
+        accountCreatedAt: iso,
+        adultConfirmedAt: iso,
+        status: z.enum(['pending', 'approved', 'rejected', 'blocked']),
+        appliedAt: iso,
+        decidedAt: iso.nullable(),
+        logins: z.number().int(),
+      })
+      .nullable()
+      .meta({
+        description:
+          'Their request to talk, when they filed one (null for an account on `talk.discord_login`).',
+      }),
+    sessions: z
+      .array(
+        z.strictObject({
+          id: z.string(),
+          createdAt: iso,
+          lastSeenAt: iso,
+          revokedAt: iso.nullable(),
+        }),
+      )
+      .meta({ description: 'Their talk page sessions, newest first (never a token or its hash).' }),
+    messages: z
+      .array(
+        z.strictObject({
+          id: z.string(),
+          role: z.enum(['person', 'yuki']),
+          text: z.string(),
+          time: iso,
+          mood: z.string().optional(),
+          expression: z.string().optional(),
+        }),
+      )
+      .meta({
+        description:
+          'Their talk page conversation, oldest first: what they wrote and her replies (the newest 2000; pictures are not included).',
+      }),
+    memories: z
+      .array(
+        z.strictObject({
+          id: z.string(),
+          kind: z.string().meta({
+            description:
+              'What kind of entry: `person_fact` (a fact about them), `person_page` (her page about them), `episode`, `segment` (a conversation summary), `thread`, `promise`, …',
+          }),
+          title: z.string().nullable(),
+          content: z.string(),
+          status: z.string(),
+          createdAt: iso,
+          updatedAt: iso,
+        }),
+      )
+      .meta({
+        description: 'Her memory entries private to them alone, newest first (at most 500).',
+      }),
+    mindNodes: z
+      .array(
+        z.strictObject({
+          id: z.string(),
+          type: z.string(),
+          title: z.string(),
+          body: z.string(),
+          status: z.string(),
+          createdAt: iso,
+          updatedAt: iso,
+        }),
+      )
+      .meta({
+        description:
+          'What her mind holds private to them alone (commitments, situations, asks, …), newest first (at most 500).',
+      }),
+    truncated: z.boolean().meta({
+      description:
+        'Some part had more than its bound, or the document was cut to fit: the newest are kept.',
+    }),
+  })
+  .meta({ title: 'TalkMyData' });
+
+/** Since 2.41.0: delete my data (`POST /talk/delete-me`); the visitor typed DELETE. */
+export const talkDeleteMeParamsSchema = z
+  .strictObject({ confirm: z.literal('DELETE') })
+  .meta({ title: 'TalkDeleteMeParams' });
+
+/** Since 2.41.0: what deleting the session person's data removed (counts only). */
+export const talkDeletedSchema = z
+  .strictObject({
+    deleted: z.literal(true),
+    messages: z.number().int().nonnegative(),
+    memories: z.number().int().nonnegative(),
+    mindNodes: z.number().int().nonnegative(),
+    sessions: z.number().int().nonnegative().meta({ description: 'Sessions ended.' }),
+  })
+  .meta({ title: 'TalkDeleted' });
 
 /** The talk page's sessions, for the owner (no tokens). */
 export const talkSessionsSchema = z
@@ -3306,6 +3417,9 @@ export const CONTRACTS = {
   'talk-discord-login-params': talkDiscordLoginParamsSchema,
   'talk-session': talkSessionSchema,
   'talk-sessions': talkSessionsSchema,
+  'talk-my-data': talkMyDataSchema,
+  'talk-delete-me-params': talkDeleteMeParamsSchema,
+  'talk-deleted': talkDeletedSchema,
   'talk-revoke-params': talkRevokeParamsSchema,
   'talk-applicant-decide-params': talkApplicantDecideParamsSchema,
   'talk-stream-event': talkStreamEventSchema,
@@ -3396,6 +3510,10 @@ export type TalkMessage = z.infer<typeof talkMessageSchema>;
 export type TalkVoice = z.infer<typeof talkVoiceSchema>;
 /** The talk page's sessions. */
 export type TalkSessions = z.infer<typeof talkSessionsSchema>;
+/** A talk page person's own data (since 2.41.0). */
+export type TalkMyData = z.infer<typeof talkMyDataSchema>;
+/** What deleting a talk page person's data removed (since 2.41.0). */
+export type TalkDeleted = z.infer<typeof talkDeletedSchema>;
 /** One event of the talk stream. */
 export type TalkStreamEvent = z.infer<typeof talkStreamEventSchema>;
 /** Her avatar's body language as the API serves it. */

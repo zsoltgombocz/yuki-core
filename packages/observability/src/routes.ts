@@ -69,6 +69,9 @@ import {
   talkLoggedInSchema,
   talkSessionSchema,
   talkSessionsSchema,
+  talkMyDataSchema,
+  talkDeleteMeParamsSchema,
+  talkDeletedSchema,
   talkStreamEventSchema,
   talkVoiceSchema,
   talkSpeechParamsSchema,
@@ -560,6 +563,26 @@ export const ROUTES = [
     description: 'Talk token and `x-talk-session`.',
     query: emptyQuerySchema,
     response: stageProfileSchema,
+  },
+  {
+    id: 'getTalkMyData',
+    path: '/api/v1/talk/my-data',
+    summary: "The session person's own data, to download (since 2.41.0)",
+    description:
+      "Talk token and `x-talk-session`. One JSON document: their request to talk (if any), their talk sessions (no tokens), their talk page conversation, and her memory entries and mind nodes private to them alone. Nothing shared with anyone else, nothing of the owner's and nothing of another person is ever in it. Bounded: the newest 2000 messages, 500 memory entries and 500 mind nodes, cut further (newest kept, `truncated: true`) to stay well under `max_response_bytes`.",
+    query: emptyQuerySchema,
+    response: talkMyDataSchema,
+  },
+  {
+    id: 'postTalkDeleteMe',
+    path: '/api/v1/talk/delete-me',
+    method: 'POST',
+    summary: "Delete the session person's data (since 2.41.0)",
+    description:
+      'Talk token and `x-talk-session`; the body must be `{ "confirm": "DELETE" }` (400 otherwise). Deletes their talk page conversation (messages, its summaries, the stored text and pictures of what they sent), forgets for good the memory entries and mind nodes private to them alone (like her forget tool), ends all their sessions and removes their request to talk, so a later login files a new request for the owner to decide. Anything shared with other people stays. An account on `talk.discord_login` (the owner and the people they listed) cannot do this here: 403 `listed_account`. Recorded in the activity log with ids and counts only.',
+    query: emptyQuerySchema,
+    body: talkDeleteMeParamsSchema,
+    response: talkDeletedSchema,
   },
   {
     id: 'getTalkSessions',

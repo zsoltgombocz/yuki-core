@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/talk-delete-me-params.schema.json",
+  "x-contract-version": "2.41.0",
+  "type": "object",
+  "properties": {
+    "confirm": {
+      "type": "string",
+      "const": "DELETE"
+    }
+  },
+  "required": [
+    "confirm"
+  ],
+  "additionalProperties": false,
+  "title": "TalkDeleteMeParams"
+}

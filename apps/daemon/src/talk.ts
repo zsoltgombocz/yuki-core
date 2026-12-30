@@ -89,6 +89,11 @@ export interface TalkFront {
    * the end): the page removes them. To the lane's watchers only.
    */
   retract(lane: string, id: string): void;
+  /**
+   * Drop what is held in memory for a person's page (her recent replies kept for speech):
+   * their data was deleted.
+   */
+  forget(personId: string): void;
 }
 
 /** Dependencies of {@link createTalkFront}. */
@@ -315,6 +320,9 @@ export function createTalkFront(deps: TalkFrontDeps): TalkFront {
     retract(lane, id) {
       if (!lane.startsWith(TALK_LANE_PREFIX) || lane === TALK_LANE_PREFIX) return;
       broadcast(lane, { type: 'retract', id });
+    },
+    forget(personId) {
+      delivered.delete(talkLaneOf(personId));
     },
     sink() {
       return {

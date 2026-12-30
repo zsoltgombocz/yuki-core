@@ -65,6 +65,9 @@ import {
   talkDiscordLoginParamsSchema,
   talkSpeechParamsSchema,
   talkTranscribeParamsSchema,
+  talkDeleteMeParamsSchema,
+  type TalkDeleted,
+  type TalkMyData,
   type TalkSessions,
   type StageProfileContract,
   type TalkMessage,
@@ -238,6 +241,15 @@ export type TalkApi = {
     audio: Uint8Array,
     format: string,
   ): Promise<Result<{ text: string }, TalkVoiceError>>;
+  /** The session person's own data, only what is private to them alone (since 2.41.0). */
+  myData(session: TalkSessionInfo): TalkMyData;
+  /**
+   * Delete the session person's data and end their sessions (since 2.41.0). Refused for an
+   * account on the owner's list (`talk.discord_login`).
+   */
+  deleteMe(
+    session: TalkSessionInfo,
+  ): Result<TalkDeleted, { code: 'listed_account'; message: string }>;
 };
 
 /** Why a voice request of the talk page failed. */
@@ -1666,6 +1678,29 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       const talk = needTalk();
       needSession(req, talk);
       return talk.stageProfile();
+    },
+    getTalkMyData: (req, _res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      const talk = needTalk();
+      const session = needSession(req, talk);
+      const data = talk.myData(session);
+      log.info({ module: 'api', session: session.sessionId }, 'talk data downloaded');
+      return data;
+    },
+    postTalkDeleteMe: (req, res, url) => {
+      parseQuery(url, emptyQuerySchema);
+      const talk = needTalk();
+      const session = needSession(req, talk);
+      postJson(req, res, talkDeleteMeParamsSchema, 'deleting needs { confirm: "DELETE" }', () => {
+        const r = talk.deleteMe(session);
+        if (!r.ok) {
+          sendJson(req, res, 403, { error: { code: r.error.code, message: r.error.message } });
+          return;
+        }
+        sendJson(req, res, 200, r.value);
+        log.info({ module: 'api', session: session.sessionId }, 'talk data deleted');
+      });
+      return STREAMING;
     },
     getTalkSessions: (_req, _res, url) => {
       parseQuery(url, emptyQuerySchema);

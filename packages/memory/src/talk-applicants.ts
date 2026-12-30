@@ -59,6 +59,12 @@ export interface TalkApplicantRepository {
     personId: string,
     decision: TalkApplicantDecision,
   ): Result<TalkApplicant, AppError<'not_found'>>;
+  /**
+   * Remove a request for good (the person deleted their data): a later login files a new
+   * request, which needs the age confirmed again and the owner's decision again. Returns
+   * whether there was one.
+   */
+  remove(personId: string): boolean;
 }
 
 type Row = {
@@ -155,6 +161,11 @@ export function createTalkApplicantRepository(
         return err({ code: 'not_found', message: `no request to talk from ${personId}` });
       const after = get(personId);
       return after ? ok(after) : err({ code: 'not_found', message: personId });
+    },
+    remove(personId) {
+      return (
+        db.prepare('DELETE FROM talk_applicants WHERE person_id = ?').run(personId).changes > 0
+      );
     },
   };
 }

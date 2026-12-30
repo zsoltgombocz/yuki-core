@@ -30,6 +30,7 @@ import {
   createLlmCallRepository,
   createMemoryRepository,
   createMessageRepository,
+  createPersonDataStore,
   createPersonRepository,
   createTalkAccessRepository,
   createTalkApplicantRepository,
@@ -2226,6 +2227,9 @@ export function createDaemon(opts: DaemonOptions): Daemon {
             }
           : {}),
         talk,
+        personData: createPersonDataStore(db, { memories, messages }),
+        notify,
+        logger: log('talk'),
         discordLogin: config.talk.discord_login,
         discordWhoAmI: opts.discordWhoAmI ?? createDiscordWhoAmI(),
         access: talkAccess,

@@ -4,6 +4,10 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- People on the talk page can download and delete their own data themselves, from the page, instead of asking by e-mail. "Download my data" gives one JSON file: their request to talk, their sessions (never a token), their conversation on the page, and what she remembers that is private to them alone (memory entries, her page about them, mind nodes). Nothing shared with anyone else, nothing of the owner's and nothing of another person is ever in it. "Delete my data" (they type DELETE to confirm) deletes their conversation on the page with its summaries and the stored text and pictures of what they sent, forgets for good what is private to them alone (the same way as her forget tool), ends all their sessions and removes their request to talk, so logging in again files a new request for the owner to decide. What they share with other people stays. The owner and the accounts on `talk.discord_login` cannot delete themselves from the page. Each deletion is recorded in the activity log with ids and counts only. Contract 2.41.0 (additive): `GET /talk/my-data`, `POST /talk/delete-me` and the error code `listed_account`.
+
 ## [0.34.0] - 2026-12-30
 
 ### Added
