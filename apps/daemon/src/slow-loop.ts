@@ -1250,6 +1250,12 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
                 config.owner.person_id,
               ) !== 'disabled',
             budgetStopped: loopDeps.budgetStopped,
+            webNextMs: () => {
+              if (!mindLoop) return undefined;
+              const st = webSlot.status();
+              if (st.free || st.reason === 'off') return undefined;
+              return st.nextAt !== null ? Date.parse(st.nextAt) : Number.POSITIVE_INFINITY;
+            },
             quietMode: () => deps.mode() === 'quiet',
           },
           dayKey: (ms) => localDayKey(new Date(ms), tz),

@@ -35,6 +35,7 @@ const nodes = [
   node('tay1', 'Taylor moves house', privateTo(TAYLOR)),
   episode('xep1', '@someone mentioned you on X: hi', 'x'),
   episode('dep1', 'a Discord burst', 'discord_text'),
+  { ...node('cur1', 'why tide pools glow', PUBLIC), type: 'curiosity' as const, status: 'open' },
 ];
 const mind: Pick<LoopMind, 'get' | 'personNow'> = {
   get: (id, a) => nodes.find((n) => n.id === id && canSee(n.visibility, a)),
@@ -137,5 +138,32 @@ describe('content_step on a post from X', () => {
       ok: false,
       code: 'wrong_type',
     });
+  });
+});
+
+describe('research and the hourly web run', () => {
+  it('is refused with the time the web opens again while this hour is used, and accepted when free', () => {
+    const next = NOW + 40 * 60_000;
+    const used = gateAction(
+      { kind: 'research', nodeId: 'cur1' },
+      { ...ctx(PUBLIC), webNextMs: () => next },
+    );
+    expect(used).toMatchObject({ ok: false, code: 'no_web_slot', retryAtMs: next });
+    expect(
+      gateAction(
+        { kind: 'research', nodeId: 'cur1' },
+        { ...ctx(PUBLIC), webNextMs: () => undefined },
+      ).ok,
+    ).toBe(true);
+    // Other work does not wait for the web.
+    expect(
+      gateAction(
+        { kind: 'write', brief: 'a short piece', nodeId: 'cur1' },
+        {
+          ...ctx(PUBLIC),
+          webNextMs: () => next,
+        },
+      ).ok,
+    ).toBe(true);
   });
 });

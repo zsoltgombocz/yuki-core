@@ -57,16 +57,29 @@ export type ContentWorkerDeps = {
 /** Work that finishes what was already chosen: the checks of a version, and its revision. */
 const FOLLOW_UP_STATES: readonly ContentStatus[] = ['checking', 'revising'];
 
+/**
+ * Whether the owner chose this item: they asked for it in chat, gave the topic
+ * themselves, or accepted her idea. Its first version is owed to them, not her
+ * pick of the moment, so it is written without waiting for her loop to choose it.
+ */
+function ownerChose(item: ContentItem, content: ContentRepository): boolean {
+  if (item.source.type === 'chat' || item.source.type === 'owner') return true;
+  return content
+    .events(item.id, item.visibility)
+    .some((e) => e.actor === 'owner' && e.to === 'drafting');
+}
+
 /** The content worker: one step of one item per call. */
 export interface ContentWorker {
   /**
    * Draft, check or revise the oldest item that has work; returns what it did.
-   * `followUpsOnly`: only an item waiting for its checks or for its revision. Both
-   * finish work already chosen (checks are code; a revision follows failed checks or
-   * the owner's request for changes), so they run on their own, never new drafting.
+   * `followUpsOnly`: only an item waiting for its checks or its revision, or the
+   * first version of an item the owner chose (asked for in chat, their own topic,
+   * or an idea they accepted). All of these finish work already chosen, so they run
+   * on their own; drafting the owner chose still waits while enough is in review.
    */
   step(opts?: { followUpsOnly?: boolean }): Promise<string>;
-  /** Whether an item waits for its checks or its revision. */
+  /** Whether an item waits for its checks, its revision, or a first version the owner chose. */
   followUpsWaiting(): boolean;
 }
 
@@ -303,27 +316,32 @@ export function createContentWorker(deps: ContentWorkerDeps): ContentWorker {
     return `${item.id}: revising (${why})`;
   };
 
+  const workItems = (): ContentItem[] =>
+    deps.content
+      .listAll(CONTENT_WORKER_STATES)
+      .filter((i) => i.kind !== 'short_video' && i.productionId === null)
+      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  const reviewFull = (): boolean => deps.content.waitingForReview() >= cfg.max_waiting;
+  /** Checks and revisions always; a first version the owner chose while review has room. */
+  const followUp = (i: ContentItem, full: boolean): boolean =>
+    FOLLOW_UP_STATES.includes(i.status) ||
+    (i.status === 'drafting' && !full && ownerChose(i, deps.content));
+
   return {
     followUpsWaiting() {
-      return (
-        cfg.enabled &&
-        deps.content
-          .listAll(FOLLOW_UP_STATES)
-          .some((i) => i.kind !== 'short_video' && i.productionId === null)
-      );
+      if (!cfg.enabled) return false;
+      const full = reviewFull();
+      return workItems().some((i) => followUp(i, full));
     },
     async step(opts = {}) {
       if (!cfg.enabled) return 'off';
-      const all = deps.content
-        .listAll(CONTENT_WORKER_STATES)
-        .filter((i) => i.kind !== 'short_video' && i.productionId === null)
-        .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
-      const followUp = (i: ContentItem): boolean => FOLLOW_UP_STATES.includes(i.status);
-      if (opts.followUpsOnly === true && !all.some(followUp)) return 'nothing to finish';
+      const all = workItems();
+      const reviewIsFull = reviewFull();
+      const due = (i: ContentItem): boolean => followUp(i, reviewIsFull);
+      if (opts.followUpsOnly === true && !all.some(due)) return 'nothing to finish';
       // Checks and revisions always run; new drafting waits while the owner has enough to review.
-      const full =
-        deps.content.waitingForReview() >= cfg.max_waiting || opts.followUpsOnly === true;
-      const item = all.find((i) => followUp(i) || !full);
+      const full = reviewIsFull || opts.followUpsOnly === true;
+      const item = all.find((i) => due(i) || !full);
       if (!item) return full && all.length > 0 ? 'waiting for the owner' : 'nothing to do';
       const spent = deps.content.costUsd(item.id);
       if (spent >= cfg.max_usd_per_item)

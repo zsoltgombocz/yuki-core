@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-30
+
+### Fixed
+
+- Posts the owner chose (asked for in chat, their own topic, or one of her ideas they accepted) get their first version without waiting for her loop to pick them. Since content left what is "on her mind", the loop rarely saw them and they sat in drafting for hours. The content worker writes them on its own, as it already did checks and revisions, and still starts no new drafting while `content.max_waiting` items wait for review.
+- Research is refused up front, with the time the web opens again, while this hour's web run is taken. Right after a research run the loop asked for the same research again, got a bare failure, and read it as a broken web.
+
 ## [0.31.0] - 2026-12-29
 
 ### Added
@@ -1196,7 +1203,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.31.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.31.1...HEAD
+[0.31.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.31.0...v0.31.1
 [0.31.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.3...v0.31.0
 [0.30.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.2...v0.30.3
 [0.30.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.1...v0.30.2

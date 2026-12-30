@@ -33,6 +33,7 @@ export type GateCode =
   | 'muted_by_owner'
   | 'slowed_by_owner'
   | 'no_executor'
+  | 'no_web_slot'
   | 'failed';
 
 /** A gate's verdict; an accepted action may have been rewritten (a reach-out that became a delivery). */
@@ -57,6 +58,11 @@ export type GateContext = {
   outreachAllowed: (person: PersonId) => boolean;
   /** The budget guard stopped background spending. */
   budgetStopped: () => boolean;
+  /**
+   * When the next web run may start, if the web is taken now (one run a clock hour and
+   * a daily cap); undefined when it is free or not tracked. Infinity: none in sight.
+   */
+  webNextMs?: (nowMs: number) => number | undefined;
   /** The owner's per-kind settings. */
   kinds: Config['loop']['kinds'];
   /** When an action of this kind was last accepted. */
@@ -266,6 +272,18 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
       )
         return { ok: false, code: 'stale_commitment', detail: n.id };
       if (ctx.budgetStopped()) return { ok: false, code: 'budget', retryAtMs: ctx.nowMs + HOUR };
+      // Research reads the web: refused up front, with the time it opens again, while this
+      // hour's run is taken (her last research just ran), so it is not mistaken for a broken web.
+      if (action.kind === 'research') {
+        const next = ctx.webNextMs?.(ctx.nowMs);
+        if (next !== undefined)
+          return {
+            ok: false,
+            code: 'no_web_slot',
+            retryAtMs: next,
+            detail: 'one web run an hour: this hour is used, the web itself works',
+          };
+      }
       return { ok: true, action };
     }
     case 'draw':

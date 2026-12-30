@@ -149,7 +149,7 @@ export type CognitiveLoopDeps = {
   /** The courtesy and safety readings the gates need. */
   gates: Pick<
     GateContext,
-    'quietUntil' | 'conversationUntil' | 'outreachAllowed' | 'budgetStopped'
+    'quietUntil' | 'conversationUntil' | 'outreachAllowed' | 'budgetStopped' | 'webNextMs'
   > & {
     /** A time-bound activity known outside the mind (old activity threads); the mind's situations count too. */
     busyUntil?: GateContext['busyUntil'];
@@ -972,6 +972,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       conversationUntil: deps.gates.conversationUntil,
       outreachAllowed: deps.gates.outreachAllowed,
       budgetStopped: deps.gates.budgetStopped,
+      ...(deps.gates.webNextMs !== undefined ? { webNextMs: deps.gates.webNextMs } : {}),
       kinds: cfg.kinds,
       lastAccepted: (k) => state.lastAccepted[k],
       wake: { minMinutes: cfg.wake_min_minutes, maxMinutes: cfg.wake_max_minutes },

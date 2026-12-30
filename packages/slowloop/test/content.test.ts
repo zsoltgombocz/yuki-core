@@ -1,6 +1,7 @@
 import { createFakeClock, createIdGenerator, createNullLogger, unwrap } from '@yuki/kernel';
 import {
   PUBLIC,
+  createContentOwnerDesk,
   createContentRepository,
   createMemoryRepository,
   createMindRepository,
@@ -238,6 +239,61 @@ describe('content worker', () => {
     expect(s.content.get(first, PUBLIC)?.status).toBe('review');
     expect(s.content.get(second, PUBLIC)?.status).toBe('drafting');
     expect(s.worker.followUpsWaiting()).toBe(false);
+  });
+
+  it('writes the first version of what the owner chose on its own, but not past max_waiting', async () => {
+    const s = setup({ config: { max_waiting: 1 } });
+    const asked = (title: string, type: 'chat' | 'owner') =>
+      unwrap(
+        s.content.create(
+          {
+            kind: 'post',
+            platforms: ['x'],
+            title,
+            pitch: `A post about ${title}`,
+            status: 'drafting',
+            origin: type === 'owner' ? 'owner' : 'conversation',
+            source: { type, ref: null },
+            runId: 'R0',
+          },
+          createTaint(PUBLIC),
+        ),
+      ).id;
+    const own = s.item();
+    const fromChat = asked('Morgan asked for a tide post', 'chat');
+    // Her own idea in drafting waits for her loop; the one asked for in chat is written now.
+    expect(s.worker.followUpsWaiting()).toBe(true);
+    expect(await s.worker.step({ followUpsOnly: true })).toBe(`${fromChat}: version 1`);
+    expect(await s.worker.step({ followUpsOnly: true })).toBe(`${fromChat}: ready for review`);
+    expect(s.content.get(own, PUBLIC)?.status).toBe('drafting');
+    // Review is full now: the owner's next topic waits until they have looked.
+    const topic = asked('Low tide calendar', 'owner');
+    expect(s.worker.followUpsWaiting()).toBe(false);
+    expect(await s.worker.step({ followUpsOnly: true })).toBe('nothing to finish');
+    expect(s.content.get(topic, PUBLIC)?.status).toBe('drafting');
+  });
+
+  it('an idea of hers that the owner accepted is written on its own too', async () => {
+    const s = setup();
+    const idea = unwrap(
+      s.content.create(
+        {
+          kind: 'post',
+          platforms: ['x'],
+          title: 'Tide clocks',
+          pitch: 'Why tide clocks feel wrong',
+          status: 'idea',
+          origin: 'own_thought',
+          source: { type: 'mind_curiosity', ref: null },
+          runId: 'R0',
+        },
+        createTaint(PUBLIC),
+      ),
+    ).id;
+    expect(s.worker.followUpsWaiting()).toBe(false);
+    unwrap(createContentOwnerDesk(s.db, { clock: s.clock, ids: s.ids }).decide(idea, 'accept'));
+    expect(s.worker.followUpsWaiting()).toBe(true);
+    expect(await s.worker.step({ followUpsOnly: true })).toBe(`${idea}: version 1`);
   });
 
   it('a revision after failed checks runs on its own; a follow-up step still drafts nothing new', async () => {
