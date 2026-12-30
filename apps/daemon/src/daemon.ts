@@ -32,6 +32,7 @@ import {
   createMessageRepository,
   createPersonRepository,
   createTalkAccessRepository,
+  createTalkApplicantRepository,
   createPrivateTextSource,
   withoutOwnerOnly,
   createProposalRepository,
@@ -1122,6 +1123,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       })
     : undefined;
   const talkAccess = createTalkAccessRepository(db, { clock, ids });
+  const talkApplicants = createTalkApplicantRepository(db, { clock });
   const talk = stageHub
     ? createTalkFront({
         maxMessageChars: config.talk.max_message_chars,
@@ -2227,6 +2229,9 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         discordLogin: config.talk.discord_login,
         discordWhoAmI: opts.discordWhoAmI ?? createDiscordWhoAmI(),
         access: talkAccess,
+        applicants: talkApplicants,
+        freeMessagesPerDay: config.talk.free_messages_per_day,
+        timezone: config.timezone,
         persons,
         clock,
         historyLimit: config.talk.history_limit,
@@ -2274,14 +2279,21 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           }),
           bundleSettings: bundleSettingsOf(config),
           talkSessions: () => {
-            const allowed = new Set(config.talk.discord_login.map((id) => `discord:${id}`));
+            const listed = new Set(config.talk.discord_login.map((id) => `discord:${id}`));
+            const applicants = talkApplicants.list();
+            const approved = new Set(
+              applicants.filter((a) => a.status === 'approved').map((a) => a.personId),
+            );
             return {
               enabled: config.talk.enabled,
               publicUrl: config.talk.public_url,
               discordLogin: [...config.talk.discord_login],
-              sessions: talkAccess
-                .sessions()
-                .map((s) => ({ ...s, allowed: allowed.has(s.personId) })),
+              sessions: talkAccess.sessions().map((s) => ({
+                ...s,
+                allowed: listed.has(s.personId) || approved.has(s.personId),
+              })),
+              applicants,
+              freeMessagesPerDay: config.talk.free_messages_per_day,
             };
           },
           backup: () => backupStatusOf(jobs, config.slowloop.backup.targets),

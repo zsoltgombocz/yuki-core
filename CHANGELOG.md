@@ -4,6 +4,17 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-30
+
+### Added
+
+- Requests to talk on the talk page: a Discord login not on `talk.discord_login` no longer just bounces. Someone who confirms being 18 or older files a request with their Discord name, e-mail (the talk app asks Discord for the `email` scope) and the date their Discord account was made, and is told it waits for the owner. The owner approves, turns down or blocks it on the web's Access page, or with `yukictl talk requests` and `talk decide <discord:id> approve|reject|block`. An approved account logs in like a listed one, but talks in text only and at most `talk.free_messages_per_day` (new, default 20) messages a local day; the listed accounts keep her voice and have no daily limit. A blocked account's open sessions end at once. Contract 2.40.0 (additive): `adultConfirmed` in the Discord login, the answers `pending`, `adult_required` and `daily_limit`, `applicants` and `freeMessagesPerDay` in `GET /talk-sessions`, and the admin request `talk_applicant_decide`.
+- Pins yuki-web 0.24.0, whose Access page lists the requests to talk with Let in, Turn down and Block. The talk page itself (yuki-public-web 0.4.0) asks for the age box and says when a request waits.
+
+### Upgrade notes
+
+- Update the talk page to yuki-public-web 0.4.0 so visitors can ask (it adds the `email` scope to the Discord login; nothing to change in the Discord application).
+
 ## [0.33.0] - 2026-12-30
 
 ### Added
@@ -1216,7 +1227,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.33.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.31.1...v0.32.0
 [0.31.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.31.0...v0.31.1

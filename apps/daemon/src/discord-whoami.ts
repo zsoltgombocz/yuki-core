@@ -6,6 +6,8 @@ const userSchema = z.object({
   id: z.string().regex(/^\d{5,25}$/),
   username: z.string().max(100).optional(),
   global_name: z.string().max(100).nullish(),
+  email: z.string().max(320).nullish(),
+  verified: z.boolean().optional(),
 });
 
 /** How long Discord gets to say who an access token belongs to. */
@@ -37,6 +39,8 @@ export function createDiscordWhoAmI(
     const body = userSchema.safeParse(await res.json().catch(() => null));
     if (!body.success) return err({ code: 'unavailable', message: 'Discord answered no user' });
     const name = (body.data.global_name ?? body.data.username ?? '').trim();
-    return ok({ id: body.data.id, name: name === '' ? body.data.id : name });
+    // The e-mail only with the `email` scope, and only when Discord verified it.
+    const email = body.data.verified === true ? (body.data.email ?? null) : null;
+    return ok({ id: body.data.id, name: name === '' ? body.data.id : name, email });
   };
 }

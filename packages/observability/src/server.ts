@@ -200,10 +200,14 @@ export type TalkApi = {
    */
   loginDiscord(
     accessToken: string,
+    opts?: { adultConfirmed?: boolean },
   ): Promise<
     Result<
       { session: string; sessionId: string; personName: string },
-      { code: 'not_allowed' | 'unavailable' | 'rate_limited'; message: string }
+      {
+        code: 'not_allowed' | 'unavailable' | 'rate_limited' | 'pending' | 'adult_required';
+        message: string;
+      }
     >
   >;
   /** The live session of a session token. */
@@ -220,8 +224,8 @@ export type TalkApi = {
   subscribe(personId: string, listener: (e: TalkStreamEvent) => void): () => void;
   /** Her avatar's body language. */
   stageProfile(): StageProfileContract;
-  /** What the page may do with her voice. */
-  voice(): TalkVoice;
+  /** What the page may do with her voice (for this session's person, when given). */
+  voice(session?: TalkSessionInfo): TalkVoice;
   /** One piece of one of her replies on the session person's page, as audio. */
   speech(
     session: TalkSessionInfo,
@@ -1476,12 +1480,14 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
           }));
           const r = talk.send(session, body.text ?? '', images);
           if (!r.ok) {
-            const status = r.error.code === 'rate_limited' ? 429 : 400;
-            sendJson(req, res, status, {
-              error: {
-                code: status === 429 ? 'rate_limited' : 'bad_request',
-                message: r.error.message,
-              },
+            const code =
+              r.error.code === 'daily_limit'
+                ? 'daily_limit'
+                : r.error.code === 'rate_limited'
+                  ? 'rate_limited'
+                  : 'bad_request';
+            sendJson(req, res, code === 'bad_request' ? 400 : 429, {
+              error: { code, message: r.error.message },
             });
             return;
           }
@@ -1504,29 +1510,36 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         talkDiscordLoginParamsSchema,
         'a Discord login is { accessToken }',
         (body) => {
-          talk.loginDiscord(body.accessToken).then(
-            (r) => {
-              if (!r.ok) {
-                const status =
-                  r.error.code === 'rate_limited'
-                    ? 429
-                    : r.error.code === 'unavailable'
-                      ? 502
-                      : 403;
-                sendJson(req, res, status, {
-                  error: { code: r.error.code, message: r.error.message },
-                });
-                return;
-              }
-              sendJson(req, res, 200, r.value);
-              log.info({ module: 'api', session: r.value.sessionId }, 'talk Discord login');
-            },
-            (e: unknown) => {
-              log.error({ module: 'api', err: toError(e) }, 'talk Discord login failed');
-              if (!res.headersSent)
-                sendJson(req, res, 500, { error: { code: 'internal', message: 'internal error' } });
-            },
-          );
+          talk
+            .loginDiscord(
+              body.accessToken,
+              body.adultConfirmed !== undefined ? { adultConfirmed: body.adultConfirmed } : {},
+            )
+            .then(
+              (r) => {
+                if (!r.ok) {
+                  const status =
+                    r.error.code === 'rate_limited'
+                      ? 429
+                      : r.error.code === 'unavailable'
+                        ? 502
+                        : 403;
+                  sendJson(req, res, status, {
+                    error: { code: r.error.code, message: r.error.message },
+                  });
+                  return;
+                }
+                sendJson(req, res, 200, r.value);
+                log.info({ module: 'api', session: r.value.sessionId }, 'talk Discord login');
+              },
+              (e: unknown) => {
+                log.error({ module: 'api', err: toError(e) }, 'talk Discord login failed');
+                if (!res.headersSent)
+                  sendJson(req, res, 500, {
+                    error: { code: 'internal', message: 'internal error' },
+                  });
+              },
+            );
         },
       );
       return STREAMING;
@@ -1580,8 +1593,8 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     getTalkVoice: (req, _res, url) => {
       parseQuery(url, emptyQuerySchema);
       const talk = needTalk();
-      needSession(req, talk);
-      return talk.voice();
+      const session = needSession(req, talk);
+      return talk.voice(session);
     },
     postTalkSpeech: (req, res, url) => {
       parseQuery(url, emptyQuerySchema);

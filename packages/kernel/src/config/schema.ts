@@ -812,6 +812,11 @@ export const configSchema = z
         discord_login: z.array(snowflake).default([]),
         /** Where the talk app is reached from outside (shown on the owner's sessions page). */
         public_url: z.url().nullable().default(null),
+        /**
+         * Messages a day (local day) an account the owner approved may send on the talk page.
+         * The accounts in `discord_login` have no such limit.
+         */
+        free_messages_per_day: z.number().int().min(0).max(1000).default(20),
         /** Messages one session may send per minute (a stolen session cannot flood her). */
         messages_per_minute: z.number().int().min(1).max(120).default(10),
         /** Longest message accepted from the page, in characters. */

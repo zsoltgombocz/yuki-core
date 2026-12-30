@@ -505,8 +505,8 @@ describe('monitor endpoints', () => {
 });
 
 describe('the contract version', () => {
-  it('is 2.39.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.39.0');
+  it('is 2.40.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.40.0');
   });
 });
 

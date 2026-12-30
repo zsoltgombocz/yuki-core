@@ -548,13 +548,16 @@ talk:
     max_streams: 32
   # Environment variable with the talk app's token (at least 32 characters, not the API token).
   token_env: YUKI_TALK_TOKEN
-  # The only Discord ids that may log in on the talk page (empty: nobody). Each talks as the
-  # person that Discord account is: you as yourself, someone she knows from Discord as
-  # themselves, anyone else as a new person under their Discord name. Removing an id ends its
-  # sessions.
+  # Discord ids that may always log in on the talk page, with no daily limit and with her voice.
+  # Each talks as the person that Discord account is: you as yourself, someone she knows from
+  # Discord as themselves, anyone else as a new person under their Discord name. Removing an id
+  # ends its sessions. Anyone else who logs in (and confirms being 18 or older) files a request
+  # to talk, which you approve, turn down or block on the web's Access page.
   discord_login: []
   # Where the talk app is reached from outside (shown on the Talk sessions page).
   public_url: null
+  # Messages a day an approved account may send (the ids above have no such limit).
+  free_messages_per_day: 20
   # Messages one session may send per minute (a stolen session cannot flood her).
   messages_per_minute: 10
   # Longest message accepted from the page, in characters.

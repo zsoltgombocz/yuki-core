@@ -36,7 +36,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.39.0';
+export const CONTRACT_VERSION = '2.40.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -59,6 +59,9 @@ export const errorBodySchema = z
         'forbidden',
         'no_session',
         'not_allowed',
+        'pending',
+        'adult_required',
+        'daily_limit',
       ]),
       message: z.string(),
       issues: z.array(z.strictObject({ path: z.string(), message: z.string() })).optional(),
@@ -750,7 +753,13 @@ export const talkAcceptedSchema = z
  * `identify`). The API asks Discord itself who that is; the token is neither stored nor logged.
  */
 export const talkDiscordLoginParamsSchema = z
-  .strictObject({ accessToken: z.string().min(1).max(512) })
+  .strictObject({
+    accessToken: z.string().min(1).max(512),
+    adultConfirmed: z.boolean().optional().meta({
+      description:
+        'Since 2.40.0: the visitor confirmed being 18 or older. Needed to file a request to talk (an account not on the list and not approved yet); ignored otherwise.',
+    }),
+  })
   .meta({ title: 'TalkDiscordLoginParams' });
 
 /** A session opened by a Discord login. The token is shown only here, once. */
@@ -783,13 +792,50 @@ export const talkSessionsSchema = z
         createdAt: iso,
         lastSeenAt: iso,
         revokedAt: iso.nullable(),
-        allowed: z
-          .boolean()
-          .meta({ description: 'Whether `talk.discord_login` still lets this account in.' }),
+        allowed: z.boolean().meta({
+          description:
+            'Whether `talk.discord_login` or an approved request still lets this account in.',
+        }),
       }),
     ),
+    applicants: z
+      .array(
+        z.strictObject({
+          personId: z.string(),
+          discordName: z.string().meta({ description: "Their Discord name: the user's own text." }),
+          email: z
+            .string()
+            .nullable()
+            .meta({ description: 'Their e-mail from Discord, if given.' }),
+          accountCreatedAt: iso.meta({
+            description: 'When the Discord account was made (read from its id).',
+          }),
+          adultConfirmedAt: iso.meta({ description: 'When they confirmed being 18 or older.' }),
+          status: z.enum(['pending', 'approved', 'rejected', 'blocked']),
+          appliedAt: iso,
+          decidedAt: iso.nullable(),
+          logins: z.number().int().meta({ description: 'Login attempts so far.' }),
+        }),
+      )
+      .optional()
+      .meta({
+        description:
+          'Since 2.40.0: requests to talk from Discord accounts not on the list, waiting ones first. The owner approves (`talk_applicant_decide`), turns down or blocks them.',
+      }),
+    freeMessagesPerDay: z.number().int().optional().meta({
+      description:
+        'Since 2.40.0: messages a day an approved account may send (`talk.free_messages_per_day`); the accounts on the list have no such limit.',
+    }),
   })
   .meta({ title: 'TalkSessions' });
+
+/** Owner request `talk_applicant_decide` (since 2.40.0): let a request in, turn it down, or block it. */
+export const talkApplicantDecideParamsSchema = z
+  .strictObject({
+    personId: z.string().regex(/^discord:\d{15,21}$/),
+    decision: z.enum(['approve', 'reject', 'block']),
+  })
+  .meta({ title: 'TalkApplicantDecideParams' });
 
 /** Owner request `talk_revoke`: end one talk session. */
 export const talkRevokeParamsSchema = z
@@ -1000,6 +1046,7 @@ export const adminActionSchema = z.enum([
   'production_new',
   'mind_revert',
   'talk_revoke',
+  'talk_applicant_decide',
   'content_new',
   'content_decide',
   'content_approve',
@@ -3260,6 +3307,7 @@ export const CONTRACTS = {
   'talk-session': talkSessionSchema,
   'talk-sessions': talkSessionsSchema,
   'talk-revoke-params': talkRevokeParamsSchema,
+  'talk-applicant-decide-params': talkApplicantDecideParamsSchema,
   'talk-stream-event': talkStreamEventSchema,
   'talk-voice': talkVoiceSchema,
   'talk-speech-params': talkSpeechParamsSchema,

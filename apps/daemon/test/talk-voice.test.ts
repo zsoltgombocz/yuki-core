@@ -57,9 +57,13 @@ function setup(opts: { spent?: boolean } = {}) {
   };
   const api = createTalkApi({
     talk: front,
-    discordLogin: [],
+    // Her voice is for the accounts on the list.
+    discordLogin: ['1000000000000000001', '1000000000000000002'],
     discordWhoAmI: () => Promise.resolve(err({ code: 'unavailable', message: 'x' })),
     access: {} as never,
+    applicants: { get: () => undefined } as never,
+    freeMessagesPerDay: 20,
+    timezone: 'Europe/Budapest',
     persons: { ensure: () => ({}) as never },
     clock,
     historyLimit: 50,

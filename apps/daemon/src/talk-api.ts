@@ -1,9 +1,10 @@
-import { err, ok, type Clock, type Result } from '@yuki/kernel';
+import { err, ok, startOfLocalDay, type Clock, type Result } from '@yuki/kernel';
 import {
   hashTalkSecret,
   newTalkSecret,
   type PersonRepository,
   type TalkAccessRepository,
+  type TalkApplicantRepository,
 } from '@yuki/memory';
 import { speechParts, type SpeechSynthesizer, type SpeechTranscriber } from '@yuki/llm';
 import { voiceInstructions, type VoiceStyle } from '@yuki/persona';
@@ -23,12 +24,17 @@ const AUDIO_BYTES_PER_SECOND = 48_000;
 /** Refused Discord logins allowed in {@link REFUSED_WINDOW_MS} before logging in pauses. */
 const MAX_REFUSED_LOGINS = 20;
 const REFUSED_WINDOW_MS = 10 * 60_000;
+/** New requests to talk allowed in {@link REFUSED_WINDOW_MS} before filing pauses. */
+const MAX_NEW_REQUESTS = 30;
 
 /** Who a Discord OAuth access token belongs to (id and display name), asked of Discord itself. */
 export type DiscordWhoAmI = (
   accessToken: string,
 ) => Promise<
-  Result<{ id: string; name: string }, { code: 'unauthorized' | 'unavailable'; message: string }>
+  Result<
+    { id: string; name: string; email: string | null },
+    { code: 'unauthorized' | 'unavailable'; message: string }
+  >
 >;
 
 /** Dependencies of {@link createTalkApi}. */
@@ -39,6 +45,12 @@ export type TalkApiDeps = {
   discordWhoAmI: DiscordWhoAmI;
   talk: TalkFront;
   access: TalkAccessRepository;
+  /** Requests to talk from accounts not on the list, and the owner's decisions. */
+  applicants: TalkApplicantRepository;
+  /** Messages a day an approved account may send (`talk.free_messages_per_day`). */
+  freeMessagesPerDay: number;
+  /** The owner's time zone: the daily limit counts a local day. */
+  timezone: string;
   persons: Pick<PersonRepository, 'ensure'>;
   clock: Clock;
   historyLimit: number;
@@ -55,14 +67,30 @@ export type TalkApiDeps = {
 };
 
 /**
- * The talk page as the API serves it: only a Discord account the config names logs in, as the
- * person that account is; a session decides who talks. The talk app never names a person
- * itself; it only carries the Discord access token once and then the session token it was given.
+ * The talk page as the API serves it: a Discord account the config names logs in, as the person
+ * that account is, and so does one whose request to talk the owner approved (with a daily
+ * message limit and without her voice). Anyone else who confirms being 18 or older files a
+ * request. A session decides who talks. The talk app never names a person itself; it only
+ * carries the Discord access token once and then the session token it was given.
  */
 export function createTalkApi(deps: TalkApiDeps): TalkApi {
   /** Times of refused Discord logins; past the limit every login waits. */
   let refused: number[] = [];
-  const allowed = new Set(deps.discordLogin.map((id) => `discord:${id}`));
+  /** Times of new requests to talk; past the limit filing waits. */
+  let requests: number[] = [];
+  /** The accounts on the owner's list: always in, no daily limit, with her voice. */
+  const listed = new Set(deps.discordLogin.map((id) => `discord:${id}`));
+  const approved = (personId: string): boolean =>
+    deps.applicants.get(personId)?.status === 'approved';
+  const allowed = {
+    has: (personId: string): boolean => listed.has(personId) || approved(personId),
+  };
+  /** Her voice is for the accounts on the list (an approved request talks in text). */
+  const voiceOf = (personId: string): boolean => listed.has(personId);
+  const noVoice = err({
+    code: 'off' as const,
+    message: 'her voice is not part of talking here yet',
+  });
   const notAllowed = err({
     code: 'not_allowed' as const,
     message: 'this Discord account cannot talk here',
@@ -81,7 +109,7 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
       : m;
 
   return {
-    async loginDiscord(accessToken) {
+    async loginDiscord(accessToken, opts = {}) {
       const now = deps.clock.nowMs();
       refused = refused.filter((t) => now - t < REFUSED_WINDOW_MS);
       if (refused.length >= MAX_REFUSED_LOGINS)
@@ -98,8 +126,40 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
       // the name comes from Discord and is that user's own text.
       const personId = `discord:${who.value.id}`;
       if (!allowed.has(personId)) {
-        refused.push(deps.clock.nowMs());
-        return notAllowed;
+        const known = deps.applicants.get(personId);
+        // Turned down or blocked: the same answer as for anyone not let in.
+        if (known !== undefined && known.status !== 'pending') {
+          refused.push(deps.clock.nowMs());
+          return notAllowed;
+        }
+        if (known === undefined) {
+          if (opts.adultConfirmed !== true)
+            return err({
+              code: 'adult_required' as const,
+              message: 'confirm that you are 18 or older to ask to talk with her',
+            });
+          requests = requests.filter((t) => now - t < REFUSED_WINDOW_MS);
+          if (requests.length >= MAX_NEW_REQUESTS)
+            return err({
+              code: 'rate_limited' as const,
+              message: 'too many new requests; try again later',
+            });
+          requests.push(now);
+        }
+        const filed = deps.applicants.apply({
+          personId,
+          discordName: who.value.name,
+          email: who.value.email,
+          adultConfirmed: opts.adultConfirmed === true,
+        });
+        if (!filed.ok) {
+          refused.push(deps.clock.nowMs());
+          return notAllowed;
+        }
+        return err({
+          code: 'pending' as const,
+          message: 'your request to talk with her waits for the owner',
+        });
       }
       const person = deps.persons.ensure(personId, who.value.name);
       const token = newTalkSecret();
@@ -117,6 +177,19 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
       return { sessionId: s.id, personId: s.personId, personName: s.personName };
     },
     send(session, text, images) {
+      // An approved request talks within a daily limit; the accounts on the list have none.
+      if (!listed.has(session.personId)) {
+        const dayStart = startOfLocalDay(deps.clock.now(), deps.timezone).getTime();
+        const today = deps.talk
+          // Her replies are in the history too: read enough to see every message of the day.
+          .history(session.personId, Math.max(200, deps.freeMessagesPerDay * 6))
+          .filter((m) => m.role === 'person' && Date.parse(m.time) >= dayStart).length;
+        if (today >= deps.freeMessagesPerDay)
+          return err({
+            code: 'daily_limit',
+            message: `${String(deps.freeMessagesPerDay)} messages a day; more tomorrow`,
+          });
+      }
       return deps.talk.send(
         { personId: session.personId, name: session.personName, sessionId: session.sessionId },
         text,
@@ -129,13 +202,17 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
         listener(e.type === 'message' ? { ...e, message: withSpeech(e.message) } : e);
       }),
     stageProfile: deps.stageProfile,
-    voice: () => ({
-      tts: speech !== undefined,
-      stt: transcription !== undefined,
-      sttMaxSeconds: transcription?.maxSeconds ?? 0,
-    }),
+    voice: (session) => {
+      const on = session === undefined || voiceOf(session.personId);
+      return {
+        tts: on && speech !== undefined,
+        stt: on && transcription !== undefined,
+        sttMaxSeconds: on ? (transcription?.maxSeconds ?? 0) : 0,
+      };
+    },
     async speech(session, id, part) {
       if (!speech) return err({ code: 'off', message: 'speech is off (voice.tts.enabled)' });
+      if (!voiceOf(session.personId)) return noVoice;
       // Only her own reply on this person's page: the text never comes from the request.
       const reply = deps.talk.utterance(session.personId, id);
       if (reply === undefined) return err({ code: 'not_found', message: 'no such reply here' });
@@ -167,6 +244,7 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
     async transcribe(session, audio, format) {
       if (!transcription)
         return err({ code: 'off', message: 'transcription is off (voice.stt.enabled)' });
+      if (!voiceOf(session.personId)) return noVoice;
       if (audio.length > transcription.maxSeconds * AUDIO_BYTES_PER_SECOND)
         return err({
           code: 'too_large',

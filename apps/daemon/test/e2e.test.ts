@@ -22,6 +22,7 @@ import {
   createTaint,
   createPersonRepository,
   createTalkAccessRepository,
+  createTalkApplicantRepository,
   createTraceStore,
   privateTo,
 } from '@yuki/memory';
@@ -326,13 +327,13 @@ function setup(
     discordWhoAmI: (accessToken) =>
       Promise.resolve(
         accessToken === 'access-of-owner'
-          ? ok({ id: OWNER_ID, name: 'Owner On Discord' })
+          ? ok({ id: OWNER_ID, name: 'Owner On Discord', email: null })
           : accessToken === 'access-of-taylor'
-            ? ok({ id: TAYLOR_DISCORD, name: 'Taylor' })
+            ? ok({ id: TAYLOR_DISCORD, name: 'Taylor', email: null })
             : accessToken === 'access-of-casey'
-              ? ok({ id: CASEY_DISCORD, name: 'Casey' })
+              ? ok({ id: CASEY_DISCORD, name: 'Casey', email: null })
               : accessToken === 'access-of-stranger'
-                ? ok({ id: '1000000000000000999', name: 'Stranger' })
+                ? ok({ id: '1000000000000000999', name: 'Stranger', email: 'stranger@example.com' })
                 : err({ code: 'unauthorized' as const, message: 'unknown token' }),
       ),
   });
@@ -2003,9 +2004,10 @@ describe('the talk page', () => {
     expect(session.personId).toBe(OWNER);
     // The known person keeps the name she knows them by, not the Discord login's.
     expect(session.personName).not.toBe('Owner On Discord');
+    // Anyone else is asked to confirm their age before a request to talk is filed.
     expect(await api.loginDiscord('access-of-stranger')).toMatchObject({
       ok: false,
-      error: { code: 'not_allowed' },
+      error: { code: 'adult_required' },
     });
     expect(await api.loginDiscord('forged')).toMatchObject({
       ok: false,
@@ -2031,7 +2033,7 @@ describe('the talk page', () => {
     await s.daemon.stop();
   });
 
-  it('a Discord id not in talk.discord_login is not let in, even the owner', async () => {
+  it('a Discord id not in talk.discord_login is not let in, even the owner: it can only ask', async () => {
     const s = setup({ talk: true });
     await s.daemon.start();
     const api = s.daemon.talkApi;
@@ -2040,6 +2042,55 @@ describe('the talk page', () => {
     s.discord.emit(s.discord.dm('hello'));
     await s.settle(4000);
     expect(await api.loginDiscord('access-of-owner')).toMatchObject({
+      ok: false,
+      error: { code: 'adult_required' },
+    });
+    await s.daemon.stop();
+  });
+
+  it('a stranger who confirms being 18 waits for the owner; approved, they talk in text within the daily limit', async () => {
+    const s = setup({ talk: true, discordLogin: [OWNER_ID] });
+    await s.daemon.start();
+    const api = s.daemon.talkApi;
+    if (!api) throw new Error('talk page off');
+    expect(await api.loginDiscord('access-of-stranger', { adultConfirmed: true })).toMatchObject({
+      ok: false,
+      error: { code: 'pending' },
+    });
+    // A second login while it waits says the same and counts the attempt.
+    expect(await api.loginDiscord('access-of-stranger')).toMatchObject({
+      ok: false,
+      error: { code: 'pending' },
+    });
+    const applicants = createTalkApplicantRepository(s.daemon.db, { clock: s.clock });
+    expect(applicants.get('discord:1000000000000000999')).toMatchObject({
+      status: 'pending',
+      discordName: 'Stranger',
+      email: 'stranger@example.com',
+      logins: 2,
+    });
+    unwrap(applicants.decide('discord:1000000000000000999', 'approve'));
+    const r = await api.loginDiscord('access-of-stranger');
+    if (!r.ok) throw new Error(r.error.code);
+    const session = api.session(r.value.session);
+    if (!session) throw new Error('no session');
+    // Text only: her voice is for the accounts on the list.
+    expect(api.voice(session)).toMatchObject({ tts: false, stt: false });
+    expect((await api.speech(session, 'x', 0)).ok).toBe(false);
+    for (let i = 0; i < 20; i++) {
+      s.fake.enqueueFor('fake/chat', `reply ${String(i)}`);
+      expect(api.send(session, `message ${String(i)}`).ok).toBe(true);
+      // Past the per-minute limit of a session (10), so only the daily one counts here.
+      await s.settle(7000);
+    }
+    expect(api.send(session, 'one more')).toMatchObject({
+      ok: false,
+      error: { code: 'daily_limit' },
+    });
+    // Blocked: no more sessions, and the open one ends.
+    unwrap(applicants.decide('discord:1000000000000000999', 'block'));
+    expect(api.session(r.value.session)).toBeUndefined();
+    expect(await api.loginDiscord('access-of-stranger')).toMatchObject({
       ok: false,
       error: { code: 'not_allowed' },
     });
@@ -2067,6 +2118,9 @@ describe('the talk page', () => {
       discordLogin: [TAYLOR_DISCORD],
       discordWhoAmI: () => Promise.resolve(err({ code: 'unavailable' as const, message: 'x' })),
       access,
+      applicants: createTalkApplicantRepository(s.daemon.db, { clock: s.clock }),
+      freeMessagesPerDay: 20,
+      timezone: 'Europe/Budapest',
       persons: createPersonRepository(s.daemon.db, { clock: s.clock }),
       clock: s.clock,
       historyLimit: 10,
@@ -2383,7 +2437,7 @@ describe('observability API end to end', () => {
 
     const status = await get('/api/v1/status');
     expect(status).toMatchObject({
-      contractVersion: '2.39.0',
+      contractVersion: '2.40.0',
       logStore: true,
       traces: true,
       persona: { name: 'Yuki', epoch: null },

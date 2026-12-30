@@ -39,6 +39,7 @@ import {
   ideaDecideParamsSchema,
   influenceLabelParamsSchema,
   talkRevokeParamsSchema,
+  talkApplicantDecideParamsSchema,
   productionReviewParamsSchema,
   productionNewParamsSchema,
   isMindAdminAction,
@@ -164,7 +165,9 @@ export type AdminSystem = {
     label: 'uses' | 'no' | 'unsure',
   ) => LabelOutcome | undefined;
   /**
-   * Ending a talk page session from the web: `yukictl talk revoke <id> --json` as yuki. The arguments are passed as an array, never through a shell.
+   * The talk page from the web: `yukictl talk revoke <id> --json` (end a session) or
+   * `yukictl talk decide <discord:id> approve|reject|block --json` (answer a request to talk), as
+   * yuki. The arguments are passed as an array, never through a shell.
    */
   talk?: (args: string[]) => TalkOutcome | undefined;
   /** `yukictl doctor` from the web: the checks, run by root here; absent where it cannot run. */
@@ -729,6 +732,7 @@ export async function processAdminRequests(deps: {
         action !== 'idea_decide' &&
         action !== 'influence_label' &&
         action !== 'talk_revoke' &&
+        action !== 'talk_applicant_decide' &&
         action !== 'production_review' &&
         action !== 'production_new' &&
         action !== 'mind_revert' &&
@@ -1021,6 +1025,7 @@ function handle(
     action !== 'idea_decide' &&
     action !== 'influence_label' &&
     action !== 'talk_revoke' &&
+    action !== 'talk_applicant_decide' &&
     action !== 'production_review' &&
     action !== 'production_new' &&
     action !== 'mind_revert' &&
@@ -1239,6 +1244,25 @@ function handle(
         o.message.slice(0, 300),
       );
     return { status: 'applied', code: 'ok', message: `session ${o.id} ended` };
+  }
+  if (action === 'talk_applicant_decide') {
+    const p = talkApplicantDecideParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match talk_applicant_decide');
+    const run = ctx.sys.talk;
+    if (!run)
+      return refused('not_supported', 'requests to talk cannot be answered from the web here');
+    const o = run(['decide', p.data.personId, p.data.decision]);
+    if (!o) return { status: 'failed', code: 'talk_failed', message: 'the talk command failed' };
+    if (!o.ok)
+      return refused(
+        o.code === 'not_found' ? 'not_found' : 'invalid_request',
+        o.message.slice(0, 300),
+      );
+    return {
+      status: 'applied',
+      code: 'ok',
+      message: `${p.data.personId}: ${o.action === 'decide' ? o.status : 'done'}`,
+    };
   }
   if (action === 'idea_decide') {
     const p = ideaDecideParamsSchema.safeParse(params);

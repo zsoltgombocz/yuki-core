@@ -484,7 +484,7 @@ export const ROUTES = [
     method: 'POST',
     summary: 'Log in on the talk page with Discord: a session for a person the config lets in',
     description:
-      'Talk token only. The body carries the Discord OAuth access token the talk app got (scope `identify`); the API asks Discord who it is and opens a session only for a Discord id in `talk.discord_login`, as the person that account is (known from Discord, or new under its Discord name). 200 with the session token (shown once); 403 `not_allowed` for anyone else (one answer for all); 502 `unavailable` when Discord does not answer; 429 after too many refused logins. The access token is neither stored nor logged.',
+      'Talk token only. The body carries the Discord OAuth access token the talk app got (scope `identify`, and `email` for a request to talk); the API asks Discord who it is and opens a session for a Discord id in `talk.discord_login` or one whose request the owner approved, as the person that account is (known from Discord, or new under its Discord name). Since 2.40.0 anyone else files a request to talk: with `adultConfirmed: true` the first login records it and answers 403 `pending` (so do later logins while it waits); without it, 403 `adult_required`. A request turned down or blocked gets 403 `not_allowed`. 200 with the session token (shown once); 502 `unavailable` when Discord does not answer; 429 after too many refused logins or new requests. The access token is neither stored nor logged.',
     query: emptyQuerySchema,
     body: talkDiscordLoginParamsSchema,
     response: talkLoggedInSchema,

@@ -1121,6 +1121,46 @@ describe('talk sessions from the web', () => {
   });
 });
 
+describe('requests to talk from the web', () => {
+  it('passes a Discord account and the decision to the talk command; refuses anything else', async () => {
+    const calls: string[][] = [];
+    const w = world({
+      talk: (args) => {
+        calls.push(args);
+        return args[1] === 'discord:1000000000000000999'
+          ? { ok: true, action: 'decide', id: args[1], status: 'approved' }
+          : { ok: false, code: 'not_found', message: `no request to talk from ${String(args[1])}` };
+      },
+    });
+    const yes = w.insert('talk_applicant_decide', {
+      personId: 'discord:1000000000000000999',
+      decision: 'approve',
+    });
+    const unknown = w.insert('talk_applicant_decide', {
+      personId: 'discord:1000000000000000888',
+      decision: 'block',
+    });
+    const badId = w.insert('talk_applicant_decide', { personId: '--json', decision: 'approve' });
+    const badDecision = w.insert('talk_applicant_decide', {
+      personId: 'discord:1000000000000000999',
+      decision: 'delete',
+    });
+    await w.run();
+    expect(w.result(yes)).toMatchObject({
+      status: 'applied',
+      message: 'discord:1000000000000000999: approved',
+    });
+    expect(w.result(unknown)).toMatchObject({ status: 'refused', code: 'not_found' });
+    expect(w.result(badId)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.result(badDecision)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect([...calls].sort()).toEqual([
+      ['decide', 'discord:1000000000000000888', 'block'],
+      ['decide', 'discord:1000000000000000999', 'approve'],
+    ]);
+    expect(w.restarts()).toBe(0);
+  });
+});
+
 describe('promises from the web', () => {
   it('closes or drops a promise as yuki without restarting the daemon; an unknown one is refused', async () => {
     const calls: [string, string][] = [];

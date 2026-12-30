@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/talk-applicant-decide-params.schema.json",
+  "x-contract-version": "2.40.0",
+  "type": "object",
+  "properties": {
+    "personId": {
+      "type": "string",
+      "pattern": "^discord:\\d{15,21}$"
+    },
+    "decision": {
+      "type": "string",
+      "enum": [
+        "approve",
+        "reject",
+        "block"
+      ]
+    }
+  },
+  "required": [
+    "personId",
+    "decision"
+  ],
+  "additionalProperties": false,
+  "title": "TalkApplicantDecideParams"
+}

@@ -26,8 +26,19 @@ describe('Discord who-am-I', () => {
     });
     expect(await whoAmI('the-access-token')).toEqual({
       ok: true,
-      value: { id: '1000000000000000042', name: 'Taylor' },
+      value: { id: '1000000000000000042', name: 'Taylor', email: null },
     });
+    // The e-mail only when Discord verified it (the `email` scope).
+    const mail = (body: unknown) =>
+      createDiscordWhoAmI({ fetch: answer(200, body) })('x').then((r) =>
+        r.ok ? r.value.email : 'failed',
+      );
+    expect(
+      await mail({ id: '1000000000000000042', email: 'taylor@example.com', verified: true }),
+    ).toBe('taylor@example.com');
+    expect(
+      await mail({ id: '1000000000000000042', email: 'taylor@example.com', verified: false }),
+    ).toBeNull();
     // Without a display name, the username; without either, the id.
     const only = (body: unknown) =>
       createDiscordWhoAmI({ fetch: answer(200, body) })('x').then((r) =>
