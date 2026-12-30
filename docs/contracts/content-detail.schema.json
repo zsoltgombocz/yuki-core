@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/content-detail.schema.json",
-  "x-contract-version": "2.38.0",
+  "x-contract-version": "2.39.0",
   "type": "object",
   "properties": {
     "item": {
@@ -16,8 +16,10 @@
             "post",
             "thread",
             "reply",
-            "short_video"
-          ]
+            "short_video",
+            "follow"
+          ],
+          "description": "`follow` (since 2.39.0): an X account she suggests the owner follow; `targetUrl` is its profile link, the pitch says why. It has no versions; `content_decide` accept records that the owner followed it (status `published`), defer sets it aside, reject turns it down."
         },
         "platforms": {
           "type": "array",
@@ -227,6 +229,13 @@
             "additionalProperties": false
           }
         },
+        "targetUrl": {
+          "description": "The link the item is about, since 2.39.0: a follow candidate's X profile, or the post a reply answers; null: none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "plannedFor": {
           "anyOf": [
             {
@@ -336,6 +345,7 @@
         "costUsd",
         "productionId",
         "publications",
+        "targetUrl",
         "plannedFor",
         "image",
         "createdAt",

@@ -1813,7 +1813,7 @@ function contentHubLine(
       `"${i.title.replace(/\s+/g, ' ').slice(0, 80)}" (${i.kind}, ${HUB_STATUS[i.status] ?? i.status}${i.isNew ? ', new since you last mentioned it' : ''})`,
   );
   return [
-    `Your content hub (posts you draft; the owner approves and posts them): ${parts.join(', ')}.`,
+    `Your content hub (posts you draft and X accounts you suggest following; the owner approves, posts and follows): ${parts.join(', ')}.`,
     ...(named.length > 0 ? [` ${named.join('; ')}.`] : []),
     ...(items.some((i) => i.isNew)
       ? [" Bring a new one up yourself when it fits, once; it is the owner's to decide."]

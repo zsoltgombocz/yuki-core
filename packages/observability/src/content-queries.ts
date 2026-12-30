@@ -74,6 +74,7 @@ const summary = (
     at: p.at,
     metrics: metricsFor(metrics, p.url),
   })),
+  targetUrl: i.targetUrl,
   plannedFor: records.planOf(i.id),
   image: records.imageOf(i.id),
   createdAt: i.createdAt,

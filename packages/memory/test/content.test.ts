@@ -16,6 +16,7 @@ import {
   CONTENT_IMAGE_MAX_BYTES,
   createContentDeskRecords,
   isXUrl,
+  xProfileUrl,
   lengthCheck,
   migrate,
   openDatabase,
@@ -413,6 +414,81 @@ describe('content repository', () => {
     expect(accepted.productionId).not.toBeNull();
     expect(accepted.status).toBe('drafting');
     expect(s.repo.list(PUBLIC, { kinds: ['short_video'] })).toHaveLength(2);
+  });
+
+  it('a follow candidate is a profile link the owner decides on: followed, later or not; never written', () => {
+    const s = setup();
+    const make = (targetUrl: string | undefined, status: 'idea' | 'drafting' = 'idea') =>
+      s.repo.create(
+        {
+          kind: 'follow',
+          platforms: ['x'],
+          title: '@tidewatcher',
+          pitch: 'Posts tide charts with jokes; fits what I read about',
+          status,
+          origin: 'own_thought',
+          source: { type: 'mind_curiosity', ref: null },
+          ...(targetUrl !== undefined ? { targetUrl } : {}),
+        },
+        createTaint(PUBLIC),
+      );
+    const code = (r: ReturnType<typeof make>) => (r.ok ? 'ok' : r.error.code);
+    expect(code(make(undefined))).toBe('invalid');
+    expect(code(make('https://x.com/tidewatcher/status/1'))).toBe('invalid');
+    expect(code(make('https://x.com/tidewatcher', 'drafting'))).toBe('invalid');
+    const item = unwrap(make('https://x.com/tidewatcher'));
+    expect(item).toMatchObject({
+      kind: 'follow',
+      status: 'idea',
+      targetUrl: 'https://x.com/tidewatcher',
+    });
+    expect(s.desk.allowed(item.id)).toEqual(['accept', 'defer', 'reject']);
+    // She cannot write it or move it.
+    const v = s.repo.addVersion(item.id, { posts: [{ text: 'hi' }] }, PUBLIC, createTaint(PUBLIC));
+    expect(v.ok ? 'ok' : v.error.code).toBe('not_allowed');
+    const m = s.repo.move(
+      item.id,
+      'drafting',
+      { actor: 'yuki', reason: 'x' },
+      PUBLIC,
+      createTaint(PUBLIC),
+    );
+    expect(m.ok ? 'ok' : m.error.code).toBe('not_allowed');
+    const changes = s.desk.decide(item.id, 'changes', 'more');
+    expect(changes.ok ? 'ok' : changes.error.code).toBe('not_allowed');
+    expect(unwrap(s.desk.decide(item.id, 'defer')).status).toBe('deferred');
+    expect(s.desk.allowed(item.id)).toEqual(['accept', 'reject']);
+    expect(unwrap(s.desk.decide(item.id, 'accept'))).toMatchObject({
+      status: 'published',
+      attentionAt: null,
+    });
+    expect(s.desk.allowed(item.id)).toEqual([]);
+    expect(s.repo.events(item.id, PUBLIC).at(-1)).toMatchObject({
+      actor: 'owner',
+      to: 'published',
+      reason: 'the owner followed the account',
+    });
+    const other = unwrap(make('https://x.com/saltmarsh'));
+    expect(unwrap(s.desk.decide(other.id, 'reject', 'not my taste')).status).toBe('rejected');
+  });
+
+  it('reads an X profile link from a profile, a post or a handle', () => {
+    expect(xProfileUrl('https://x.com/Tide_Watcher')).toBe('https://x.com/Tide_Watcher');
+    expect(xProfileUrl('https://twitter.com/tide/status/123?s=20')).toBe('https://x.com/tide');
+    expect(xProfileUrl('https://mobile.twitter.com/tide')).toBe('https://x.com/tide');
+    expect(xProfileUrl('@tide')).toBe('https://x.com/tide');
+    for (const bad of [
+      'https://x.com/',
+      'https://x.com/home',
+      'https://x.com/i/lists/1',
+      'https://x.com/search?q=tide',
+      'https://x.co/tide',
+      'https://evil.com/x.com/tide',
+      'ftp://x.com/tide',
+      'tide',
+      'https://x.com/this_handle_is_too_long',
+    ])
+      expect(xProfileUrl(bad)).toBeUndefined();
   });
 
   it('hashes canonical JSON; length and URL rules', () => {

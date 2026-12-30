@@ -470,7 +470,7 @@ describe('layers and rules', () => {
     const owner = build(s, dmRequest(s, 'hi'));
     const text = render(owner.messages);
     expect(text).toContain(
-      "Your content hub (posts you draft; the owner approves and posts them): 1 idea, 1 waiting for the owner's review.",
+      "Your content hub (posts you draft and X accounts you suggest following; the owner approves, posts and follows): 1 idea, 1 waiting for the owner's review.",
     );
     expect(text).toContain('new since you last mentioned it');
     // The title is data: it cannot close the block it is in.

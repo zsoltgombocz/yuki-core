@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { err, ok, type Result } from '@yuki/kernel';
-import type { ContentItem, ContentSourceType } from '@yuki/memory';
+import { xProfileUrl, type ContentItem, type ContentSourceType } from '@yuki/memory';
 import {
   defineTool,
   toolError,
@@ -50,7 +50,7 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
     defineTool({
       name: 'content_list',
       description:
-        'Your content hub: your post, thread and reply ideas and drafts and where each stands (idea, drafting, review by the owner, approved, published…). "new" marks what the owner has not heard about from you yet. Nothing here is published by you: the owner approves and posts.',
+        'Your content hub: your post, thread and reply ideas and drafts, and the X accounts you suggested following, and where each stands (idea, drafting, review by the owner, approved, published…; a follow candidate that is published means the owner followed it). "new" marks what the owner has not heard about from you yet. Nothing here is published or followed by you: the owner approves, posts and follows.',
       runKinds: ['chat', 'proactive', 'slow'],
       schema: z.strictObject({
         status: z
@@ -87,6 +87,7 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
                 kind: i.kind,
                 status: i.status,
                 title: i.title,
+                ...(i.kind === 'follow' && i.targetUrl !== null ? { url: i.targetUrl } : {}),
                 new: content.repo.isNew(i, ownerId),
               })),
             ),
@@ -144,10 +145,11 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
     defineTool({
       name: 'content_propose',
       description:
-        'Add an idea to your content hub: a post, thread or reply for X, with a short title and pitch, and the ids of the mind nodes it comes from ("from"). When the owner asks you for a post in chat (their DM or a public channel), call this in the same turn, one call per post: it goes straight to drafting. Working on a promise to the owner alone counts as asked too. On your own it becomes an idea the owner accepts or not (a few a day at most). Nothing is published by you.',
+        'Add an idea to your content hub: a post, thread or reply for X, with a short title and pitch, and the ids of the mind nodes it comes from ("from"). When the owner asks you for a post in chat (their DM or a public channel), call this in the same turn, one call per post: it goes straight to drafting. Working on a promise to the owner alone counts as asked too. On your own it becomes an idea the owner accepts or not (a few a day at most). Nothing is published by you. ' +
+        'kind "follow" is an account on X worth following: target_url is its profile link (https://x.com/<handle>), the title its name or @handle, the pitch one or two sentences on why. Use it whenever you find or are asked for accounts to follow, one call per account, instead of listing them in a message: the owner sees the link on the Content page and follows it with one click. It is never drafted.',
       runKinds: ['chat', 'slow'],
       schema: z.strictObject({
-        kind: z.enum(['post', 'thread', 'reply']),
+        kind: z.enum(['post', 'thread', 'reply', 'follow']),
         title: z.string().trim().min(3).max(120),
         pitch: z.string().trim().min(3).max(600),
         from: z
@@ -159,7 +161,9 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
           .string()
           .max(2048)
           .optional()
-          .describe('For a reply: the post on X it answers.'),
+          .describe(
+            'For a reply: the post on X it answers. For a follow candidate: the profile link (required).',
+          ),
       }),
       timeoutMs: 5000,
       resultCap: 400,
@@ -182,6 +186,33 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
           );
         const label = ctx.taint.current();
         if (!label.ok) return Promise.resolve(err(toolError('taint', label.error.message)));
+        // A follow candidate: its profile link, and only once in the hub.
+        let targetUrl = args.target_url;
+        if (args.kind === 'follow') {
+          const profile = args.target_url !== undefined ? xProfileUrl(args.target_url) : undefined;
+          if (profile === undefined)
+            return Promise.resolve(
+              err(
+                toolError(
+                  'invalid_url',
+                  'a follow candidate needs the account’s X profile link: https://x.com/<handle>',
+                ),
+              ),
+            );
+          const known = content.repo
+            .list(label.value, { kinds: ['follow'], limit: 500 })
+            .find((i) => i.targetUrl?.toLowerCase() === profile.toLowerCase());
+          if (known)
+            return Promise.resolve(
+              err(
+                toolError(
+                  'already_in_hub',
+                  `that account is already in your hub (${known.status}): ${known.id}`,
+                ),
+              ),
+            );
+          targetUrl = profile;
+        }
         const nodes = (args.from ?? []).flatMap((id) => {
           const n = content.mind.get(id, label.value);
           return n ? [n] : [];
@@ -207,11 +238,12 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
             platforms: ['x'],
             title: args.title,
             pitch: args.pitch,
-            status: chat ? 'drafting' : 'idea',
+            // A follow candidate is never drafted: it waits for the owner's decision.
+            status: chat && args.kind !== 'follow' ? 'drafting' : 'idea',
             origin: chat ? 'conversation' : 'own_thought',
             source: { type: source, ref: nodes[0]?.id ?? null },
             from: nodes.map((n) => n.id),
-            ...(args.target_url !== undefined ? { targetUrl: args.target_url } : {}),
+            ...(targetUrl !== undefined ? { targetUrl } : {}),
             runId: ctx.runId,
           },
           ctx.taint,

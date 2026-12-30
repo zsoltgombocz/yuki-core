@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-30
+
+### Added
+
+- Follow candidates in the content hub: an X account she thinks the owner should follow goes in as an item of kind `follow`, with its profile link and one or two sentences on why, instead of a list in a message. `content_propose` takes `kind: "follow"` with the link (a post link or `@handle` is turned into the profile link; the same account goes in once). It is never drafted: the owner opens it on X and marks it followed (accept, recorded as published), sets it aside for later (defer) or turns it down (reject). She knows the hub can be used this way. Contract 2.39.0: `kind` may be `follow`, and every content item carries `targetUrl` (additive).
+- Pins yuki-web 0.23.0, which shows follow candidates on the Content page with Open on X, I followed it, Later and Not for me.
+
 ## [0.32.0] - 2026-12-30
 
 ### Changed
@@ -1209,7 +1216,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.32.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.31.1...v0.32.0
 [0.31.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.31.0...v0.31.1
 [0.31.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.30.3...v0.31.0

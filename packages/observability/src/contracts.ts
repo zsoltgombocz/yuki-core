@@ -36,7 +36,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.38.0';
+export const CONTRACT_VERSION = '2.39.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -1723,8 +1723,14 @@ export const productionNewParamsSchema = z
 
 // ── content ──
 
-/** Kinds of a content item (`short_video`: migrated video ideas and productions). */
-export const contentKindSchema = z.enum(['post', 'thread', 'reply', 'short_video']);
+/**
+ * Kinds of a content item (`short_video`: migrated video ideas and productions; `follow`,
+ * since 2.39.0: an X account she suggests following, its profile link in `targetUrl`).
+ */
+export const contentKindSchema = z.enum(['post', 'thread', 'reply', 'short_video', 'follow']).meta({
+  description:
+    '`follow` (since 2.39.0): an X account she suggests the owner follow; `targetUrl` is its profile link, the pitch says why. It has no versions; `content_decide` accept records that the owner followed it (status `published`), defer sets it aside, reject turns it down.',
+});
 /** Platforms a content item is made for. */
 export const contentPlatformSchema = z.enum([
   'x',
@@ -1808,6 +1814,10 @@ export const contentSummarySchema = z
           }),
       }),
     ),
+    targetUrl: z.string().nullable().meta({
+      description:
+        "The link the item is about, since 2.39.0: a follow candidate's X profile, or the post a reply answers; null: none.",
+    }),
     plannedFor: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)

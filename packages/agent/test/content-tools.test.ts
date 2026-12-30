@@ -56,6 +56,45 @@ describe('content tools', () => {
     expect(s.content.list(privateTo(MORGAN.id))).toEqual([]);
   });
 
+  it('an account to follow goes in as a candidate with its profile link, once; it is never drafted', async () => {
+    const s = setup();
+    const dm = s.dmCtx(MORGAN);
+    const p = await s.call(
+      'content_propose',
+      {
+        kind: 'follow',
+        title: '@tidewatcher',
+        pitch: 'Tide charts with jokes, close to what the owner likes',
+        target_url: 'https://twitter.com/tidewatcher/status/42',
+      },
+      dm,
+    );
+    expect(parse(p.content)).toMatchObject({ ok: true, status: 'idea' });
+    const id = String(parse(p.content).id);
+    expect(s.content.get(id, privateTo(MORGAN.id))).toMatchObject({
+      kind: 'follow',
+      targetUrl: 'https://x.com/tidewatcher',
+    });
+    const list = JSON.parse((await s.call('content_list', {}, dm)).content) as unknown[];
+    expect(list).toEqual([
+      expect.objectContaining({ id, kind: 'follow', url: 'https://x.com/tidewatcher' }),
+    ]);
+    const again = await s.call(
+      'content_propose',
+      { kind: 'follow', title: 'Tide', pitch: 'Again', target_url: '@TideWatcher' },
+      dm,
+    );
+    expect(again.code).toBe('already_in_hub');
+    const noLink = await s.call(
+      'content_propose',
+      { kind: 'follow', title: 'Someone', pitch: 'No link', target_url: 'https://example.com/a' },
+      dm,
+    );
+    expect(noLink.code).toBe('invalid_url');
+    const draft = await s.call('content_draft', { id, posts: [{ text: 'hi' }] }, dm);
+    expect(draft.code).toBe('not_allowed');
+  });
+
   it("the owner's request in a public channel goes straight to drafting, public from the start", async () => {
     const s = setup();
     const channel = s.ctx(PUBLIC, { turnAuthor: MORGAN });

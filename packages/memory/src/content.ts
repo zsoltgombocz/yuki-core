@@ -33,8 +33,11 @@ import {
   type Taint,
 } from './visibility.js';
 
-/** Kinds of a content item. `short_video`: video items (migrated ideas and productions). */
-export const CONTENT_KINDS = ['post', 'thread', 'reply', 'short_video'] as const;
+/**
+ * Kinds of a content item. `short_video`: video items (migrated ideas and productions).
+ * `follow`: an account on X she suggests the owner follow (a link and why; no text to write).
+ */
+export const CONTENT_KINDS = ['post', 'thread', 'reply', 'short_video', 'follow'] as const;
 /** A content kind. */
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 /** Kinds she writes as text in this phase (the rest are reserved or made by productions). */
@@ -110,6 +113,59 @@ export const YUKI_CONTENT_MOVES: Readonly<
 /** Whether the move table allows `from` → `to` (staying put is not a move). */
 export function contentMoveAllowed(from: ContentStatus, to: ContentStatus): boolean {
   return CONTENT_MOVES[from].includes(to);
+}
+
+/**
+ * The moves of a follow candidate, all the owner's: it waits as an idea; followed
+ * (recorded as `published`), set aside for later, or turned down. Nothing is written.
+ */
+export const FOLLOW_MOVES: Readonly<Partial<Record<ContentStatus, readonly ContentStatus[]>>> = {
+  idea: ['published', 'deferred', 'rejected'],
+  deferred: ['published', 'rejected'],
+  published: [],
+  rejected: [],
+};
+
+/** Paths of x.com that are not accounts. */
+const X_NOT_ACCOUNTS = new Set([
+  'home',
+  'explore',
+  'search',
+  'notifications',
+  'messages',
+  'settings',
+  'i',
+  'intent',
+  'share',
+  'hashtag',
+  'compose',
+  'login',
+  'signup',
+  'tos',
+  'privacy',
+]);
+
+/**
+ * The profile link of an account on X (`https://x.com/<handle>`), from a profile or
+ * post link on x.com or twitter.com, or a bare `@handle`; undefined when it is none.
+ */
+export function xProfileUrl(raw: string): string | undefined {
+  const text = raw.trim();
+  const bare = /^@([A-Za-z0-9_]{1,15})$/.exec(text);
+  if (bare?.[1] !== undefined) return `https://x.com/${bare[1]}`;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
+  const host = url.hostname.toLowerCase().replace(/^(www\.|mobile\.)/, '');
+  if (host !== 'x.com' && host !== 'twitter.com') return undefined;
+  const handle = url.pathname.split('/').find((p) => p !== '');
+  if (handle === undefined || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) return undefined;
+  if (X_NOT_ACCOUNTS.has(handle.toLowerCase())) return undefined;
+  return `https://x.com/${handle}`;
 }
 
 /** Statuses where an item waits for the owner. */
@@ -621,6 +677,14 @@ export function createContentRepository(
       const pitch = input.pitch.trim().slice(0, 600);
       if (title === '' || pitch === '')
         return err({ code: 'invalid', message: 'a content item needs a title and a pitch' });
+      if (input.kind === 'follow') {
+        // A follow candidate is a link and a reason the owner decides on: never drafted.
+        if (input.status !== 'idea')
+          return err({ code: 'invalid', message: 'a follow candidate starts as an idea' });
+        const profile = input.targetUrl !== undefined ? xProfileUrl(input.targetUrl) : undefined;
+        if (profile === undefined || profile !== input.targetUrl)
+          return err({ code: 'invalid', message: 'a follow candidate needs its X profile link' });
+      }
       const ts = now();
       const r = db.transaction(() => {
         const made = mind.createNode(
@@ -746,6 +810,8 @@ export function createContentRepository(
         return err({ code: 'stale', message: `item ${id} is ${item.status}, not ${by.expect}` });
       if (item.productionId !== null || item.kind === 'short_video')
         return err({ code: 'not_allowed', message: 'a video item follows its production' });
+      if (item.kind === 'follow')
+        return err({ code: 'not_allowed', message: 'the owner decides on a follow candidate' });
       if (to !== item.status && !(YUKI_CONTENT_MOVES[item.status] ?? []).includes(to))
         return err({
           code: 'not_allowed',
@@ -759,6 +825,8 @@ export function createContentRepository(
       if (!item) return err({ code: 'unknown_content', message: `no content item ${id}` });
       if (item.kind === 'short_video' || item.productionId !== null)
         return err({ code: 'not_allowed', message: 'a video item is written by its production' });
+      if (item.kind === 'follow')
+        return err({ code: 'not_allowed', message: 'a follow candidate has no text' });
       if (!(YUKI_CONTENT_MOVES[item.status] ?? []).includes('checking'))
         return err({
           code: 'not_allowed',
@@ -1071,7 +1139,11 @@ export function createContentOwnerDesk(
     data: Record<string, unknown> = {},
     event = 'status',
   ): Result<ContentItem, ContentError> => {
-    if (to !== item.status && !contentMoveAllowed(item.status, to))
+    const allowed =
+      item.kind === 'follow'
+        ? (FOLLOW_MOVES[item.status] ?? []).includes(to)
+        : contentMoveAllowed(item.status, to);
+    if (to !== item.status && !allowed)
       return err({
         code: 'not_allowed',
         message: `an item cannot go from ${item.status} to ${to}`,
@@ -1134,6 +1206,24 @@ export function createContentOwnerDesk(
       const item = load(id);
       if (!item) return err({ code: 'unknown_content', message: `no content item ${id}` });
       const text = note?.trim().slice(0, 2000) ?? '';
+      if (item.kind === 'follow') {
+        // Accepting a follow candidate records that the owner followed the account.
+        if (decision === 'accept')
+          return ownerMove(item, 'published', 'the owner followed the account', {
+            ...(text !== '' ? { note: text } : {}),
+          });
+        if (decision === 'defer') return ownerMove(item, 'deferred', 'the owner set it aside');
+        if (decision === 'reject')
+          return ownerMove(
+            item,
+            'rejected',
+            `the owner turned it down${text !== '' ? `: ${text}` : ''}`,
+          );
+        return err({
+          code: 'not_allowed',
+          message: `${decision} does not apply to a follow candidate`,
+        });
+      }
       if (isVideo(item)) {
         // Video items are decided as ideas here; their production does the rest.
         if (item.status !== 'idea' && item.status !== 'deferred')
@@ -1492,6 +1582,13 @@ export function createContentOwnerDesk(
     allowed(id) {
       const item = load(id);
       if (!item) return [];
+      // A follow candidate: followed (accept), later (defer) or not (reject); nothing else.
+      if (item.kind === 'follow')
+        return item.status === 'idea'
+          ? ['accept', 'defer', 'reject']
+          : item.status === 'deferred'
+            ? ['accept', 'reject']
+            : [];
       if (isVideo(item))
         return item.status === 'idea'
           ? ['accept', 'defer', 'reject']
