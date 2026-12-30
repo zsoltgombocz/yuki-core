@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { err, ok, type Result } from '@yuki/kernel';
-import { xProfileUrl, type ContentItem, type ContentSourceType } from '@yuki/memory';
+import {
+  repeatedContent,
+  xProfileUrl,
+  type ContentItem,
+  type ContentSourceType,
+} from '@yuki/memory';
 import {
   defineTool,
   toolError,
@@ -146,6 +151,7 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
       name: 'content_propose',
       description:
         'Add an idea to your content hub: a post, thread or reply for X, with a short title and pitch, and the ids of the mind nodes it comes from ("from"). When the owner asks you for a post in chat (their DM or a public channel), call this in the same turn, one call per post: it goes straight to drafting. Working on a promise to the owner alone counts as asked too. On your own it becomes an idea the owner accepts or not (a few a day at most). Nothing is published by you. ' +
+        'Each post is for your public audience and new: check content_list first, and never put in a topic that is already posted or in the hub. A standing wish such as "a few post ideas a day" is not a request for posts now: make it a habit (habit tool) and propose them over the days, no more a day than was asked. Something that only happened to you or the owner (an empty account, a failed search, a chore) is not a post: keep it for yourself (remember). ' +
         'kind "follow" is an account on X worth following: target_url is its profile link (https://x.com/<handle>), the title its name or @handle, the pitch one or two sentences on why. Use it whenever you find or are asked for accounts to follow, one call per account, instead of listing them in a message: the owner sees the link on the Content page and follows it with one click. It is never drafted.',
       runKinds: ['chat', 'slow'],
       schema: z.strictObject({
@@ -163,6 +169,12 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
           .optional()
           .describe(
             'For a reply: the post on X it answers. For a follow candidate: the profile link (required).',
+          ),
+        not_a_repeat: z
+          .boolean()
+          .optional()
+          .describe(
+            'Only after a maybe_repeat answer, when this post is clearly different from the one named (e.g. the next part of a planned series).',
           ),
       }),
       timeoutMs: 5000,
@@ -212,6 +224,43 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
               ),
             );
           targetUrl = profile;
+        }
+        // A post or thread on a topic already posted or in the hub: she is shown it and decides.
+        if ((args.kind === 'post' || args.kind === 'thread') && args.not_a_repeat !== true) {
+          const like = repeatedContent(
+            content.repo.list(label.value, { kinds: ['post', 'thread'], limit: 500 }),
+            { title: args.title, pitch: args.pitch },
+          );
+          if (like)
+            return Promise.resolve(
+              err(
+                toolError(
+                  'maybe_repeat',
+                  `this looks like "${like.title}" (${like.status === 'published' ? 'already posted' : like.status}). Pick another topic; only if yours is clearly a different post, call again with not_a_repeat: true.`,
+                ),
+              ),
+            );
+        }
+        // A reply to a post that already has one in the hub.
+        if (args.kind === 'reply' && args.target_url !== undefined) {
+          const target = args.target_url.split('?')[0]?.toLowerCase();
+          const known = content.repo
+            .list(label.value, { kinds: ['reply'], limit: 500 })
+            .find(
+              (i) =>
+                i.status !== 'rejected' &&
+                i.status !== 'failed' &&
+                i.targetUrl?.split('?')[0]?.toLowerCase() === target,
+            );
+          if (known)
+            return Promise.resolve(
+              err(
+                toolError(
+                  'already_in_hub',
+                  `a reply to that post is already in your hub (${known.status}): ${known.id}`,
+                ),
+              ),
+            );
         }
         const nodes = (args.from ?? []).flatMap((id) => {
           const n = content.mind.get(id, label.value);

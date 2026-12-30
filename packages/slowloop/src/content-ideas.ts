@@ -1,6 +1,8 @@
 import { startOfLocalDay, type Clock } from '@yuki/kernel';
 import {
+  PUBLIC,
   createTaint,
+  repeatedContent,
   type Audience,
   type ContentRepository,
   type MindRepository,
@@ -17,7 +19,7 @@ export type ContentIdeaNotice = {
 
 /** Dependencies of {@link createContentIdeas}. */
 export type ContentIdeasDeps = {
-  content: Pick<ContentRepository, 'create' | 'ownIdeasSince'>;
+  content: Pick<ContentRepository, 'create' | 'ownIdeasSince' | 'list'>;
   mind: Pick<MindRepository, 'get'>;
   config: { ideas_per_day: number; timezone: string };
   clock: Clock;
@@ -68,6 +70,14 @@ export function createContentIdeas(deps: ContentIdeasDeps): ContentIdeas {
       const now = deps.clock.now();
       const since = startOfLocalDay(now, deps.config.timezone).toISOString();
       if (deps.content.ownIdeasSince(since) >= deps.config.ideas_per_day) return undefined;
+      // A topic already posted or in the hub is not proposed again.
+      if (
+        repeatedContent(deps.content.list(PUBLIC, { kinds: ['post', 'thread'], limit: 500 }), {
+          title: titleOf(pitch),
+          pitch,
+        })
+      )
+        return undefined;
       const r = deps.content.create(
         {
           kind: input.kind,

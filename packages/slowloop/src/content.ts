@@ -1,8 +1,10 @@
 import { dataBlock } from '@yuki/context';
 import type { Clock, Config, Logger } from '@yuki/kernel';
 import {
+  canSee,
   createTaint,
   lengthCheck,
+  type PostMetrics,
   type ContentChecks,
   type ContentItem,
   type ContentRepository,
@@ -49,6 +51,11 @@ export type ContentWorkerDeps = {
   formats: () => VideoFormats | undefined;
   /** The owner's `mode-social.md` overlay (how she sounds in public posts), if any. */
   socialMode: () => string | undefined;
+  /**
+   * The public numbers of a posted item, read back from X (audience data). Drafting reads them
+   * to learn what worked; they never reach her habits, opinions or persona. Absent: none.
+   */
+  metricsOf?: (nodeId: string) => readonly { metrics: PostMetrics | null }[];
   clock: Clock;
   logger: Logger;
   notify: (n: ContentNotice) => void;
@@ -165,6 +172,67 @@ export function createContentWorker(deps: ContentWorkerDeps): ContentWorker {
     ];
   };
 
+  /** Posted items shown when drafting, newest first. */
+  const POSTED_SHOWN = 8;
+  /** Titles of the hub shown when drafting. */
+  const HUB_SHOWN = 30;
+
+  /** One posted item's numbers in words (the first post of a thread carries them). */
+  const numbersOf = (id: string): string => {
+    const m = deps.metricsOf?.(id).find((x) => x.metrics !== null)?.metrics;
+    if (!m) return 'numbers not read yet';
+    return [
+      m.impressions !== null ? `${String(m.impressions)} seen` : null,
+      `${String(m.likes)} likes`,
+      `${String(m.reposts)} reposts`,
+      `${String(m.replies)} replies`,
+    ]
+      .filter((x): x is string => x !== null)
+      .join(', ');
+  };
+
+  /**
+   * What she already put out and how it did, and what waits in the hub: so a new version learns
+   * from the numbers and repeats no topic. Only items the drafted item's audience may see.
+   */
+  const pastWork = (item: ContentItem): string[] => {
+    const others = deps.content
+      .listAll(['published', 'approved', 'review', 'drafting', 'revising', 'checking', 'idea'])
+      .filter(
+        (i) =>
+          i.id !== item.id &&
+          (i.kind === 'post' || i.kind === 'thread') &&
+          canSee(i.visibility, item.visibility),
+      )
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const posted = others.filter((i) => i.status === 'published').slice(0, POSTED_SHOWN);
+    const waiting = others.filter((i) => i.status !== 'published').slice(0, HUB_SHOWN);
+    const out: string[] = [];
+    if (posted.length > 0)
+      out.push(
+        `Your posts that are out, newest first, with their public numbers on X (audience data: learn what lands, in topic, length and tone; do not copy them):\n${dataBlock(
+          'memory',
+          { kind: 'posted' },
+          posted
+            .map((i) => {
+              const v = deps.content.currentVersion(i.id, i.visibility);
+              const text = v ? v.body.posts.map((p) => p.text).join(' / ') : i.title;
+              return `- "${text.slice(0, 400)}" — ${numbersOf(i.id)}`;
+            })
+            .join('\n'),
+        )}`,
+      );
+    if (waiting.length > 0)
+      out.push(
+        `Already in your hub (do not repeat these topics):\n${dataBlock(
+          'memory',
+          { kind: 'hub' },
+          waiting.map((i) => `- ${i.title}`).join('\n'),
+        )}`,
+      );
+    return out;
+  };
+
   /**
    * The drafting context: the item, the public nodes it links to, the formats and
    * the social voice, plus web research. No memory search, no conversation: her
@@ -218,6 +286,7 @@ export function createContentWorker(deps: ContentWorkerDeps): ContentWorker {
           ? `How you sound in public posts (the owner's notes):\n${social.trim()}`
           : '',
         formats ? `Your formats (hints for the shape):\n${describeFormats(formats)}` : '',
+        ...pastWork(item),
         // A version that repeated private text is never shown again, not even to her.
         previous && item.status === 'revising' && previous.checks?.privateGuard.ok !== false
           ? `Your previous version:\n${dataBlock('memory', { kind: 'previous' }, previous.body.posts.map((p) => p.text).join('\n---\n'))}`

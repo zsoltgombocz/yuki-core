@@ -200,6 +200,116 @@ describe('content worker', () => {
     expect(text).not.toContain('(your own mind)');
   });
 
+  it('drafting sees her posts that are out with their numbers and the topics waiting, never a private one in a public draft', async () => {
+    const s = setup();
+    const posted = (title: string, text: string) => {
+      const id = unwrap(
+        s.content.create(
+          {
+            kind: 'post',
+            platforms: ['x'],
+            title,
+            pitch: title,
+            status: 'drafting',
+            origin: 'own_thought',
+            source: { type: 'mind_curiosity', ref: null },
+          },
+          createTaint(PUBLIC),
+        ),
+      ).id;
+      unwrap(s.content.addVersion(id, { posts: [{ text }] }, PUBLIC, createTaint(PUBLIC)));
+      s.db.prepare("UPDATE mind_nodes SET status = 'published' WHERE id = ?").run(id);
+      return id;
+    };
+    const pizza = posted('Pineapple pizza ruling', 'Pineapple on pizza is legal. I have ruled.');
+    posted('Moon facts', 'The moon is drifting away. Rude.');
+    unwrap(
+      s.content.create(
+        {
+          kind: 'post',
+          platforms: ['x'],
+          title: 'Ghost accounts',
+          pitch: 'Empty accounts I met',
+          status: 'idea',
+          origin: 'own_thought',
+          source: { type: 'mind_curiosity', ref: null },
+        },
+        createTaint(PUBLIC),
+      ),
+    );
+    unwrap(
+      s.content.create(
+        {
+          kind: 'post',
+          platforms: ['x'],
+          title: 'SECRET-PRIVATE-TOPIC',
+          pitch: 'only for the owner',
+          status: 'idea',
+          origin: 'conversation',
+          source: { type: 'chat', ref: null },
+        },
+        createTaint(privateTo(OWNER)),
+      ),
+    );
+    const worker = createContentWorker({
+      content: s.content,
+      mind: s.mind,
+      run: (input) => {
+        s.runs.push(input);
+        return Promise.resolve({
+          runId: 'R9',
+          outcome: 'replied',
+          reply: '{"posts": [{"text": "Low tide is a small daily miracle."}]}',
+          toolCalls: [],
+          taint: input.audience,
+        });
+      },
+      checks: {
+        filter: () => Promise.resolve({ ok: true, unchecked: false }),
+        privateText: () => false,
+      },
+      config: {
+        content: {
+          enabled: true,
+          ideas_per_day: 3,
+          max_waiting: 5,
+          max_usd_per_item: 0.5,
+          max_self_revisions: 2,
+          check_minutes: 10,
+        },
+      },
+      formats: () => undefined,
+      socialMode: () => undefined,
+      metricsOf: (id) =>
+        id === pizza
+          ? [
+              {
+                metrics: {
+                  impressions: 1200,
+                  likes: 40,
+                  reposts: 5,
+                  replies: 9,
+                  quotes: 0,
+                  bookmarks: null,
+                },
+              },
+            ]
+          : [],
+      clock: s.clock,
+      logger: createNullLogger(),
+      notify: () => undefined,
+    });
+    s.item();
+    await worker.step();
+    const text = s.runs.at(-1)?.instruction ?? '';
+    expect(text).toContain('Pineapple on pizza is legal. I have ruled.');
+    expect(text).toContain('1200 seen, 40 likes, 5 reposts, 9 replies');
+    expect(text).toContain('The moon is drifting away. Rude.');
+    expect(text).toContain('numbers not read yet');
+    expect(text).toContain('- Ghost accounts');
+    expect(text).not.toContain('SECRET-PRIVATE-TOPIC');
+  });
+
   it('fails an item at max_usd_per_item', async () => {
     const s = setup({ config: { max_usd_per_item: 0.05 } });
     const id = s.item();
@@ -364,15 +474,22 @@ describe('content ideas of her own', () => {
       ideas.propose({ from: node(), kind: 'short_video', pitch: 'A video about tides' }, pub),
     ).toBeUndefined();
     const a = ideas.propose({ from: node(), kind: 'post', pitch: 'A post about tides' }, pub);
-    const b = ideas.propose({ from: node(), kind: 'thread', pitch: 'A thread about tides' }, pub);
+    const b = ideas.propose(
+      { from: node(), kind: 'thread', pitch: 'A thread on how the moon pulls the sea' },
+      pub,
+    );
     expect([a, b].every((x) => x !== undefined)).toBe(true);
     expect(
-      ideas.propose({ from: node(), kind: 'post', pitch: 'One more about tides' }, pub),
+      ideas.propose({ from: node(), kind: 'post', pitch: 'One more on salt marsh birds' }, pub),
     ).toBeUndefined();
     s.clock.advance(24 * 3_600_000);
     expect(
-      ideas.propose({ from: node(), kind: 'post', pitch: 'Tomorrow about tides' }, pub),
+      ideas.propose({ from: node(), kind: 'post', pitch: 'Tomorrow on coral reef colours' }, pub),
     ).toBeDefined();
+    // A topic already in the hub is not proposed again.
+    expect(
+      ideas.propose({ from: node(), kind: 'post', pitch: 'Another post about tides' }, pub),
+    ).toBeUndefined();
     const made = s.content.get(a ?? '', PUBLIC);
     expect(made).toMatchObject({ status: 'idea', origin: 'own_thought' });
     if (!made) throw new Error('no idea made');

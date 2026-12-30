@@ -115,6 +115,70 @@ export function contentMoveAllowed(from: ContentStatus, to: ContentStatus): bool
   return CONTENT_MOVES[from].includes(to);
 }
 
+/** Statuses of an item that still counts when a new one would repeat it (not rejected or failed). */
+export const CONTENT_REPEAT_STATUSES: readonly ContentStatus[] = [
+  'idea',
+  'drafting',
+  'checking',
+  'review',
+  'revising',
+  'approved',
+  'published',
+  'deferred',
+];
+
+const STOP_WORDS = new Set(
+  'a an and are as at be but by for from has have i in is it its me my of on or our so that the their them this to us was we what when who why will with you your'.split(
+    ' ',
+  ),
+);
+
+/** The content words of a text (lowercase, three letters or more, no common words). */
+function contentWordsOf(text: string): Set<string> {
+  return new Set(
+    (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(
+      (w) => w.length >= 3 && !STOP_WORDS.has(w),
+    ),
+  );
+}
+
+/**
+ * How much a new idea repeats an existing one, 0 to 1: the share of the smaller one's content
+ * words that the other has too.
+ */
+export function contentOverlap(a: string, b: string): number {
+  const x = contentWordsOf(a);
+  const y = contentWordsOf(b);
+  const small = x.size <= y.size ? x : y;
+  const big = small === x ? y : x;
+  if (small.size < 2) return 0;
+  let shared = 0;
+  for (const w of small) if (big.has(w)) shared++;
+  return shared / small.size;
+}
+
+/** At or above this {@link contentOverlap} of titles a new idea may repeat an item already there. */
+export const CONTENT_REPEAT_OVERLAP = 0.5;
+
+/**
+ * The item a new post or thread idea may repeat (the same topic, still in the hub or already
+ * posted), if any: their titles share half their words, or title and pitch together nearly so.
+ * Words alone cannot tell a repeat from a planned series, so this only asks: the caller shows it
+ * and lets her say the new one is different.
+ */
+export function repeatedContent(
+  items: readonly ContentItem[],
+  idea: { title: string; pitch: string },
+): ContentItem | undefined {
+  return items.find(
+    (i) =>
+      (i.kind === 'post' || i.kind === 'thread') &&
+      CONTENT_REPEAT_STATUSES.includes(i.status) &&
+      (contentOverlap(idea.title, i.title) >= CONTENT_REPEAT_OVERLAP ||
+        contentOverlap(`${idea.title} ${idea.pitch}`, `${i.title} ${i.pitch}`) >= 0.45),
+  );
+}
+
 /**
  * The moves of a follow candidate, all the owner's: it waits as an idea; followed
  * (recorded as `published`), set aside for later, or turned down. Nothing is written.

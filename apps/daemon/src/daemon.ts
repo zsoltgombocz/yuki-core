@@ -31,6 +31,7 @@ import {
   createMemoryRepository,
   createMessageRepository,
   createPersonDataStore,
+  createXStore,
   createPersonRepository,
   createTalkAccessRepository,
   createTalkApplicantRepository,
@@ -1695,6 +1696,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         return f.ok ? f.value : undefined;
       },
       socialMode: () => loadPersonaModes(config.paths.persona_dir).social?.overlay,
+      metricsOf: (nodeId: string) => createXStore(db, { clock }).metricsOf(nodeId),
     },
     extraJobs: [
       { name: 'backup', cron: backupCfg.cron, missed: 'catch_up_12h', run: backupJobs.backup },

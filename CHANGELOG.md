@@ -4,6 +4,15 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-30
+
+### Changed
+
+- She learns from her posts and stops repeating them. When she drafts a post, she now sees her posts that are out (newest first, up to 8) with their public numbers on X (seen, likes, reposts, replies), labelled as audience data to learn what lands, and the topics already waiting in the hub, so a new one repeats none. The numbers reach only the drafting of posts, never her habits, opinions or persona. Only items the drafted post's audience may see are shown.
+- A new post or thread on a topic already posted or in the hub is not taken at once: `content_propose` answers `maybe_repeat` and names the item, and she either picks another topic or says it is clearly different (`not_a_repeat`, e.g. the next part of a planned series). Her own ideas from the background skip a repeated topic. A second reply to the same post on X is refused.
+- `content_propose` tells her that a standing wish ("a few post ideas a day") is a habit, not a request for posts now, and that something that only happened to her or the owner (an empty account, a failed search) is not a post.
+- Pins yuki-web 0.26.0: Live and every Mind tab after the admin design (Needs you by page, Commitments as one list in decision order, Decisions in short sentences, drawers over the page), loading and failure cards, and a four-tab phone bar.
+
 ## [0.35.0] - 2026-12-30
 
 ### Added
@@ -1238,7 +1247,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.35.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.32.0...v0.33.0

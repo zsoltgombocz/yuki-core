@@ -95,6 +95,53 @@ describe('content tools', () => {
     expect(draft.code).toBe('not_allowed');
   });
 
+  it('asks before a post on a topic already in the hub, and lets a different one through on request', async () => {
+    const s = setup();
+    const dm = s.dmCtx(MORGAN);
+    const first = await s.call(
+      'content_propose',
+      { kind: 'post', title: 'Pineapple pizza ruling', pitch: 'My verdict on pineapple pizza' },
+      dm,
+    );
+    expect(parse(first.content)).toMatchObject({ ok: true });
+    const again = await s.call(
+      'content_propose',
+      {
+        kind: 'post',
+        title: 'Pineapple pizza: a verdict',
+        pitch: 'The final word on pineapple pizza',
+      },
+      dm,
+    );
+    expect(again.code).toBe('maybe_repeat');
+    expect(again.content).toContain('Pineapple pizza ruling');
+    const different = await s.call(
+      'content_propose',
+      {
+        kind: 'post',
+        title: 'Pineapple pizza ruling, part two',
+        pitch: 'The appeal of my pineapple pizza verdict',
+        not_a_repeat: true,
+      },
+      dm,
+    );
+    expect(parse(different.content)).toMatchObject({ ok: true });
+    // A second reply to the same post on X is refused.
+    const reply = { kind: 'reply', title: 'Reply to Taylor', pitch: 'Say hi back' } as const;
+    const r1 = await s.call(
+      'content_propose',
+      { ...reply, target_url: 'https://x.com/taylor/status/1?s=20' },
+      dm,
+    );
+    expect(parse(r1.content)).toMatchObject({ ok: true });
+    const r2 = await s.call(
+      'content_propose',
+      { ...reply, target_url: 'https://x.com/taylor/status/1' },
+      dm,
+    );
+    expect(r2.code).toBe('already_in_hub');
+  });
+
   it("the owner's request in a public channel goes straight to drafting, public from the start", async () => {
     const s = setup();
     const channel = s.ctx(PUBLIC, { turnAuthor: MORGAN });

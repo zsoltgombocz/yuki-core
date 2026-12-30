@@ -17,6 +17,8 @@ import {
   createContentDeskRecords,
   isXUrl,
   xProfileUrl,
+  contentOverlap,
+  repeatedContent,
   lengthCheck,
   migrate,
   openDatabase,
@@ -470,6 +472,41 @@ describe('content repository', () => {
     });
     const other = unwrap(make('https://x.com/saltmarsh'));
     expect(unwrap(s.desk.decide(other.id, 'reject', 'not my taste')).status).toBe('rejected');
+  });
+
+  it('notices an idea that repeats a topic already posted or in the hub, never a rejected one', () => {
+    const s = setup();
+    const make = (title: string, pitch: string, status: 'idea' | 'drafting') =>
+      unwrap(
+        s.repo.create(
+          {
+            kind: 'post',
+            platforms: ['x'],
+            title,
+            pitch,
+            status,
+            origin: 'own_thought',
+            source: { type: 'mind_curiosity', ref: null },
+          },
+          createTaint(PUBLIC),
+        ),
+      );
+    const tides = make('Low tide ruling', 'Why low tide is the best tide', 'idea');
+    const moon = make('Moon facts', 'Three odd things about the moon', 'idea');
+    unwrap(s.desk.decide(moon.id, 'reject'));
+    const items = s.repo.list(PUBLIC);
+    expect(
+      repeatedContent(items, { title: 'Low tide: a verdict', pitch: 'My final word on low tide' })
+        ?.id,
+    ).toBe(tides.id);
+    // A rejected item does not block its topic; an unrelated idea passes.
+    expect(
+      repeatedContent(items, { title: 'Moon facts again', pitch: 'The moon' }),
+    ).toBeUndefined();
+    expect(
+      repeatedContent(items, { title: 'Salt marsh birds', pitch: 'Who lives in a salt marsh' }),
+    ).toBeUndefined();
+    expect(contentOverlap('a b', 'c d')).toBe(0);
   });
 
   it('reads an X profile link from a profile, a post or a handle', () => {

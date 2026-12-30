@@ -37,6 +37,7 @@ import {
   type MindRepository,
   type ProductionRepository,
   type ContentRepository,
+  type PostMetrics,
   type Percept,
 } from '@yuki/memory';
 import type { LlmProvider } from '@yuki/llm';
@@ -145,6 +146,8 @@ export type SlowLoopDeps = {
     formats: () => VideoFormats | undefined;
     /** The owner's `mode-social.md` overlay, read fresh each time. */
     socialMode: () => string | undefined;
+    /** The public numbers of a posted item (audience data), for drafting to learn from. */
+    metricsOf?: (nodeId: string) => readonly { metrics: PostMetrics | null }[];
   };
   /**
    * The one cognitive loop (needs the mind store): stimuli → one decision step each →
@@ -884,6 +887,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
           config: { content: config.content },
           formats: deps.content.formats,
           socialMode: deps.content.socialMode,
+          ...(deps.content.metricsOf ? { metricsOf: deps.content.metricsOf } : {}),
           clock,
           logger: log,
           notify: deps.notify,
