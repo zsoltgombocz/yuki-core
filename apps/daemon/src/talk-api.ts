@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { err, ok, startOfLocalDay, type Clock, type Logger, type Result } from '@yuki/kernel';
 import {
   hashTalkSecret,
@@ -102,6 +103,8 @@ export type TalkApiDeps = {
   /** The activity log: a deletion is recorded there with ids and counts only. */
   notify?: (n: { type: string } & Record<string, unknown>) => void;
   logger?: Logger;
+  /** Removes a picture file of deleted messages (default: from disk); injectable for tests. */
+  removeFile?: (path: string) => void;
 };
 
 /**
@@ -360,6 +363,21 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
         });
       const lane = deps.talk.laneOf(personId);
       const erased = deps.personData.erase(personId, lane);
+      const removeFile =
+        deps.removeFile ??
+        ((path: string) => {
+          rmSync(path, { force: true });
+        });
+      let filesLeft = 0;
+      for (const path of erased.files) {
+        try {
+          removeFile(path);
+        } catch {
+          filesLeft++;
+        }
+      }
+      if (filesLeft > 0)
+        deps.logger?.warn({ person: personId, files: filesLeft }, 'picture files not removed');
       let ended = 0;
       for (const s of deps.access.sessions())
         if (s.personId === personId && s.revokedAt === null && deps.access.revoke(s.id).ok) ended++;
@@ -383,7 +401,7 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
         sessions: counts.sessions,
       });
       deps.logger?.info(
-        { person: personId, ...counts, thoughts: erased.thoughts },
+        { person: personId, ...counts, thoughts: erased.thoughts, files: erased.files.length },
         'talk data deleted at the person request',
       );
       return ok({ deleted: true as const, ...counts });

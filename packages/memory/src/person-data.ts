@@ -58,6 +58,11 @@ export type PersonDataErased = {
   memories: number;
   mindNodes: number;
   thoughts: number;
+  /**
+   * Picture files that only their deleted messages used: the caller removes them from disk (a
+   * file shared with anything still stored stays).
+   */
+  files: string[];
 };
 
 /**
@@ -184,7 +189,13 @@ export function createPersonDataStore(db: Db, deps: PersonDataStoreDeps): Person
     },
 
     erase(personId, lane) {
-      const out: PersonDataErased = { messages: 0, memories: 0, mindNodes: 0, thoughts: 0 };
+      const out: PersonDataErased = {
+        messages: 0,
+        memories: 0,
+        mindNodes: 0,
+        thoughts: 0,
+        files: [],
+      };
       const onlyFor = (rows: { id: string; visibility_json: string }[], table: string): string[] =>
         rows
           .filter((r) => isOnlyFor(label(r.visibility_json, `${table} ${r.id}`), personId))
@@ -251,9 +262,22 @@ export function createPersonDataStore(db: Db, deps: PersonDataStoreDeps): Person
         db.prepare('DELETE FROM sessions WHERE channel = ?').run(lane);
         // The events the lane's messages came from: their text, name and pictures go; the row
         // stays as a bare record of what was processed.
+        const pictures = db
+          .prepare<[string], { sha256: string; storage_path: string }>(
+            `SELECT DISTINCT sha256, storage_path FROM attachments
+             WHERE event_id IN (SELECT id FROM events WHERE channel = ?)`,
+          )
+          .all(lane);
         db.prepare(
           'DELETE FROM attachments WHERE event_id IN (SELECT id FROM events WHERE channel = ?)',
         ).run(lane);
+        // Files are stored by content: one goes only when nothing stored uses it any more.
+        const stillUsed = db.prepare<[string, string], { n: number }>(
+          `SELECT (SELECT COUNT(*) FROM attachments WHERE sha256 = ?)
+                + (SELECT COUNT(*) FROM run_attachments WHERE sha256 = ?) AS n`,
+        );
+        for (const p of pictures)
+          if ((stillUsed.get(p.sha256, p.sha256)?.n ?? 0) === 0) out.files.push(p.storage_path);
         db.prepare(
           `UPDATE events SET text = NULL, person_name = NULL, attachments_json = '[]', meta_json = '{}'
            WHERE channel = ?`,

@@ -55,6 +55,26 @@ function setup() {
 
 const LIMITS = { messages: 100, memories: 100, mindNodes: 100 };
 
+/** A stored event of a channel with one picture (by content hash). */
+function eventWithPicture(
+  db: ReturnType<typeof setupDb>['db'],
+  id: string,
+  channel: string,
+  sha: string,
+) {
+  db.prepare(
+    `INSERT INTO events (id, ts, ts_ms, source, channel, person_id, person_name, kind, text,
+       addressed, visibility_json, status)
+     VALUES (?, '2026-12-11T09:00:00.000Z', 0, 'web_chat', ?, ?, 'Morgan', 'message', 'look at this',
+       1, ?, 'done')`,
+  ).run(id, channel, MORGAN, JSON.stringify(privateTo(MORGAN)));
+  db.prepare(
+    `INSERT INTO attachments (id, event_id, kind, mime, bytes, sha256, storage_path,
+       visibility_json, created_at)
+     VALUES (?, ?, 'image', 'image/png', 3, ?, ?, ?, '2026-12-11T09:00:00.000Z')`,
+  ).run(`A-${id}`, id, sha, `/data/attachments/${sha}`, JSON.stringify(privateTo(MORGAN)));
+}
+
 describe("a person's own data", () => {
   it('holds only what is private to that person alone: never another person, a group or public', () => {
     const s = setup();
@@ -117,7 +137,26 @@ describe("a person's own data", () => {
       personId: MORGAN,
     });
 
+    eventWithPicture(s.db, 'E1', LANE, 'onlyhere');
+    eventWithPicture(s.db, 'E2', LANE, 'samebytes');
+    eventWithPicture(s.db, 'E3', 'discord:dm:1', 'samebytes');
+
     const erased = s.store.erase(MORGAN, LANE);
+    // A picture file goes only when nothing stored still uses the same bytes.
+    expect(erased.files).toEqual(['/data/attachments/onlyhere']);
+    const events = s.db
+      .prepare<[], { id: string; text: string | null; person_name: string | null }>(
+        'SELECT id, text, person_name FROM events ORDER BY id',
+      )
+      .all();
+    expect(events).toEqual([
+      { id: 'E1', text: null, person_name: null },
+      { id: 'E2', text: null, person_name: null },
+      { id: 'E3', text: 'look at this', person_name: 'Morgan' },
+    ]);
+    expect(
+      s.db.prepare<[], { event_id: string }>('SELECT event_id FROM attachments').all(),
+    ).toEqual([{ event_id: 'E3' }]);
     expect(erased).toMatchObject({ messages: 2, memories: 1, mindNodes: 1 });
     expect(s.messages.listChannel(LANE, privateTo(MORGAN))).toEqual([]);
     expect(s.messages.listChannel('discord:ch:1', PUBLIC).map((m) => m.text)).toEqual([
