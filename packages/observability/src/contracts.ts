@@ -36,7 +36,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.41.0';
+export const CONTRACT_VERSION = '2.42.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -744,9 +744,31 @@ export const talkTranscriptSchema = z
   .strictObject({ text: z.string() })
   .meta({ title: 'TalkTranscript' });
 
+/**
+ * Since 2.42.0: how many messages an approved request may still send today. Absent for the
+ * accounts on the owner's list (`talk.discord_login`), which have no daily limit.
+ */
+export const talkAllowanceSchema = z
+  .strictObject({
+    limit: z
+      .int()
+      .nonnegative()
+      .meta({ description: 'Messages a day (`talk.free_messages_per_day`).' }),
+    left: z.int().nonnegative().meta({ description: 'Messages still left today.' }),
+    resetsAt: iso.meta({
+      description: "When the count starts again: the next midnight in the owner's time zone.",
+    }),
+  })
+  .meta({ title: 'TalkAllowance' });
+
 /** A message taken from the talk page. */
 export const talkAcceptedSchema = z
-  .strictObject({ eventId: z.string() })
+  .strictObject({
+    eventId: z.string(),
+    allowance: talkAllowanceSchema.optional().meta({
+      description: 'Since 2.42.0: what is left today after this message (absent: no daily limit).',
+    }),
+  })
   .meta({ title: 'TalkAccepted' });
 
 /**
@@ -774,7 +796,13 @@ export const talkLoggedInSchema = z
 
 /** Who a talk session talks as. */
 export const talkSessionSchema = z
-  .strictObject({ sessionId: z.string(), personName: z.string() })
+  .strictObject({
+    sessionId: z.string(),
+    personName: z.string(),
+    allowance: talkAllowanceSchema.optional().meta({
+      description: 'Since 2.42.0: messages left today (absent: no daily limit).',
+    }),
+  })
   .meta({ title: 'TalkSession' });
 
 /**

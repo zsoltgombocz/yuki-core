@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "yuki-core observability API",
-    "version": "2.41.0",
+    "version": "2.42.0",
     "description": "Owner-only API of the yuki-core daemon: read-only, except two talk page routes. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`: the owner token, except the `/api/v1/talk/` routes, which take only the talk app token (and a session in `x-talk-session`, except the Discord login). JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`."
   },
   "servers": [
@@ -33510,6 +33510,37 @@
                     },
                     "personName": {
                       "type": "string"
+                    },
+                    "allowance": {
+                      "description": "Since 2.42.0: messages left today (absent: no daily limit).",
+                      "type": "object",
+                      "properties": {
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Messages a day (`talk.free_messages_per_day`)."
+                        },
+                        "left": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Messages still left today."
+                        },
+                        "resetsAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                          "description": "When the count starts again: the next midnight in the owner's time zone."
+                        }
+                      },
+                      "required": [
+                        "limit",
+                        "left",
+                        "resetsAt"
+                      ],
+                      "additionalProperties": false,
+                      "title": "TalkAllowance"
                     }
                   },
                   "required": [
@@ -34017,6 +34048,37 @@
                   "properties": {
                     "eventId": {
                       "type": "string"
+                    },
+                    "allowance": {
+                      "description": "Since 2.42.0: what is left today after this message (absent: no daily limit).",
+                      "type": "object",
+                      "properties": {
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Messages a day (`talk.free_messages_per_day`)."
+                        },
+                        "left": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Messages still left today."
+                        },
+                        "resetsAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                          "description": "When the count starts again: the next midnight in the owner's time zone."
+                        }
+                      },
+                      "required": [
+                        "limit",
+                        "left",
+                        "resetsAt"
+                      ],
+                      "additionalProperties": false,
+                      "title": "TalkAllowance"
                     }
                   },
                   "required": [

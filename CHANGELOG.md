@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-31
+
+### Added
+
+- The talk page can show how many messages an approved request has left today. `GET /talk/session` and the answer to `POST /talk/messages` carry `allowance { limit, left, resetsAt }` (the count starts again at midnight in the owner's time zone); the accounts on `talk.discord_login` have no daily limit and get none. Contract 2.42.0 (additive).
+
 ## [0.37.0] - 2026-12-30
 
 ### Changed
@@ -1253,7 +1259,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.37.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.34.0...v0.35.0

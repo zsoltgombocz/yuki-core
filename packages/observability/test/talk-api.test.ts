@@ -15,6 +15,8 @@ afterEach(async () => {
 
 const TALK_TOKEN = 'talk-token-0123456789-abcdefghijklmnopq';
 const SESSION = 'session-of-taylor-0123456789';
+/** What an approved request has left today, as the fake API answers it. */
+const ALLOWANCE = { limit: 20, left: 7, resetsAt: '2026-12-13T00:00:00.000+01:00' };
 const TAYLOR: TalkSessionInfo = {
   sessionId: 'SES1',
   personId: 'discord:1000000000000000111',
@@ -48,8 +50,12 @@ function fakeTalk() {
       if (text.includes('flood'))
         return err({ code: 'rate_limited', message: 'at most 10 messages a minute' });
       sent.push({ personId: session.personId, text });
-      return ok({ eventId: '01MAH76R3V8KPCQJDNZCJNNMMM' });
+      return ok({
+        eventId: '01MAH76R3V8KPCQJDNZCJNNMMM',
+        ...(listed.value ? {} : { allowance: { ...ALLOWANCE, left: ALLOWANCE.left - 1 } }),
+      });
     },
+    allowance: () => (listed.value ? undefined : ALLOWANCE),
     history: (personId) => [
       { id: 'M1', role: 'person', text: `hi from ${personId}`, time: '2026-12-12T11:00:00.000Z' },
       {
@@ -307,6 +313,10 @@ describe('talk page API', () => {
     expect(res.status).toBe(202);
     const body = await res.json();
     expect(contractValidator().validate(schema('talk-accepted'), body)).toBe(true);
+    expect(body).toEqual({
+      eventId: '01MAH76R3V8KPCQJDNZCJNNMMM',
+      allowance: { ...ALLOWANCE, left: 6 },
+    });
     expect(sent).toEqual([{ personId: 'discord:1000000000000000111', text: 'hello there' }]);
     expect((await post('/api/v1/talk/messages', '{"text":""}')).status).toBe(400);
     expect((await post('/api/v1/talk/messages', '{}')).status).toBe(400);
@@ -356,7 +366,7 @@ describe('talk page API', () => {
     });
     const who = await (await talkGet('/api/v1/talk/session')).json();
     expect(ajv.validate(schema('talk-session'), who), ajv.errorsText()).toBe(true);
-    expect(who).toEqual({ sessionId: 'SES1', personName: 'Taylor' });
+    expect(who).toEqual({ sessionId: 'SES1', personName: 'Taylor', allowance: ALLOWANCE });
     const p = await (await talkGet('/api/v1/talk/stage-profile')).json();
     expect(ajv.validate(schema('stage-profile'), p), ajv.errorsText()).toBe(true);
   });

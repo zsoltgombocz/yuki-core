@@ -195,6 +195,9 @@ export type ObservabilityApiDeps = {
 /** Who talks on the page: the person of a session. */
 export type TalkSessionInfo = { sessionId: string; personId: string; personName: string };
 
+/** Messages an approved request may still send today (since 2.42.0). */
+export type TalkAllowance = { limit: number; left: number; resetsAt: string };
+
 /** The talk page as the API serves it (wired by the daemon when `talk.enabled`). */
 export type TalkApi = {
   /**
@@ -220,7 +223,12 @@ export type TalkApi = {
     session: TalkSessionInfo,
     text: string,
     images?: readonly { mime: string; bytes: Uint8Array }[],
-  ): Result<{ eventId: string }, { code: string; message: string }>;
+  ): Result<{ eventId: string; allowance?: TalkAllowance }, { code: string; message: string }>;
+  /**
+   * Messages the session's person may still send today; undefined for the accounts on the
+   * owner's list, which have no daily limit (since 2.42.0).
+   */
+  allowance(session: TalkSessionInfo): TalkAllowance | undefined;
   /** The newest messages of a person's page, oldest first. */
   history(personId: string): TalkMessage[];
   /** Watch a person's page; returns the function that stops it. */
@@ -1503,7 +1511,10 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
             });
             return;
           }
-          sendJson(req, res, 202, { eventId: r.value.eventId });
+          sendJson(req, res, 202, {
+            eventId: r.value.eventId,
+            ...(r.value.allowance !== undefined ? { allowance: r.value.allowance } : {}),
+          });
           log.info(
             { module: 'api', event_id: r.value.eventId, session: session.sessionId },
             'talk message taken',
@@ -1558,8 +1569,14 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     },
     getTalkSession: (req, _res, url) => {
       parseQuery(url, emptyQuerySchema);
-      const s = needSession(req, needTalk());
-      return { sessionId: s.sessionId, personName: s.personName };
+      const talk = needTalk();
+      const s = needSession(req, talk);
+      const allowance = talk.allowance(s);
+      return {
+        sessionId: s.sessionId,
+        personName: s.personName,
+        ...(allowance !== undefined ? { allowance } : {}),
+      };
     },
     streamTalk: (req, res, url) => {
       parseQuery(url, emptyQuerySchema);

@@ -13,6 +13,7 @@ import { speechParts, type SpeechSynthesizer, type SpeechTranscriber } from '@yu
 import { voiceInstructions, type VoiceStyle } from '@yuki/persona';
 import type {
   StageProfileContract,
+  TalkAllowance,
   TalkApi,
   TalkMessage,
   TalkMyData,
@@ -30,6 +31,7 @@ const MAX_REFUSED_LOGINS = 20;
 const REFUSED_WINDOW_MS = 10 * 60_000;
 /** New requests to talk allowed in {@link REFUSED_WINDOW_MS} before filing pauses. */
 const MAX_NEW_REQUESTS = 30;
+const HOUR_MS = 3_600_000;
 
 /** How much of each part a person's copy of their data holds at most (the newest). */
 const MY_DATA_LIMITS: PersonDataLimits = { messages: 2000, memories: 500, mindNodes: 500 };
@@ -128,6 +130,23 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
   };
   /** Her voice is for the accounts on the list (an approved request talks in text). */
   const voiceOf = (personId: string): boolean => listed.has(personId);
+  /** What an approved request may still send today; undefined for the accounts on the list. */
+  const allowanceOf = (personId: string): TalkAllowance | undefined => {
+    if (listed.has(personId)) return undefined;
+    const now = deps.clock.now();
+    const dayStart = startOfLocalDay(now, deps.timezone).getTime();
+    // Her replies are in the history too: read enough to see every message of the day.
+    const today = deps.talk
+      .history(personId, Math.max(200, deps.freeMessagesPerDay * 6))
+      .filter((m) => m.role === 'person' && Date.parse(m.time) >= dayStart).length;
+    // A day is 23 to 25 hours long: a day and a half on, then back to midnight.
+    const resetsAt = startOfLocalDay(new Date(dayStart + 36 * HOUR_MS), deps.timezone);
+    return {
+      limit: deps.freeMessagesPerDay,
+      left: Math.max(0, deps.freeMessagesPerDay - today),
+      resetsAt: resetsAt.toISOString(),
+    };
+  };
   const noVoice = err({
     code: 'off' as const,
     message: 'her voice is not part of talking here yet',
@@ -219,24 +238,21 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
     },
     send(session, text, images) {
       // An approved request talks within a daily limit; the accounts on the list have none.
-      if (!listed.has(session.personId)) {
-        const dayStart = startOfLocalDay(deps.clock.now(), deps.timezone).getTime();
-        const today = deps.talk
-          // Her replies are in the history too: read enough to see every message of the day.
-          .history(session.personId, Math.max(200, deps.freeMessagesPerDay * 6))
-          .filter((m) => m.role === 'person' && Date.parse(m.time) >= dayStart).length;
-        if (today >= deps.freeMessagesPerDay)
-          return err({
-            code: 'daily_limit',
-            message: `${String(deps.freeMessagesPerDay)} messages a day; more tomorrow`,
-          });
-      }
-      return deps.talk.send(
+      const before = allowanceOf(session.personId);
+      if (before !== undefined && before.left <= 0)
+        return err({
+          code: 'daily_limit',
+          message: `${String(deps.freeMessagesPerDay)} messages a day; more tomorrow`,
+        });
+      const sent = deps.talk.send(
         { personId: session.personId, name: session.personName, sessionId: session.sessionId },
         text,
         images,
       );
+      if (!sent.ok || before === undefined) return sent;
+      return ok({ ...sent.value, allowance: { ...before, left: before.left - 1 } });
     },
+    allowance: (session) => allowanceOf(session.personId),
     history: (personId) => deps.talk.history(personId, deps.historyLimit).map(withSpeech),
     subscribe: (personId, listener) =>
       deps.talk.subscribe(personId, (e: TalkStreamEvent) => {

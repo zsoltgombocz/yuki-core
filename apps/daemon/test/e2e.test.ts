@@ -2079,16 +2079,27 @@ describe('the talk page', () => {
     // Text only: her voice is for the accounts on the list.
     expect(api.voice(session)).toMatchObject({ tts: false, stt: false });
     expect((await api.speech(session, 'x', 0)).ok).toBe(false);
+    // The page shows how many messages are left today, and when the count starts again.
+    const fresh = api.allowance(session);
+    expect(fresh).toMatchObject({ limit: 20, left: 20 });
+    expect(Date.parse(fresh?.resetsAt ?? '')).toBeGreaterThan(s.clock.nowMs());
+    expect(Date.parse(fresh?.resetsAt ?? '') - s.clock.nowMs()).toBeLessThanOrEqual(25 * 3_600_000);
     for (let i = 0; i < 20; i++) {
       s.fake.enqueueFor('fake/chat', `reply ${String(i)}`);
-      expect(api.send(session, `message ${String(i)}`).ok).toBe(true);
+      const sent = api.send(session, `message ${String(i)}`);
+      expect(sent).toMatchObject({ ok: true, value: { allowance: { left: 19 - i } } });
       // Past the per-minute limit of a session (10), so only the daily one counts here.
       await s.settle(7000);
     }
+    expect(api.allowance(session)).toMatchObject({ left: 0 });
     expect(api.send(session, 'one more')).toMatchObject({
       ok: false,
       error: { code: 'daily_limit' },
     });
+    // The accounts on the owner's list have no daily limit.
+    expect(
+      api.allowance({ sessionId: 'x', personId: `discord:${OWNER_ID}`, personName: 'Owner' }),
+    ).toBeUndefined();
     // Blocked: no more sessions, and the open one ends.
     unwrap(applicants.decide('discord:1000000000000000999', 'block'));
     expect(api.session(r.value.session)).toBeUndefined();
@@ -2556,7 +2567,7 @@ describe('observability API end to end', () => {
 
     const status = await get('/api/v1/status');
     expect(status).toMatchObject({
-      contractVersion: '2.41.0',
+      contractVersion: '2.42.0',
       logStore: true,
       traces: true,
       persona: { name: 'Yuki', epoch: null },
