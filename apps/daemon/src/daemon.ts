@@ -96,6 +96,7 @@ import {
   createHybridRecallIndex,
   createLaneNamer,
   TALK_LANE_PREFIX,
+  talkLaneOf,
   type LaneNamer,
 } from '@yuki/context';
 import {
@@ -2298,7 +2299,12 @@ export function createDaemon(opts: DaemonOptions): Daemon {
                 ...s,
                 allowed: listed.has(s.personId) || approved.has(s.personId),
               })),
-              applicants,
+              applicants: applicants.map((a) => ({
+                ...a,
+                invited: a.invitedAt !== null,
+                ...talkApplicants.activity(talkLaneOf(a.personId)),
+              })),
+              invites: talkApplicants.invites(),
               freeMessagesPerDay: config.talk.free_messages_per_day,
             };
           },

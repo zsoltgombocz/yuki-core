@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/talk-sessions.schema.json",
-  "x-contract-version": "2.42.0",
+  "x-contract-version": "2.43.0",
   "type": "object",
   "properties": {
     "enabled": {
@@ -136,6 +136,46 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
             "description": "Login attempts so far."
+          },
+          "voice": {
+            "type": "boolean",
+            "description": "Since 2.43.0: the owner gave them her voice (`talk_applicant_voice`); it counts only while approved."
+          },
+          "invitedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since 2.43.0: when the owner invited them, if they came by an invitation."
+          },
+          "invited": {
+            "type": "boolean",
+            "description": "Since 2.43.0: they came by an invitation."
+          },
+          "messages": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Since 2.43.0: their own messages on the talk page so far."
+          },
+          "lastMessageAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since 2.43.0: when they last wrote on the talk page."
           }
         },
         "required": [
@@ -147,7 +187,12 @@
           "status",
           "appliedAt",
           "decidedAt",
-          "logins"
+          "logins",
+          "voice",
+          "invitedAt",
+          "invited",
+          "messages",
+          "lastMessageAt"
         ],
         "additionalProperties": false
       }
@@ -157,6 +202,41 @@
       "type": "integer",
       "minimum": -9007199254740991,
       "maximum": 9007199254740991
+    },
+    "invites": {
+      "description": "Since 2.43.0: Discord accounts the owner invited (`talk_applicant_invite`) that have not logged in yet, newest first. The first login (with the 18+ box) makes the invitation an approved request; `talk_applicant_decide` with `undo` withdraws it.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string"
+          },
+          "name": {
+            "description": "The owner's name for them.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voice": {
+            "type": "boolean",
+            "description": "They get her voice once they log in."
+          },
+          "invitedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "personId",
+          "name",
+          "voice",
+          "invitedAt"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [

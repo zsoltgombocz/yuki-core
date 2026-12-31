@@ -13,7 +13,7 @@ import {
   privateTo,
 } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
-import { memoryCommand, memoryOutcomeSchema } from '../src/memory.js';
+import { memoryCommand, memoryForgetOutcomeSchema, memoryOutcomeSchema } from '../src/memory.js';
 
 const root = resolve(import.meta.dirname, '../../..');
 
@@ -125,5 +125,37 @@ describe('yukictl memory', () => {
     expect(memoryCommand(s.cfg, ['revert', s.fact, 'x'], { json: true }, s.deps)).toBe(1);
     expect(memoryCommand(s.cfg, ['revert', s.fact], { json: true }, s.deps)).toBe(2);
     expect(createNaploRepository(s.db, { clock: s.clock }).query({}, 10)).toEqual([]);
+  });
+
+  it('forgets one entry for good like her forget tool, logs ids only, and refuses an unknown one', () => {
+    const s = setup();
+    expect(memoryCommand(s.cfg, ['forget', s.fact], { json: true }, s.deps)).toBe(0);
+    expect(memoryForgetOutcomeSchema.parse(JSON.parse(s.lines.at(-1) ?? ''))).toMatchObject({
+      ok: true,
+      id: s.fact,
+    });
+    expect(s.memories.get(s.fact, s.morgan)).toBeUndefined();
+    const row = s.db
+      .prepare<[string], { content: string; status: string }>(
+        'SELECT content, status FROM memories WHERE id = ?',
+      )
+      .get(s.fact);
+    expect(row?.status).toBe('deleted');
+    expect(row?.content).not.toContain('bass');
+    const revisions = s.db
+      .prepare<[string], { content: string }>(
+        'SELECT content FROM memory_revisions WHERE memory_id = ?',
+      )
+      .all(s.fact);
+    expect(revisions.some((r) => r.content.includes('guitar') || r.content.includes('bass'))).toBe(
+      false,
+    );
+    // The others stay.
+    expect(s.memories.get(s.taylor, privateTo('discord:2'))).toBeDefined();
+    const log = createNaploRepository(s.db, { clock: s.clock }).query({}, 10);
+    expect(log).toMatchObject([{ type: 'forgotten', category: 'memory' }]);
+    expect(log[0]?.text).not.toContain('bass');
+    expect(memoryCommand(s.cfg, ['forget', s.fact], { json: true }, s.deps)).toBe(1);
+    expect(JSON.parse(s.lines.at(-1) ?? '')).toMatchObject({ ok: false, code: 'unknown_memory' });
   });
 });

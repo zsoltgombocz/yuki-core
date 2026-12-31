@@ -1,4 +1,5 @@
 import type { TalkOutcome } from './talk.js';
+import type { PeopleOutcome } from './people.js';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   appendFileSync,
@@ -40,6 +41,11 @@ import {
   influenceLabelParamsSchema,
   talkRevokeParamsSchema,
   talkApplicantDecideParamsSchema,
+  talkApplicantVoiceParamsSchema,
+  talkApplicantInviteParamsSchema,
+  memoryForgetParamsSchema,
+  personRenameParamsSchema,
+  personForgetParamsSchema,
   productionReviewParamsSchema,
   productionNewParamsSchema,
   isMindAdminAction,
@@ -66,7 +72,7 @@ import { loadPersona } from '@yuki/persona';
 import { configRequest, type ConfigSystem } from './admin-config.js';
 import type { EpochOutcome } from './persona-epoch.js';
 import type { PromiseOutcome } from './promises.js';
-import type { MemoryOutcome } from './memory.js';
+import type { MemoryForgetOutcome, MemoryOutcome } from './memory.js';
 import type { MergeOutcome } from './merges.js';
 import type { IdeaOutcome, LabelOutcome, RevertOutcome } from './mind.js';
 import type { ReviewOutcome } from './productions.js';
@@ -130,6 +136,17 @@ export type AdminSystem = {
    */
   memoryRevert?: (id: string, rev: number) => MemoryOutcome | undefined;
   /**
+   * Forgetting a memory entry for good from the web: runs `yukictl memory forget <id> --json` as
+   * yuki and returns its outcome; absent where it cannot run.
+   */
+  memoryForget?: (id: string) => MemoryForgetOutcome | undefined;
+  /**
+   * Renaming or forgetting a person from the web: `yukictl people rename|forget <id>
+   * --name=…|--confirm=… --json` as yuki. The arguments are passed as an array, never through a
+   * shell.
+   */
+  people?: (args: string[]) => PeopleOutcome | undefined;
+  /**
    * Applying or rejecting a weekly merge proposal from the web: runs `yukictl
    * merges apply | reject <id> --json` as yuki; absent where it cannot run.
    */
@@ -165,9 +182,10 @@ export type AdminSystem = {
     label: 'uses' | 'no' | 'unsure',
   ) => LabelOutcome | undefined;
   /**
-   * The talk page from the web: `yukictl talk revoke <id> --json` (end a session) or
-   * `yukictl talk decide <discord:id> approve|reject|block --json` (answer a request to talk), as
-   * yuki. The arguments are passed as an array, never through a shell.
+   * The talk page from the web: `yukictl talk revoke <id> --json` (end a session), `yukictl talk
+   * decide <discord:id> approve|reject|block|undo --json` (answer a request to talk), `talk voice
+   * <discord:id> on|off` or `talk invite <discord id> [--name=…] [--voice]`, as yuki. The
+   * arguments are passed as an array, never through a shell.
    */
   talk?: (args: string[]) => TalkOutcome | undefined;
   /** `yukictl doctor` from the web: the checks, run by root here; absent where it cannot run. */
@@ -733,6 +751,10 @@ export async function processAdminRequests(deps: {
         action !== 'influence_label' &&
         action !== 'talk_revoke' &&
         action !== 'talk_applicant_decide' &&
+        action !== 'talk_applicant_voice' &&
+        action !== 'talk_applicant_invite' &&
+        action !== 'person_rename' &&
+        action !== 'person_forget' &&
         action !== 'production_review' &&
         action !== 'production_new' &&
         action !== 'mind_revert' &&
@@ -1026,6 +1048,11 @@ function handle(
     action !== 'influence_label' &&
     action !== 'talk_revoke' &&
     action !== 'talk_applicant_decide' &&
+    action !== 'talk_applicant_voice' &&
+    action !== 'talk_applicant_invite' &&
+    action !== 'memory_forget' &&
+    action !== 'person_rename' &&
+    action !== 'person_forget' &&
     action !== 'production_review' &&
     action !== 'production_new' &&
     action !== 'mind_revert' &&
@@ -1261,7 +1288,94 @@ function handle(
     return {
       status: 'applied',
       code: 'ok',
-      message: `${p.data.personId}: ${o.action === 'decide' ? o.status : 'done'}`,
+      message: `${p.data.personId}: ${o.action === 'decide' || o.action === 'undo' ? o.status : 'done'}`,
+    };
+  }
+  if (action === 'talk_applicant_voice') {
+    const p = talkApplicantVoiceParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match talk_applicant_voice');
+    const run = ctx.sys.talk;
+    if (!run) return refused('not_supported', 'her voice cannot be given from the web here');
+    const o = run(['voice', p.data.personId, p.data.voice ? 'on' : 'off']);
+    if (!o) return { status: 'failed', code: 'talk_failed', message: 'the talk command failed' };
+    if (!o.ok)
+      return refused(
+        o.code === 'not_found' || o.code === 'not_approved' ? o.code : 'invalid_request',
+        o.message.slice(0, 300),
+      );
+    return {
+      status: 'applied',
+      code: 'ok',
+      message: `${p.data.personId}: voice ${p.data.voice ? 'on' : 'off'}`,
+    };
+  }
+  if (action === 'talk_applicant_invite') {
+    const p = talkApplicantInviteParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match talk_applicant_invite');
+    const run = ctx.sys.talk;
+    if (!run) return refused('not_supported', 'invitations cannot be made from the web here');
+    // The name is the owner's own text: one argument in `--name=` form, never read as an option.
+    const o = run([
+      'invite',
+      p.data.discordId,
+      ...(p.data.name !== undefined ? [`--name=${p.data.name}`] : []),
+      ...(p.data.voice === true ? ['--voice'] : []),
+    ]);
+    if (!o) return { status: 'failed', code: 'talk_failed', message: 'the talk command failed' };
+    if (!o.ok)
+      return refused(
+        o.code === 'listed' || o.code === 'exists' || o.code === 'blocked' || o.code === 'invited'
+          ? o.code
+          : 'invalid_request',
+        o.message.slice(0, 300),
+      );
+    return { status: 'applied', code: 'ok', message: `discord:${p.data.discordId}: invited` };
+  }
+  if (action === 'memory_forget') {
+    const p = memoryForgetParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', 'params do not match memory_forget');
+    const run = ctx.sys.memoryForget;
+    if (!run) return refused('not_supported', 'memories cannot be forgotten from the web here');
+    const o = run(p.data.id);
+    if (!o)
+      return { status: 'failed', code: 'memory_failed', message: 'the memory command failed' };
+    if (!o.ok)
+      return refused(
+        o.code === 'unknown_memory' ? 'unknown_memory' : 'memory_failed',
+        o.message.slice(0, 300),
+      );
+    return { status: 'applied', code: 'ok', message: `memory ${o.id} forgotten` };
+  }
+  if (action === 'person_rename' || action === 'person_forget') {
+    const rename = action === 'person_rename';
+    const p = rename
+      ? personRenameParamsSchema.safeParse(params)
+      : personForgetParamsSchema.safeParse(params);
+    if (!p.success) return refused('invalid_request', `params do not match ${action}`);
+    const run = ctx.sys.people;
+    if (!run) return refused('not_supported', 'people cannot be changed from the web here');
+    // Names are the owner's own text: one argument in `--name=` form, never read as an option.
+    const o = run(
+      'name' in p.data
+        ? ['rename', p.data.personId, `--name=${p.data.name}`]
+        : ['forget', p.data.personId, `--confirm=${p.data.confirmName}`],
+    );
+    if (!o)
+      return { status: 'failed', code: 'people_failed', message: 'the people command failed' };
+    if (!o.ok)
+      return refused(
+        o.code === 'not_found' || o.code === 'owner' || o.code === 'name_mismatch'
+          ? o.code
+          : 'invalid_request',
+        o.message.slice(0, 300),
+      );
+    return {
+      status: 'applied',
+      code: 'ok',
+      message:
+        o.action === 'rename'
+          ? `${o.id} renamed`
+          : `${o.id} forgotten (${String(o.messages)} messages, ${String(o.memories)} memories, ${String(o.mindNodes)} mind nodes)`,
     };
   }
   if (action === 'idea_decide') {

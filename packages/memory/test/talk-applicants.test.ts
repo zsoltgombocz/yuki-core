@@ -97,3 +97,69 @@ describe('requests to talk', () => {
     expect(missing.ok ? 'ok' : missing.error.code).toBe('not_found');
   });
 });
+
+describe('the owner’s finer choices on requests', () => {
+  const TAYLOR = 'discord:175928847299117064';
+  const file = (s: ReturnType<typeof setup>, personId: string) =>
+    unwrap(s.repo.apply({ personId, discordName: 'Taylor', email: null, adultConfirmed: true }));
+
+  it('gives her voice only to an approved request, and undo takes it back to waiting without it', () => {
+    const s = setup();
+    file(s, TAYLOR);
+    const early = s.repo.setVoice(TAYLOR, true);
+    expect(early.ok ? 'ok' : early.error.code).toBe('not_approved');
+    unwrap(s.repo.decide(TAYLOR, 'approve'));
+    unwrap(s.repo.setVoice(TAYLOR, true));
+    expect(s.repo.get(TAYLOR)).toMatchObject({ status: 'approved', voice: true });
+    const undone = unwrap(s.repo.undo(TAYLOR));
+    expect(undone.kind).toBe('pending');
+    expect(s.repo.get(TAYLOR)).toMatchObject({ status: 'pending', voice: false, decidedAt: null });
+    const again = s.repo.undo(TAYLOR);
+    expect(again.ok ? 'ok' : again.error.code).toBe('invalid');
+    const nobody = s.repo.undo(MORGAN);
+    expect(nobody.ok ? 'ok' : nobody.error.code).toBe('not_found');
+  });
+
+  it('invites an account before it asks; the first login makes it an approved request that remembers the invitation', () => {
+    const s = setup();
+    const inv = unwrap(s.repo.invite({ personId: MORGAN, name: '  Mo ', voice: true }));
+    expect(inv).toEqual({
+      personId: MORGAN,
+      name: 'Mo',
+      voice: true,
+      invitedAt: '2026-12-30T10:00:00.000Z',
+    });
+    const twice = s.repo.invite({ personId: MORGAN, name: null, voice: false });
+    expect(twice.ok ? 'ok' : twice.error.code).toBe('invited');
+    expect(s.repo.invites().map((i) => i.personId)).toEqual([MORGAN]);
+    s.clock.advance(60_000);
+    const accepted = unwrap(
+      s.repo.acceptInvite({ personId: MORGAN, discordName: 'Morgan', email: 'm@example.com' }),
+    );
+    expect(accepted).toMatchObject({
+      status: 'approved',
+      voice: true,
+      invitedAt: '2026-12-30T10:00:00.000Z',
+      adultConfirmedAt: '2026-12-30T10:01:00.000Z',
+      discordName: 'Morgan',
+    });
+    expect(s.repo.invites()).toEqual([]);
+  });
+
+  it('refuses to invite one who already asked or is blocked, and undo withdraws an unused invitation', () => {
+    const s = setup();
+    file(s, TAYLOR);
+    const asked = s.repo.invite({ personId: TAYLOR, name: null, voice: false });
+    expect(asked.ok ? 'ok' : asked.error.code).toBe('exists');
+    unwrap(s.repo.decide(TAYLOR, 'block'));
+    const blocked = s.repo.invite({ personId: TAYLOR, name: null, voice: false });
+    expect(blocked.ok ? 'ok' : blocked.error.code).toBe('blocked');
+    const bad = s.repo.invite({ personId: 'discord:nope', name: null, voice: false });
+    expect(bad.ok ? 'ok' : bad.error.code).toBe('invalid');
+    unwrap(s.repo.invite({ personId: MORGAN, name: null, voice: false }));
+    unwrap(s.repo.setVoice(MORGAN, true));
+    expect(s.repo.invitation(MORGAN)?.voice).toBe(true);
+    expect(unwrap(s.repo.undo(MORGAN)).kind).toBe('uninvited');
+    expect(s.repo.invitation(MORGAN)).toBeUndefined();
+  });
+});

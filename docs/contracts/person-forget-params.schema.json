@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/person-forget-params.schema.json",
+  "x-contract-version": "2.43.0",
+  "type": "object",
+  "properties": {
+    "personId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,30}:[A-Za-z0-9_.:-]{1,100}$"
+    },
+    "confirmName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    }
+  },
+  "required": [
+    "personId",
+    "confirmName"
+  ],
+  "additionalProperties": false,
+  "title": "PersonForgetParams"
+}

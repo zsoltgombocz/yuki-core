@@ -36,7 +36,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.42.0';
+export const CONTRACT_VERSION = '2.43.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -242,6 +242,43 @@ export const costSummarySchema = z
       .meta({
         description:
           'Spend per local day by origin: inner_life (thought ticks, research, heartbeats), upkeep (nightly and weekly jobs, segment summaries and facts), chat (everything else: replies, outreach, classifiers).',
+      }),
+    byModel: z
+      .array(
+        z.strictObject({
+          model: z.string(),
+          calls: z.number().int(),
+          failedCalls: z.number().int(),
+          costUsd: z.number(),
+          medianMs: z
+            .number()
+            .int()
+            .nullable()
+            .meta({ description: 'Median answer time of its successful calls (null: none).' }),
+        }),
+      )
+      .optional()
+      .meta({
+        description:
+          'Since 2.43.0: the whole range per model (provider/model as configured), most expensive first.',
+      }),
+    byPurpose: z
+      .array(
+        z.strictObject({
+          purpose: z.string().meta({
+            description:
+              'What the call was for, as recorded: e.g. reply (her answers), mind_step and mind_tick (thinking), research, heartbeat, content_check, image_generate, caption, talk_speech (her voice), segment_summary and nightly_* (upkeep), classifiers such as mood_classify or output_guard.',
+          }),
+          origin: z.enum(['chat', 'inner_life', 'upkeep']),
+          calls: z.number().int(),
+          failedCalls: z.number().int(),
+          costUsd: z.number(),
+        }),
+      )
+      .optional()
+      .meta({
+        description:
+          'Since 2.43.0: the whole range per recorded purpose (at most 100, most expensive first), with the origin it counts under in `byOrigin`.',
       }),
     budget: z.strictObject({
       day: z.string(),
@@ -954,6 +991,21 @@ export const talkSessionsSchema = z
           appliedAt: iso,
           decidedAt: iso.nullable(),
           logins: z.number().int().meta({ description: 'Login attempts so far.' }),
+          voice: z.boolean().meta({
+            description:
+              'Since 2.43.0: the owner gave them her voice (`talk_applicant_voice`); it counts only while approved.',
+          }),
+          invitedAt: iso.nullable().meta({
+            description:
+              'Since 2.43.0: when the owner invited them, if they came by an invitation.',
+          }),
+          invited: z.boolean().meta({ description: 'Since 2.43.0: they came by an invitation.' }),
+          messages: z.number().int().nonnegative().meta({
+            description: 'Since 2.43.0: their own messages on the talk page so far.',
+          }),
+          lastMessageAt: iso.nullable().meta({
+            description: 'Since 2.43.0: when they last wrote on the talk page.',
+          }),
         }),
       )
       .optional()
@@ -965,16 +1017,63 @@ export const talkSessionsSchema = z
       description:
         'Since 2.40.0: messages a day an approved account may send (`talk.free_messages_per_day`); the accounts on the list have no such limit.',
     }),
+    invites: z
+      .array(
+        z.strictObject({
+          personId: z.string(),
+          name: z.string().nullable().meta({ description: "The owner's name for them." }),
+          voice: z.boolean().meta({ description: 'They get her voice once they log in.' }),
+          invitedAt: iso,
+        }),
+      )
+      .optional()
+      .meta({
+        description:
+          'Since 2.43.0: Discord accounts the owner invited (`talk_applicant_invite`) that have not logged in yet, newest first. The first login (with the 18+ box) makes the invitation an approved request; `talk_applicant_decide` with `undo` withdraws it.',
+      }),
   })
   .meta({ title: 'TalkSessions' });
 
-/** Owner request `talk_applicant_decide` (since 2.40.0): let a request in, turn it down, or block it. */
+/**
+ * Owner request `talk_applicant_decide` (since 2.40.0): let a request in, turn it down, or block
+ * it. Since 2.43.0 also `undo`: a decided request waits again (without her voice), and an
+ * invitation nobody used yet is withdrawn.
+ */
 export const talkApplicantDecideParamsSchema = z
   .strictObject({
     personId: z.string().regex(/^discord:\d{15,21}$/),
-    decision: z.enum(['approve', 'reject', 'block']),
+    decision: z.enum(['approve', 'reject', 'block', 'undo']),
   })
   .meta({ title: 'TalkApplicantDecideParams' });
+
+/**
+ * Owner request `talk_applicant_voice` (since 2.43.0): give an approved request her voice, or
+ * take it away. Refused (`not_approved`) for a request that is not approved; on an invitation
+ * not used yet it sets what the login will get.
+ */
+export const talkApplicantVoiceParamsSchema = z
+  .strictObject({
+    personId: z.string().regex(/^discord:\d{15,21}$/),
+    voice: z.boolean(),
+  })
+  .meta({ title: 'TalkApplicantVoiceParams' });
+
+/**
+ * Owner request `talk_applicant_invite` (since 2.43.0): invite a Discord account (its numeric
+ * id) before it asks. It logs in without waiting for a decision, confirming being 18 or older on
+ * its first login. Refused for an account on `talk.discord_login` (`listed`), one that already
+ * asked (`exists`: answer that request instead), a blocked one (`blocked`), or one invited
+ * already (`invited`).
+ */
+export const talkApplicantInviteParamsSchema = z
+  .strictObject({
+    discordId: z.string().regex(/^\d{15,21}$/),
+    name: z.string().trim().min(1).max(100).optional().meta({
+      description: "The owner's name for them, shown until they log in.",
+    }),
+    voice: z.boolean().optional().meta({ description: 'Give them her voice too (default no).' }),
+  })
+  .meta({ title: 'TalkApplicantInviteParams' });
 
 /** Owner request `talk_revoke`: end one talk session. */
 export const talkRevokeParamsSchema = z
@@ -1197,6 +1296,11 @@ export const adminActionSchema = z.enum([
   'capability_decide',
   'ask_answer',
   'mode_set',
+  'talk_applicant_voice',
+  'talk_applicant_invite',
+  'memory_forget',
+  'person_rename',
+  'person_forget',
 ]);
 
 /** One row of yuki-web's `requests` table, with `params` parsed. Root re-validates it. */
@@ -1259,6 +1363,15 @@ export const adminResultCodeSchema = z.enum([
   'content_failed',
   'invalid_transition',
   'mind_failed',
+  // Since 2.43.0: the talk page's voice and invitations, and the owner's changes to people.
+  'not_approved',
+  'listed',
+  'exists',
+  'blocked',
+  'invited',
+  'owner',
+  'name_mismatch',
+  'people_failed',
 ]);
 
 /** Root's result of one admin request (`<admin_dir>/results/<id>.json`). */
@@ -3153,6 +3266,34 @@ export const memoryRevertParamsSchema = z
   })
   .meta({ title: 'MemoryRevertParams' });
 
+/**
+ * Owner request `memory_forget` (since 2.43.0): forget one memory entry for good, as her forget
+ * tool does (its text is overwritten everywhere, its revisions too, and the mind node mirroring
+ * it goes). Cannot be undone.
+ */
+export const memoryForgetParamsSchema = z
+  .strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) })
+  .meta({ title: 'MemoryForgetParams' });
+
+/** A person's id as the API gives it (`discord:<id>`, …); never one that reads as an option. */
+const personIdParam = z.string().regex(/^[a-z][a-z0-9_]{0,30}:[A-Za-z0-9_.:-]{1,100}$/);
+
+/** Owner request `person_rename` (since 2.43.0): the name she knows a person by. */
+export const personRenameParamsSchema = z
+  .strictObject({ personId: personIdParam, name: z.string().trim().min(1).max(100) })
+  .meta({ title: 'PersonRenameParams' });
+
+/**
+ * Owner request `person_forget` (since 2.43.0): forget a person for good, as their own deletion on
+ * the talk page does: their talk page conversation, the memory entries and mind nodes private to
+ * them alone, their talk sessions and their request to talk. Anything shared with others stays.
+ * `confirmName` must be their current name (`name_mismatch` otherwise); the owner cannot be
+ * forgotten (`owner`). Cannot be undone.
+ */
+export const personForgetParamsSchema = z
+  .strictObject({ personId: personIdParam, confirmName: z.string().min(1).max(100) })
+  .meta({ title: 'PersonForgetParams' });
+
 // ── people ──
 
 /** One person Yuki knows (`GET /api/v1/people` items). */
@@ -3450,6 +3591,8 @@ export const CONTRACTS = {
   'talk-deleted': talkDeletedSchema,
   'talk-revoke-params': talkRevokeParamsSchema,
   'talk-applicant-decide-params': talkApplicantDecideParamsSchema,
+  'talk-applicant-voice-params': talkApplicantVoiceParamsSchema,
+  'talk-applicant-invite-params': talkApplicantInviteParamsSchema,
   'talk-stream-event': talkStreamEventSchema,
   'talk-voice': talkVoiceSchema,
   'talk-speech-params': talkSpeechParamsSchema,
@@ -3468,6 +3611,9 @@ export const CONTRACTS = {
   'memory-item': memoryItemSchema,
   'memory-detail': memoryDetailSchema,
   'memory-revert-params': memoryRevertParamsSchema,
+  'memory-forget-params': memoryForgetParamsSchema,
+  'person-rename-params': personRenameParamsSchema,
+  'person-forget-params': personForgetParamsSchema,
   'person-summary': personSummarySchema,
   'person-detail': personDetailSchema,
   'search-result': searchResultSchema,

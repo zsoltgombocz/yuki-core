@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/talk-applicant-invite-params.schema.json",
+  "x-contract-version": "2.43.0",
+  "type": "object",
+  "properties": {
+    "discordId": {
+      "type": "string",
+      "pattern": "^\\d{15,21}$"
+    },
+    "name": {
+      "description": "The owner's name for them, shown until they log in.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "voice": {
+      "description": "Give them her voice too (default no).",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "discordId"
+  ],
+  "additionalProperties": false,
+  "title": "TalkApplicantInviteParams"
+}

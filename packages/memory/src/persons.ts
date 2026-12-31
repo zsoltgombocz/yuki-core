@@ -64,6 +64,14 @@ export interface PersonRepository {
   get(personId: PersonId): PersonRecord | undefined;
   /** All persons. */
   list(): PersonRecord[];
+  /**
+   * The name she knows a person by, set by the owner (1 to 100 characters after trimming;
+   * line breaks become spaces).
+   */
+  rename(
+    personId: PersonId,
+    displayName: string,
+  ): Result<PersonRecord, PersonError | AppError<'invalid_name'>>;
   /** Merge a settings patch. */
   updateSettings(
     personId: PersonId,
@@ -137,6 +145,16 @@ export function createPersonRepository(db: Db, deps: { clock: Clock }): PersonRe
     },
     get,
     list: () => db.prepare<[], Row>('SELECT * FROM persons ORDER BY id').all().map(toRecord),
+    rename(personId, displayName) {
+      const name = displayName.replace(/\s+/g, ' ').trim();
+      if (name.length === 0 || name.length > 100)
+        return err({ code: 'invalid_name', message: 'a name is 1 to 100 characters' });
+      if (!selectPerson.get(personId))
+        return err({ code: 'person_not_found', message: `unknown person ${personId}` });
+      db.prepare('UPDATE persons SET display_name = ? WHERE id = ?').run(name, personId);
+      const after = get(personId);
+      return after ? ok(after) : err({ code: 'person_not_found', message: personId });
+    },
     updateSettings(personId, patch) {
       const p = get(personId);
       if (!p) return err({ code: 'person_not_found', message: `unknown person ${personId}` });

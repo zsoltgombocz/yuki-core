@@ -41,6 +41,8 @@ function world(
     backup?: AdminSystem['backup'];
     promise?: AdminSystem['promise'];
     memoryRevert?: AdminSystem['memoryRevert'];
+    memoryForget?: AdminSystem['memoryForget'];
+    people?: AdminSystem['people'];
     merge?: AdminSystem['merge'];
     ideaDecide?: AdminSystem['ideaDecide'];
     influenceLabel?: AdminSystem['influenceLabel'];
@@ -87,6 +89,8 @@ function world(
     ...(opts.content ? { content: opts.content } : {}),
     ...(opts.promise ? { promise: opts.promise } : {}),
     ...(opts.memoryRevert ? { memoryRevert: opts.memoryRevert } : {}),
+    ...(opts.memoryForget ? { memoryForget: opts.memoryForget } : {}),
+    ...(opts.people ? { people: opts.people } : {}),
   };
   const out: string[] = [];
   const db = openDatabase(join(paths.dataDir, 'requests.db'));
@@ -1157,6 +1161,135 @@ describe('requests to talk from the web', () => {
       ['decide', 'discord:1000000000000000888', 'block'],
       ['decide', 'discord:1000000000000000999', 'approve'],
     ]);
+    expect(w.restarts()).toBe(0);
+  });
+});
+
+describe('the talk page’s voice and invitations from the web', () => {
+  it('passes voice, invitations and undo to the talk command, names as one argument, without a restart', async () => {
+    const calls: string[][] = [];
+    const w = world({
+      talk: (args) => {
+        calls.push(args);
+        if (args[0] === 'voice')
+          return args[1] === 'discord:1000000000000000999'
+            ? { ok: true, action: 'voice', id: args[1], voice: args[2] === 'on' }
+            : { ok: false, code: 'not_approved', message: 'waiting' };
+        if (args[0] === 'invite')
+          return args[1] === '1000000000000000777'
+            ? { ok: true, action: 'invite', id: `discord:${args[1]}` }
+            : { ok: false, code: 'exists', message: 'already asked' };
+        return { ok: true, action: 'undo', id: String(args[1]), status: 'pending' };
+      },
+    });
+    const voice = w.insert('talk_applicant_voice', {
+      personId: 'discord:1000000000000000999',
+      voice: true,
+    });
+    const notApproved = w.insert('talk_applicant_voice', {
+      personId: 'discord:1000000000000000888',
+      voice: true,
+    });
+    const invite = w.insert('talk_applicant_invite', {
+      discordId: '1000000000000000777',
+      name: '--json Mo',
+      voice: true,
+    });
+    const asked = w.insert('talk_applicant_invite', { discordId: '1000000000000000666' });
+    const badInvite = w.insert('talk_applicant_invite', { discordId: 'discord:1' });
+    const undo = w.insert('talk_applicant_decide', {
+      personId: 'discord:1000000000000000999',
+      decision: 'undo',
+    });
+    await w.run();
+    expect(w.result(voice)).toMatchObject({
+      status: 'applied',
+      message: 'discord:1000000000000000999: voice on',
+    });
+    expect(w.result(notApproved)).toMatchObject({ status: 'refused', code: 'not_approved' });
+    expect(w.result(invite)).toMatchObject({ status: 'applied' });
+    expect(w.result(asked)).toMatchObject({ status: 'refused', code: 'exists' });
+    expect(w.result(badInvite)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.result(undo)).toMatchObject({
+      status: 'applied',
+      message: 'discord:1000000000000000999: pending',
+    });
+    expect([...calls].sort()).toEqual(
+      [
+        ['decide', 'discord:1000000000000000999', 'undo'],
+        ['invite', '1000000000000000666'],
+        ['invite', '1000000000000000777', '--name=--json Mo', '--voice'],
+        ['voice', 'discord:1000000000000000888', 'on'],
+        ['voice', 'discord:1000000000000000999', 'on'],
+      ].sort(),
+    );
+    expect(w.restarts()).toBe(0);
+  });
+});
+
+describe('people and memories from the web', () => {
+  it('renames, forgets a person and forgets a memory as yuki; names never become options', async () => {
+    const people: string[][] = [];
+    const forgotten: string[] = [];
+    const w = world({
+      people: (args) => {
+        people.push(args);
+        if (args[0] === 'rename')
+          return { ok: true, action: 'rename', id: String(args[1]), name: 'Mo' };
+        return args[2] === '--confirm=Taylor'
+          ? {
+              ok: true,
+              action: 'forget',
+              id: String(args[1]),
+              messages: 3,
+              memories: 2,
+              mindNodes: 1,
+              sessions: 1,
+            }
+          : { ok: false, code: 'name_mismatch', message: 'type their current name' };
+      },
+      memoryForget: (id) => {
+        forgotten.push(id);
+        return id === 'M1'
+          ? { ok: true, id, nodes: 1 }
+          : { ok: false, code: 'unknown_memory', message: `no memory ${id}` };
+      },
+    });
+    const rename = w.insert('person_rename', {
+      personId: 'discord:1000000000000000111',
+      name: 'Mo',
+    });
+    const forget = w.insert('person_forget', {
+      personId: 'discord:1000000000000000222',
+      confirmName: 'Taylor',
+    });
+    const wrong = w.insert('person_forget', {
+      personId: 'discord:1000000000000000222',
+      confirmName: 'Tay',
+    });
+    const badPerson = w.insert('person_rename', { personId: '--json', name: 'x' });
+    const mem = w.insert('memory_forget', { id: 'M1' });
+    const unknown = w.insert('memory_forget', { id: 'M9' });
+    const badMem = w.insert('memory_forget', { id: '../x' });
+    await w.run();
+    expect(w.result(rename)).toMatchObject({
+      status: 'applied',
+      message: 'discord:1000000000000000111 renamed',
+    });
+    expect(w.result(forget)).toMatchObject({ status: 'applied' });
+    expect(w.result(wrong)).toMatchObject({ status: 'refused', code: 'name_mismatch' });
+    expect(w.result(badPerson)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect(w.result(mem)).toMatchObject({ status: 'applied', message: 'memory M1 forgotten' });
+    expect(w.result(unknown)).toMatchObject({ status: 'refused', code: 'unknown_memory' });
+    expect(w.result(badMem)).toMatchObject({ status: 'refused', code: 'invalid_request' });
+    expect([...people].sort()).toEqual(
+      [
+        ['rename', 'discord:1000000000000000111', '--name=Mo'],
+        ['forget', 'discord:1000000000000000222', '--confirm=Taylor'],
+        ['forget', 'discord:1000000000000000222', '--confirm=Tay'],
+      ].sort(),
+    );
+    expect([...forgotten].sort()).toEqual(['M1', 'M9']);
     expect(w.restarts()).toBe(0);
   });
 });

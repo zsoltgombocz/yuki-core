@@ -18,8 +18,30 @@ export const talkOutcomeSchema = z.union([
     status: z.enum(['approved', 'rejected', 'blocked']),
   }),
   z.strictObject({
+    ok: z.literal(true),
+    action: z.literal('undo'),
+    id: z.string(),
+    status: z.enum(['pending', 'uninvited']),
+  }),
+  z.strictObject({
+    ok: z.literal(true),
+    action: z.literal('voice'),
+    id: z.string(),
+    voice: z.boolean(),
+  }),
+  z.strictObject({ ok: z.literal(true), action: z.literal('invite'), id: z.string() }),
+  z.strictObject({
     ok: z.literal(false),
-    code: z.enum(['invalid', 'not_found', 'failed']),
+    code: z.enum([
+      'invalid',
+      'not_found',
+      'failed',
+      'not_approved',
+      'listed',
+      'exists',
+      'blocked',
+      'invited',
+    ]),
     message: z.string(),
   }),
 ]);
@@ -27,14 +49,16 @@ export const talkOutcomeSchema = z.union([
 export type TalkOutcome = z.infer<typeof talkOutcomeSchema>;
 
 /** Options of {@link talkCommand}. */
-export type TalkCommandOptions = { json?: boolean };
+export type TalkCommandOptions = { json?: boolean; name?: string; voice?: boolean };
 
 /**
  * `yukictl talk sessions | revoke | requests | decide`: the talk page's sessions and requests.
  * The Discord ids in `talk.discord_login` always log in; anyone else files a request to talk.
  * `sessions` lists every login (and whether it is still let in), `revoke` ends one, `requests`
- * lists the requests (waiting ones first), and `decide <discord:id> approve|reject|block`
- * answers one.
+ * lists the requests (waiting ones first) and invitations, `decide <discord:id>
+ * approve|reject|block|undo` answers one (undo: it waits again, or an unused invitation is
+ * withdrawn), `voice <discord:id> on|off` gives an approved request her voice, and `invite
+ * <discord id> [--name <name>] [--voice]` lets an account in before it asks.
  */
 export function talkCommand(
   config: Config,
@@ -54,20 +78,25 @@ export function talkCommand(
     const applicants = createTalkApplicantRepository(db, { clock });
     if (sub === 'requests') {
       const list = applicants.list();
+      const invites = applicants.invites();
       if (opts.json === true) {
-        out(JSON.stringify({ requests: list }));
+        out(JSON.stringify({ requests: list, invites }));
         return 0;
       }
       if (list.length === 0) out('no requests to talk');
+      for (const i of invites)
+        out(
+          `${i.personId}  invited  ${i.name ?? ''}  since ${i.invitedAt.slice(0, 16)}${i.voice ? '  with voice' : ''}`,
+        );
       for (const a of list)
         out(
-          `${a.personId}  ${a.status.padEnd(8)} ${a.discordName}${a.email !== null ? ` <${a.email}>` : ''}  account since ${a.accountCreatedAt.slice(0, 10)}  asked ${a.appliedAt.slice(0, 16)}  logins ${String(a.logins)}`,
+          `${a.personId}  ${a.status.padEnd(8)} ${a.discordName}${a.email !== null ? ` <${a.email}>` : ''}  account since ${a.accountCreatedAt.slice(0, 10)}  asked ${a.appliedAt.slice(0, 16)}  logins ${String(a.logins)}${a.voice ? '  with voice' : ''}${a.invitedAt !== null ? '  invited' : ''}`,
         );
       return 0;
     }
     if (sub === 'decide') {
       const [id, decision] = rest;
-      const decisions: readonly string[] = ['approve', 'reject', 'block'];
+      const decisions: readonly string[] = ['approve', 'reject', 'block', 'undo'];
       if (
         id === undefined ||
         decision === undefined ||
@@ -79,10 +108,28 @@ export function talkCommand(
           return print({
             ok: false,
             code: 'invalid',
-            message: 'give discord:<id> and approve, reject or block',
+            message: 'give discord:<id> and approve, reject, block or undo',
           });
-        out('usage: yukictl talk decide <discord:id> approve|reject|block');
+        out('usage: yukictl talk decide <discord:id> approve|reject|block|undo');
         return 2;
+      }
+      if (decision === 'undo') {
+        const u = applicants.undo(id);
+        if (!u.ok) {
+          if (opts.json === true)
+            return print({
+              ok: false,
+              code: u.error.code === 'not_found' ? 'not_found' : 'invalid',
+              message: u.error.message,
+            });
+          out(u.error.message);
+          return 1;
+        }
+        const status = u.value.kind === 'pending' ? 'pending' : 'uninvited';
+        // Waiting again, their open sessions no longer let them in (sessions check the status).
+        if (opts.json === true) return print({ ok: true, action: 'undo', id, status });
+        out(status === 'pending' ? `${id}: waiting again` : `${id}: invitation withdrawn`);
+        return 0;
       }
       const r = applicants.decide(id, decision as TalkApplicantDecision);
       if (opts.json === true) {
@@ -94,6 +141,59 @@ export function talkCommand(
         return print({ ok: true, action: 'decide', id, status });
       }
       out(r.ok ? `${id}: ${r.value.status}` : r.error.message);
+      return r.ok ? 0 : 1;
+    }
+    if (sub === 'voice') {
+      const [id, onOff] = rest;
+      if (
+        id === undefined ||
+        (onOff !== 'on' && onOff !== 'off') ||
+        rest.length !== 2 ||
+        !/^discord:\d{15,21}$/.test(id)
+      ) {
+        if (opts.json === true)
+          return print({ ok: false, code: 'invalid', message: 'give discord:<id> and on or off' });
+        out('usage: yukictl talk voice <discord:id> on|off');
+        return 2;
+      }
+      const r = applicants.setVoice(id, onOff === 'on');
+      if (opts.json === true)
+        return print(
+          r.ok
+            ? { ok: true, action: 'voice', id, voice: r.value.voice }
+            : { ok: false, code: r.error.code, message: r.error.message },
+        );
+      out(r.ok ? `${id}: voice ${onOff}` : r.error.message);
+      return r.ok ? 0 : 1;
+    }
+    if (sub === 'invite') {
+      const discordId = rest[0];
+      if (discordId === undefined || rest.length !== 1 || !/^\d{15,21}$/.test(discordId)) {
+        if (opts.json === true)
+          return print({ ok: false, code: 'invalid', message: 'give one numeric Discord id' });
+        out('usage: yukictl talk invite <discord id> [--name <name>] [--voice]');
+        return 2;
+      }
+      const id = `discord:${discordId}`;
+      // The accounts on the list log in anyway: an invitation would only confuse the list.
+      if (config.talk.discord_login.includes(discordId)) {
+        const message = `${id} is on talk.discord_login already`;
+        if (opts.json === true) return print({ ok: false, code: 'listed', message });
+        out(message);
+        return 1;
+      }
+      const r = applicants.invite({
+        personId: id,
+        name: opts.name ?? null,
+        voice: opts.voice === true,
+      });
+      if (opts.json === true)
+        return print(
+          r.ok
+            ? { ok: true, action: 'invite', id }
+            : { ok: false, code: r.error.code, message: r.error.message },
+        );
+      out(r.ok ? `${id}: invited` : r.error.message);
       return r.ok ? 0 : 1;
     }
     if (sub === 'sessions') {
@@ -134,7 +234,7 @@ export function talkCommand(
       return r.ok ? 0 : 1;
     }
     out(
-      'usage: yukictl talk sessions | revoke <session id> | requests | decide <discord:id> approve|reject|block',
+      'usage: yukictl talk sessions | revoke <session id> | requests | decide <discord:id> approve|reject|block|undo | voice <discord:id> on|off | invite <discord id> [--name <name>] [--voice]',
     );
     return 2;
   } finally {

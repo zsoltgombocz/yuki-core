@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/talk-applicant-voice-params.schema.json",
+  "x-contract-version": "2.43.0",
+  "type": "object",
+  "properties": {
+    "personId": {
+      "type": "string",
+      "pattern": "^discord:\\d{15,21}$"
+    },
+    "voice": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "personId",
+    "voice"
+  ],
+  "additionalProperties": false,
+  "title": "TalkApplicantVoiceParams"
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/cost-summary.schema.json",
-  "x-contract-version": "2.42.0",
+  "x-contract-version": "2.43.0",
   "type": "object",
   "properties": {
     "items": {
@@ -117,6 +117,94 @@
           "day",
           "origin",
           "calls",
+          "costUsd"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "byModel": {
+      "description": "Since 2.43.0: the whole range per model (provider/model as configured), most expensive first.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "calls": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "failedCalls": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "costUsd": {
+            "type": "number"
+          },
+          "medianMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Median answer time of its successful calls (null: none)."
+          }
+        },
+        "required": [
+          "model",
+          "calls",
+          "failedCalls",
+          "costUsd",
+          "medianMs"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "byPurpose": {
+      "description": "Since 2.43.0: the whole range per recorded purpose (at most 100, most expensive first), with the origin it counts under in `byOrigin`.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "description": "What the call was for, as recorded: e.g. reply (her answers), mind_step and mind_tick (thinking), research, heartbeat, content_check, image_generate, caption, talk_speech (her voice), segment_summary and nightly_* (upkeep), classifiers such as mood_classify or output_guard."
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "inner_life",
+              "upkeep"
+            ]
+          },
+          "calls": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "failedCalls": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "costUsd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "purpose",
+          "origin",
+          "calls",
+          "failedCalls",
           "costUsd"
         ],
         "additionalProperties": false

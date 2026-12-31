@@ -60,7 +60,8 @@ import { contentCommand, contentOutcomeSchema } from './content.js';
 import { mindExportCommand } from './mind-export.js';
 import { analyzeCommand } from './analyze.js';
 import { heartbeatsCommand, promiseCommand, promiseOutcomeSchema } from './promises.js';
-import { memoryCommand, memoryOutcomeSchema } from './memory.js';
+import { memoryCommand, memoryForgetOutcomeSchema, memoryOutcomeSchema } from './memory.js';
+import { peopleCommand, peopleOutcomeSchema } from './people.js';
 import { createInterface } from 'node:readline/promises';
 
 const USAGE = `Config: --config <file>, else $YUKI_CONFIG, else /etc/yuki/config.yaml, else config/local.yaml.
@@ -107,8 +108,10 @@ usage:
   yukictl memory search <text> [--kind <kind>] [--person <id|name>] [--json] [--config <file>]
   yukictl memory show <id> [--json] [--config <file>]
   yukictl memory revert <id> <rev> [--json] [--config <file>]
+  yukictl memory forget <id> [--json] [--config <file>]
       Every memory (all compartments, with their labels): full-text search, one entry with its
-      revisions, and restoring a revision (the revert is a new revision and an activity log line).
+      revisions, restoring a revision (the revert is a new revision and an activity log line),
+      and forgetting one for good the way her forget tool does (cannot be undone).
   yukictl mind [status] | curiosities | thoughts [n] | show <id> [--json] [--config <file>]
       Her mind: open curiosities with their itch, the thought stream, one node's history and cost.
   yukictl productions [list] | show <id> | start <id> [--note <text>] [--json] [--config <file>]
@@ -151,9 +154,23 @@ usage:
       services, secrets. Green/red per line; exits non-zero when a check fails.
   yukictl talk sessions [--json]
   yukictl talk revoke <session id> [--json]
-      Sessions of the talk page (run as yuki on a server). Only the Discord ids in
-      talk.discord_login log in there; sessions lists every login and whether the config still
-      lets it in, revoke ends one.
+      Sessions of the talk page (run as yuki on a server). The Discord ids in
+      talk.discord_login log in there; sessions lists every login and whether it is still let
+      in, revoke ends one.
+  yukictl talk requests [--json]
+  yukictl talk decide <discord:id> approve|reject|block|undo [--json]
+  yukictl talk voice <discord:id> on|off [--json]
+  yukictl talk invite <discord id> [--name <name>] [--voice] [--json]
+      Requests to talk from other accounts and the owner's answers: undo makes a decided
+      request wait again (or withdraws an unused invitation), voice gives an approved request
+      her voice, invite lets an account in before it asks (it confirms being 18 or older on its
+      first login).
+  yukictl people rename <person id> --name <name> [--json]
+  yukictl people forget <person id> --confirm <their name> [--json]
+      The people she knows: rename sets the name she knows them by; forget forgets a person for
+      good (their talk page conversation, what is private to them alone, their talk sessions
+      and request), never the owner, and only with their current name typed again. Anything
+      shared with others stays.
   yukictl merges list | apply <id…> | reject <id…> [--config <file>]
       Near-duplicate merges proposed by the weekly consolidation (merge_mode: propose).
   yukictl proposals list | show <id> | apply <id> | reject <id…> [--config <file>]
@@ -228,6 +245,9 @@ function main(): number | Promise<number> {
       person: { type: 'string' },
       note: { type: 'string' },
       anonymize: { type: 'boolean' },
+      name: { type: 'string' },
+      voice: { type: 'boolean' },
+      confirm: { type: 'string' },
     },
   });
   const cmd = positionals[0];
@@ -254,6 +274,7 @@ function main(): number | Promise<number> {
       cmd !== 'content' &&
       cmd !== 'analyze' &&
       cmd !== 'talk' &&
+      cmd !== 'people' &&
       cmd !== 'doctor')
   ) {
     console.log(USAGE);
@@ -806,6 +827,57 @@ function main(): number | Promise<number> {
             return undefined;
           }
         },
+        // Renaming or forgetting a person from the web: the people command as yuki, else as this user.
+        people: (peopleArgs) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'people',
+            ...peopleArgs,
+            '--json',
+            '--config',
+            file,
+          ];
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = peopleOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
+        // Forgetting a memory from the web: the memory command as yuki, else as this user.
+        memoryForget: (id) => {
+          const args = [
+            fileURLToPath(import.meta.url),
+            'memory',
+            'forget',
+            id,
+            '--json',
+            '--config',
+            file,
+          ];
+          const r = isRoot
+            ? spawnSync('runuser', ['-u', 'yuki', '--', process.execPath, ...args], {
+                cwd: '/var/lib/yuki',
+                encoding: 'utf8',
+                timeout: 60_000,
+              })
+            : spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+          const last = r.stdout.trim().split('\n').at(-1) ?? '';
+          try {
+            const o = memoryForgetOutcomeSchema.safeParse(JSON.parse(last));
+            return o.success ? o.data : undefined;
+          } catch {
+            return undefined;
+          }
+        },
         // Merge proposals from the web: the merges command as yuki (on a server), else as this user.
         merge: (action, id) => {
           const args = [
@@ -1187,7 +1259,27 @@ function main(): number | Promise<number> {
       (l) => {
         console.log(l);
       },
-      { json: values.json === true },
+      {
+        json: values.json === true,
+        ...(values.name !== undefined ? { name: values.name } : {}),
+        ...(values.voice === true ? { voice: true } : {}),
+      },
+    );
+  if (cmd === 'people')
+    return peopleCommand(
+      config,
+      positionals.slice(1),
+      {
+        json: values.json === true,
+        ...(values.name !== undefined ? { name: values.name } : {}),
+        ...(values.confirm !== undefined ? { confirm: values.confirm } : {}),
+      },
+      {
+        clock,
+        out: (l) => {
+          console.log(l);
+        },
+      },
     );
   if (cmd === 'merges')
     return mergesCommand(

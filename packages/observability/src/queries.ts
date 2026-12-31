@@ -542,6 +542,103 @@ export function queryCostsByOrigin(
     .sort((a, b) => b.day.localeCompare(a.day) || a.origin.localeCompare(b.origin));
 }
 
+/** The middle value of a list of numbers (the lower middle of an even count); null when empty. */
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor((sorted.length - 1) / 2)] ?? null;
+}
+
+const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
+
+/** Spend per model over the whole range, with failures and the median answer time; most expensive first. */
+export function queryCostsByModel(
+  ctx: QueryContext,
+  f: { since: string; until?: string },
+): {
+  model: string;
+  calls: number;
+  failedCalls: number;
+  costUsd: number;
+  medianMs: number | null;
+}[] {
+  const rows = ctx.db
+    .prepare<
+      [number, number],
+      { model: string; outcome: string; latency_ms: number; cost_usd: number }
+    >('SELECT model, outcome, latency_ms, cost_usd FROM llm_calls WHERE ts_ms >= ? AND ts_ms < ?')
+    .all(
+      Date.parse(f.since),
+      f.until !== undefined ? Date.parse(f.until) : Number.MAX_SAFE_INTEGER,
+    );
+  const by = new Map<string, { calls: number; failed: number; cost: number; ms: number[] }>();
+  for (const r of rows) {
+    const m = by.get(r.model) ?? { calls: 0, failed: 0, cost: 0, ms: [] };
+    m.calls++;
+    m.cost += r.cost_usd;
+    if (r.outcome === 'ok') m.ms.push(r.latency_ms);
+    else m.failed++;
+    by.set(r.model, m);
+  }
+  return [...by.entries()]
+    .map(([model, m]) => ({
+      model,
+      calls: m.calls,
+      failedCalls: m.failed,
+      costUsd: round6(m.cost),
+      medianMs: median(m.ms),
+    }))
+    .sort((a, b) => b.costUsd - a.costUsd || a.model.localeCompare(b.model));
+}
+
+/** Most rows {@link queryCostsByPurpose} returns. */
+const PURPOSE_ROWS = 100;
+
+/** Spend per recorded purpose over the whole range, with its origin; most expensive first. */
+export function queryCostsByPurpose(
+  ctx: QueryContext,
+  f: { since: string; until?: string },
+): {
+  purpose: string;
+  origin: 'chat' | 'inner_life' | 'upkeep';
+  calls: number;
+  failedCalls: number;
+  costUsd: number;
+}[] {
+  const rows = ctx.db
+    .prepare<
+      [number, number],
+      { purpose: string; inner_life: number; outcome: string; cost_usd: number }
+    >('SELECT purpose, inner_life, outcome, cost_usd FROM llm_calls WHERE ts_ms >= ? AND ts_ms < ?')
+    .all(
+      Date.parse(f.since),
+      f.until !== undefined ? Date.parse(f.until) : Number.MAX_SAFE_INTEGER,
+    );
+  const by = new Map<
+    string,
+    {
+      purpose: string;
+      origin: 'chat' | 'inner_life' | 'upkeep';
+      calls: number;
+      failedCalls: number;
+      costUsd: number;
+    }
+  >();
+  for (const r of rows) {
+    const origin = costOrigin(r.purpose, r.inner_life === 1);
+    const key = `${r.purpose}\u0000${origin}`;
+    const row = by.get(key) ?? { purpose: r.purpose, origin, calls: 0, failedCalls: 0, costUsd: 0 };
+    row.calls++;
+    if (r.outcome !== 'ok') row.failedCalls++;
+    row.costUsd += r.cost_usd;
+    by.set(key, row);
+  }
+  return [...by.values()]
+    .map((r) => ({ ...r, costUsd: round6(r.costUsd) }))
+    .sort((a, b) => b.costUsd - a.costUsd || a.purpose.localeCompare(b.purpose))
+    .slice(0, PURPOSE_ROWS);
+}
+
 /** Reminders, soonest due first within the range. */
 export function queryReminders(
   ctx: QueryContext,

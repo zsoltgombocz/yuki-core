@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "yuki-core observability API",
-    "version": "2.42.0",
+    "version": "2.43.0",
     "description": "Owner-only API of the yuki-core daemon: read-only, except two talk page routes. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`: the owner token, except the `/api/v1/talk/` routes, which take only the talk app token (and a session in `x-talk-session`, except the Discord login). JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`."
   },
   "servers": [
@@ -8453,6 +8453,94 @@
                           "day",
                           "origin",
                           "calls",
+                          "costUsd"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "byModel": {
+                      "description": "Since 2.43.0: the whole range per model (provider/model as configured), most expensive first.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "model": {
+                            "type": "string"
+                          },
+                          "calls": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "failedCalls": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "costUsd": {
+                            "type": "number"
+                          },
+                          "medianMs": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Median answer time of its successful calls (null: none)."
+                          }
+                        },
+                        "required": [
+                          "model",
+                          "calls",
+                          "failedCalls",
+                          "costUsd",
+                          "medianMs"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "byPurpose": {
+                      "description": "Since 2.43.0: the whole range per recorded purpose (at most 100, most expensive first), with the origin it counts under in `byOrigin`.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "purpose": {
+                            "type": "string",
+                            "description": "What the call was for, as recorded: e.g. reply (her answers), mind_step and mind_tick (thinking), research, heartbeat, content_check, image_generate, caption, talk_speech (her voice), segment_summary and nightly_* (upkeep), classifiers such as mood_classify or output_guard."
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "chat",
+                              "inner_life",
+                              "upkeep"
+                            ]
+                          },
+                          "calls": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "failedCalls": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "costUsd": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "purpose",
+                          "origin",
+                          "calls",
+                          "failedCalls",
                           "costUsd"
                         ],
                         "additionalProperties": false
@@ -39415,6 +39503,46 @@
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991,
                             "description": "Login attempts so far."
+                          },
+                          "voice": {
+                            "type": "boolean",
+                            "description": "Since 2.43.0: the owner gave them her voice (`talk_applicant_voice`); it counts only while approved."
+                          },
+                          "invitedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Since 2.43.0: when the owner invited them, if they came by an invitation."
+                          },
+                          "invited": {
+                            "type": "boolean",
+                            "description": "Since 2.43.0: they came by an invitation."
+                          },
+                          "messages": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991,
+                            "description": "Since 2.43.0: their own messages on the talk page so far."
+                          },
+                          "lastMessageAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Since 2.43.0: when they last wrote on the talk page."
                           }
                         },
                         "required": [
@@ -39426,7 +39554,12 @@
                           "status",
                           "appliedAt",
                           "decidedAt",
-                          "logins"
+                          "logins",
+                          "voice",
+                          "invitedAt",
+                          "invited",
+                          "messages",
+                          "lastMessageAt"
                         ],
                         "additionalProperties": false
                       }
@@ -39436,6 +39569,41 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "invites": {
+                      "description": "Since 2.43.0: Discord accounts the owner invited (`talk_applicant_invite`) that have not logged in yet, newest first. The first login (with the 18+ box) makes the invitation an approved request; `talk_applicant_decide` with `undo` withdraws it.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "personId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "The owner's name for them.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "voice": {
+                            "type": "boolean",
+                            "description": "They get her voice once they log in."
+                          },
+                          "invitedAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        },
+                        "required": [
+                          "personId",
+                          "name",
+                          "voice",
+                          "invitedAt"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [

@@ -44,8 +44,20 @@ export const memoryOutcomeSchema = z.union([
 /** What `memory revert` did. */
 export type MemoryOutcome = z.infer<typeof memoryOutcomeSchema>;
 
+/** What `memory forget --json` did (the web's admin request reads it). */
+export const memoryForgetOutcomeSchema = z.union([
+  z.strictObject({ ok: z.literal(true), id: z.string(), nodes: z.number().int() }),
+  z.strictObject({
+    ok: z.literal(false),
+    code: z.enum(['unknown_memory', 'failed']),
+    message: z.string(),
+  }),
+]);
+/** What `memory forget` did. */
+export type MemoryForgetOutcome = z.infer<typeof memoryForgetOutcomeSchema>;
+
 const USAGE =
-  'usage: yukictl memory search <text> [--kind <kind>] [--person <id|name>] [--json] | show <id> [--json] | revert <id> <rev> [--json]';
+  'usage: yukictl memory search <text> [--kind <kind>] [--person <id|name>] [--json] | show <id> [--json] | revert <id> <rev> [--json] | forget <id> [--json]';
 const SEARCH_LIMIT = 50;
 const kindSchema = z.enum(MEMORY_KINDS);
 
@@ -53,7 +65,9 @@ const kindSchema = z.enum(MEMORY_KINDS);
  * `yukictl memory search | show | revert`: the owner's view of every memory
  * (all compartments, with their labels). `revert` restores one revision's
  * content, title and status through the memory store, so the revert itself is
- * a new revision, and writes an activity log line (ids only). Runs as yuki,
+ * a new revision, and writes an activity log line (ids only). `forget` forgets
+ * one entry for good the way her forget tool does (its text and revisions are
+ * overwritten, the mind node mirroring it and its vectors go). Runs as yuki,
  * who owns the database.
  */
 export function memoryCommand(
@@ -64,7 +78,7 @@ export function memoryCommand(
 ): number {
   const [sub, a, b] = args;
   if (
-    (sub !== 'search' && sub !== 'show' && sub !== 'revert') ||
+    (sub !== 'search' && sub !== 'show' && sub !== 'revert' && sub !== 'forget') ||
     a === undefined ||
     (sub === 'revert' && b === undefined)
   ) {
@@ -130,6 +144,48 @@ export function memoryCommand(
           `\nrev ${String(r.rev)}  ${when(r.ts)}  ${r.status}  ${label(r)}${r.changedByRunId !== null ? `  run ${r.changedByRunId}` : ''}${r.reason !== null ? `  (${r.reason})` : ''}\n    ${r.title !== null ? `${r.title}: ` : ''}${r.content.replace(/\s+/g, ' ').slice(0, 300)}`,
         );
       return 0;
+    }
+
+    if (sub === 'forget') {
+      const done = (o: MemoryForgetOutcome): number => {
+        deps.out(
+          opts.json ? JSON.stringify(o) : o.ok ? `Memory ${o.id} forgotten for good.` : o.message,
+        );
+        return o.ok ? 0 : 1;
+      };
+      const row = db
+        .prepare<[string], { kind: string }>(
+          "SELECT kind FROM memories WHERE id = ? AND status != 'deleted'",
+        )
+        .get(a);
+      if (!row)
+        return done({
+          ok: false,
+          code: 'unknown_memory',
+          message: `no memory ${a}: see yukictl memory search`,
+        });
+      const memories = createMemoryRepository(db, {
+        clock: deps.clock,
+        ids: createIdGenerator({ clock: deps.clock }),
+      });
+      // As her forget tool: the mind node mirroring the entry first (it purges the entry with
+      // its derived thoughts), then the entry itself if no node mirrored it.
+      const nodes = db
+        .prepare<[string], { id: string }>('SELECT id FROM mind_nodes WHERE legacy_ref = ?')
+        .all(`memories:${a}`)
+        .map((n) => n.id);
+      const mind = memories.purgeMind(nodes);
+      const purged = [...mind.memories.map((m) => m.id), ...memories.purge([a])];
+      if (!purged.includes(a))
+        return done({ ok: false, code: 'failed', message: `memory ${a} was not forgotten` });
+      db.prepare('DELETE FROM embeddings WHERE memory_id = ?').run(a);
+      createNaploRepository(db, { clock: deps.clock }).append(
+        activityLogEntryOf(
+          { type: 'forgotten', requester: 'owner', ids: [a], kinds: [row.kind], count: 1 },
+          {},
+        ),
+      );
+      return done({ ok: true, id: a, nodes: mind.nodes.length });
     }
 
     const print = (o: MemoryOutcome): number => {

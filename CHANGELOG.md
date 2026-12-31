@@ -4,6 +4,23 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-31
+
+### Upgrade notes
+
+- A new migration (0055) adds her voice and invitations to talk page requests; it runs by itself on start.
+
+### Added
+
+- Talk page access, from the web: the owner can give an approved request her voice or take it away (`talk_applicant_voice`), invite a Discord account before it asks (`talk_applicant_invite`; it logs in without waiting for a decision and confirms being 18 or older on its first login), and take back a decision (`talk_applicant_decide` with `undo`: the request waits again without her voice, or an unused invitation is withdrawn). `GET /talk-sessions` lists the invitations and gives each request whether it has her voice, whether it came by an invitation, how many messages it sent and when it last wrote. `yukictl talk voice`, `talk invite` and `talk decide … undo` do the same on the server. New migration (voice and invitations).
+- People, from the web: rename the person she knows (`person_rename`), forget one memory entry for good the way her forget tool does (`memory_forget`), and forget a person for good (`person_forget`, with their current name typed again; never the owner): their talk page conversation, the memory entries and mind nodes private to them alone, their talk sessions and request. Anything shared with others stays. `yukictl people rename|forget` and `yukictl memory forget` do the same on the server; each writes an activity log line with ids and counts only.
+- `GET /costs` also gives the range per model (calls, failed calls, cost, median answer time of successful calls) and per recorded purpose (with the origin it counts under).
+- Contract 2.43.0 (additive): the new admin actions and their params, new admin result codes (`not_approved`, `listed`, `exists`, `blocked`, `invited`, `owner`, `name_mismatch`, `people_failed`), the new `GET /talk-sessions` fields and `invites`, and `byModel`/`byPurpose` on `GET /costs`.
+
+### Changed
+
+- Pins yuki-web 0.28.0: Access and People actions, cost by kind and per model, the last old-looking admin parts, log download and account details.
+
 ## [0.38.0] - 2026-12-31
 
 ### Added
@@ -1259,7 +1276,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.38.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.35.0...v0.36.0

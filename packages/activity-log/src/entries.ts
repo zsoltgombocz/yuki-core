@@ -17,6 +17,9 @@ const CATEGORY: Record<string, ActivityLogCategory> = {
   forgotten: 'memory',
   // A talk page person deleted their data: ids and counts only.
   talk_data_deleted: 'memory',
+  // The owner renamed or forgot a person from the web: ids and counts only.
+  person_renamed: 'memory',
+  person_forgotten: 'memory',
   notes_write: 'memory',
   proposal: 'memory',
   heartbeat: 'heartbeat',

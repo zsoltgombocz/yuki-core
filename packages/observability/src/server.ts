@@ -88,6 +88,8 @@ import {
 import {
   queryCosts,
   queryCostsByOrigin,
+  queryCostsByModel,
+  queryCostsByPurpose,
   queryJobs,
   queryReminders,
   queryTurns,
@@ -767,6 +769,10 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     },
     getCosts: (_req, _res, url) => {
       const q = parseQuery(url, costsQuerySchema);
+      const range = {
+        since: q.since ?? new Date(deps.clock.nowMs() - 30 * 86_400_000).toISOString(),
+        ...(q.until !== undefined ? { until: q.until } : {}),
+      };
       const limit = limitOf(q.limit);
       const offset = cursorOr(q.cursor, offsetCursorSchema)?.o ?? 0;
       const all = queryCosts(deps.query, {
@@ -790,10 +796,9 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         {
           totals,
           budget: deps.status().budget,
-          byOrigin: queryCostsByOrigin(deps.query, {
-            since: q.since ?? new Date(deps.clock.nowMs() - 30 * 86_400_000).toISOString(),
-            ...(q.until !== undefined ? { until: q.until } : {}),
-          }),
+          byOrigin: queryCostsByOrigin(deps.query, range),
+          byModel: queryCostsByModel(deps.query, range),
+          byPurpose: queryCostsByPurpose(deps.query, range),
         },
       );
     },

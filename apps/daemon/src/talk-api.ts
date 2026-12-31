@@ -128,8 +128,15 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
   const allowed = {
     has: (personId: string): boolean => listed.has(personId) || approved(personId),
   };
-  /** Her voice is for the accounts on the list (an approved request talks in text). */
-  const voiceOf = (personId: string): boolean => listed.has(personId);
+  /**
+   * Her voice is for the accounts on the list, and for an approved request the owner gave it
+   * to (any other approved request talks in text).
+   */
+  const voiceOf = (personId: string): boolean => {
+    if (listed.has(personId)) return true;
+    const a = deps.applicants.get(personId);
+    return a?.status === 'approved' && a.voice;
+  };
   /** What an approved request may still send today; undefined for the accounts on the list. */
   const allowanceOf = (personId: string): TalkAllowance | undefined => {
     if (listed.has(personId)) return undefined;
@@ -185,6 +192,28 @@ export function createTalkApi(deps: TalkApiDeps): TalkApi {
       // known from Discord or new, the same way as when someone first writes to her there;
       // the name comes from Discord and is that user's own text.
       const personId = `discord:${who.value.id}`;
+      // Invited by the owner before asking: no decision to wait for, only the age to confirm
+      // on this first login; the invitation then becomes an approved request.
+      if (
+        !listed.has(personId) &&
+        deps.applicants.get(personId) === undefined &&
+        deps.applicants.invitation(personId) !== undefined
+      ) {
+        if (opts.adultConfirmed !== true)
+          return err({
+            code: 'adult_required' as const,
+            message: 'confirm that you are 18 or older to talk with her',
+          });
+        const accepted = deps.applicants.acceptInvite({
+          personId,
+          discordName: who.value.name,
+          email: who.value.email,
+        });
+        if (!accepted.ok) {
+          refused.push(deps.clock.nowMs());
+          return notAllowed;
+        }
+      }
       if (!allowed.has(personId)) {
         const known = deps.applicants.get(personId);
         // Turned down or blocked: the same answer as for anyone not let in.
