@@ -1,6 +1,6 @@
 import { PUBLIC, createTaint, privateTo } from '@yuki/memory';
 import { describe, expect, it } from 'vitest';
-import type { HabitPort } from '../src/index.js';
+import { windowOf, type HabitPort, type HabitSummary } from '../src/index.js';
 import { MORGAN, TAYLOR, setup } from './helpers.js';
 
 function port() {
@@ -111,5 +111,108 @@ describe('habit', () => {
     );
     expect(JSON.parse(r.content).error.code).toBe('private_run');
     expect(p.calls).toEqual([]);
+  });
+
+  it('a private run says to ask the owner in chat, never "a public moment"', async () => {
+    const p = port();
+    const s = setup({ habits: p.habits });
+    const r = await s.call(
+      'habit',
+      { action: 'create', title: 'Secret', task: 'Think of Morgan.', why: 'just because' },
+      s.dmCtx(MORGAN, { runKind: 'slow' }),
+    );
+    const message = JSON.parse(r.content).error.message as string;
+    expect(message).toContain('ask them to confirm in chat');
+    expect(message).not.toMatch(/keep them in a public moment/);
+  });
+
+  it('takes the run window and rhythm in the shapes a model writes them', async () => {
+    const windows: unknown[] = [];
+    const p = port();
+    const habits: HabitPort = {
+      ...p.habits,
+      create: (input, taint) => {
+        windows.push([input.window, input.every_hours]);
+        return p.habits.create(input, taint, undefined);
+      },
+    };
+    const s = setup({ habits });
+    const pub = s.ctx(PUBLIC, { runKind: 'slow' });
+    const base = { action: 'create', title: 'Sky watching', task: 'Look up.', why: 'stars' };
+    for (const window of [
+      [9, 21],
+      ['9', '21'],
+      ['09:00', '21:00'],
+      '9-21',
+      '09:00-21:00',
+      { from: 9, to: 21 },
+    ]) {
+      const r = await s.call('habit', { ...base, window, every_hours: '24' }, pub);
+      expect(r.ok).toBe(true);
+    }
+    expect(windows).toEqual(Array.from({ length: 6 }, () => [[9, 21], 24]));
+    expect(windowOf('00:00-24:00')).toEqual([0, 24]);
+    const bad = await s.call('habit', { ...base, window: 'evenings' }, pub);
+    const error = JSON.parse(bad.content).error;
+    expect(error.code).toBe('invalid_arguments');
+    expect(error.message).toContain('[9, 21]');
+  });
+
+  it('a habit she keeps already is not made again: she is told which one she has', async () => {
+    const p = port();
+    const kept: HabitSummary[] = [
+      {
+        id: 'H7',
+        title: 'Daily content picks',
+        task: 'Collect fresh post, thread and reply ideas plus follow candidates into the content hub every day.',
+        rhythm: 'every 24 h',
+        status: 'active',
+        builtin: false,
+      },
+    ];
+    const s = setup({ habits: { ...p.habits, kept: () => kept } });
+    const r = await s.call(
+      'habit',
+      {
+        action: 'create',
+        title: 'Daily post ideas and follow picks',
+        task: 'Every day put 2-3 post ideas and accounts to follow in the content hub.',
+        every_hours: 24,
+        why: 'the owner wants it daily',
+      },
+      s.dmCtx(MORGAN),
+    );
+    const answer = JSON.parse(r.content);
+    expect(r.ok).toBe(true);
+    expect(answer).toMatchObject({
+      created: false,
+      already_kept: { id: 'H7', title: 'Daily content picks' },
+    });
+    expect(answer.note).toContain('you already have this habit');
+    expect(p.calls).toEqual([]);
+    // Even from a private promise step she learns it exists, instead of a refusal.
+    const fromStep = await s.call(
+      'habit',
+      {
+        action: 'create',
+        title: 'Daily content picks',
+        task: 'post ideas in the hub',
+        why: 'promised',
+      },
+      s.dmCtx(MORGAN, { runKind: 'slow' }),
+    );
+    expect(JSON.parse(fromStep.content).already_kept?.id).toBe('H7');
+    // Something else entirely is still made.
+    const other = await s.call(
+      'habit',
+      {
+        action: 'create',
+        title: 'Sky watching',
+        task: 'Look at the stars at night.',
+        why: 'stars',
+      },
+      s.ctx(PUBLIC, { runKind: 'slow' }),
+    );
+    expect(JSON.parse(other.content)).toEqual({ ok: true, action: 'create', id: 'H1' });
   });
 });

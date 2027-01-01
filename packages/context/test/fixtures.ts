@@ -136,6 +136,7 @@ export function setup(
     busy?: () => { text: string; visibility: Visibility; sinceMs: number } | undefined;
     /** Her content hub, as the daemon passes it. */
     content?: ContextBuilderDeps['content'];
+    habits?: ContextBuilderDeps['habits'];
     /** Her mind for the State block (the State path). */
     mindState?: ContextBuilderDeps['mindState'];
     /** Attachments of stored messages (image captions in History). */
@@ -199,6 +200,7 @@ export function setup(
     ...(opts.moodTags !== undefined ? { moodTags: opts.moodTags } : {}),
     ...(opts.busy ? { busy: opts.busy } : {}),
     ...(opts.content ? { content: opts.content } : {}),
+    ...(opts.habits ? { habits: opts.habits } : {}),
     ...(opts.mindState ? { mindState: opts.mindState } : {}),
     ...(opts.attachments ? { attachments: opts.attachments } : {}),
     ...(opts.modes ? { modes: opts.modes } : {}),

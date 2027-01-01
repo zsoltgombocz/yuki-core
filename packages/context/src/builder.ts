@@ -357,6 +357,12 @@ export type ContextBuilderDeps = {
    */
   busy?: () => { text: string; visibility: Visibility; sinceMs: number } | undefined;
   /**
+   * The habits she keeps of her own (routines; public), for one line of the inner state on the
+   * owner's own turns in the owner's DM, so a request for something regular that she already
+   * keeps is recognised instead of made again.
+   */
+  habits?: () => readonly { title: string; rhythm: string; status: string; builtin: boolean }[];
+  /**
    * Her content hub, for one line of the inner state on the owner's own turns in
    * the owner's DM (never elsewhere): counts by status and a few items, new ones
    * (not yet carried by a reply to the owner) first. Read through the audience.
@@ -1132,17 +1138,26 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
           const one = t.replace(/\s+/g, ' ').trim();
           return one.length > 100 ? `${one.slice(0, 100)}…` : one;
         };
-        // Her content hub: only on the owner's own turn in the owner's DM.
+        // Her content hub and her habits: only on the owner's own turn in the owner's DM.
         const owner = deps.config.owner.person_id;
-        const hub =
+        const ownersTurnInDm =
           !useState &&
-          deps.content &&
           req.turn.kind === 'message' &&
           req.turn.speaker.id === owner &&
           req.audience.kind === 'private' &&
           req.audience.audience.length === 1 &&
-          req.audience.audience[0] === owner
-            ? deps.content(req.audience)
+          req.audience.audience[0] === owner;
+        const hub = ownersTurnInDm && deps.content ? deps.content(req.audience) : undefined;
+        const ownHabits =
+          ownersTurnInDm && deps.habits
+            ? deps
+                .habits()
+                .filter((h) => !h.builtin)
+                .slice(0, 6)
+            : [];
+        const habitsLine =
+          ownHabits.length > 0
+            ? `Habits you already keep: ${ownHabits.map((h) => `"${h.title}" (${h.rhythm}${h.status === 'paused' ? ', paused' : ''})`).join('; ')}. If they ask for something regular you already keep, say it already runs instead of making it again.`
             : undefined;
         const hubItems = hub
           ? [...hub.items]
@@ -1169,6 +1184,7 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
             ? [`About you lately: ${selfItems.map((m) => short(m.content)).join('; ')}`]
             : []),
           ...(hubLine !== undefined ? [hubLine] : []),
+          ...(habitsLine !== undefined ? [habitsLine] : []),
           ...(busy
             ? [
                 `Right now you are also busy with ${busyShown ? busy.text : 'something of your own'} (for ${String(Math.max(1, Math.round((now.getTime() - busy.sinceMs) / 60_000)))} min). It does not stop you from answering; if you were slow to reply, you can say what you were doing.`,

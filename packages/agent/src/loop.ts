@@ -26,6 +26,30 @@ import { createReplyStreamParser, type ReplyDelta } from './reply-stream.js';
  * ceiling of the model input (context + tool schemas + tool results).
  */
 
+/** The same tool failing with the same code this many times in one run is turned off for the rest of it. */
+export const SAME_FAILURE_LIMIT = 3;
+
+/** What the model is told on the last step of a chat or proactive run: answer, without tools. */
+export const FINAL_ANSWER_NOTE =
+  'You have used all your tool steps for this message. Answer now in plain words, without tools. If something did not work, say briefly what, in your own voice.';
+
+/** The code of a failed tool answer (`{"error":{"code":…}}`), if it has one. */
+function failureCode(content: string): string {
+  try {
+    const v: unknown = JSON.parse(content);
+    if (v !== null && typeof v === 'object' && 'error' in v) {
+      const e = v.error;
+      if (e !== null && typeof e === 'object' && 'code' in e) {
+        const c = e.code;
+        if (typeof c === 'string') return c;
+      }
+    }
+  } catch {
+    // not JSON: one code for every such failure
+  }
+  return 'failed';
+}
+
 /** What a refused tool's answer says, when there is something better to do instead. */
 const EXCLUDED_HINT: Readonly<Record<string, string>> = {
   notes_write:
@@ -249,10 +273,21 @@ export function createAgent(deps: AgentDeps): Agent {
         has: (name: string): boolean =>
           excludedSet.has(name) || (only !== undefined && !only.has(name)),
       };
-      const tools =
+      const allTools =
         input.noTools === true
           ? []
           : deps.registry.definitions(input.kind).filter((d) => !excluded.has(d.name));
+      /** Tools turned off in this run after failing the same way {@link SAME_FAILURE_LIMIT} times. */
+      const turnedOff = new Map<string, string>();
+      /** Failures so far by `tool code`. */
+      const failures = new Map<string, number>();
+      /** The last step of a chat or proactive run: one answer without tools. */
+      let finalStep = false;
+      /** Turned-off tools the model has been told about. */
+      const offNoted = new Set<string>();
+      const tools = allTools;
+      const toolsNow = () =>
+        finalStep ? [] : turnedOff.size === 0 ? tools : tools.filter((t) => !turnedOff.has(t.name));
       const toolSchemaTokens = estimateTokens(JSON.stringify(tools));
       const summarized = new Set<number>();
       let steps = 0;
@@ -556,18 +591,26 @@ export function createAgent(deps: AgentDeps): Agent {
       try {
         for (;;) {
           if (steps >= limits.maxSteps) {
-            return finish({
-              outcome: 'step_limit',
-              promise: { status: 'not_checked' },
-              error: `step limit ${String(limits.maxSteps)} reached`,
-            });
+            // A chat or proactive run never ends without a word: one more call, without tools.
+            if (input.kind === 'slow' || finalStep || tools.length === 0)
+              return finish({
+                outcome: 'step_limit',
+                promise: { status: 'not_checked' },
+                error: `step limit ${String(limits.maxSteps)} reached`,
+              });
+            finalStep = true;
+            messages.push({ role: 'user', content: FINAL_ANSWER_NOTE });
+            deps.logger.warn(
+              { run_id: runId, steps },
+              'step limit reached: one last answer without tools',
+            );
           }
           steps++;
           const step = input.onDelta ? streamStep : complete;
           const res = await step(
             {
               messages,
-              tools,
+              tools: toolsNow(),
               ...(contextLimit !== undefined ? { contextLimit } : {}),
               ...(rebuild && contextLimit !== undefined ? { rebuild } : {}),
             },
@@ -607,20 +650,47 @@ export function createAgent(deps: AgentDeps): Agent {
             });
             // Parallel tool calls are executed sequentially in v1.
             for (const call of reply.toolCalls) {
-              if (!excluded.has(call.name)) input.onToolCall?.(call.name);
+              const off = turnedOff.get(call.name);
+              if (!excluded.has(call.name) && off === undefined) input.onToolCall?.(call.name);
               else deps.registry.refused?.(call.name, ctx);
-              const r = excluded.has(call.name)
-                ? {
-                    ok: false,
-                    content: JSON.stringify({
-                      error: {
-                        code: 'not_available',
-                        message:
-                          EXCLUDED_HINT[call.name] ?? 'this tool is not available in this run',
-                      },
-                    }),
-                  }
-                : await deps.registry.call(call.name, call.arguments, ctx);
+              const r =
+                off !== undefined
+                  ? {
+                      ok: false,
+                      content: JSON.stringify({
+                        error: {
+                          code: 'turned_off',
+                          message: `${call.name} is off for the rest of this message: it failed ${String(SAME_FAILURE_LIMIT)} times (${off}). Answer without it.`,
+                        },
+                      }),
+                    }
+                  : excluded.has(call.name) || finalStep
+                    ? {
+                        ok: false,
+                        content: JSON.stringify({
+                          error: {
+                            code: 'not_available',
+                            message: finalStep
+                              ? 'no more tool steps for this message: answer now in plain words'
+                              : (EXCLUDED_HINT[call.name] ??
+                                'this tool is not available in this run'),
+                          },
+                        }),
+                      }
+                    : await deps.registry.call(call.name, call.arguments, ctx);
+              if (!r.ok && off === undefined && !excluded.has(call.name) && !finalStep) {
+                const code = failureCode(r.content);
+                const key = `${call.name} ${code}`;
+                const n = (failures.get(key) ?? 0) + 1;
+                failures.set(key, n);
+                if (n >= SAME_FAILURE_LIMIT) {
+                  turnedOff.set(call.name, code);
+                  deps.logger.warn(
+                    { run_id: runId, tool: call.name, code },
+                    'tool turned off for the run after failing the same way',
+                  );
+                }
+              }
               toolCalls.push({ name: call.name, ok: r.ok });
               toolTraces.push({
                 name: call.name,
@@ -633,6 +703,14 @@ export function createAgent(deps: AgentDeps): Agent {
               const h = stopped();
               if (h) return h;
             }
+            for (const [name, code] of turnedOff)
+              if (!offNoted.has(name)) {
+                offNoted.add(name);
+                messages.push({
+                  role: 'user',
+                  content: `${name} failed ${String(SAME_FAILURE_LIMIT)} times the same way (${code}), so it is off for the rest of this message. Go on without it, or answer now and say briefly what did not work.`,
+                });
+              }
             await fitCeiling();
             const h2 = stopped();
             if (h2) return h2;

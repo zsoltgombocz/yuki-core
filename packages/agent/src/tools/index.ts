@@ -15,6 +15,7 @@ export { CONVERSATION_LOOKUP_LIMIT, type ConversationDeps } from './conversation
 export { NOTES_LIST_MAX, confineNotePath, listNotes, notesSubdir } from './misc-tools.js';
 export { MAX_PENDING_REMINDERS } from './schedule-tools.js';
 export { contentAllowed } from './content-tools.js';
+export { HABIT_REPEAT_OVERLAP, keptHabitLike, windowOf } from './habit-tools.js';
 
 /**
  * The names of every built-in tool, whether or not a deployment

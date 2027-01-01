@@ -146,8 +146,21 @@ export type HabitSpec = {
 /** What a habit change answers: ok, or a refusal code. */
 export type HabitAnswer = { ok: true; id?: string } | { ok: false; code: string };
 
+/** A habit she keeps, as the `habit` tool sees it (habits are public routines). */
+export type HabitSummary = {
+  id: string;
+  title: string;
+  task: string;
+  /** Her rhythm in words ("every 24 h"). */
+  rhythm: string;
+  status: 'active' | 'paused';
+  builtin: boolean;
+};
+
 /** The habit store as the `habit` tool sees it (the mind loop's habits). */
 export type HabitPort = {
+  /** The habits she keeps (active or paused), so a new one that repeats one is not made. */
+  kept?: () => readonly HabitSummary[];
   create(input: HabitSpec, taint: Taint, runId?: string): HabitAnswer;
   change(
     id: string,

@@ -4,6 +4,14 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.42.4] - 2027-01-01
+
+### Fixed
+
+- The `habit` tool takes the run window and rhythm as a model writes them (`[9, 21]`, `["09:00", "21:00"]`, `"9-21"`, `{ from, to }`, `every_hours: "24"`); anything else is refused with a valid example. One conversation had eleven refused calls in a row for this.
+- A habit she already keeps is not made again: asking for one that matches an active or paused habit answers which one she has (name, rhythm, status), so she tells the owner it already runs. Her habits are named on the owner's own turns in the owner's DM and in every promise step, so a promise to "make this a daily habit" that she already keeps is handed over as done. A promise step never says a habit "needs a public moment": without the habit, it waits for the owner to confirm in chat, where she can make it in that turn.
+- A chat or proactive message no longer ends without a reply at the step limit: one last call without tools asks her to answer now and say briefly what did not work. A tool that fails the same way three times in one message is turned off for the rest of it, and she is told why.
+
 ## [0.42.3] - 2027-01-01
 
 ### Fixed
@@ -1366,7 +1374,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.3...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.4...HEAD
+[0.42.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.3...v0.42.4
 [0.42.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.2...v0.42.3
 [0.42.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.1...v0.42.2
 [0.42.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.0...v0.42.1

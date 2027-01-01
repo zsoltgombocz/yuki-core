@@ -113,6 +113,8 @@ export interface Habits {
   seed(): void;
   /** Active habits the audience may see. */
   active(audience: Audience): MindNode[];
+  /** Habits she keeps (active or paused) that the audience may see. */
+  kept(audience: Audience): MindNode[];
   /**
    * Pick a due habit by strength (weighted), skipping one at its share of
    * the last 48 hours' heartbeats; undefined when none is due.
@@ -208,6 +210,7 @@ export function createHabits(deps: HabitDeps): Habits {
       }
     },
     active: (audience) => list(audience, ['active']),
+    kept: (audience) => list(audience, ['active', 'paused']),
     pick(audience, heartbeats48h, random, localHour) {
       const nowMs = now().getTime();
       const due = list(audience, ['active']).filter((n) => {
@@ -392,4 +395,11 @@ export function createHabits(deps: HabitDeps): Habits {
       return { ok: true };
     },
   };
+}
+
+/** A habit's rhythm in words: "every 24 h", "every 24 h, 9–21", "whenever it fits". */
+export function habitRhythm(node: Pick<MindNode, 'data'>): string {
+  const d = habitData(node);
+  const every = d.every_hours > 0 ? `every ${String(d.every_hours)} h` : 'whenever it fits';
+  return d.window ? `${every}, ${String(d.window[0])}–${String(d.window[1])}` : every;
 }

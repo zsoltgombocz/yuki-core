@@ -1,7 +1,7 @@
 import { formatHhMm, zonedParts, type Clock, type Logger, type PersonId } from '@yuki/kernel';
 import type { JobRepository } from '@yuki/memory';
 import { PUBLIC, privateTo, type Audience, type MindNode } from '@yuki/memory';
-import { habitData, type Habits } from './mind-habits.js';
+import { habitData, habitRhythm, type Habits } from './mind-habits.js';
 import { lastJsonObject, type BackgroundRun } from './background.js';
 import type { Activity } from './activities.js';
 import type { Initiative } from './initiative.js';
@@ -205,8 +205,11 @@ export type HeartbeatDeps = {
   /** Record that a heartbeat worked on a promise now. */
   markPromiseHeartbeat: (id: string) => void;
   initiative: Initiative;
-  /** Her habits: a habit job's run is recorded and rated. */
-  habits?: Pick<Habits, 'ran' | 'rate'>;
+  /**
+   * Her habits: a habit job's run is recorded and rated; a promise step sees the ones she keeps,
+   * so a promise to make something a habit she already keeps is handed over as done.
+   */
+  habits?: Pick<Habits, 'ran' | 'rate'> & { kept?: Habits['kept'] };
   /** Open, unexpired threads of a person, newest first, as the person may see them. */
   openThreads: (person: PersonId) => { id: string; text: string }[];
   /** The person's share pool. */
@@ -742,6 +745,14 @@ export function createHeartbeat(deps: HeartbeatDeps): {
         const c = spec.commitment;
         if (c.legacyPromiseId !== undefined) deps.markPromiseHeartbeat(c.legacyPromiseId);
         const who = c.person?.name ?? 'them';
+        // Her own habits are public routines: every promise step may see them.
+        const ownHabits = (deps.habits?.kept?.(PUBLIC) ?? [])
+          .filter((h) => habitData(h).builtin === undefined)
+          .slice(0, 8);
+        const habitsNote =
+          ownHabits.length > 0
+            ? `Habits you already keep: ${ownHabits.map((h) => `"${h.title}" (${habitRhythm(h)}${h.status === 'paused' ? ', paused' : ''})`).join('; ')}. If this promise asks for a habit or routine you already keep, it is done: call commitment_fulfil with id ${c.id} and in body say plainly that it already runs (its name and rhythm); do not make another, and never say it needs a public moment.`
+            : `If this promise asks for a new habit or routine: a habit cannot be made in this private run. Call commitment_update with id ${c.id}, status waiting, and what it waits on: the owner confirming in chat, where you can make it in that turn. Never say it needs a public moment.`;
         return execute({
           ...base,
           kind: 'commitment',
@@ -758,6 +769,7 @@ export function createHeartbeat(deps: HeartbeatDeps): {
                   'This run is private to them: keep what you find in the result, not in public notes.',
                 ]
               : []),
+            habitsNote,
           ].join(' '),
           people: [],
           mode: 'commitment',

@@ -112,6 +112,9 @@ import {
   heartbeatLog,
   listOpenPromises,
   listClosedPromises,
+  habitData,
+  habitRhythm,
+  type Habits,
   type MindLoop,
   type CognitiveLoop,
   type Segmenter,
@@ -133,7 +136,7 @@ import {
   createBraveSearch,
   createBrowserClient,
   createBuiltinTools,
-  type HabitPort,
+  type HabitSummary,
   createShellClient,
   createUserToolCatalog,
   TOOL_INSTRUCTIONS,
@@ -580,7 +583,17 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     mindExposure.prune(new Date(nowMs - config.mind.thoughts.keep_days * 86_400_000).toISOString());
   };
   // The habits live in the slow loop, built after the tools: the tool reaches them through this.
-  const habitsRef: { current?: HabitPort } = {};
+  const habitsRef: { current?: Habits } = {};
+  /** The habits she keeps, as the habit tool, her chats and her promise steps see them (public routines). */
+  const keptHabits = (): HabitSummary[] =>
+    (habitsRef.current?.kept(PUBLIC) ?? []).map((n) => ({
+      id: n.id,
+      title: n.title,
+      task: habitData(n).task || n.body,
+      rhythm: habitRhythm(n),
+      status: n.status === 'paused' ? 'paused' : 'active',
+      builtin: habitData(n).builtin !== undefined,
+    }));
   // The one loop is built after the tools: a new promise or question reaches it through this.
   const attendRef: { current?: CognitiveLoop['attend'] } = {};
   const tools = createBuiltinTools({
@@ -613,6 +626,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
         }
       : {}),
     habits: {
+      kept: keptHabits,
       create: (input, taint, runId) =>
         habitsRef.current?.create(input, taint, runId) ?? { ok: false, code: 'not_available' },
       change: (id, patch, audience, taint, runId) =>
@@ -862,6 +876,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     persona: persona.value,
     // The slow loop is built after the builder: its runner is reached through this.
     busy: () => busyRef.current?.(),
+    // Her own habits (public routines), for the owner's turns in the owner's DM.
+    habits: keptHabits,
     ...(config.content.enabled
       ? {
           // Her content hub, for the owner's own turns in the owner's DM (the builder decides).

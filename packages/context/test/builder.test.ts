@@ -444,6 +444,23 @@ describe('layers and rules', () => {
     expect(render(build(s, dmRequest(s, 'hi')).messages)).not.toContain('busy with');
   });
 
+  it("names the habits she keeps on the owner's own turn in the owner's DM only", () => {
+    const s = setup({
+      habits: () => [
+        { title: 'Daily content picks', rhythm: 'every 24 h', status: 'active', builtin: false },
+        { title: 'reflect', rhythm: 'whenever it fits', status: 'active', builtin: true },
+      ],
+    });
+    s.clock.set('2026-12-11T09:00:00Z');
+    const owner = render(build(s, dmRequest(s, 'hi')).messages);
+    expect(owner).toContain('Habits you already keep: "Daily content picks" (every 24 h).');
+    expect(owner).toContain('say it already runs instead of making it again');
+    expect(owner).not.toContain('"reflect"');
+    expect(render(build(s, publicRequest(s, '@Yuki hi')).messages)).not.toContain(
+      'Habits you already keep',
+    );
+  });
+
   it("names her content hub only on the owner's own turn in the owner's DM, new items first, as data", () => {
     const items = [
       {

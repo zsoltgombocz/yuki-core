@@ -689,6 +689,55 @@ describe('promise steps and the abort signal', () => {
     expect(h.runs[1]?.excludeTools).toEqual(['today_log', 'send_message']);
   });
 
+  it('a promise step sees the habits she keeps: a promise to make one that exists is done, never "a public moment"', async () => {
+    const kept: MindNode = {
+      id: 'H7',
+      type: 'habit',
+      title: 'Daily content picks',
+      body: 'Collect post ideas and follow candidates.',
+      status: 'active',
+      score: 0.6,
+      data: { task: 'Collect post ideas and follow candidates.', every_hours: 24 },
+      visibility: PUBLIC,
+      origin: 'own_thought',
+      personId: null,
+      runId: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+      lastTouchedAt: NOW,
+    };
+    const builtin: MindNode = { ...kept, id: 'B1', title: 'reflect', data: { builtin: 'reflect' } };
+    const h = harness({
+      reply: '{"today": "x"}',
+      habits: {
+        ran: () => undefined,
+        rate: () => Promise.resolve(undefined),
+        kept: () => [kept, builtin],
+      },
+    });
+    await h.hb.job({
+      kind: 'commitment',
+      commitment: {
+        id: 'C5',
+        what: 'make posting the daily ideas in the hub a daily habit',
+        audience: privateTo('discord:1'),
+        person: { id: 'discord:1', name: 'Morgan' },
+      },
+    });
+    const text = h.runs[0]?.instruction ?? '';
+    expect(text).toContain('Habits you already keep: "Daily content picks" (every 24 h)');
+    expect(text).toContain('commitment_fulfil with id C5');
+    expect(text).toContain('never say it needs a public moment');
+    expect(text).not.toContain('"reflect"');
+    // Without such a habit: it waits for the owner to confirm in chat.
+    const none = harness({ reply: '{"today": "x"}' });
+    await none.hb.job({
+      kind: 'commitment',
+      commitment: { id: 'C6', what: 'x', audience: privateTo('discord:1') },
+    });
+    expect(none.runs[0]?.instruction).toContain('the owner confirming in chat');
+  });
+
   it('passes the abort signal to the run', async () => {
     const h = harness({ reply: '{"today": "x"}' });
     const ac = new AbortController();

@@ -111,9 +111,42 @@ describe('agent loop', () => {
     const s = setup();
     s.fake.respond(() => ({ toolCalls: [{ name: 'time_now', arguments: '{}' }] }));
     const r = await s.agent.run(chatInput({ limits: { maxSteps: 3 } }));
-    expect(r).toMatchObject({ outcome: 'step_limit', steps: 3 });
+    // Three tool steps, then the last answer without tools, which this model ignores too.
+    expect(r).toMatchObject({ outcome: 'step_limit', steps: 4 });
     expect(r.reply).toBeUndefined();
     expect(s.runRows()[0]?.outcome).toBe('step_limit');
+    expect(s.fake.requests.at(-1)?.request.tools ?? []).toEqual([]);
+  });
+
+  it('still answers at the step limit: one last call without tools, told to answer now', async () => {
+    const s = setup();
+    s.fake.respond((req) =>
+      (req.tools ?? []).length === 0
+        ? 'that did not work, the tool kept refusing. ask me again later.'
+        : { toolCalls: [{ name: 'time_now', arguments: '{}' }] },
+    );
+    const r = await s.agent.run(chatInput({ limits: { maxSteps: 3 } }));
+    expect(r).toMatchObject({ outcome: 'replied', steps: 4 });
+    expect(r.reply?.text).toContain('did not work');
+    const last = s.fake.requests.at(-1)?.request;
+    expect(last?.tools ?? []).toEqual([]);
+    expect(JSON.stringify(last?.messages.at(-1))).toContain('Answer now in plain words');
+  });
+
+  it('turns a tool off after it fails the same way three times, and a reply still goes out', async () => {
+    const s = setup();
+    // The incident: the same invalid call again and again (11 times in the real run).
+    s.fake.respond((req) =>
+      (req.tools ?? []).some((t) => t.name === 'remember')
+        ? { toolCalls: [{ name: 'remember', arguments: '{"kind":"gossip"}' }] }
+        : 'fine, i could not save it. moving on.',
+    );
+    const r = await s.agent.run(chatInput());
+    expect(r.outcome).toBe('replied');
+    expect(r.reply?.text).toContain('could not save it');
+    expect(r.toolCalls.filter((c) => c.name === 'remember')).toHaveLength(3);
+    const told = JSON.stringify(s.fake.requests.at(-1)?.request.messages ?? []);
+    expect(told).toContain('remember failed 3 times the same way (invalid_arguments)');
   });
 
   it('stops at the wall-time limit and records the outcome', async () => {
