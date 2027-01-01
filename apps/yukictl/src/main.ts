@@ -58,6 +58,7 @@ import {
 import { productionsCommand, reviewOutcomeSchema } from './productions.js';
 import { contentCommand, contentOutcomeSchema } from './content.js';
 import { mindExportCommand } from './mind-export.js';
+import { mindLabelsCommand } from './mind-labels.js';
 import { analyzeCommand } from './analyze.js';
 import { heartbeatsCommand, promiseCommand, promiseOutcomeSchema } from './promises.js';
 import { memoryCommand, memoryForgetOutcomeSchema, memoryOutcomeSchema } from './memory.js';
@@ -140,6 +141,11 @@ usage:
       at the start and the end, every node's history and itch over time, events, thoughts, runs
       with cost, daily ticks and counts. gzip JSON (plain JSON when --out ends with .json),
       written 0600. The same document as GET /api/v1/mind/export.
+  yukictl mind labels [status] | fill [--limit N] [--dry-run] [--json] [--config <file>]
+      Short labels (at most 32 characters) of her mind's nodes for the owner's Mind page. status
+      counts them and estimates a fill; fill names the nodes without one through the cheap utility
+      model (about 40 per call, recorded with its cost; the daily budget guard stops it). Run it as
+      root: it runs as yuki with /etc/yuki/env. The daemon's mind_labels job does the same hourly.
   yukictl analyze [--from <YYYY-MM-DD>] [--to <YYYY-MM-DD>] [--json] [--config <file>]
       Read-only analysis of her inner life over local days (default the last 7, at most 31):
       warnings first (a topic taking over research, inward days, repeating thoughts, web slots
@@ -222,6 +228,7 @@ function main(): number | Promise<number> {
       lane: { type: 'string' },
       since: { type: 'string' },
       limit: { type: 'string', default: '200' },
+      'dry-run': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       last: { type: 'boolean' },
       full: { type: 'boolean' },
@@ -1089,6 +1096,28 @@ function main(): number | Promise<number> {
         },
       },
     );
+  if (cmd === 'mind' && positionals[1] === 'labels') {
+    // --limit has a default for other commands: here only an explicit one limits the fill.
+    const limited = process.argv.some((a) => a === '--limit' || a.startsWith('--limit='));
+    const limit = Number.parseInt(values.limit, 10);
+    return mindLabelsCommand(
+      config,
+      positionals[2],
+      {
+        ...(limited && Number.isFinite(limit) && limit > 0 ? { limit } : {}),
+        dryRun: values['dry-run'] === true,
+        json: values.json === true,
+      },
+      {
+        clock: createSystemClock(),
+        out: (l) => {
+          console.log(l);
+        },
+        env: process.env,
+        configFile: file,
+      },
+    );
+  }
   if (cmd === 'mind' && positionals[1] === 'export')
     return mindExportCommand(
       config,

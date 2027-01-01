@@ -74,6 +74,7 @@ import {
   type MindStore,
   createMindStore,
   createMindNodeVectors,
+  createMindLabelStore,
   type Percept,
 } from '@yuki/memory';
 import {
@@ -105,6 +106,7 @@ import {
   MIND_JOB,
   researchingNode,
   createFactExtractor,
+  createMindLabeller,
   createSegmenter,
   heartbeatBalance,
   heartbeatLog,
@@ -358,6 +360,8 @@ export type Daemon = {
 
 /** Thoughts and opinion statements embedded per run of the `mind_vectors` job at most. */
 const MIND_VECTOR_BATCH = 200;
+/** Mind nodes given a short label per run of the `mind_labels` job at most. */
+const MIND_LABEL_UPKEEP = 200;
 
 /** Discord DM lane of a person (`discord:<id>` → `discord:dm:<id>`). */
 export function dmLaneFor(person: PersonId): string | undefined {
@@ -1713,6 +1717,19 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     },
     extraJobs: [
       { name: 'backup', cron: backupCfg.cron, missed: 'catch_up_12h', run: backupJobs.backup },
+      {
+        // Her mind's nodes get a short label for the owner's Mind page (new, changed and, until
+        // caught up, older ones), a bounded batch per run through the guarded client.
+        name: 'mind_labels',
+        cron: '20 * * * *',
+        missed: 'skip' as const,
+        run: async () => {
+          const r = await createMindLabeller({ llm, store: createMindLabelStore(db) }).run(
+            MIND_LABEL_UPKEEP,
+          );
+          return `${String(r.labelled)} labelled, ${String(r.skipped)} without${r.stopped !== undefined ? `, stopped: ${r.stopped}` : ''}`;
+        },
+      },
       ...(presenceStore
         ? [
             {

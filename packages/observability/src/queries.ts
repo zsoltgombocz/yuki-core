@@ -501,7 +501,13 @@ export function queryCosts(
 }
 
 /** Purposes of upkeep calls: the nightly and weekly jobs and conversation bookkeeping. */
-const UPKEEP_PURPOSES = new Set(['segment_summary', 'segment_facts', 'summary', 'weekly']);
+const UPKEEP_PURPOSES = new Set([
+  'segment_summary',
+  'segment_facts',
+  'summary',
+  'weekly',
+  'mind_labels',
+]);
 
 /** Where a model call's cost belongs: the inner life, upkeep, or chat (everything else). */
 export function costOrigin(purpose: string, innerLife: boolean): 'chat' | 'inner_life' | 'upkeep' {

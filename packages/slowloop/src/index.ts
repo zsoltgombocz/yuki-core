@@ -30,6 +30,7 @@ export * from './mind-opinions.js';
 export * from './mind-projects.js';
 export * from './productions.js';
 export * from './mind-habits.js';
+export * from './mind-labels.js';
 export * from './mind-sparks.js';
 export * from './runner.js';
 export * from './content.js';

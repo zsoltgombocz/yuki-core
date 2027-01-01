@@ -4,6 +4,16 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.42.1] - 2027-01-01
+
+### Upgrade notes
+
+- A new migration (0058) clears a node's short label when its title changes; it runs by itself on start. Labels then fill by themselves within a few hours, or at once with `sudo yukictl mind labels fill`.
+
+### Added
+
+- Short labels for the owner's Mind page: the cheap utility model names each node of her mind in at most 32 characters (never a cut-off sentence), about 40 nodes per call, only nodes of one visibility together. The daemon's hourly `mind_labels` job labels up to 200 nodes a run (new ones, changed ones, and older ones until caught up); `sudo yukictl mind labels` counts them and estimates a fill, `sudo yukictl mind labels fill [--limit N] [--dry-run]` runs it now (as yuki with the service's environment). Every call is recorded with its cost as upkeep, and the daily budget guard stops it. A node whose title changes is named again (migration 0058). A label the model gets wrong is not asked for again; the page then shortens the title itself.
+
 ## [0.42.0] - 2027-01-01
 
 ### Upgrade notes
@@ -1344,7 +1354,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.1...HEAD
+[0.42.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.0...v0.42.1
 [0.42.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.41.1...v0.42.0
 [0.41.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.41.0...v0.41.1
 [0.41.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.40.1...v0.41.0
