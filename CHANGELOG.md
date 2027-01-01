@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.42.5] - 2027-01-02
+
+### Changed
+
+- Post pictures are the exception, not the rule: a draft asks for a picture only when it adds something the text cannot (a joke that needs the visual, a reveal, a scene). When it does, the brief is 2-3 sentences on what is in it (a scene, an object or a place, not necessarily her), its framing and mood, and fits the post's topic; if she is in it, her look stays but pose and setting differ from her recent pictures. Drafting sees her last 8 picture briefs (only those the post's audience may see) so it does not repeat them, and her profile picture is no longer used as the template for posts.
+
 ## [0.42.4] - 2027-01-01
 
 ### Fixed
@@ -1374,7 +1380,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.4...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.5...HEAD
+[0.42.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.4...v0.42.5
 [0.42.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.3...v0.42.4
 [0.42.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.2...v0.42.3
 [0.42.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.1...v0.42.2

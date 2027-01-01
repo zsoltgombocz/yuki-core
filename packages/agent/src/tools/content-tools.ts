@@ -306,12 +306,18 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
     defineTool({
       name: 'content_draft',
       description:
-        'Write a version of one of your content items (in drafting, revising or review): the post text (a thread: several posts, each at most 280 characters) and, if a picture would help, one line on what the owner should make. It is checked, then waits for the owner. You cannot approve or publish it.',
+        'Write a version of one of your content items (in drafting, revising or review): the post text (a thread: several posts, each at most 280 characters) and a picture only when it adds something the text cannot (most posts need none). It is checked, then waits for the owner. You cannot approve or publish it.',
       runKinds: ['chat', 'slow'],
       schema: z.strictObject({
         id: z.string().max(64),
         posts: postsSchema,
-        image_brief: z.string().max(1000).optional(),
+        image_brief: z
+          .string()
+          .max(1000)
+          .optional()
+          .describe(
+            'Leave it out unless a picture adds something the text cannot (a joke that needs the visual, a reveal, a scene). Then 2-3 sentences: what is in it (a scene, an object or a place; not necessarily you), how it is framed, its mood; it fits this post. If you are in it, your look stays the same but pose and setting differ from your recent pictures; your profile picture (chin on hand) is not a template for posts.',
+          ),
       }),
       timeoutMs: 5000,
       resultCap: 400,

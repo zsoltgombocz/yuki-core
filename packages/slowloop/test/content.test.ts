@@ -11,10 +11,12 @@ import {
   openDatabase,
   privateTo,
 } from '@yuki/memory';
+import type { Visibility } from '@yuki/events';
 import { describe, expect, it } from 'vitest';
 import {
   createContentIdeas,
   createContentWorker,
+  IMAGE_BRIEF_RULES,
   type BackgroundRun,
   type ContentNotice,
 } from '../src/index.js';
@@ -308,6 +310,83 @@ describe('content worker', () => {
     expect(text).toContain('numbers not read yet');
     expect(text).toContain('- Ghost accounts');
     expect(text).not.toContain('SECRET-PRIVATE-TOPIC');
+  });
+
+  it('drafting asks for a picture only when it adds something, and shows recent pictures of the same audience', async () => {
+    const s = setup();
+    const withBrief = (title: string, brief: string, taint: Visibility) => {
+      const id = unwrap(
+        s.content.create(
+          {
+            kind: 'post',
+            platforms: ['x'],
+            title,
+            pitch: title,
+            status: 'drafting',
+            origin: 'own_thought',
+            source: { type: 'mind_curiosity', ref: null },
+          },
+          createTaint(taint),
+        ),
+      ).id;
+      unwrap(
+        s.content.addVersion(
+          id,
+          { posts: [{ text: title }], imageBrief: brief },
+          taint,
+          createTaint(taint),
+        ),
+      );
+      s.db.prepare("UPDATE mind_nodes SET status = 'published' WHERE id = ?").run(id);
+    };
+    withBrief('Tide pools', 'Yuki kneeling by a tide pool at dusk, wide shot.', PUBLIC);
+    withBrief('Owner only', 'PRIVATE-PICTURE-BRIEF of the owner room.', privateTo(OWNER));
+    const worker = createContentWorker({
+      content: s.content,
+      mind: s.mind,
+      run: (input) => {
+        s.runs.push(input);
+        return Promise.resolve({
+          runId: 'R9',
+          outcome: 'replied',
+          reply: '{"posts": [{"text": "Low tide is a small daily miracle."}], "imageBrief": null}',
+          toolCalls: [],
+          taint: input.audience,
+        });
+      },
+      checks: {
+        filter: () => Promise.resolve({ ok: true, unchecked: false }),
+        privateText: () => false,
+      },
+      config: {
+        content: {
+          enabled: true,
+          ideas_per_day: 3,
+          max_waiting: 5,
+          max_usd_per_item: 0.5,
+          max_self_revisions: 2,
+          check_minutes: 10,
+        },
+      },
+      formats: () => undefined,
+      socialMode: () => undefined,
+      clock: s.clock,
+      logger: createNullLogger(),
+      notify: () => undefined,
+    });
+    const id = s.item();
+    await worker.step();
+    const text = s.runs.at(-1)?.instruction ?? '';
+    for (const rule of IMAGE_BRIEF_RULES) expect(text).toContain(rule);
+    expect(text).toContain('Most posts need no picture');
+    expect(text).toContain('2-3 sentences');
+    expect(text).toContain("It must fit this post's topic");
+    expect(text).toContain('not a template for posts');
+    expect(text).toContain('Recent pictures: do not repeat their pose or scene');
+    expect(text).toContain('Yuki kneeling by a tide pool at dusk');
+    expect(text).not.toContain('PRIVATE-PICTURE-BRIEF');
+    // No picture is a valid answer: the version is kept with no brief.
+    expect(s.content.currentVersion(id, PUBLIC)?.body.imageBrief ?? null).toBeNull();
   });
 
   it('fails an item at max_usd_per_item', async () => {
