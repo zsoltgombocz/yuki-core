@@ -6,8 +6,8 @@ import { ownerTurnOnly } from '../tools/owner-turn.js';
 import { xPostIdOf, type XPost } from './client.js';
 import type { XService } from './service.js';
 
-/** The X tools: `x_search`, `x_read`, `x_my_posts`. */
-export const X_TOOL_NAMES = ['x_search', 'x_read', 'x_my_posts'] as const;
+/** The X tools: `x_search`, `x_read`, `x_my_posts`, `x_following`. */
+export const X_TOOL_NAMES = ['x_search', 'x_read', 'x_my_posts', 'x_following'] as const;
 
 /** One post as a line of data (its text escaped inside the block). */
 function postLines(p: XPost): string {
@@ -118,6 +118,33 @@ export function xTools(deps: { service: XService; ownerId: PersonId }): AnyTool[
         const r = await s.myPosts(max.value, ctx.runId, ctx.signal);
         if (!r.ok) return failure(r.error);
         return ok(`${max.note}${xDataBlock('my_posts', r.value)}`);
+      },
+    }),
+    defineTool({
+      name: 'x_following',
+      description:
+        'Who your X account already follows. Cheap: once a day it checks how many accounts you follow (about a cent) and reads the list again only when that number changed; otherwise you get the stored list for free. Use it before suggesting accounts to follow.',
+      runKinds: ['chat', 'slow'],
+      schema: z.strictObject({}),
+      timeoutMs: 60_000,
+      resultCap: 8000,
+      async execute(_args, ctx) {
+        const allowed = ownerTurnOnly(ctx, deps.ownerId);
+        if (!allowed.ok) return allowed;
+        const r = await s.following(ctx.runId, ctx.signal);
+        if (!r.ok) return failure(r.error);
+        const f = r.value;
+        const head = `${String(f.accounts.length)} accounts${f.fresh ? `, read ${f.readAt}` : `, checked today, unchanged since ${f.readAt.slice(0, 10)}`}${f.truncated ? ' (cut at the configured limit)' : ''}`;
+        return ok(
+          dataBlock(
+            'x',
+            { kind: 'following', trust: 'untrusted' },
+            [
+              head,
+              ...f.accounts.map((a) => `@${a.handle}${a.name !== null ? ` (${a.name})` : ''}`),
+            ].join('\n'),
+          ),
+        );
       },
     }),
   ];

@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { toError, zonedParts, type Clock, type Logger } from '@yuki/kernel';
 import type { Db, JobRepository } from '@yuki/memory';
@@ -14,7 +14,9 @@ export type BackupNotice =
   | { type: 'backup_check'; target: string; outcome: 'ok' }
   | { type: 'backup_check_failed'; target: string; code: string }
   | { type: 'restore_test'; target: string; snapshot: string; outcome: 'ok' }
-  | { type: 'restore_test_failed'; target: string; code: string };
+  | { type: 'restore_test_failed'; target: string; code: string }
+  /** A step stopped from outside (a restart): not a failure; it runs again once by itself. */
+  | { type: 'backup_interrupted'; target: string; step: BackupStepName };
 
 /** State of the backup jobs in `jobs` (`backup`), read by `yukictl backup status`. */
 export type BackupState = {
@@ -32,12 +34,25 @@ export type BackupState = {
    * written before it was kept.
    */
   problems?: Record<string, BackupProblem>;
+  /**
+   * A step a restart stopped, to run again once when it is due. Kept in the state, so a
+   * restart before then still runs it.
+   */
+  retry?: { step: BackupStepName; dueAt: string };
 };
+
+/** The backup steps, as the state names them. */
+export type BackupStepName = 'backup' | 'check' | 'restore_test';
+
+/** How long after an interruption its step runs again. */
+export const BACKUP_RETRY_MS = 10 * 60_000;
+/** The file in the data directory that says a backup step is running (pid, step, start). */
+export const BACKUP_LOCK_FILE = 'backup.lock';
 
 /** One failed backup step of a target, kept after later successes. */
 export type BackupProblem = {
   at: string;
-  step: 'backup' | 'check' | 'restore_test';
+  step: BackupStepName;
   /** The error code (`unreachable`, `not_initialized`, `restic_failed`, `integrity`, …). */
   code: string;
   /** The redacted error text. */
@@ -68,6 +83,8 @@ export type BackupJobsDeps = {
   clock: Clock;
   logger: Logger;
   notify: (n: BackupNotice) => void;
+  /** This process's id, written to the lock file (default `process.pid`). */
+  pid?: number;
 };
 
 function countFiles(dir: string): number {
@@ -111,6 +128,8 @@ export function createBackupJobs(deps: BackupJobsDeps): {
   backup: () => Promise<string>;
   check: () => Promise<string>;
   restoreTest: () => Promise<string>;
+  /** Run a step a restart stopped, once it is due (the daemon asks every few minutes). */
+  retryDue: () => Promise<string>;
   state: () => BackupState;
 } {
   const state = (): BackupState => {
@@ -131,141 +150,224 @@ export function createBackupJobs(deps: BackupJobsDeps): {
   ): void => {
     s.problems = { ...(s.problems ?? {}), [target]: { at: now(), step, code, message } };
   };
+  /** Whether the running step is the retry of an interrupted one (a second stop is a failure). */
+  let retrying = false;
+  /**
+   * A step stopped from outside: not the target's problem; it runs again once in
+   * {@link BACKUP_RETRY_MS}. Returns false when this was already the retry (then it fails).
+   */
+  const interrupted = (s: BackupState, target: string, step: BackupStepName): boolean => {
+    if (retrying) return false;
+    s.retry = { step, dueAt: new Date(deps.clock.nowMs() + BACKUP_RETRY_MS).toISOString() };
+    deps.logger.warn({ target, step }, 'backup step interrupted; it runs again in 10 minutes');
+    deps.notify({ type: 'backup_interrupted', target, step });
+    return true;
+  };
+  /** A step that finished without an interruption needs no retry any more. */
+  const settled = (s: BackupState, step: BackupStepName): void => {
+    if (s.retry?.step === step) delete s.retry;
+  };
+
+  const lockPath = join(deps.dataDir, BACKUP_LOCK_FILE);
+  const pid = deps.pid ?? process.pid;
+  /** Run a step with the lock file in place (an update waits for it), removed afterwards. */
+  const locked = async (step: BackupStepName, run: () => Promise<string>): Promise<string> => {
+    try {
+      writeFileSync(lockPath, `${String(pid)}\n${step}\n${now()}\n`, { mode: 0o644 });
+    } catch (e) {
+      deps.logger.warn({ err: toError(e).message }, 'backup lock file not written');
+    }
+    try {
+      return await run();
+    } finally {
+      try {
+        if (readFileSync(lockPath, 'utf8').split('\n')[0] === String(pid)) rmSync(lockPath);
+      } catch {
+        // Gone already: nothing to remove.
+      }
+    }
+  };
+
+  const runBackup = async (): Promise<string> => {
+    const p = zonedParts(deps.clock.now(), deps.timezone);
+    const day = `${String(p.year)}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+    const local = await backupDatabase(deps.db, {
+      dir: join(deps.dataDir, 'backups'),
+      day,
+      keep: deps.keepLocalDb,
+    });
+    const exportDir = join(deps.dataDir, 'export');
+    const exp = writeExport(deps.db, {
+      dir: exportDir,
+      workspaceDir: deps.workspaceDir,
+      ...(deps.personaDir !== undefined ? { personaDir: deps.personaDir } : {}),
+      ...(deps.personaHistoryDir !== undefined
+        ? { personaHistoryDir: deps.personaHistoryDir }
+        : {}),
+      includeAttachments: deps.includeAttachments,
+    });
+    const s = state();
+    s.lastRunAt = now();
+    s.local = { path: local.path, exportFiles: exp.files };
+    deps.notify({ type: 'backup_local', count: exp.files });
+    let failed = 0;
+    let stopped = 0;
+    for (const t of deps.targets) {
+      const r = await deps.restic.backup(t, [exportDir, local.path], ['yuki', day]);
+      if (r.ok) {
+        s.targets[t.name] = { at: now(), ok: true, snapshot: r.value, files: exp.files };
+        deps.notify({
+          type: 'backup',
+          target: t.name,
+          snapshot: r.value.slice(0, 8),
+          count: exp.files,
+        });
+      } else if (r.error.code === 'interrupted' && interrupted(s, t.name, 'backup')) {
+        stopped++;
+      } else {
+        failed++;
+        s.targets[t.name] = { at: now(), ok: false, error: r.error.message };
+        problem(s, t.name, 'backup', r.error.code, r.error.message);
+        deps.logger.warn(
+          { target: t.name, code: r.error.code, error: r.error.message },
+          'backup target failed',
+        );
+        deps.notify({ type: 'backup_failed', target: t.name, code: r.error.code });
+      }
+    }
+    if (stopped === 0) settled(s, 'backup');
+    save(s);
+    if (deps.targets.length === 0) return 'local only';
+    if (stopped > 0 && failed === 0) return 'interrupted';
+    return failed === 0 ? 'ok' : failed === deps.targets.length ? 'failed' : 'partial';
+  };
+
+  const runCheck = async (): Promise<string> => {
+    // Nothing to check is no passed check.
+    if (deps.targets.length === 0) return 'no targets';
+    const s = state();
+    let failed = 0;
+    let stopped = 0;
+    for (const t of deps.targets) {
+      const r = await deps.restic.check(t, deps.readDataSubset);
+      if (!r.ok && r.error.code === 'interrupted' && interrupted(s, t.name, 'check')) {
+        stopped++;
+        continue;
+      }
+      s.checks[t.name] = r.ok
+        ? { at: now(), ok: true }
+        : { at: now(), ok: false, error: r.error.message };
+      if (r.ok) deps.notify({ type: 'backup_check', target: t.name, outcome: 'ok' });
+      else {
+        failed++;
+        problem(s, t.name, 'check', r.error.code, r.error.message);
+        deps.notify({ type: 'backup_check_failed', target: t.name, code: r.error.code });
+      }
+    }
+    if (stopped === 0) settled(s, 'check');
+    save(s);
+    if (stopped > 0 && failed === 0) return 'interrupted';
+    return failed === 0 ? 'ok' : 'failed';
+  };
+
+  const runRestoreTest = async (): Promise<string> => {
+    if (deps.targets.length === 0) return 'no targets';
+    const s = state();
+    let failed = 0;
+    let stopped = 0;
+    for (const t of deps.targets) {
+      const fail = (code: string, message: string): void => {
+        if (code === 'interrupted' && interrupted(s, t.name, 'restore_test')) {
+          stopped++;
+          return;
+        }
+        failed++;
+        s.restoreTests[t.name] = { at: now(), ok: false, error: message };
+        problem(s, t.name, 'restore_test', code, message);
+        deps.notify({ type: 'restore_test_failed', target: t.name, code });
+      };
+      const snaps = await deps.restic.snapshots(t);
+      if (!snaps.ok) {
+        fail(snaps.error.code, snaps.error.message);
+        continue;
+      }
+      const latest = snaps.value.at(-1);
+      if (!latest) {
+        fail('no_snapshot', 'the repository has no snapshot');
+        continue;
+      }
+      const dir = mkdtempSync(join(deps.dataDir, 'restore-test-'));
+      try {
+        const r = await deps.restic.restore(t, latest.id, dir);
+        if (!r.ok) {
+          fail(r.error.code, r.error.message);
+          continue;
+        }
+        const dbFile = findBelow(
+          dir,
+          (n, isDir) => !isDir && /^yuki-\d{4}-\d{2}-\d{2}\.db$/.test(n),
+        );
+        if (dbFile === undefined) {
+          fail('no_db', 'the snapshot holds no database copy');
+          continue;
+        }
+        const integrity = deps.integrityCheck(dbFile);
+        if (integrity !== 'ok') {
+          fail('integrity', `integrity_check: ${integrity.slice(0, 200)}`);
+          continue;
+        }
+        const exportDir = findBelow(dir, (n, isDir) => isDir && n === 'export');
+        const expected =
+          s.targets[t.name]?.snapshot === latest.id ? s.targets[t.name]?.files : undefined;
+        const files = exportDir !== undefined ? countFiles(exportDir) : 0;
+        if (expected !== undefined && files !== expected) {
+          fail('file_count', `export has ${String(files)} files, expected ${String(expected)}`);
+          continue;
+        }
+        s.restoreTests[t.name] = { at: now(), ok: true, snapshot: latest.id };
+        deps.notify({
+          type: 'restore_test',
+          target: t.name,
+          snapshot: latest.id.slice(0, 8),
+          outcome: 'ok',
+        });
+      } catch (e) {
+        fail('restore_failed', toError(e).message);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    if (stopped === 0) settled(s, 'restore_test');
+    save(s);
+    if (stopped > 0 && failed === 0) return 'interrupted';
+    return failed === 0 ? 'ok' : 'failed';
+  };
+
+  const steps: Record<BackupStepName, () => Promise<string>> = {
+    backup: runBackup,
+    check: runCheck,
+    restore_test: runRestoreTest,
+  };
 
   return {
     state,
-    async backup() {
-      const p = zonedParts(deps.clock.now(), deps.timezone);
-      const day = `${String(p.year)}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
-      const local = await backupDatabase(deps.db, {
-        dir: join(deps.dataDir, 'backups'),
-        day,
-        keep: deps.keepLocalDb,
-      });
-      const exportDir = join(deps.dataDir, 'export');
-      const exp = writeExport(deps.db, {
-        dir: exportDir,
-        workspaceDir: deps.workspaceDir,
-        ...(deps.personaDir !== undefined ? { personaDir: deps.personaDir } : {}),
-        ...(deps.personaHistoryDir !== undefined
-          ? { personaHistoryDir: deps.personaHistoryDir }
-          : {}),
-        includeAttachments: deps.includeAttachments,
-      });
+    backup: () => locked('backup', runBackup),
+    check: () => locked('check', runCheck),
+    restoreTest: () => locked('restore_test', runRestoreTest),
+    async retryDue() {
       const s = state();
-      s.lastRunAt = now();
-      s.local = { path: local.path, exportFiles: exp.files };
-      deps.notify({ type: 'backup_local', count: exp.files });
-      let failed = 0;
-      for (const t of deps.targets) {
-        const r = await deps.restic.backup(t, [exportDir, local.path], ['yuki', day]);
-        if (r.ok) {
-          s.targets[t.name] = { at: now(), ok: true, snapshot: r.value, files: exp.files };
-          deps.notify({
-            type: 'backup',
-            target: t.name,
-            snapshot: r.value.slice(0, 8),
-            count: exp.files,
-          });
-        } else {
-          failed++;
-          s.targets[t.name] = { at: now(), ok: false, error: r.error.message };
-          problem(s, t.name, 'backup', r.error.code, r.error.message);
-          deps.logger.warn(
-            { target: t.name, code: r.error.code, error: r.error.message },
-            'backup target failed',
-          );
-          deps.notify({ type: 'backup_failed', target: t.name, code: r.error.code });
-        }
-      }
+      const due = s.retry;
+      if (due === undefined) return 'nothing due';
+      if (Date.parse(due.dueAt) > deps.clock.nowMs()) return 'not yet';
+      delete s.retry;
       save(s);
-      if (deps.targets.length === 0) return 'local only';
-      return failed === 0 ? 'ok' : failed === deps.targets.length ? 'failed' : 'partial';
-    },
-    async check() {
-      // Nothing to check is no passed check.
-      if (deps.targets.length === 0) return 'no targets';
-      const s = state();
-      let failed = 0;
-      for (const t of deps.targets) {
-        const r = await deps.restic.check(t, deps.readDataSubset);
-        s.checks[t.name] = r.ok
-          ? { at: now(), ok: true }
-          : { at: now(), ok: false, error: r.error.message };
-        if (r.ok) deps.notify({ type: 'backup_check', target: t.name, outcome: 'ok' });
-        else {
-          failed++;
-          problem(s, t.name, 'check', r.error.code, r.error.message);
-          deps.notify({ type: 'backup_check_failed', target: t.name, code: r.error.code });
-        }
+      retrying = true;
+      try {
+        const outcome = await locked(due.step, steps[due.step]);
+        return `${due.step} again: ${outcome}`;
+      } finally {
+        retrying = false;
       }
-      save(s);
-      return failed === 0 ? 'ok' : 'failed';
-    },
-    async restoreTest() {
-      if (deps.targets.length === 0) return 'no targets';
-      const s = state();
-      let failed = 0;
-      for (const t of deps.targets) {
-        const fail = (code: string, message: string): void => {
-          failed++;
-          s.restoreTests[t.name] = { at: now(), ok: false, error: message };
-          problem(s, t.name, 'restore_test', code, message);
-          deps.notify({ type: 'restore_test_failed', target: t.name, code });
-        };
-        const snaps = await deps.restic.snapshots(t);
-        if (!snaps.ok) {
-          fail(snaps.error.code, snaps.error.message);
-          continue;
-        }
-        const latest = snaps.value.at(-1);
-        if (!latest) {
-          fail('no_snapshot', 'the repository has no snapshot');
-          continue;
-        }
-        const dir = mkdtempSync(join(deps.dataDir, 'restore-test-'));
-        try {
-          const r = await deps.restic.restore(t, latest.id, dir);
-          if (!r.ok) {
-            fail(r.error.code, r.error.message);
-            continue;
-          }
-          const dbFile = findBelow(
-            dir,
-            (n, isDir) => !isDir && /^yuki-\d{4}-\d{2}-\d{2}\.db$/.test(n),
-          );
-          if (dbFile === undefined) {
-            fail('no_db', 'the snapshot holds no database copy');
-            continue;
-          }
-          const integrity = deps.integrityCheck(dbFile);
-          if (integrity !== 'ok') {
-            fail('integrity', `integrity_check: ${integrity.slice(0, 200)}`);
-            continue;
-          }
-          const exportDir = findBelow(dir, (n, isDir) => isDir && n === 'export');
-          const expected =
-            s.targets[t.name]?.snapshot === latest.id ? s.targets[t.name]?.files : undefined;
-          const files = exportDir !== undefined ? countFiles(exportDir) : 0;
-          if (expected !== undefined && files !== expected) {
-            fail('file_count', `export has ${String(files)} files, expected ${String(expected)}`);
-            continue;
-          }
-          s.restoreTests[t.name] = { at: now(), ok: true, snapshot: latest.id };
-          deps.notify({
-            type: 'restore_test',
-            target: t.name,
-            snapshot: latest.id.slice(0, 8),
-            outcome: 'ok',
-          });
-        } catch (e) {
-          fail('restore_failed', toError(e).message);
-        } finally {
-          rmSync(dir, { recursive: true, force: true });
-        }
-      }
-      save(s);
-      return failed === 0 ? 'ok' : 'failed';
     },
   };
 }

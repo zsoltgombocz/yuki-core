@@ -385,3 +385,134 @@ describe('backup job', () => {
     expect(resticErrorCode('Fatal: wrong password or no key found')).toBe('restic_failed');
   });
 });
+
+describe('a backup step a restart stopped', () => {
+  /** restic that is stopped from outside for the first `stops` calls of a kind, then works. */
+  function stoppingRestic(stops: { backup?: number; check?: number; restore?: number }) {
+    const left = {
+      backup: stops.backup ?? 0,
+      check: stops.check ?? 0,
+      restore: stops.restore ?? 0,
+    };
+    const cut = err({
+      code: 'interrupted' as const,
+      message: 'restic was stopped before it finished (a restart?)',
+    });
+    const restic: Restic = {
+      backup(t) {
+        if (left.backup > 0) {
+          left.backup--;
+          return Promise.resolve(cut);
+        }
+        return Promise.resolve(ok(`${t.name}0123456789abcdef`));
+      },
+      snapshots: (t) =>
+        Promise.resolve(ok([{ id: `${t.name}0123456789abcdef`, time: '2026-12-02T03:17:00Z' }])),
+      check() {
+        if (left.check > 0) {
+          left.check--;
+          return Promise.resolve(cut);
+        }
+        return Promise.resolve(ok(undefined));
+      },
+      restore() {
+        if (left.restore > 0) {
+          left.restore--;
+          return Promise.resolve(cut);
+        }
+        return Promise.resolve(err({ code: 'restic_failed' as const, message: 'no data' }));
+      },
+      ping: () => Promise.resolve(ok(undefined)),
+      forget: () => Promise.resolve(ok(undefined)),
+      init: () => Promise.resolve(ok(undefined)),
+    };
+    return restic;
+  }
+
+  it('is not a failure: no problem, no failed step, and it runs again once ten minutes later', async () => {
+    const f = fixture();
+    const { jobs, notices } = jobsFor(f, stoppingRestic({ backup: 1 }), [T1]);
+    expect(await jobs.backup()).toBe('interrupted');
+    const s = jobs.state();
+    expect(s.problems?.homelab).toBeUndefined();
+    expect(s.targets.homelab).toBeUndefined();
+    expect(s.retry).toEqual({
+      step: 'backup',
+      dueAt: new Date(f.clock.nowMs() + 10 * 60_000).toISOString(),
+    });
+    expect(notices).toContainEqual({
+      type: 'backup_interrupted',
+      target: 'homelab',
+      step: 'backup',
+    });
+    expect(notices.some((n) => n.type === 'backup_failed')).toBe(false);
+    // Not due yet, then due: it runs once and the retry is gone.
+    expect(await jobs.retryDue()).toBe('not yet');
+    f.clock.advance(10 * 60_000);
+    expect(await jobs.retryDue()).toBe('backup again: ok');
+    expect(jobs.state().retry).toBeUndefined();
+    expect(jobs.state().targets.homelab).toMatchObject({ ok: true });
+    expect(await jobs.retryDue()).toBe('nothing due');
+  });
+
+  it('keeps the retry in the job state, so a new process (after the restart) still runs it', async () => {
+    const f = fixture();
+    const first = jobsFor(f, stoppingRestic({ check: 1 }), [T1]);
+    expect(await first.jobs.check()).toBe('interrupted');
+    const second = jobsFor(f, stoppingRestic({}), [T1]);
+    f.clock.advance(11 * 60_000);
+    expect(await second.jobs.retryDue()).toBe('check again: ok');
+    expect(second.jobs.state().checks.homelab).toMatchObject({ ok: true });
+  });
+
+  it('stopped again during its retry, it becomes a normal failure', async () => {
+    const f = fixture();
+    const { jobs, notices } = jobsFor(f, stoppingRestic({ restore: 2 }), [T1]);
+    expect(await jobs.restoreTest()).toBe('interrupted');
+    f.clock.advance(10 * 60_000);
+    expect(await jobs.retryDue()).toBe('restore_test again: failed');
+    const s = jobs.state();
+    expect(s.problems?.homelab).toMatchObject({ step: 'restore_test', code: 'interrupted' });
+    expect(s.restoreTests.homelab).toMatchObject({ ok: false });
+    expect(notices).toContainEqual({
+      type: 'restore_test_failed',
+      target: 'homelab',
+      code: 'interrupted',
+    });
+  });
+
+  it('a later good run of the same step cancels the retry', async () => {
+    const f = fixture();
+    const { jobs } = jobsFor(f, stoppingRestic({ backup: 1 }), [T1]);
+    expect(await jobs.backup()).toBe('interrupted');
+    expect(await jobs.backup()).toBe('ok');
+    expect(jobs.state().retry).toBeUndefined();
+  });
+
+  it('writes the lock file while a step runs and removes it afterwards; a lock of another process stays', async () => {
+    const f = fixture();
+    const lock = join(f.dataDir, 'backup.lock');
+    let seen = '';
+    const restic: Restic = {
+      ...stoppingRestic({}),
+      check() {
+        seen = readFileSync(lock, 'utf8');
+        return Promise.resolve(ok(undefined));
+      },
+    };
+    const { jobs } = jobsFor(f, restic, [T1]);
+    expect(await jobs.check()).toBe('ok');
+    expect(seen.split('\n').slice(0, 2)).toEqual([String(process.pid), 'check']);
+    expect(existsSync(lock)).toBe(false);
+    // Another process took the lock meanwhile: this one does not remove it.
+    const other: Restic = {
+      ...stoppingRestic({}),
+      check() {
+        writeFileSync(lock, '999999\ncheck\n');
+        return Promise.resolve(ok(undefined));
+      },
+    };
+    expect(await jobsFor(f, other, [T1]).jobs.check()).toBe('ok');
+    expect(readFileSync(lock, 'utf8')).toContain('999999');
+  });
+});

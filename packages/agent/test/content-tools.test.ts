@@ -56,6 +56,23 @@ describe('content tools', () => {
     expect(s.content.list(privateTo(MORGAN.id))).toEqual([]);
   });
 
+  it('an account her X account already follows is not suggested (from the stored following list)', async () => {
+    const s = setup({ followed: ['tidewatcher'] });
+    const dm = s.dmCtx(MORGAN);
+    const r = await s.call(
+      'content_propose',
+      { kind: 'follow', title: '@TideWatcher', pitch: 'Tides', target_url: '@TideWatcher' },
+      dm,
+    );
+    expect(r.code).toBe('already_following');
+    const other = await s.call(
+      'content_propose',
+      { kind: 'follow', title: '@stormnotes', pitch: 'Storms', target_url: '@stormnotes' },
+      dm,
+    );
+    expect(parse(other.content)).toMatchObject({ ok: true });
+  });
+
   it('an account to follow goes in as a candidate with its profile link, once; it is never drafted', async () => {
     const s = setup();
     const dm = s.dmCtx(MORGAN);

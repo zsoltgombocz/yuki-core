@@ -133,6 +133,8 @@ export function setup(
     personaDir?: string;
     /** The private-run search query check. */
     queryCheck?: (query: string) => Promise<boolean>;
+    /** Handles her X account follows (lowercase), for follow candidates. */
+    followed?: readonly string[];
     /** Capture log lines (parsed JSON) instead of discarding them. */
     captureLogs?: boolean;
     /** Her recent curiosities, for the repeat check of `remember` kind curiosity. */
@@ -243,6 +245,7 @@ export function setup(
       ideasPerDay: 3,
       dayStart: () => '2026-12-10T23:00:00.000Z',
       hasImage: (id: string) => createContentDeskRecords(db, { clock }).imageOf(id) !== null,
+      ...(opts.followed ? { followedHandles: () => new Set(opts.followed) } : {}),
     },
     ...(opts.userTools ? { userTools: opts.userTools } : {}),
     conversations: {

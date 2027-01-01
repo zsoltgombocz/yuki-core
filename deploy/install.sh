@@ -576,7 +576,27 @@ fi
 for u in "${UNITS[@]}"; do
   if systemctl is-enabled --quiet "$u" 2>/dev/null; then ok "$u enabled"; else run systemctl enable "$u"; fi
 done
+# A backup step that is running (its lock file names a live process) gets up to 10 minutes to
+# finish before the daemon stops: a stop cuts restic off (the daemon runs it again later, but a
+# finished copy is better).
+wait_for_backup() {
+  local lock="$DATA/backup.lock" pid waited=0
+  [ "$DRY" -eq 0 ] || return 0
+  while [ -f "$lock" ]; do
+    pid=$(head -n 1 "$lock" 2>/dev/null || true)
+    case "$pid" in '' | *[!0-9]*) return 0 ;; esac
+    kill -0 "$pid" 2>/dev/null || return 0
+    if [ "$waited" -eq 0 ]; then say "   waiting for the running backup to finish…"; fi
+    if [ "$waited" -ge 600 ]; then
+      warn "the backup is still running after 10 minutes; going on (it runs again by itself later)"
+      return 0
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+}
 if [ "$NO_START" -eq 0 ]; then
+  wait_for_backup
   # The daemon stops first: it lets running background jobs finish (slowloop.shutdown_grace_seconds,
   # systemd waits for it) while the shell, browser and egress it may be using still run.
   run systemctl stop yuki-core

@@ -15,6 +15,9 @@ import {
   type Percept,
   type XPostKind,
   type XStore,
+  type XFollowing,
+  readXFollowing,
+  writeXFollowing,
 } from '@yuki/memory';
 import { xPostIdOf, type XAnswer, type XClient, type XPost } from './client.js';
 
@@ -121,6 +124,17 @@ export interface XService {
   read(postId: string, runId?: string, signal?: AbortSignal): Promise<Result<XPost, AppError>>;
   /** Her own recent posts with their numbers (tool). */
   myPosts(max: number, runId?: string, signal?: AbortSignal): Promise<Result<XPost[], AppError>>;
+  /**
+   * Who her own account follows (tool). Once a local day one user read checks her following
+   * count; the list is read again only when the count differs from the stored list (or there is
+   * none). Otherwise the stored copy (`fresh: false`).
+   */
+  following(
+    runId?: string,
+    signal?: AbortSignal,
+  ): Promise<
+    Result<XFollowing & { fresh: boolean; truncated: boolean; changed: boolean }, AppError>
+  >;
   /** The month's spending. */
   spend(): XSpend;
   health(): XHealth;
@@ -525,6 +539,56 @@ export function createXService(deps: XServiceDeps): XService {
       if (!me.ok) return me;
       const r = await request((c) => c.userPosts(me.value, { max }, signal), runId);
       return r.ok ? ok(r.value.posts) : r;
+    },
+    async following(runId, signal) {
+      // Cheap by design: once a local day one user read (her own account, ~1 cent) gives how
+      // many accounts she follows; the list (one user read per account) is read again only
+      // when that number differs from the stored list, or there is no list yet.
+      const kept = readXFollowing(deps.store);
+      const checked = kept?.checkedAt ?? kept?.readAt;
+      if (kept !== undefined && checked !== undefined && checked >= deps.dayStart())
+        return ok({ ...kept, fresh: false, truncated: false, changed: false });
+      const me = await request((c) => c.userByHandle(handle, signal), runId);
+      if (!me.ok) return me;
+      deps.store.setCursor(`user:${handle.toLowerCase()}`, me.value.id);
+      const now = deps.clock.now().toISOString();
+      const count = me.value.followingCount;
+      if (
+        kept !== undefined &&
+        count !== undefined &&
+        Math.min(count, cfg.following_max) === kept.accounts.length
+      ) {
+        const same: XFollowing = { ...kept, checkedAt: now };
+        writeXFollowing(deps.store, same);
+        return ok({ ...same, fresh: false, truncated: false, changed: false });
+      }
+      const accounts: XFollowing['accounts'] = [];
+      let token: string | undefined;
+      let truncated = false;
+      for (;;) {
+        const left = cfg.following_max - accounts.length;
+        const r = await request(
+          (c) =>
+            c.following(
+              me.value.id,
+              { max: left, ...(token !== undefined ? { paginationToken: token } : {}) },
+              signal,
+            ),
+          runId,
+        );
+        if (!r.ok) return r;
+        for (const u of r.value.users)
+          accounts.push({ id: u.id, handle: u.username, name: u.name });
+        token = r.value.next;
+        if (token === undefined) break;
+        if (accounts.length >= cfg.following_max) {
+          truncated = true;
+          break;
+        }
+      }
+      const list: XFollowing = { readAt: now, checkedAt: now, accounts };
+      writeXFollowing(deps.store, list);
+      return ok({ ...list, fresh: true, truncated, changed: true });
     },
     spend,
     health() {

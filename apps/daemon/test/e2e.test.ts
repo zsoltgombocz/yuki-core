@@ -2839,6 +2839,11 @@ describe('reading X', () => {
           result: ok({ posts: [], missing: [] }),
         });
       },
+      following: () =>
+        Promise.resolve({
+          call: call('users/:id/following', 0, 0),
+          result: ok({ users: [] }),
+        }),
       posts: () =>
         Promise.resolve({ call: call('tweets', 0, 0), result: ok({ posts: [], missing: [] }) }),
     };

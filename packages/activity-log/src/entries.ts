@@ -41,6 +41,8 @@ const CATEGORY: Record<string, ActivityLogCategory> = {
   backup_failed: 'backup',
   backup_check_failed: 'backup',
   restore_test_failed: 'backup',
+  // A step a restart stopped: it runs again by itself, so no alert.
+  backup_interrupted: 'backup',
   delivery_recovered: 'result',
   delivery_queued: 'decision',
   ignored_not_allowed: 'decision',

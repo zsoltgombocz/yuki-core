@@ -3,7 +3,12 @@ import { err, ok, type AppError, type Result } from '@yuki/kernel';
 import type { PostMetrics } from '@yuki/memory';
 
 /** A user on X (public). */
-export type XUser = { id: string; username: string };
+export type XUser = {
+  id: string;
+  username: string;
+  /** How many accounts the user follows (`public_metrics.following_count`), when X said. */
+  followingCount?: number;
+};
 
 /** A post on X as read (public data, untrusted). */
 export type XPost = {
@@ -82,7 +87,27 @@ export interface XClient {
   ): Promise<XAnswer<XPage>>;
   /** Posts by id, up to 100 (`GET /2/tweets?ids=`); ids that are gone come back in `missing`. */
   posts(ids: readonly string[], signal?: AbortSignal): Promise<XAnswer<XPage>>;
+  /** One page of the accounts a user follows (`GET /2/users/:id/following`, up to 1000). */
+  following(
+    userId: string,
+    o: { max: number; paginationToken?: string },
+    signal?: AbortSignal,
+  ): Promise<XAnswer<XFollowingPage>>;
 }
+
+/** One page of a following list. */
+export type XFollowingPage = {
+  users: { id: string; username: string; name: string | null }[];
+  /** The token of the next page, when there is one. */
+  next?: string;
+};
+
+const followingAnswerSchema = z.object({
+  data: z
+    .array(z.object({ id: z.string(), username: z.string(), name: z.string().optional() }))
+    .optional(),
+  meta: z.object({ next_token: z.string().optional() }).optional(),
+});
 
 /** Fields asked for on every post. */
 export const X_POST_FIELDS =
@@ -109,7 +134,11 @@ const postSchema = z.object({
   public_metrics: metricsSchema,
 });
 
-const userSchema = z.object({ id: z.string(), username: z.string() });
+const userSchema = z.object({
+  id: z.string(),
+  username: z.string(),
+  public_metrics: z.object({ following_count: z.number().optional() }).optional(),
+});
 
 const problemSchema = z.object({
   resource_id: z.string().optional(),
@@ -274,7 +303,7 @@ export function createXHttpClient(o: XHttpClientOptions): XClient {
       const { call, body } = await get(
         'users/by/username/:username',
         `users/by/username/${encodeURIComponent(handle)}`,
-        {},
+        { 'user.fields': 'public_metrics' },
         signal,
       );
       if (!body.ok) return { call, result: body };
@@ -284,7 +313,15 @@ export function createXHttpClient(o: XHttpClientOptions): XClient {
       if (!u.data.data)
         return { call, result: err({ code: 'not_found', message: 'no such user on X' }) };
       call.users = 1;
-      return { call, result: ok({ id: u.data.data.id, username: u.data.data.username }) };
+      const following = u.data.data.public_metrics?.following_count;
+      return {
+        call,
+        result: ok({
+          id: u.data.data.id,
+          username: u.data.data.username,
+          ...(following !== undefined ? { followingCount: following } : {}),
+        }),
+      };
     },
     mentions(userId, q, signal) {
       return page(
@@ -318,6 +355,30 @@ export function createXHttpClient(o: XHttpClientOptions): XClient {
           result: ok({ posts: [], missing: [] }),
         };
       return page('tweets', 'tweets', { ids: list.join(',') }, signal);
+    },
+    async following(userId, q, signal) {
+      const { call, body } = await get(
+        'users/:id/following',
+        `users/${encodeURIComponent(userId)}/following`,
+        {
+          max_results: String(Math.min(1000, Math.max(1, Math.trunc(q.max)))),
+          pagination_token: q.paginationToken,
+          'user.fields': 'username,name',
+        },
+        signal,
+      );
+      if (!body.ok) return { call, result: body };
+      const a = followingAnswerSchema.safeParse(body.value);
+      if (!a.success)
+        return { call, result: err({ code: 'invalid', message: 'unexpected answer from X' }) };
+      const users = (a.data.data ?? []).map((u) => ({
+        id: u.id,
+        username: u.username,
+        name: u.name ?? null,
+      }));
+      call.users = users.length;
+      const next = a.data.meta?.next_token;
+      return { call, result: ok({ users, ...(next !== undefined ? { next } : {}) }) };
     },
   };
 }

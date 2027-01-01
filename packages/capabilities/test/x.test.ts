@@ -16,6 +16,8 @@ import {
   privateTo,
   purgeMindNodes,
   type Percept,
+  writeXFollowing,
+  xFollowedHandles,
 } from '@yuki/memory';
 import { configSchema } from '@yuki/kernel';
 import { createToolRegistry } from '@yuki/agent';
@@ -57,6 +59,8 @@ function fakeX() {
   const replies: XPost[] = [];
   const mine: XPost[] = [];
   const all = new Map<string, XPost>();
+  /** Accounts her account follows (the fake answers in pages of `max`). */
+  const follows: { id: string; username: string; name: string | null }[] = [];
   const requests: { endpoint: string; sinceId?: string; query?: string; ids?: string[] }[] = [];
   const answer = <T>(endpoint: string, value: T, posts = 0, users = 0): Promise<XAnswer<T>> => {
     const call: XCall = { endpoint, status: 200, latencyMs: 5, posts, users };
@@ -70,7 +74,12 @@ function fakeX() {
   const client: XClient = {
     userByHandle(handle) {
       requests.push({ endpoint: 'users/by/username/:username', query: handle });
-      return answer<XUser>('users/by/username/:username', { id: SELF_ID, username: handle }, 0, 1);
+      return answer<XUser>(
+        'users/by/username/:username',
+        { id: SELF_ID, username: handle, followingCount: follows.length },
+        0,
+        1,
+      );
     },
     mentions(_id, o) {
       requests.push({
@@ -108,12 +117,24 @@ function fakeX() {
         found.length,
       );
     },
+    following(_id, o) {
+      requests.push({ endpoint: 'users/:id/following' });
+      const from = o.paginationToken !== undefined ? Number(o.paginationToken) : 0;
+      const users = follows.slice(from, from + o.max);
+      const next = from + o.max < follows.length ? String(from + o.max) : undefined;
+      return answer(
+        'users/:id/following',
+        { users, ...(next !== undefined ? { next } : {}) },
+        0,
+        users.length,
+      );
+    },
   };
   const addMention = (p: XPost) => {
     mentions.push(p);
     all.set(p.id, p);
   };
-  return { client, mentions, replies, mine, all, requests, addMention };
+  return { client, mentions, replies, mine, all, follows, requests, addMention };
 }
 
 function setup(
@@ -245,7 +266,9 @@ describe('the X client', () => {
     expect(JSON.stringify(limited)).not.toContain('secret-bearer');
     expect(seen.map((r) => r.method)).toEqual(['GET', 'GET', 'GET']);
     expect(seen.every((r) => r.auth === 'Bearer secret-bearer-token-123456')).toBe(true);
-    expect(seen[0]?.url).toBe('https://api.x.com/2/users/by/username/yuki_ai');
+    expect(seen[0]?.url).toBe(
+      'https://api.x.com/2/users/by/username/yuki_ai?user.fields=public_metrics',
+    );
     const m = new URL(seen[1]?.url ?? '');
     expect(m.pathname).toBe('/2/users/900/mentions');
     expect(m.searchParams.get('since_id')).toBe('123');
@@ -753,5 +776,73 @@ describe('no owner authority from X', () => {
       )
       .all();
     expect(types).toEqual([]);
+  });
+});
+
+describe('her following list', () => {
+  const listReads = (s: ReturnType<typeof setup>) =>
+    s.fake.requests.filter((r) => r.endpoint === 'users/:id/following').length;
+  const userReads = (s: ReturnType<typeof setup>) =>
+    s.fake.requests.filter((r) => r.endpoint === 'users/by/username/:username').length;
+
+  it('the first time reads the list; later the same day it gives the stored copy without any request', async () => {
+    const s = setup({ following_max: 3 });
+    s.fake.follows.push(
+      { id: '1', username: 'Morgan_X', name: 'Morgan' },
+      { id: '2', username: 'taylor_t', name: null },
+    );
+    const first = unwrap(await s.service.following('R1'));
+    expect(first).toMatchObject({ fresh: true, changed: true, truncated: false });
+    expect(first.accounts.map((a) => a.handle)).toEqual(['Morgan_X', 'taylor_t']);
+    expect([userReads(s), listReads(s)]).toEqual([1, 1]);
+    const again = unwrap(await s.service.following('R2'));
+    expect(again).toMatchObject({ fresh: false, changed: false });
+    expect([userReads(s), listReads(s)]).toEqual([1, 1]);
+    // Cost: her own user object (1 user) plus 2 accounts at the user read price.
+    expect(s.apiCalls.spentSince('x', 0)).toBeCloseTo(3 * s.x.unit_prices.user_read_usd, 6);
+    expect(xFollowedHandles(s.store)).toEqual(new Set(['morgan_x', 'taylor_t']));
+  });
+
+  it('the next day an unchanged count costs one user read and no list read', async () => {
+    const s = setup();
+    s.fake.follows.push({ id: '1', username: 'morgan_x', name: null });
+    // A list stored yesterday with the same number of accounts as she follows now.
+    writeXFollowing(s.store, {
+      readAt: '2026-12-20T10:00:00.000Z',
+      accounts: [{ id: '1', handle: 'morgan_x', name: null }],
+    });
+    const r = unwrap(await s.service.following('R1'));
+    expect(r).toMatchObject({ fresh: false, changed: false, readAt: '2026-12-20T10:00:00.000Z' });
+    expect([userReads(s), listReads(s)]).toEqual([1, 0]);
+    expect(s.apiCalls.spentSince('x', 0)).toBeCloseTo(s.x.unit_prices.user_read_usd, 6);
+    // Checked today: a second call makes no request at all.
+    unwrap(await s.service.following('R2'));
+    expect([userReads(s), listReads(s)]).toEqual([1, 0]);
+  });
+
+  it('a changed count reads the list once, cut at following_max', async () => {
+    const s = setup({ following_max: 2 });
+    for (let i = 0; i < 5; i++)
+      s.fake.follows.push({ id: String(i), username: `acc${String(i)}`, name: null });
+    writeXFollowing(s.store, { readAt: '2026-12-20T10:00:00.000Z', accounts: [] });
+    const r = unwrap(await s.service.following());
+    expect(r).toMatchObject({ fresh: true, changed: true, truncated: true });
+    expect(r.accounts).toHaveLength(2);
+    expect(listReads(s)).toBe(1);
+  });
+
+  it('respects the month cap: no read once it is reached', async () => {
+    const s = setup({ monthly_usd_cap: 0.001 });
+    s.apiCalls.record({
+      service: 'x',
+      endpoint: 'x',
+      items: 1,
+      costUsd: 1,
+      ok: true,
+      latencyMs: 1,
+    });
+    const r = await s.service.following();
+    expect(r).toMatchObject({ ok: false, error: { code: 'x_cap_reached' } });
+    expect(userReads(s) + listReads(s)).toBe(0);
   });
 });

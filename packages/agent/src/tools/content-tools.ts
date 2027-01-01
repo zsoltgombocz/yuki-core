@@ -211,6 +211,12 @@ export function contentTools(deps: BuiltinDeps): AnyTool[] {
                 ),
               ),
             );
+          // Her account follows it already (from her last x_following read): nothing to suggest.
+          const handle = profile.slice('https://x.com/'.length).toLowerCase();
+          if (content.followedHandles?.().has(handle) === true)
+            return Promise.resolve(
+              err(toolError('already_following', `your X account already follows @${handle}`)),
+            );
           const known = content.repo
             .list(label.value, { kinds: ['follow'], limit: 500 })
             .find((i) => i.targetUrl?.toLowerCase() === profile.toLowerCase());

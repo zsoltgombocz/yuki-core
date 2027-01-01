@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { Clock } from '@yuki/kernel';
 import type { Db } from './db.js';
 
@@ -131,6 +132,46 @@ function parseMetrics(json: string | null): PostMetrics | null {
   } catch {
     return null;
   }
+}
+
+/** Her own X following list as last read (public: who her account follows). */
+export type XFollowing = {
+  /** When the list itself was last read (ISO). */
+  readAt: string;
+  /** When the following count was last checked against it (ISO); absent: at `readAt`. */
+  checkedAt?: string;
+  accounts: { id: string; handle: string; name: string | null }[];
+};
+
+const FOLLOWING_KEY = 'following:list';
+const followingSchema = z.object({
+  readAt: z.string(),
+  checkedAt: z.string().optional(),
+  accounts: z.array(z.object({ id: z.string(), handle: z.string(), name: z.string().nullable() })),
+});
+
+/** The following list last read, if any (no request: the stored copy). */
+export function readXFollowing(store: Pick<XStore, 'cursor'>): XFollowing | undefined {
+  const raw = store.cursor(FOLLOWING_KEY);
+  if (raw === undefined) return undefined;
+  try {
+    const parsed = followingSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return undefined;
+    const { checkedAt, ...rest } = parsed.data;
+    return { ...rest, ...(checkedAt !== undefined ? { checkedAt } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Keep a freshly read following list. */
+export function writeXFollowing(store: Pick<XStore, 'setCursor'>, f: XFollowing): void {
+  store.setCursor(FOLLOWING_KEY, JSON.stringify(f));
+}
+
+/** Handles (lowercase, no @) her account follows, from the stored list; empty when never read. */
+export function xFollowedHandles(store: Pick<XStore, 'cursor'>): Set<string> {
+  return new Set((readXFollowing(store)?.accounts ?? []).map((a) => a.handle.toLowerCase()));
 }
 
 /** Create the SQLite {@link XStore}. */

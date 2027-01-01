@@ -131,6 +131,11 @@ export type ContentPort = {
   dayStart: () => string;
   /** Whether the owner attached a picture to the item (a fact only; absent: never said). */
   hasImage?: (id: string) => boolean;
+  /**
+   * Handles her X account already follows (lowercase, no @), from the last stored read of
+   * `x_following` (no request); absent or empty: not known.
+   */
+  followedHandles?: () => ReadonlySet<string>;
 };
 
 /** A habit as her tool asks for it. */

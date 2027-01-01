@@ -17,6 +17,7 @@ export type ResticError = AppError<
   | 'not_initialized'
   | 'restic_failed'
   | 'bad_output'
+  | 'interrupted'
 >;
 
 /**
@@ -139,10 +140,21 @@ export function createRestic(deps: ResticDeps): Restic {
           }),
         );
       });
-      child.on('close', (code) => {
+      child.on('close', (code, signal) => {
         deps.clock.clearTimeout(timer);
         if (code === 0) {
           resolve(ok(out));
+          return;
+        }
+        // Stopped by a signal from outside (a restart or an update stopping the service), not by
+        // our own time limit: not a failure of the repository.
+        if (!timedOut && code === null && signal !== null) {
+          resolve(
+            err({
+              code: 'interrupted',
+              message: 'restic was stopped before it finished (a restart?)',
+            }),
+          );
           return;
         }
         if (timedOut) {

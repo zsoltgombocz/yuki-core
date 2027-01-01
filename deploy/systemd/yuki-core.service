@@ -23,6 +23,9 @@ ReadWritePaths=/var/lib/yuki /srv/yuki-workspace /run/yuki
 Restart=on-failure
 RestartSec=5
 # A stop lets running background jobs finish (slowloop.shutdown_grace_seconds, 60 by default).
+# On a stop only the daemon gets SIGTERM: it lets running background jobs (a restic backup among
+# them) finish within slowloop.shutdown_grace_seconds; whatever is left is killed when it exits.
+KillMode=mixed
 TimeoutStopSec=120
 
 [Install]

@@ -32,6 +32,7 @@ import {
   createMessageRepository,
   createPersonDataStore,
   createXStore,
+  xFollowedHandles,
   createPersonRepository,
   createTalkAccessRepository,
   createTalkApplicantRepository,
@@ -622,6 +623,7 @@ export function createDaemon(opts: DaemonOptions): Daemon {
             ideasPerDay: config.content.ideas_per_day,
             dayStart: () => startOfLocalDay(clock.now(), tz).toISOString(),
             hasImage: (id: string) => contentDesk.imageOf(id) !== null,
+            followedHandles: () => xFollowedHandles(createXStore(db, { clock })),
           },
         }
       : {}),
@@ -1836,6 +1838,13 @@ export function createDaemon(opts: DaemonOptions): Daemon {
           ]
         : []),
       { name: 'backup_check', cron: backupCfg.check.cron, missed: 'skip', run: backupJobs.check },
+      {
+        // A backup step a restart stopped runs again once, about ten minutes later.
+        name: 'backup_retry',
+        cron: '*/5 * * * *',
+        missed: 'skip',
+        run: backupJobs.retryDue,
+      },
       {
         name: 'restore_test',
         cron: backupCfg.restore_test.cron,

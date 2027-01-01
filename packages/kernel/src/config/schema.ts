@@ -1398,6 +1398,11 @@ export const configSchema = z
         metrics_hours: z.number().int().min(1).max(720).default(8),
         /** Published items are read back this many days after publication. */
         metrics_days: z.number().int().min(1).max(365).default(14),
+        /**
+         * Most accounts read from her own following list (`x_following`, at most once a local
+         * day). Each account returned counts as a user read (`unit_prices.user_read_usd`).
+         */
+        following_max: z.number().int().min(1).max(5000).default(200),
         /** Hours between checks that read-in posts still exist (deleted ones are removed). */
         recheck_hours: z.number().int().min(1).max(720).default(24),
         /** Days a read-in post's text is kept (then only its id and status). */

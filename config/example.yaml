@@ -989,6 +989,10 @@ x:
   metrics_hours: 8
   # Published items are read back this many days after publication.
   metrics_days: 14
+  # Most accounts x_following reads from her own following list. Once a day it checks only her
+  # following count (one user read); the list (one user read per account) is read again only
+  # when that count changes.
+  following_max: 200
   # Hours between checks that read-in posts still exist (deleted ones are removed).
   recheck_hours: 24
   # Days a read-in post's text is kept (then only its id and status).

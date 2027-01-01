@@ -116,6 +116,8 @@ export function backupStatus(config: Config, out: (l: string) => void): number {
         `  last problem: ${p ? `${p.at} ${p.code} (${stepName(p.step)}): ${p.message}` : 'none'}`,
       );
     }
+    if (s.retry !== undefined)
+      out(`runs again: ${stepName(s.retry.step)} at ${s.retry.dueAt} (a restart stopped it)`);
     return 0;
   } finally {
     db.close();
@@ -166,11 +168,13 @@ export async function backupRun(
                 n.type === 'backup_check_failed' ||
                 n.type === 'restore_test_failed'
               ? `  ${n.target}: FAILED (${n.code})`
-              : n.type === 'backup_local'
-                ? `  local: DB copy and export (${String(n.count)} files)`
-                : n.type === 'backup_check'
-                  ? `  ${n.target}: repository check ok`
-                  : `  ${n.target}: restore test ok (snapshot ${n.snapshot})`,
+              : n.type === 'backup_interrupted'
+                ? `  ${n.target}: stopped before it finished; the daemon runs it again in 10 minutes`
+                : n.type === 'backup_local'
+                  ? `  local: DB copy and export (${String(n.count)} files)`
+                  : n.type === 'backup_check'
+                    ? `  ${n.target}: repository check ok`
+                    : `  ${n.target}: restore test ok (snapshot ${n.snapshot})`,
         );
       },
     });
@@ -181,7 +185,8 @@ export async function backupRun(
           ? await jobs.restoreTest()
           : await jobs.backup();
     out(`${step === 'run' ? 'backup' : step}: ${outcome}`);
-    return outcome === 'failed' ? 1 : 0;
+    // An interrupted step is not done: a script waiting on it (the update) must not go on.
+    return outcome === 'failed' || outcome === 'interrupted' ? 1 : 0;
   } finally {
     db.close();
   }

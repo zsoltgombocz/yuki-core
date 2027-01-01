@@ -4,6 +4,20 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.43.0] - 2027-01-02
+
+### Upgrade notes
+
+- `yuki-core.service` gets `KillMode=mixed` (a running backup may finish while the daemon stops); the update installs it.
+
+### Added
+
+- `x_following`: who her own X account follows, cut at `x.following_max` (new, default 200). It stays cheap: once a local day one user read (her own account, about $0.01) checks her following count, and the list (billed per account as a user read) is read again only when that count changed or there is no stored list yet; otherwise the stored list comes back without a list read. A follow candidate for an account she already follows is refused (`already_following`).
+
+### Fixed
+
+- A backup, check or restore test that a restart stopped (restic killed by a signal, e.g. during an update) is no longer a failure: it is recorded as interrupted, no problem is kept and nothing alerts, and it runs again by itself about ten minutes later (the retry is kept in the job state, so a restart in between still runs it); only a second stop is a failure. `yukictl update` waits up to ten minutes for a running backup step before it stops the daemon, and the daemon unit stops with `KillMode=mixed`, so only the daemon gets the stop signal and a running restic may finish within the shutdown grace.
+
 ## [0.42.5] - 2027-01-02
 
 ### Changed
@@ -1380,7 +1394,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.5...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.43.0...HEAD
+[0.43.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.5...v0.43.0
 [0.42.5]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.4...v0.42.5
 [0.42.4]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.3...v0.42.4
 [0.42.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.2...v0.42.3
