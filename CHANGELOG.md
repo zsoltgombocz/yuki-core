@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.41.1] - 2027-01-01
+
+### Changed
+
+- Pins yuki-web 0.30.1: the Mind map is calm by default (questions, doing and promises; findings beside the question they answer; at most 12 nodes per group without a topic; lines and labels only around what you point at), finished work is no longer shown as open, and a node opened from a link always shows.
+
 ## [0.41.0] - 2027-01-01
 
 ### Added
@@ -1321,7 +1327,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.41.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.41.1...HEAD
+[0.41.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.41.0...v0.41.1
 [0.41.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.40.1...v0.41.0
 [0.40.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.39.1...v0.40.0
