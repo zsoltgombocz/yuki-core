@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuki-core.local/contracts/v1/mind-export.schema.json",
-  "x-contract-version": "2.43.0",
+  "x-contract-version": "2.44.0",
   "type": "object",
   "properties": {
     "exportVersion": {
@@ -292,6 +292,74 @@
             "title": "MindEdge"
           }
         },
+        "loops": {
+          "description": "Since 2.44.0: questions she asked again and again, each shown as one node.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Stable while the loop lasts: `loop:<first member id>`."
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 9007199254740991,
+                "description": "How many times she asked it."
+              },
+              "representativeId": {
+                "type": "string",
+                "description": "The node to show for the loop: the newest one still open, else the newest."
+              },
+              "memberIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Oldest first, the representative included."
+              }
+            },
+            "required": [
+              "id",
+              "count",
+              "representativeId",
+              "memberIds"
+            ],
+            "additionalProperties": false,
+            "title": "MindLoop"
+          }
+        },
+        "topics": {
+          "description": "Since 2.44.0: topics of two or more nodes, for grouping the graph.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The id of the question the topic started from."
+              },
+              "label": {
+                "type": "string",
+                "description": "That question, cut to a few words at a word end."
+              },
+              "nodeIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "nodeIds"
+            ],
+            "additionalProperties": false,
+            "title": "MindTopic"
+          }
+        },
         "people": {
           "type": "array",
           "items": {
@@ -576,6 +644,74 @@
             ],
             "additionalProperties": false,
             "title": "MindEdge"
+          }
+        },
+        "loops": {
+          "description": "Since 2.44.0: questions she asked again and again, each shown as one node.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Stable while the loop lasts: `loop:<first member id>`."
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 9007199254740991,
+                "description": "How many times she asked it."
+              },
+              "representativeId": {
+                "type": "string",
+                "description": "The node to show for the loop: the newest one still open, else the newest."
+              },
+              "memberIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Oldest first, the representative included."
+              }
+            },
+            "required": [
+              "id",
+              "count",
+              "representativeId",
+              "memberIds"
+            ],
+            "additionalProperties": false,
+            "title": "MindLoop"
+          }
+        },
+        "topics": {
+          "description": "Since 2.44.0: topics of two or more nodes, for grouping the graph.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The id of the question the topic started from."
+              },
+              "label": {
+                "type": "string",
+                "description": "That question, cut to a few words at a word end."
+              },
+              "nodeIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "nodeIds"
+            ],
+            "additionalProperties": false,
+            "title": "MindTopic"
           }
         },
         "people": {

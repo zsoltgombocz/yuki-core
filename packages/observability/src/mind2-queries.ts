@@ -861,8 +861,46 @@ export type AttentionSources = {
 
 const SEVERITY_ORDER = { alert: 0, warn: 1, info: 2 } as const;
 const STALE_COMMITMENT_MS = 3 * DAY_MS;
+/** Longest post text shown with a waiting post. */
+const ATTENTION_TEXT_CHARS = 2000;
+/** The posts of a content version, as far as the waiting list needs them. */
+const postsSchema = z.object({ posts: z.array(z.object({ text: z.string() })).min(1) });
 
 /** Everything that needs the owner, computed on the server, the most urgent first. */
+/** The text of a content item's newest version (its posts, one per paragraph); undefined when none. */
+function latestPostText(db: Db, nodeId: string): string | undefined {
+  const row = db
+    .prepare<[string], { body_json: string }>(
+      'SELECT body_json FROM content_versions WHERE node_id = ? ORDER BY n DESC LIMIT 1',
+    )
+    .get(nodeId);
+  if (!row) return undefined;
+  const body = postsSchema.safeParse(safeJson(row.body_json));
+  if (!body.success) return undefined;
+  const text = body.data.posts.map((p) => p.text).join('\n\n');
+  return text.length > ATTENTION_TEXT_CHARS ? `${text.slice(0, ATTENTION_TEXT_CHARS)}…` : text;
+}
+
+/** How old a Discord account is, in words ("4 years old", "3 months old", "new"). */
+function accountAge(createdAt: string, nowMs: number): string {
+  const days = (nowMs - Date.parse(createdAt)) / 86_400_000;
+  if (!Number.isFinite(days) || days < 30) return 'new';
+  if (days < 365) {
+    const m = Math.floor(days / 30);
+    return `${String(m)} ${m === 1 ? 'month' : 'months'} old`;
+  }
+  const y = Math.floor(days / 365);
+  return `${String(y)} ${y === 1 ? 'year' : 'years'} old`;
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
 export function readAttention(
   db: Db,
   src: AttentionSources,
@@ -900,6 +938,7 @@ export function readAttention(
           at,
           ref,
           visibility: n.visibility,
+          ...(n.body !== '' && n.body !== n.title ? { show: { said: n.body } } : {}),
         });
     } else if (n.type === 'capability' && (n.status === 'requested' || n.status === 'missing')) {
       add({
@@ -924,6 +963,7 @@ export function readAttention(
         visibility: n.visibility,
       });
     } else if (n.type === 'content' && (n.status === 'review' || n.status === 'failed')) {
+      const text = latestPostText(db, n.id);
       add({
         id: `content_review:${n.id}`,
         kind: 'content_review',
@@ -933,6 +973,7 @@ export function readAttention(
         at,
         ref,
         visibility: n.visibility,
+        ...(text !== undefined ? { show: { text } } : {}),
       });
     } else if (n.type === 'commitment' && !COMMITMENT_DONE.has(n.status) && n.phase !== 'closed') {
       const due = n.dueAt !== null ? Date.parse(n.dueAt) : NaN;
@@ -984,6 +1025,41 @@ export function readAttention(
       at: new Date(m.created_at).toISOString(),
       ref: { type: 'merge', id: m.id },
       visibility: label(m.visibility_json),
+    });
+  // Requests to talk on the talk page wait for the owner alone.
+  const applicants = db
+    .prepare<
+      [],
+      {
+        person_id: string;
+        discord_name: string;
+        account_created_at: string;
+        adult_confirmed_at: string;
+        applied_at: string;
+      }
+    >(
+      "SELECT person_id, discord_name, account_created_at, adult_confirmed_at, applied_at FROM talk_applicants WHERE status = 'pending' ORDER BY applied_at",
+    )
+    .all();
+  for (const a of applicants)
+    add({
+      id: `talk_request:${a.person_id}`,
+      kind: 'talk_request',
+      severity: 'warn',
+      title: `Let in ${a.discord_name}?`,
+      detail: null,
+      at: a.applied_at,
+      ref: { type: 'talk_applicant', id: a.person_id },
+      visibility: ownerId !== undefined ? privateTo(ownerId) : PUBLIC,
+      show: {
+        facts: [
+          {
+            label: 'Discord',
+            value: `${a.discord_name}, ${accountAge(a.account_created_at, nowMs)}`,
+          },
+          { label: '18+', value: 'confirmed' },
+        ],
+      },
     });
   const proposals = db
     .prepare<[], { id: string; ts: string; target: string }>(

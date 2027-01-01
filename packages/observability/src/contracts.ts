@@ -36,7 +36,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.43.0';
+export const CONTRACT_VERSION = '2.44.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -1698,12 +1698,47 @@ export const thoughtSchema = z
   })
   .meta({ title: 'Thought' });
 
+/**
+ * Since 2.44.0: questions that ask the same thing again (rewordings asked within a week of each
+ * other, only within one privacy label), shown as one node.
+ */
+export const mindLoopSchema = z
+  .strictObject({
+    id: z.string().meta({ description: 'Stable while the loop lasts: `loop:<first member id>`.' }),
+    count: z.int().min(2).meta({ description: 'How many times she asked it.' }),
+    representativeId: z.string().meta({
+      description: 'The node to show for the loop: the newest one still open, else the newest.',
+    }),
+    memberIds: z
+      .array(z.string())
+      .meta({ description: 'Oldest first, the representative included.' }),
+  })
+  .meta({ title: 'MindLoop' });
+
+/**
+ * Since 2.44.0: a topic, the question a line of her questions started from, with the nodes that
+ * belong to it (its questions, and other nodes linked mostly to them).
+ */
+export const mindTopicSchema = z
+  .strictObject({
+    id: z.string().meta({ description: 'The id of the question the topic started from.' }),
+    label: z.string().meta({ description: 'That question, cut to a few words at a word end.' }),
+    nodeIds: z.array(z.string()),
+  })
+  .meta({ title: 'MindTopic' });
+
 /** `GET /api/v1/mind/graph`: the graph at a time (now by default), rebuilt from the event log for a past time. */
 export const mindGraphSchema = z
   .strictObject({
     at: iso,
     nodes: z.array(mindNodeSchema),
     edges: z.array(mindEdgeSchema),
+    loops: z.array(mindLoopSchema).optional().meta({
+      description: 'Since 2.44.0: questions she asked again and again, each shown as one node.',
+    }),
+    topics: z.array(mindTopicSchema).optional().meta({
+      description: 'Since 2.44.0: topics of two or more nodes, for grouping the graph.',
+    }),
     people: z
       .array(z.strictObject({ id: z.string(), name: z.string() }))
       .meta({ description: 'Person anchors: people the nodes are about.' }),
@@ -1730,6 +1765,20 @@ export const mindEventSchema = z
   })
   .meta({ title: 'MindEvent' });
 
+/** Since 2.44.0: one node in a short list (a loop's members, how she got here). */
+export const mindStepNodeSchema = z
+  .strictObject({
+    id: z.string(),
+    type: mindNodeType,
+    title: z.string(),
+    status: z.string(),
+    createdAt: iso,
+    found: z.string().nullable().meta({
+      description: 'What she found, in one line (the answer of a question); null when none.',
+    }),
+  })
+  .meta({ title: 'MindStepNode' });
+
 /** `GET /api/v1/mind/nodes/{id}`: one node with its history, thoughts and the runs that worked on it. */
 export const mindNodeDetailSchema = z
   .strictObject({
@@ -1744,6 +1793,19 @@ export const mindNodeDetailSchema = z
         costUsd: z.number(),
       }),
     ),
+    loop: z
+      .strictObject({
+        id: z.string(),
+        count: z.int().min(2),
+        representativeId: z.string(),
+        members: z.array(mindStepNodeSchema).meta({ description: 'Oldest first.' }),
+      })
+      .optional()
+      .meta({ description: 'Since 2.44.0: the loop this question belongs to, when it repeats.' }),
+    path: z.array(mindStepNodeSchema).optional().meta({
+      description:
+        'Since 2.44.0: how she got here: the questions this node grew from, the first one first (this node not included; empty when it grew from none).',
+    }),
   })
   .meta({ title: 'MindNodeDetail' });
 

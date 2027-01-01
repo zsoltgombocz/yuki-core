@@ -441,6 +441,7 @@ export const ATTENTION_KINDS = [
   'update',
   'persona_request',
   'analysis_warning',
+  'talk_request',
 ] as const;
 
 /** One thing that needs the owner. */
@@ -453,6 +454,19 @@ export const attentionItemSchema = z.strictObject({
   at: iso.nullable(),
   ref: z.strictObject({ type: z.string(), id: z.string() }).nullable(),
   visibility: visibilitySchema,
+  show: z
+    .strictObject({
+      said: z.string().optional().meta({ description: 'Her own words about it.' }),
+      text: z.string().optional().meta({ description: 'The post text to read before approving.' }),
+      facts: z
+        .array(z.strictObject({ label: z.string(), value: z.string() }))
+        .optional()
+        .meta({ description: 'Short facts to decide by (e.g. a Discord account and its age).' }),
+    })
+    .optional()
+    .meta({
+      description: 'Since 2.44.0: what to show with the item so it can be decided in place.',
+    }),
 });
 
 /** `GET /attention`: what needs the owner, the most urgent first. */

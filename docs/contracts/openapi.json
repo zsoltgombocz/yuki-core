@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "yuki-core observability API",
-    "version": "2.43.0",
+    "version": "2.44.0",
     "description": "Owner-only API of the yuki-core daemon: read-only, except two talk page routes. Bound to the Tailscale interface; every request needs `Authorization: Bearer <token>`: the owner token, except the `/api/v1/talk/` routes, which take only the talk app token (and a session in `x-talk-session`, except the Discord login). JSON bodies use camelCase; query parameters use snake_case. Lists are newest first and paged by an opaque `cursor`."
   },
   "servers": [
@@ -15405,6 +15405,74 @@
                         "title": "MindEdge"
                       }
                     },
+                    "loops": {
+                      "description": "Since 2.44.0: questions she asked again and again, each shown as one node.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "Stable while the loop lasts: `loop:<first member id>`."
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 2,
+                            "maximum": 9007199254740991,
+                            "description": "How many times she asked it."
+                          },
+                          "representativeId": {
+                            "type": "string",
+                            "description": "The node to show for the loop: the newest one still open, else the newest."
+                          },
+                          "memberIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Oldest first, the representative included."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "count",
+                          "representativeId",
+                          "memberIds"
+                        ],
+                        "additionalProperties": false,
+                        "title": "MindLoop"
+                      }
+                    },
+                    "topics": {
+                      "description": "Since 2.44.0: topics of two or more nodes, for grouping the graph.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "description": "The id of the question the topic started from."
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "That question, cut to a few words at a word end."
+                          },
+                          "nodeIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "nodeIds"
+                        ],
+                        "additionalProperties": false,
+                        "title": "MindTopic"
+                      }
+                    },
                     "people": {
                       "type": "array",
                       "items": {
@@ -17569,6 +17637,156 @@
                           "costUsd"
                         ],
                         "additionalProperties": false
+                      }
+                    },
+                    "loop": {
+                      "description": "Since 2.44.0: the loop this question belongs to, when it repeats.",
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 2,
+                          "maximum": 9007199254740991
+                        },
+                        "representativeId": {
+                          "type": "string"
+                        },
+                        "members": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "curiosity",
+                                  "opinion",
+                                  "project",
+                                  "habit",
+                                  "spark",
+                                  "note",
+                                  "content",
+                                  "commitment",
+                                  "deliverable",
+                                  "situation",
+                                  "fact",
+                                  "impression",
+                                  "ask",
+                                  "result",
+                                  "capability",
+                                  "gap",
+                                  "episode",
+                                  "person"
+                                ]
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "found": {
+                                "description": "What she found, in one line (the answer of a question); null when none.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "type",
+                              "title",
+                              "status",
+                              "createdAt",
+                              "found"
+                            ],
+                            "additionalProperties": false,
+                            "title": "MindStepNode"
+                          },
+                          "description": "Oldest first."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "count",
+                        "representativeId",
+                        "members"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "path": {
+                      "description": "Since 2.44.0: how she got here: the questions this node grew from, the first one first (this node not included; empty when it grew from none).",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "curiosity",
+                              "opinion",
+                              "project",
+                              "habit",
+                              "spark",
+                              "note",
+                              "content",
+                              "commitment",
+                              "deliverable",
+                              "situation",
+                              "fact",
+                              "impression",
+                              "ask",
+                              "result",
+                              "capability",
+                              "gap",
+                              "episode",
+                              "person"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "found": {
+                            "description": "What she found, in one line (the answer of a question); null when none.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type",
+                          "title",
+                          "status",
+                          "createdAt",
+                          "found"
+                        ],
+                        "additionalProperties": false,
+                        "title": "MindStepNode"
                       }
                     }
                   },
@@ -23831,6 +24049,74 @@
                             "title": "MindEdge"
                           }
                         },
+                        "loops": {
+                          "description": "Since 2.44.0: questions she asked again and again, each shown as one node.",
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "Stable while the loop lasts: `loop:<first member id>`."
+                              },
+                              "count": {
+                                "type": "integer",
+                                "minimum": 2,
+                                "maximum": 9007199254740991,
+                                "description": "How many times she asked it."
+                              },
+                              "representativeId": {
+                                "type": "string",
+                                "description": "The node to show for the loop: the newest one still open, else the newest."
+                              },
+                              "memberIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Oldest first, the representative included."
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "count",
+                              "representativeId",
+                              "memberIds"
+                            ],
+                            "additionalProperties": false,
+                            "title": "MindLoop"
+                          }
+                        },
+                        "topics": {
+                          "description": "Since 2.44.0: topics of two or more nodes, for grouping the graph.",
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "The id of the question the topic started from."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "That question, cut to a few words at a word end."
+                              },
+                              "nodeIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label",
+                              "nodeIds"
+                            ],
+                            "additionalProperties": false,
+                            "title": "MindTopic"
+                          }
+                        },
                         "people": {
                           "type": "array",
                           "items": {
@@ -24115,6 +24401,74 @@
                             ],
                             "additionalProperties": false,
                             "title": "MindEdge"
+                          }
+                        },
+                        "loops": {
+                          "description": "Since 2.44.0: questions she asked again and again, each shown as one node.",
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "Stable while the loop lasts: `loop:<first member id>`."
+                              },
+                              "count": {
+                                "type": "integer",
+                                "minimum": 2,
+                                "maximum": 9007199254740991,
+                                "description": "How many times she asked it."
+                              },
+                              "representativeId": {
+                                "type": "string",
+                                "description": "The node to show for the loop: the newest one still open, else the newest."
+                              },
+                              "memberIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Oldest first, the representative included."
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "count",
+                              "representativeId",
+                              "memberIds"
+                            ],
+                            "additionalProperties": false,
+                            "title": "MindLoop"
+                          }
+                        },
+                        "topics": {
+                          "description": "Since 2.44.0: topics of two or more nodes, for grouping the graph.",
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "The id of the question the topic started from."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "That question, cut to a few words at a word end."
+                              },
+                              "nodeIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label",
+                              "nodeIds"
+                            ],
+                            "additionalProperties": false,
+                            "title": "MindTopic"
                           }
                         },
                         "people": {
@@ -46092,7 +46446,8 @@
                               "backup",
                               "update",
                               "persona_request",
-                              "analysis_warning"
+                              "analysis_warning",
+                              "talk_request"
                             ]
                           },
                           "severity": {
@@ -46185,6 +46540,41 @@
                                 "additionalProperties": false
                               }
                             ]
+                          },
+                          "show": {
+                            "description": "Since 2.44.0: what to show with the item so it can be decided in place.",
+                            "type": "object",
+                            "properties": {
+                              "said": {
+                                "description": "Her own words about it.",
+                                "type": "string"
+                              },
+                              "text": {
+                                "description": "The post text to read before approving.",
+                                "type": "string"
+                              },
+                              "facts": {
+                                "description": "Short facts to decide by (e.g. a Discord account and its age).",
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "label",
+                                    "value"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "additionalProperties": false
                           }
                         },
                         "required": [

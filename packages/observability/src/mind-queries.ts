@@ -8,6 +8,7 @@ import type {
   MindTimeline,
   ThoughtItem,
 } from './contracts.js';
+import { mindLoops, mindTopics, nodeLoop, nodePath } from './mind-groups.js';
 import {
   label,
   parse,
@@ -125,7 +126,15 @@ export function mindGraph(
         )
         .get(id)?.display_name ?? id,
   }));
-  return { at: q.to ?? q.nowIso, nodes, edges, people, lastEventId };
+  return {
+    at: q.to ?? q.nowIso,
+    nodes,
+    edges,
+    loops: mindLoops(nodes),
+    topics: mindTopics(nodes, edges),
+    people,
+    lastEventId,
+  };
 }
 
 /** Events after an id, oldest first. */
@@ -174,7 +183,17 @@ export function mindNodeDetail(db: Db, id: string): MindNodeDetail | undefined {
     const at = r?.at ?? events.find((e) => e.runId === runId)?.ts ?? row.created_at;
     return { runId, at, costUsd: r?.cost ?? 0 };
   });
-  return { node: toNode(row), events, edges, thoughts, runs };
+  const node = toNode(row);
+  const loop = nodeLoop(db, node);
+  return {
+    node,
+    events,
+    edges,
+    thoughts,
+    runs,
+    ...(loop !== undefined ? { loop } : {}),
+    path: nodePath(db, node),
+  };
 }
 
 /** Thoughts before a time, newest first. */

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CURIOSITY_REPEATS_ALLOWED,
   curiosityRepeat,
+  questionLoops,
   questionOverlap,
 } from '../src/curiosity-repeats.js';
 
@@ -49,5 +50,39 @@ describe('curiosity repeats', () => {
   it('matches word forms (page and pages) but not a question of two words', () => {
     expect(questionOverlap('raw error pages', 'a raw error page')).toBe(1);
     expect(questionOverlap('why ice?', 'why ice slippery?')).toBe(0);
+  });
+});
+
+describe('questionLoops (for display)', () => {
+  const q = (id: string, text: string, day: number, group = 'private:owner') => ({
+    id,
+    text,
+    createdAt: new Date(Date.UTC(2026, 11, day, 10)).toISOString(),
+    group,
+  });
+
+  it('groups rewordings asked within a week, oldest first, and leaves a different question out', () => {
+    const loops = questionLoops([
+      q('c3', 'Is there a controlled test of raw versus friendly 500 error pages?', 31),
+      q('c1', 'Has anyone tested a friendly error page against a raw 500 page?', 30),
+      q('c2', 'Does a friendly 500 error page beat a raw one in a controlled test?', 30),
+      q('x1', 'Why is ice slippery when it is cold?', 30),
+    ]);
+    expect(loops).toEqual([{ memberIds: ['c1', 'c2', 'c3'] }]);
+  });
+
+  it('never joins questions of different privacy labels, nor ones more than a week apart', () => {
+    expect(
+      questionLoops([
+        q('a', 'Does a friendly 500 error page beat a raw one?', 20, 'private:owner'),
+        q('b', 'Does a friendly 500 error page beat a raw one?', 20, 'public'),
+      ]),
+    ).toEqual([]);
+    expect(
+      questionLoops([
+        q('a', 'Does a friendly 500 error page beat a raw one?', 1),
+        q('b', 'Does a friendly 500 error page beat a raw one?', 20),
+      ]),
+    ).toEqual([]);
   });
 });

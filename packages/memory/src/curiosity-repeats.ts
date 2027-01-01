@@ -30,6 +30,11 @@ function stem(w: string): string {
     .replace(/([^s])s$/, '$1');
 }
 
+/** The content words of a question (common endings removed), as {@link questionOverlap} compares them. */
+export function questionWords(text: string): Set<string> {
+  return wordsOf(text);
+}
+
 function wordsOf(text: string): Set<string> {
   return new Set(
     (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
@@ -43,8 +48,11 @@ function wordsOf(text: string): Set<string> {
  * words (common endings removed) that the other has too.
  */
 export function questionOverlap(a: string, b: string): number {
-  const x = wordsOf(a);
-  const y = wordsOf(b);
+  return wordsOverlap(wordsOf(a), wordsOf(b));
+}
+
+/** {@link questionOverlap} of two word sets already made with {@link questionWords}. */
+export function wordsOverlap(x: ReadonlySet<string>, y: ReadonlySet<string>): number {
   const small = x.size <= y.size ? x : y;
   const big = small === x ? y : x;
   if (small.size < 2) return 0;
@@ -85,4 +93,65 @@ export function curiosityRepeat(
     refused: true,
     reason: `you already tried this question ${String(tries)} times in the last ${String(CURIOSITY_REPEAT_DAYS)} days without getting further: pick another angle or let it rest`,
   };
+}
+
+/** One question to group by {@link questionLoops}. */
+export type LoopCandidate = {
+  id: string;
+  text: string;
+  createdAt: string;
+  /**
+   * Questions group only with others of the same group key (e.g. the same privacy label), so a
+   * group never joins what one audience may see with what another may not.
+   */
+  group: string;
+};
+
+/**
+ * Her questions that ask the same thing again, for display: two questions of the same group key
+ * are linked when they were asked within {@link CURIOSITY_REPEAT_DAYS} of each other and
+ * {@link questionOverlap} is at least {@link CURIOSITY_REPEAT_OVERLAP}; linked questions form one
+ * loop (transitively). Only loops of two or more come back, each with its members oldest first.
+ */
+export function questionLoops(items: readonly LoopCandidate[]): { memberIds: string[] }[] {
+  const windowMs = CURIOSITY_REPEAT_DAYS * 86_400_000;
+  const sorted = items
+    .map((i) => ({ ...i, ms: Date.parse(i.createdAt), words: wordsOf(i.text) }))
+    .filter((i) => Number.isFinite(i.ms))
+    .sort((a, b) => a.ms - b.ms || a.id.localeCompare(b.id));
+  const parent = sorted.map((_, n) => n);
+  const find = (n: number): number => {
+    let r = n;
+    while (parent[r] !== r) r = parent[r] ?? r;
+    let c = n;
+    while (parent[c] !== r) {
+      const next = parent[c] ?? r;
+      parent[c] = r;
+      c = next;
+    }
+    return r;
+  };
+  for (let i = 0; i < sorted.length; i++) {
+    const a = sorted[i];
+    if (a === undefined) continue;
+    for (let j = i + 1; j < sorted.length; j++) {
+      const b = sorted[j];
+      if (b === undefined) continue;
+      if (b.ms - a.ms > windowMs) break;
+      if (a.group !== b.group) continue;
+      if (wordsOverlap(a.words, b.words) >= CURIOSITY_REPEAT_OVERLAP) {
+        const ra = find(i);
+        const rb = find(j);
+        if (ra !== rb) parent[rb] = ra;
+      }
+    }
+  }
+  const groups = new Map<number, string[]>();
+  sorted.forEach((item, n) => {
+    const r = find(n);
+    const g = groups.get(r) ?? [];
+    g.push(item.id);
+    groups.set(r, g);
+  });
+  return [...groups.values()].filter((g) => g.length >= 2).map((memberIds) => ({ memberIds }));
 }

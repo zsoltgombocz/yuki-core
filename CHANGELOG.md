@@ -4,6 +4,18 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.41.0] - 2027-01-01
+
+### Added
+
+- For the simplified admin's Mind page: `GET /mind/graph` also gives `loops` (the questions she asked again and again, rewordings asked within a week of each other, grouped only within one privacy label, each shown as one node with how many times she asked it) and `topics` (the question a line of her questions started from, with its nodes, labelled with its first words). `GET /mind/nodes/{id}` also gives the question's `loop` with its members and `path`: how she got here, the questions it grew from.
+- For deciding in place on the admin's home page: `GET /attention` lists a request to talk that waits (`talk_request`: "Let in Robin?", with the Discord account's age and the 18+ confirmation), and items carry what to show with them (`show`: her words on a question, the text of a post waiting for review, short facts).
+- Contract 2.44.0 (additive).
+
+### Changed
+
+- Pins yuki-web 0.30.0: the simplified admin. Four places (Home, Mind, Content, System); Home shows her state and what waits for you with the action in place; Mind is a map of her nodes in topic bubbles with one drawer per node and a repeated question shown once with its count; every System page opens with its answer.
+
 ## [0.40.1] - 2027-01-01
 
 ### Fixed
@@ -1309,7 +1321,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.40.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.41.0...HEAD
+[0.41.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.40.1...v0.41.0
 [0.40.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.39.1...v0.40.0
 [0.39.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.39.0...v0.39.1
