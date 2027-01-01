@@ -81,6 +81,15 @@ case "${1:-}" in
     # Checks the host as root and tests as each Yuki user itself.
     exec /usr/bin/node "$CLI" "$@"
     ;;
+  mind)
+    if [ "${2:-}" = labels ]; then
+      # The label fill calls the model: as yuki, with the env file, like the daemon.
+      exec systemd-run --quiet --uid=yuki --gid=yuki -p EnvironmentFile=/etc/yuki/env \
+        -p WorkingDirectory=/var/lib/yuki --pipe --wait --collect /usr/bin/node "$CLI" "$@"
+    fi
+    cd /var/lib/yuki
+    exec runuser -u yuki -- /usr/bin/node "$CLI" "$@"
+    ;;
   backup | voicelab)
     # These need secrets (restic, the LLM key): as yuki, with the env file, like the daemon.
     exec systemd-run --quiet --uid=yuki --gid=yuki -p EnvironmentFile=/etc/yuki/env \

@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.42.2] - 2027-01-01
+
+### Fixed
+
+- `sudo yukictl mind labels fill` runs with the model key (as yuki with `/etc/yuki/env`, like `backup` and `voicelab`) instead of stopping with "OPENROUTER_API_KEY is not set".
+
 ## [0.42.1] - 2027-01-01
 
 ### Upgrade notes
@@ -1354,7 +1360,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.2...HEAD
+[0.42.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.1...v0.42.2
 [0.42.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.0...v0.42.1
 [0.42.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.41.1...v0.42.0
 [0.41.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.41.0...v0.41.1

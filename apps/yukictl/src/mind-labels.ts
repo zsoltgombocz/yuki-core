@@ -159,7 +159,7 @@ function backendOf(config: Config, env: NodeJS.ProcessEnv, clock: Clock): ModelB
   if (config.llm.provider !== 'openrouter') return 'labels need llm.provider: openrouter';
   const apiKey = env[config.llm.api_key_env];
   if (apiKey === undefined || apiKey === '')
-    return `environment variable ${config.llm.api_key_env} is not set (run it as root: sudo yukictl mind labels fill)`;
+    return `environment variable ${config.llm.api_key_env} is not set (on the server: sudo yukictl mind labels fill)`;
   return createOpenRouterBackend({ apiKey, baseUrl: config.llm.base_url, clock });
 }
 
