@@ -14,6 +14,12 @@ export type YukiOutput = {
   expression?: string;
   replyToEventId?: EventId;
   /**
+   * Pictures to send with it (workspace media paths, checked before): a front that can send
+   * files sends them with the message and reports them in {@link Delivered.attached}; one
+   * that cannot sends the text alone.
+   */
+  attachments?: readonly string[];
+  /**
    * How to store the reply once it is delivered (a reply delivered late by
    * the outbox is stored then). Absent for command replies.
    */
@@ -44,7 +50,12 @@ export type OutputError = AppError<
  * What was delivered. `queued`: not yet; the outbox will deliver it in order
  * and report it through its `onDelivered`.
  */
-export type Delivered = { platformMessageIds: string[]; queued?: boolean };
+export type Delivered = {
+  platformMessageIds: string[];
+  queued?: boolean;
+  /** The pictures that actually went with the message (absent: none). */
+  attached?: string[];
+};
 
 /** An output sink. */
 export interface OutputSink {

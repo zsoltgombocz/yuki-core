@@ -24,6 +24,7 @@ import {
   type DiscordGateway,
   type IncomingMessage,
   type IncomingReaction,
+  type OutgoingFile,
   type SendTarget,
 } from './gateway.js';
 
@@ -66,6 +67,15 @@ export type DiscordAdapterDeps = {
    */
   guard: OutputGuard | undefined;
   notify: (n: DiscordNotice) => void;
+  /**
+   * Read a picture of her workspace media folder to send with a message (the daemon checks
+   * the path stays inside the folder). Absent: pictures are not sent, only the text.
+   */
+  readPicture?: (
+    path: string,
+  ) =>
+    | { ok: true; value: { bytes: Buffer; name: string } }
+    | { ok: false; error: { message: string } };
   /** The persona's name: a mention of the bot reads as `@<name>` in the text (default Yuki). */
   personaName?: string;
   /**
@@ -362,10 +372,11 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
     target: SendTarget,
     content: string,
     replyTo?: string,
+    files?: readonly OutgoingFile[],
   ): Promise<string> => {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await gateway.send(target, content, replyTo);
+        return await gateway.send(target, content, replyTo, files);
       } catch (e) {
         if (e instanceof RateLimitedError && attempt < MAX_SEND_ATTEMPTS) {
           logger.warn({ retry_after_ms: e.retryAfterMs }, 'Discord rate limit; waiting');
@@ -418,10 +429,30 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
           ? platformIdOfEvent.get(out.replyToEventId)
           : undefined;
       const chunks = splitMessage(out.text);
+      // Her pictures go with the last piece of text; one that cannot be read stays behind.
+      const files: OutgoingFile[] = [];
+      const attached: string[] = [];
+      for (const path of out.attachments ?? []) {
+        const f = deps.readPicture?.(path);
+        if (f?.ok === true) {
+          files.push({ name: f.value.name, bytes: f.value.bytes });
+          attached.push(path);
+        } else if (f !== undefined) {
+          logger.warn({ path, error: f.error.message }, 'picture not sent');
+        }
+      }
       const ids: string[] = [];
       const run = (queues.get(key) ?? Promise.resolve()).then(async () => {
         for (const [i, chunk] of chunks.entries()) {
-          ids.push(await sendOne(target, chunk, i === 0 ? replyTo : undefined));
+          const last = i === chunks.length - 1;
+          ids.push(
+            await sendOne(
+              target,
+              chunk,
+              i === 0 ? replyTo : undefined,
+              last && files.length > 0 ? files : undefined,
+            ),
+          );
         }
         return ids;
       });
@@ -430,7 +461,7 @@ export function createDiscordAdapter(deps: DiscordAdapterDeps): FrontAdapter {
         run.catch(() => undefined),
       );
       return run.then(
-        (sent) => ok({ platformMessageIds: sent }),
+        (sent) => ok({ platformMessageIds: sent, ...(attached.length > 0 ? { attached } : {}) }),
         (e: unknown) => {
           const message = toError(e).message;
           deps.notify({ type: 'send_failed', channel: out.channel, error: message });

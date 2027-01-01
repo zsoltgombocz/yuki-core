@@ -391,7 +391,13 @@ export interface MindStore extends MindRepository {
     taint: Taint,
   ): Result<{ deliverableId: string }, MindStoreError>;
   /** Deliverables (or commitments) were handed over in message `messageId`. */
-  markDelivered(ids: string[], messageId: string, taint: Taint): Result<void, MindStoreError>;
+  markDelivered(
+    ids: string[],
+    messageId: string,
+    taint: Taint,
+    /** How many pictures went with the message (kept on the work, so she knows what went). */
+    opts?: { pictures?: number },
+  ): Result<void, MindStoreError>;
   /**
    * A question for a person (or the owner); the same pending question is not created twice.
    * `blocks` names the commitment that needs the answer: it is linked `blocked_by` and,

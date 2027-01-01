@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { err, ok, type Result } from '@yuki/kernel';
 import { toolError, type ToolContext, type ToolFailure } from '@yuki/agent';
 import type { MediaRecord, MediaRepository } from './state-store.js';
@@ -62,7 +62,14 @@ export interface WorkspaceMedia {
    * private; only a file saved in a public run is public.
    */
   save(
-    input: { bytes: Buffer; mime: string; source: 'generated' | 'download'; origin?: string },
+    input: {
+      bytes: Buffer;
+      mime: string;
+      source: 'generated' | 'download';
+      origin?: string;
+      /** What it shows (a generated picture's prompt). */
+      description?: string;
+    },
     ctx: Pick<ToolContext, 'taint' | 'audience' | 'runId'>,
   ): Result<MediaRecord & { relativePath: string }, ToolFailure>;
 }
@@ -110,10 +117,68 @@ export function createWorkspaceMedia(deps: {
         sha256,
         source: input.source,
         origin: input.origin ?? null,
+        ...(input.description !== undefined
+          ? { description: input.description.replace(/\s+/g, ' ').trim().slice(0, 500) }
+          : {}),
         visibility: label.value,
         runId: ctx.runId,
       });
       return ok({ ...rec, relativePath });
     },
   };
+}
+
+/** A workspace media path as the loop and messages name it: `media/<file>`, nothing else. */
+export const MEDIA_PATH_RE = /^media\/[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
+
+/** Picture types that may go with a message, by file ending. */
+const PICTURE_MIME: Readonly<Record<string, string>> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+};
+
+/** The largest picture sent with a message (Discord's limit for a bot without boosts). */
+export const MAX_SENT_PICTURE_BYTES = 8 * 1024 * 1024;
+
+/** Why a picture could not be read for sending. */
+export type MediaReadError = {
+  code: 'bad_path' | 'not_picture' | 'missing' | 'outside' | 'too_large';
+  message: string;
+};
+
+/**
+ * Read one picture of her workspace media folder to send it: only a plain
+ * file directly in `{workspaceDir}/media` (no symlink, no path outside it
+ * after resolving), a picture type, at most `maxBytes`.
+ */
+export function readWorkspacePicture(
+  workspaceDir: string,
+  relativePath: string,
+  maxBytes: number = MAX_SENT_PICTURE_BYTES,
+): Result<{ bytes: Buffer; name: string; mime: string }, MediaReadError> {
+  if (!MEDIA_PATH_RE.test(relativePath) || relativePath.includes('..'))
+    return err({ code: 'bad_path', message: 'not a path in the media folder' });
+  const name = relativePath.slice('media/'.length);
+  const mime = PICTURE_MIME[name.split('.').pop()?.toLowerCase() ?? ''];
+  if (mime === undefined) return err({ code: 'not_picture', message: 'not a picture' });
+  let dir: string;
+  let file: string;
+  try {
+    dir = realpathSync(join(workspaceDir, 'media'));
+    const full = join(dir, name);
+    const st = lstatSync(full);
+    if (!st.isFile()) return err({ code: 'outside', message: 'not a plain file' });
+    if (st.size > maxBytes) return err({ code: 'too_large', message: 'the picture is too large' });
+    file = realpathSync(full);
+  } catch {
+    return err({ code: 'missing', message: 'no such picture' });
+  }
+  if (!file.startsWith(dir + sep)) return err({ code: 'outside', message: 'outside the folder' });
+  const bytes = readFileSync(file);
+  if (bytes.length > maxBytes)
+    return err({ code: 'too_large', message: 'the picture is too large' });
+  return ok({ bytes, name, mime });
 }

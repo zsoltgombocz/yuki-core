@@ -149,7 +149,7 @@ export type CognitiveLoopDeps = {
   /** The courtesy and safety readings the gates need. */
   gates: Pick<
     GateContext,
-    'quietUntil' | 'conversationUntil' | 'outreachAllowed' | 'budgetStopped' | 'webNextMs'
+    'quietUntil' | 'conversationUntil' | 'outreachAllowed' | 'budgetStopped' | 'webNextMs' | 'media'
   > & {
     /** A time-bound activity known outside the mind (old activity threads); the mind's situations count too. */
     busyUntil?: GateContext['busyUntil'];
@@ -211,7 +211,13 @@ export interface CognitiveLoop {
   /** Her side of a conversation moved (a reply went out): the pause counts from now. */
   noteActivity(a: { lane: string; personId: PersonId; audience: Visibility }): void;
   /** A turn finished; a delivery it carried is marked delivered in the mind. */
-  turnFinished(t: { eventIds: readonly string[]; status: string; messageId?: string }): void;
+  turnFinished(t: {
+    eventIds: readonly string[];
+    status: string;
+    messageId?: string;
+    /** How many pictures went with her message. */
+    pictures?: number;
+  }): void;
   /** An outgoing message the orchestrator turned down at send: it comes back as a rejected action. */
   rejectedAtSend(r: { eventId: string; rule: string; retryAtMs: number }): void;
   /**
@@ -973,6 +979,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       outreachAllowed: deps.gates.outreachAllowed,
       budgetStopped: deps.gates.budgetStopped,
       ...(deps.gates.webNextMs !== undefined ? { webNextMs: deps.gates.webNextMs } : {}),
+      ...(deps.gates.media !== undefined ? { media: deps.gates.media } : {}),
       kinds: cfg.kinds,
       lastAccepted: (k) => state.lastAccepted[k],
       wake: { minMinutes: cfg.wake_min_minutes, maxMinutes: cfg.wake_max_minutes },
@@ -1396,7 +1403,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
         noteActivity({ lane: p.lane, personId: p.personId, audience: p.audience });
     },
     noteActivity,
-    turnFinished({ eventIds, status, messageId }) {
+    turnFinished({ eventIds, status, messageId, pictures }) {
       for (const id of eventIds) {
         const o = state.outbound[id];
         if (!o) continue;
@@ -1426,6 +1433,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
             a.data.nodeIds,
             messageId ?? id,
             createTaint(privateTo(a.data.personId)),
+            { pictures: pictures ?? 0 },
           );
           if (!w.ok) logger.warn({ code: w.error.code, event_id: id }, 'delivery not marked');
           else logger.info({ nodes: a.data.nodeIds, event_id: id }, 'delivered');

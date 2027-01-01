@@ -228,10 +228,13 @@ export function createDiscordJsGateway(deps: {
         });
       });
     },
-    async send(target, content, replyTo) {
+    async send(target, content, replyTo, files) {
       const ch = await resolveTarget(target);
       const sent = await ch.send({
         content,
+        ...(files !== undefined && files.length > 0
+          ? { files: files.map((f) => ({ attachment: f.bytes, name: f.name })) }
+          : {}),
         allowedMentions: { parse: [], repliedUser: false },
         ...(replyTo !== undefined
           ? { reply: { messageReference: replyTo, failIfNotExists: false } }

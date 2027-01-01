@@ -68,7 +68,13 @@ export function imageGenerateTool(deps: {
       if (bytes.length === 0 || bytes.length > deps.config.maxBytes)
         return err(toolError('too_large', 'the picture was empty or too large'));
       const saved = deps.media.save(
-        { bytes, mime: image.mime, source: 'generated', origin: 'image_generate' },
+        {
+          bytes,
+          mime: image.mime,
+          source: 'generated',
+          origin: 'image_generate',
+          description: args.prompt,
+        },
         ctx,
       );
       if (!saved.ok) return saved;

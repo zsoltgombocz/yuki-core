@@ -16,7 +16,13 @@ export function createFakeGateway() {
   let onTyping: ((t: IncomingTyping) => void) | undefined;
   let onPresence:
     ((p: { userId: string; bot: boolean; activities: PresenceActivity[] }) => void) | undefined;
-  const sent: { target: SendTarget; content: string; replyTo?: string; id: string }[] = [];
+  const sent: {
+    target: SendTarget;
+    content: string;
+    replyTo?: string;
+    files?: string[];
+    id: string;
+  }[] = [];
   const typing: SendTarget[] = [];
   const files = new Map<string, Buffer>();
   const failures: Error[] = [];
@@ -36,12 +42,20 @@ export function createFakeGateway() {
     onReaction: (h) => {
       onReaction = h;
     },
-    send(target, content, replyTo) {
+    send(target, content, replyTo, attached) {
       const f = failures.shift();
       if (f) return Promise.reject(f);
       n++;
       const id = `70000000000000${String(n).padStart(4, '0')}`;
-      sent.push({ target, content, ...(replyTo !== undefined ? { replyTo } : {}), id });
+      sent.push({
+        target,
+        content,
+        ...(replyTo !== undefined ? { replyTo } : {}),
+        ...(attached !== undefined && attached.length > 0
+          ? { files: attached.map((a) => a.name) }
+          : {}),
+        id,
+      });
       return Promise.resolve(id);
     },
     typing(target) {

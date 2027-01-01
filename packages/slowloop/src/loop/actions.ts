@@ -10,7 +10,8 @@ export type MindActionKind = (typeof MIND_ACTION_KINDS)[number];
  * `rejected_action` stimulus with its reason.
  */
 export type MindAction =
-  | { kind: 'deliver'; personId: PersonId; nodeIds: string[] }
+  /** `media`: pictures she made that go with it (workspace paths, `media/<file>`). */
+  | { kind: 'deliver'; personId: PersonId; nodeIds: string[]; media?: string[] }
   /**
    * `reason` is the model's own note: it stays in the step log and never
    * leaves; the message request carries a reason code writes from `about`.
@@ -33,7 +34,15 @@ const id = z.string().min(1).max(80);
 
 /** The zod form of {@link MindAction} (the model's structured output). */
 export const mindActionSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('deliver'), personId: id, nodeIds: z.array(id).min(1).max(5) }),
+  z.object({
+    kind: z.literal('deliver'),
+    personId: id,
+    nodeIds: z.array(id).min(1).max(5),
+    media: z
+      .array(z.string().regex(/^media\/[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/))
+      .max(4)
+      .optional(),
+  }),
   z.object({
     kind: z.literal('reach_out'),
     personId: id,

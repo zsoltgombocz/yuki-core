@@ -145,7 +145,7 @@ describe('the backfill into the mind', () => {
     const oldMemories = db.prepare('SELECT * FROM memories ORDER BY seq').all();
     const oldShares = db.prepare('SELECT * FROM share_pool ORDER BY id').all();
     expect(unwrap(migrate(db, { clock }))).toEqual([
-      29, 30, 31, 32, 33, 34, 40, 50, 51, 52, 53, 54, 55,
+      29, 30, 31, 32, 33, 34, 40, 50, 51, 52, 53, 54, 55, 56,
     ]);
     const mind = createMindStore(db, { clock, ids });
     for (const [k, aud] of AUDIENCES) {

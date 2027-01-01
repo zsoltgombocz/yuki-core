@@ -131,6 +131,8 @@ export type MediaRecord = {
   sha256: string;
   source: 'generated' | 'download';
   origin: string | null;
+  /** What it shows, in the words it was made from (a generated picture's prompt); null if unknown. */
+  description: string | null;
   visibility: Visibility;
   runId: string | null;
   createdAt: string;
@@ -138,10 +140,16 @@ export type MediaRecord = {
 
 /** The `workspace_media` table: her pictures and downloads with their labels. */
 export interface MediaRepository {
-  record(input: Omit<MediaRecord, 'id' | 'createdAt'>): MediaRecord;
+  record(
+    input: Omit<MediaRecord, 'id' | 'createdAt' | 'description'> & { description?: string | null },
+  ): MediaRecord;
   /** Files the audience may see, newest first. */
   list(audience: Audience, limit: number): MediaRecord[];
   get(id: string, audience: Audience): MediaRecord | undefined;
+  /** Files one run saved, oldest first, that the audience may see. */
+  ofRun(runId: string, audience: Audience): MediaRecord[];
+  /** The newest file saved at this workspace path that the audience may see. */
+  byPath(path: string, audience: Audience): MediaRecord | undefined;
   /**
    * Counts for the limits (numbers only, every label): files made and
    * downloaded since `sinceIso`, and the bytes the folder holds.
@@ -157,6 +165,7 @@ type MediaRow = {
   sha256: string;
   source: 'generated' | 'download';
   origin: string | null;
+  description: string | null;
   visibility_json: string;
   run_id: string | null;
   created_at: string;
@@ -177,6 +186,7 @@ const toMedia = (r: MediaRow): MediaRecord => ({
   sha256: r.sha256,
   source: r.source,
   origin: r.origin,
+  description: r.description,
   visibility: parseVisibility(r.visibility_json, `workspace_media.visibility_json(${r.id})`),
   runId: r.run_id,
   createdAt: r.created_at,
@@ -191,12 +201,13 @@ export function createMediaRepository(
     record(input) {
       const rec: MediaRecord = {
         ...input,
+        description: input.description ?? null,
         id: deps.ids(),
         createdAt: deps.clock.now().toISOString(),
       };
       db.prepare(
-        `INSERT INTO workspace_media (id, path, mime, bytes, sha256, source, origin, visibility_json, run_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO workspace_media (id, path, mime, bytes, sha256, source, origin, description, visibility_json, run_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         rec.id,
         rec.path,
@@ -205,6 +216,7 @@ export function createMediaRepository(
         rec.sha256,
         rec.source,
         rec.origin,
+        rec.description,
         JSON.stringify(rec.visibility),
         rec.runId,
         rec.createdAt,
@@ -233,6 +245,24 @@ export function createMediaRepository(
         )
         .get(sinceIso, sinceIso);
       return { generated: r?.generated ?? 0, downloads: r?.downloads ?? 0, bytes: r?.bytes ?? 0 };
+    },
+    ofRun(runId, audience) {
+      const v = visibilitySql('visibility_json', audience);
+      return db
+        .prepare<unknown[], MediaRow>(
+          `SELECT * FROM workspace_media WHERE run_id = ? AND ${v.sql} ORDER BY created_at ASC, id ASC LIMIT 10`,
+        )
+        .all(runId, ...v.params)
+        .map(toMedia);
+    },
+    byPath(path, audience) {
+      const v = visibilitySql('visibility_json', audience);
+      const r = db
+        .prepare<unknown[], MediaRow>(
+          `SELECT * FROM workspace_media WHERE path = ? AND ${v.sql} ORDER BY created_at DESC, id DESC LIMIT 1`,
+        )
+        .get(path, ...v.params);
+      return r ? toMedia(r) : undefined;
     },
     get(id, audience) {
       const v = visibilitySql('visibility_json', audience);

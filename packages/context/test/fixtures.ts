@@ -230,7 +230,7 @@ export function setup(
     text: string,
     vis: Visibility,
     person = MORGAN.id,
-    opts: { outreach?: boolean } = {},
+    opts: { outreach?: boolean; attachments?: string[] } = {},
   ) => {
     const s = sessions.current(channel);
     clock.advance(60_000);
@@ -251,6 +251,7 @@ export function setup(
       visibility: vis,
       personId: person,
       eventIds,
+      ...(opts.attachments !== undefined ? { attachments: opts.attachments } : {}),
     }).id;
   };
   const request = (

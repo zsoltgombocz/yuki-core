@@ -43,6 +43,32 @@ describe('sessions and messages', () => {
     expect(messages.lastActivity('discord:ch:9')).toBe(clock.now().toISOString());
   });
 
+  it('keeps which pictures went with her message, and only those', () => {
+    const { sessions, messages } = setupDb();
+    const s = sessions.current('discord:dm:1');
+    const withPicture = messages.append({
+      sessionId: s.id,
+      role: 'yuki',
+      channel: 'discord:dm:1',
+      text: 'here it is',
+      visibility: privateTo(MORGAN),
+      attachments: ['media/2027-01-01-aaaaaaaaaaaa.png'],
+    }).id;
+    const wordsOnly = messages.append({
+      sessionId: s.id,
+      role: 'yuki',
+      channel: 'discord:dm:1',
+      text: 'and a sketch',
+      visibility: privateTo(MORGAN),
+    }).id;
+    expect(messages.picturesSent(withPicture)).toBe(1);
+    expect(messages.picturesSent(wordsOnly)).toBe(0);
+    expect(messages.picturesSent('no-such-id')).toBe(0);
+    const [a, b] = messages.listSession(s.id, privateTo(MORGAN));
+    expect(a?.attachments).toEqual(['media/2027-01-01-aaaaaaaaaaaa.png']);
+    expect(b?.attachments).toBeUndefined();
+  });
+
   it('finds messages by platform id only within the audience', () => {
     const { sessions, messages } = setupDb();
     const s = sessions.current('discord:dm:1');

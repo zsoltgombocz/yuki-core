@@ -24,6 +24,8 @@ export type MessageRecord = {
   mood: string | null;
   /** The expression code appended to it; null when none. */
   expression: string | null;
+  /** Her message: the pictures (workspace media paths) that actually went with it; absent when none. */
+  attachments?: string[];
 };
 
 /** A full-text hit on a message. `rank` is bm25: lower is better. */
@@ -64,6 +66,8 @@ export type NewMessage = {
   mood?: string;
   /** The expression code appended to the reply. */
   expression?: string;
+  /** Her message: the pictures (workspace media paths) that actually went with it. */
+  attachments?: readonly string[];
   /** Defaults to the clock. */
   ts?: string;
 };
@@ -77,6 +81,8 @@ export interface MessageRepository {
   append(input: NewMessage): { id: string };
   /** Set the platform id of a sent message (for reactions and replies). */
   setPlatformMessageId(id: string, platformMessageId: string): void;
+  /** How many pictures went with one of her messages (no content; 0 when none or unknown). */
+  picturesSent(id: string): number;
   /** Set the mood of one of Yuki's messages once it is known (a label made after delivery). */
   setMood(id: string, mood: string): void;
   /** Messages of a session visible to `audience`, oldest first; the newest `limit` when given. */
@@ -136,6 +142,7 @@ type Row = {
   segment_id: string | null;
   mood: string | null;
   expression: string | null;
+  attachments_json?: string | null;
 };
 
 const eventIdsSchema = z.array(z.string());
@@ -164,6 +171,11 @@ export function createMessageRepository(
     segmentId: r.segment_id,
     mood: r.mood,
     expression: r.expression,
+    ...((a) => (a.length > 0 ? { attachments: a } : {}))(
+      r.attachments_json === undefined || r.attachments_json === null
+        ? []
+        : parseJsonColumn(eventIdsSchema, r.attachments_json, `messages.attachments_json(${r.id})`),
+    ),
   });
 
   const guard = (records: MessageRecord[], audience: Audience): MessageRecord[] => {
@@ -192,7 +204,8 @@ export function createMessageRepository(
       const id = deps.ids();
       db.prepare(
         `INSERT INTO messages (id, session_id, ts, role, person_id, channel, text, visibility_json, event_ids_json,
-          run_id, platform_message_id, mood, expression) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          run_id, platform_message_id, mood, expression, attachments_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         input.sessionId,
@@ -207,8 +220,22 @@ export function createMessageRepository(
         input.platformMessageId ?? null,
         input.mood ?? null,
         input.expression ?? null,
+        input.attachments !== undefined && input.attachments.length > 0
+          ? JSON.stringify(input.attachments)
+          : null,
       );
       return { id };
+    },
+    picturesSent(id) {
+      const r = db
+        .prepare<[string], { a: string | null }>(
+          'SELECT attachments_json AS a FROM messages WHERE id = ?',
+        )
+        .get(id);
+      const a = r?.a ?? null;
+      if (a === null) return 0;
+      const p = eventIdsSchema.safeParse(JSON.parse(a));
+      return p.success ? p.data.length : 0;
     },
     setPlatformMessageId(id, platformMessageId) {
       db.prepare('UPDATE messages SET platform_message_id = ? WHERE id = ?').run(

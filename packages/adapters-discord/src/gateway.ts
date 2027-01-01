@@ -42,6 +42,9 @@ export type IncomingTyping = {
   user: { id: string; bot: boolean };
 };
 
+/** A file sent with a message (a picture she made). */
+export type OutgoingFile = { name: string; bytes: Buffer };
+
 /** Where to send. */
 export type SendTarget = { kind: 'dm'; userId: string } | { kind: 'channel'; channelId: string };
 
@@ -67,8 +70,13 @@ export interface DiscordGateway {
   onPresence?(
     handler: (p: { userId: string; bot: boolean; activities: PresenceActivity[] }) => void,
   ): void;
-  /** Send one message (≤ 2000 chars); returns its id. */
-  send(target: SendTarget, content: string, replyTo?: string): Promise<string>;
+  /** Send one message (≤ 2000 chars), with files when given; returns its id. */
+  send(
+    target: SendTarget,
+    content: string,
+    replyTo?: string,
+    files?: readonly OutgoingFile[],
+  ): Promise<string>;
   typing(target: SendTarget): Promise<void>;
   /** Download an attachment, at most `maxBytes`; rejects when larger. */
   download(url: string, maxBytes: number): Promise<Buffer>;

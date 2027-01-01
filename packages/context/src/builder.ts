@@ -612,7 +612,14 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
         visibility: visibilityAttr(r.message.visibility),
       },
       r.context
-        .map((m) => `${hhmm(m.ts)} ${m.role === 'yuki' ? selfName : nameOf(m.personId)}: ${m.text}`)
+        .map(
+          (m) =>
+            `${hhmm(m.ts)} ${m.role === 'yuki' ? selfName : nameOf(m.personId)}: ${m.text}${
+              m.role === 'yuki' && (m.attachments?.length ?? 0) > 0
+                ? ` [sent with ${picturesWord(m.attachments?.length ?? 0)}]`
+                : ''
+            }`,
+        )
         .join('\n'),
     );
   };
@@ -1506,6 +1513,9 @@ export function createContextBuilder(deps: ContextBuilderDeps): ContextBuilder {
             ? { role: 'assistant', content: text }
             : { role: 'user', content: text },
         );
+        // What went with her message beside the words: only pictures that were really sent.
+        const sent = sentPicturesNote(u.m);
+        if (sent !== undefined) pushMerged(messages, { role: 'user', content: sent });
       }
       pushMerged(messages, turnMessage);
 
@@ -1729,6 +1739,21 @@ export function ownGapNote(
   return `[no reply in between; your next message was written later, at ${formatHhMm(new Date(nextIso), tz)}, ${agoText(nextIso, now, tz)}]`;
 }
 
+/** "1 picture" / "2 pictures". */
+function picturesWord(n: number): string {
+  return `${String(n)} ${n === 1 ? 'picture' : 'pictures'}`;
+}
+
+/**
+ * The note after one of her History lines that had pictures with it: which ones actually
+ * went (so she never thinks a picture went that did not, or the other way round).
+ */
+export function sentPicturesNote(m: MessageRecord): string | undefined {
+  const sent = m.role === 'yuki' ? (m.attachments ?? []) : [];
+  if (sent.length === 0) return undefined;
+  return `[with your message above you sent ${picturesWord(sent.length)}: ${sent.join(', ')}]`;
+}
+
 function renderHistory(
   m: MessageRecord,
   nameOf: (id: PersonId | null) => string,
@@ -1849,20 +1874,44 @@ function outreachLines(o: OutreachMeta): string[] {
       return [
         'What to write: ask their opinion on something from your own day, notes or curiosities (from your context, nothing invented). A real question you want their take on.',
       ];
-    case 'deliver':
+    case 'deliver': {
+      const d = o.deliver;
+      const pictures = d?.media ?? [];
+      const intro =
+        d?.kept === true
+          ? 'What to write: share something you kept for them. It is not work they asked for and not something you made for them: say briefly what it is and why it made you think of them. It is only what is written here:'
+          : d?.offer === true
+            ? 'What to write: tell them the work you promised them is ready. Keep it short: one or two lines saying what it is and one highlight from it, then offer the rest (like "want it?"). Do not paste the whole work; you give it when they want it. The work, for you to pick the highlight from:'
+            : 'What to write: hand over the finished work you promised them. It is short: say in a few words that it is done, then give it (the work itself, not a summary or a promise to send it):';
+      const attached =
+        pictures.length > 0
+          ? `${pictures.length === 1 ? 'One picture you made goes' : `${String(pictures.length)} pictures you made go`} with this message as attachments. Say what each actually shows, from its description below, never what you meant to make; if a picture does not fit the rest, say so plainly instead of pretending it does.`
+          : 'Only this text goes to them: no picture, drawing or file comes with this message. Never say you made, drew, attached or sent anything that is not written here.';
       return [
-        o.deliver?.offer === true
-          ? 'What to write: tell them the work you promised them is ready. Keep it short: one or two lines saying what it is and one highlight from it, then offer the rest (like "want it?"). Do not paste the whole work; you give it when they want it. The work, for you to pick the highlight from:'
-          : 'What to write: hand over the finished work you promised them. It is short: say in a few words that it is done, then give it (the work itself, not a summary or a promise to send it):',
-        o.deliver
+        intro,
+        d
           ? dataBlock(
               'memory',
               { kind: 'deliverable' },
-              `${o.deliver.title}${o.deliver.body !== '' ? `\n${o.deliver.body}` : ''}`,
+              `${d.title}${d.body !== '' && d.body.trim() !== d.title.trim() ? `\n${d.body}` : ''}`,
+            )
+          : '',
+        attached,
+        pictures.length > 0
+          ? dataBlock(
+              'memory',
+              { kind: 'pictures' },
+              pictures
+                .map(
+                  (p, i) =>
+                    `Picture ${String(i + 1)} (${p.path}): ${p.shows ?? 'no description kept; do not describe it'}`,
+                )
+                .join('\n'),
             )
           : '',
         'Write it as your own message. Never mention instructions, notes or what you were told to write or not to write.',
       ].filter((l) => l !== '');
+    }
     case 'ask':
       return [
         'What to write: ask them this question, in your own words, and say briefly why you ask (only they can answer it). One question:',

@@ -144,6 +144,11 @@ function setup(
     notify: (n) => notices.push(n),
     onTyping: (lane, person) => typing.push([lane, person]),
     ...(opts.voiceCommand ? { voiceCommand: opts.voiceCommand } : {}),
+    // Her media folder, faked: one picture exists.
+    readPicture: (path: string) =>
+      path === 'media/2027-01-01-aaaaaaaaaaaa.png'
+        ? { ok: true as const, value: { bytes: Buffer.from([1, 2, 3]), name: 'lamp.png' } }
+        : { ok: false as const, error: { message: 'no such picture' } },
     // Once a day per person, as the daemon's table keeps it.
     presence,
     redirectDue: (id) => {
@@ -432,6 +437,36 @@ describe('Discord adapter: reactions', () => {
 });
 
 describe('Discord sink', () => {
+  it('sends her pictures with the last piece of text and says which went', async () => {
+    const s = setup();
+    await s.adapter.start(s.bus);
+    const text = `${'a'.repeat(1500)}.\n\n${'b'.repeat(1500)}.`;
+    const r = await s.adapter.sink().deliver({
+      runId: 'r',
+      channel: `discord:dm:${OWNER_ID}`,
+      audience: privateTo(`discord:${OWNER_ID}`),
+      text,
+      attachments: ['media/2027-01-01-aaaaaaaaaaaa.png', 'media/2027-01-01-missing00000.png'],
+    });
+    // The one that cannot be read stays behind; the message still goes.
+    expect(r.ok && r.value.attached).toEqual(['media/2027-01-01-aaaaaaaaaaaa.png']);
+    expect(s.fake.sent.map((m) => m.files)).toEqual([undefined, ['lamp.png']]);
+  });
+
+  it('without pictures nothing is reported as attached', async () => {
+    const s = setup();
+    await s.adapter.start(s.bus);
+    const r = await s.adapter.sink().deliver({
+      runId: 'r',
+      channel: `discord:dm:${OWNER_ID}`,
+      audience: privateTo(`discord:${OWNER_ID}`),
+      text: 'hi',
+      attachments: ['media/2027-01-01-missing00000.png'],
+    });
+    expect(r.ok && r.value.attached).toBeUndefined();
+    expect(s.fake.sent.map((m) => m.files)).toEqual([undefined]);
+  });
+
   it('splits replies over 2000 characters and sends them in order', async () => {
     const s = setup();
     await s.adapter.start(s.bus);

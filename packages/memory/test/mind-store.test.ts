@@ -192,9 +192,14 @@ describe('the X list, end to end', () => {
     expect(mind.get(d.deliverableId, M)).toMatchObject({ status: 'delivered' });
     expect(mind.get(d.deliverableId, M)?.deliveredAt).not.toBeNull();
     expect(mind.get(first.id, M)).toMatchObject({ status: 'delivered' });
+    // What went is kept on the work: here the words only.
+    expect(mind.get(d.deliverableId, M)?.data).toMatchObject({ pictures: 0 });
     // Not deliverable into an audience that may not see it.
     const d2 = unwrap(mind.fulfil(other.id, { title: 'Fox', body: 'sketch' }, t));
     expect(mind.markDelivered([d2.deliverableId], 'msg-43', taint(PUBLIC)).ok).toBe(false);
+    // With a picture: the count is kept.
+    unwrap(mind.markDelivered([d2.deliverableId], 'msg-44', t, { pictures: 1 }));
+    expect(mind.get(d2.deliverableId, M)?.data).toMatchObject({ pictures: 1 });
   });
 
   it('fulfil closes the situations that waited on the commitment', () => {

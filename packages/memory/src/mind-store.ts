@@ -612,7 +612,7 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
       return out;
     },
 
-    markDelivered(ids, messageId, taint) {
+    markDelivered(ids, messageId, taint, opts) {
       const label = runLabel(taint);
       if (!label.ok) return label;
       let failure: MindStoreError | undefined;
@@ -629,6 +629,17 @@ export function createMindStore(db: Db, deps: MindStoreDeps): MindStore {
         if (n.status !== 'delivered' && n.phase !== 'closed') {
           const r = move(id, 'delivered', { detail: { message: messageId } }, taint);
           if (!r.ok) throw new FulfilAbort(r.error);
+          // The words only, or with pictures: what actually went is kept on the work.
+          const moved = rawRow(id);
+          if (moved) {
+            const u = repo.updateNode(
+              id,
+              { data: { ...moved.data, pictures: opts?.pictures ?? 0 } },
+              label.value,
+              taint,
+            );
+            if (!u.ok) throw new FulfilAbort(u.error);
+          }
         }
         addRefs(id, [{ type: 'message', id: messageId }]);
       };

@@ -102,6 +102,33 @@ describe('State block', () => {
     expect(s.text).not.toMatch(ISO);
   });
 
+  it('what she handed over lately says how: as text only, or with pictures', () => {
+    const now = '2027-01-01T12:00:00Z';
+    const given = (id: string, title: string, pictures?: number) =>
+      node({
+        id,
+        type: 'deliverable',
+        title,
+        body: title,
+        status: 'delivered',
+        visibility: forMorgan,
+        people: owedToMorgan,
+        createdAt: '2027-01-01T10:00:00Z',
+        deliveredAt: '2027-01-01T11:00:00Z',
+        ...(pictures !== undefined ? { data: { pictures } } : {}),
+      });
+    const s = chat(
+      [given('d1', 'a sketch about countdowns'), given('d2', 'the lamp picture', 1)],
+      now,
+    );
+    expect(s.text).toContain(
+      'you handed over 1 h ago (12:00 today), as text only (no picture or file went with it): a sketch about countdowns',
+    );
+    expect(s.text).toContain(
+      'you handed over 1 h ago (12:00 today), with 1 picture: the lamp picture',
+    );
+  });
+
   it('bread: a situation whose time has passed already happened, it is not pending', () => {
     const now = '2026-12-25T13:39:00Z'; // 14:39
     const nodes = [

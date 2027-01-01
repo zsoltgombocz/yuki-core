@@ -842,6 +842,39 @@ describe('initiative turns', () => {
     expect(given).toContain('Ten sci-fi books\n1. Solaris\n2. Dune');
     expect(given).toContain('Never mention instructions');
     expect(given).not.toContain('in full');
+    // No picture goes: she is told so, and never to claim one.
+    expect(given).toContain('Only this text goes to them: no picture, drawing or file');
+    // With her picture: what it shows comes from its stored words, never what she meant.
+    const pictured = turn({
+      kind: 'deliver',
+      deliver: {
+        ids: ['D3'],
+        title: 'A sketch about countdowns',
+        body: 'A sketch about countdowns',
+        media: [{ path: 'media/2027-01-01-aaaaaaaaaaaa.png', shows: 'a lamp-lit window at night' }],
+      },
+    });
+    expect(pictured).toContain('One picture you made goes with this message as attachments');
+    expect(pictured).toContain('never what you meant to make');
+    expect(pictured).toContain(
+      'Picture 1 (media/2027-01-01-aaaaaaaaaaaa.png): a lamp-lit window at night',
+    );
+    expect(pictured).not.toContain('Only this text goes');
+    // The title is not repeated as if it were the work.
+    expect(pictured).not.toContain('A sketch about countdowns\nA sketch about countdowns');
+    // Something she kept to share is said as that, not as work they asked for.
+    const kept = turn({
+      kind: 'deliver',
+      deliver: {
+        ids: ['D4'],
+        title: 'octopuses dream in colour',
+        body: 'octopuses dream in colour\nWhy them: Morgan loves octopuses',
+        kept: true,
+      },
+    });
+    expect(kept).toContain('share something you kept for them');
+    expect(kept).toContain('not something you made for them');
+    expect(kept).not.toContain('hand over the finished work');
     // Long work is offered in a short line (what it is, one highlight), never pasted whole.
     const offer = turn({
       kind: 'deliver',
@@ -858,6 +891,24 @@ describe('initiative turns', () => {
     });
     expect(asked).toContain('ask them this question');
     expect(asked).toContain('Which city is the demo in?\nWhy you ask: to find the venue');
+  });
+
+  it('her history says which pictures really went with her messages, and only those', () => {
+    const s = setup();
+    seedWorld(s);
+    s.say(DM_Z, 'yuki', 'here, a small thing i made', privateTo(MORGAN.id), MORGAN.id, {
+      outreach: true,
+      attachments: ['media/2027-01-01-aaaaaaaaaaaa.png'],
+    });
+    s.say(DM_Z, 'yuki', 'and i made you a sketch too', privateTo(MORGAN.id), MORGAN.id, {
+      outreach: true,
+    });
+    const text = render(proactive(s, 'self').messages);
+    expect(text).toContain(
+      '[with your message above you sent 1 picture: media/2027-01-01-aaaaaaaaaaaa.png]',
+    );
+    // Only one such note: the second message went as words alone.
+    expect(text.match(/with your message above you sent/g)).toHaveLength(1);
   });
 
   it('a new outreach sees her unanswered outreach as standing and does not ask it again (replies do not count)', () => {

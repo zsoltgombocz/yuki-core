@@ -17,6 +17,8 @@ export type GateCode =
   | 'wrong_compartment'
   | 'wrong_type'
   | 'already_delivered'
+  | 'no_content'
+  | 'unknown_media'
   | 'already_offered'
   | 'already_asked'
   | 'already_unanswered'
@@ -63,6 +65,11 @@ export type GateContext = {
    * a daily cap); undefined when it is free or not tracked. Infinity: none in sight.
    */
   webNextMs?: (nowMs: number) => number | undefined;
+  /**
+   * A picture of her workspace media folder by path, as the audience may see it (with what it
+   * shows); absent: no picture can go with a delivery.
+   */
+  media?: (path: string, audience: Audience) => { shows: string | null } | undefined;
   /** The owner's per-kind settings. */
   kinds: Config['loop']['kinds'];
   /** When an action of this kind was last accepted. */
@@ -106,6 +113,31 @@ const NODE_TYPES: Partial<Record<MindActionKind, readonly string[]>> = {
 };
 
 const HOUR = 3_600_000;
+
+/** Letters and digits only, lower case: "A sketch!" and "a sketch" say the same. */
+const bare = (t: string): string => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * Whether a deliverable is something she kept to share with the person (an item of the share
+ * pool: a find and why it made her think of them), not work someone asked for. Its sentence
+ * is the content itself.
+ */
+export function keptToShare(n: MindNode): boolean {
+  return (n.data.from === 'legacy' || n.data.from === 'migrated') && typeof n.data.why === 'string';
+}
+
+/**
+ * Whether finished work holds nothing beyond its title: no body of its own (empty, the title
+ * again, or a shorter restatement of it) and no link. Such a node names work, it is not the
+ * work; handing it over would say something was made that was not.
+ */
+export function onlyTitle(n: MindNode): boolean {
+  if (keptToShare(n)) return false;
+  if (typeof n.data.url === 'string' && n.data.url.trim() !== '') return false;
+  const body = bare(n.body);
+  const title = bare(n.title);
+  return body === '' || body === title || (body.length <= title.length && title.includes(body));
+}
 
 /** Clamp a wake to the configured range. */
 export function clampWake(minutes: number, min: number, max: number): number {
@@ -200,6 +232,24 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
         if (!undelivered(n) || deliveredLike(n, action.personId) !== undefined)
           return { ok: false, code: 'already_delivered', detail: id };
       }
+      const look = ctx.media;
+      for (const path of action.media ?? []) {
+        // A picture goes only when it is hers and the person may see what it was made from.
+        if (look?.(path, recipient) === undefined || look(path, ctx.audience) === undefined)
+          return { ok: false, code: 'unknown_media', detail: path };
+      }
+      // Only a title and nothing to show for it (no picture either): nothing to hand over.
+      if ((action.media ?? []).length === 0) {
+        for (const id of action.nodeIds) {
+          const n = visible(id, recipient);
+          if (n && onlyTitle(n))
+            return {
+              ok: false,
+              code: 'no_content',
+              detail: `${id}: only a title; make the work first or let it go`,
+            };
+        }
+      }
       return (
         outbound(action.personId, true) ??
         brake(action.personId, action.nodeIds) ?? { ok: true, action }
@@ -226,6 +276,7 @@ export function gateAction(action: MindAction, ctx: GateContext): GateVerdict {
             undelivered(n) &&
             !offered(n) &&
             !pending.has(n.id) &&
+            !onlyTitle(n) &&
             deliveredLike(n, action.personId) === undefined,
         )
         .map((n) => n.id);

@@ -39,7 +39,13 @@ function scriptedSink() {
       deliver(out) {
         calls.push({ at: clock.nowMs(), channel: out.channel, text: out.text });
         const a = answers.shift() ?? 'ok';
-        if (a === 'ok') return Promise.resolve(ok({ platformMessageIds: [`p${String(++n)}`] }));
+        if (a === 'ok')
+          return Promise.resolve(
+            ok({
+              platformMessageIds: [`p${String(++n)}`],
+              ...(out.attachments !== undefined ? { attached: [...out.attachments] } : {}),
+            }),
+          );
         if (a === 'fail') return Promise.resolve(err(transient));
         if (a === 'permanent')
           return Promise.resolve(
@@ -108,6 +114,15 @@ describe('outbox', () => {
     expect(s.delivered).toHaveLength(1);
     expect(s.delivered[0]?.d.platformMessageIds).toEqual(['p1']);
     expect(s.notices.map((n) => n.type)).toEqual(['delivery_queued', 'delivery_recovered']);
+  });
+
+  it('her pictures survive the queue and are reported as sent when the retry goes out', async () => {
+    const s = setup();
+    s.script.answers.push('fail', 'ok');
+    await s.outbox.deliver({ ...s.out('here it is'), attachments: ['media/2027-01-01-a.png'] });
+    await s.advance(5000);
+    expect(s.delivered[0]?.out.attachments).toEqual(['media/2027-01-01-a.png']);
+    expect(s.delivered[0]?.d.attached).toEqual(['media/2027-01-01-a.png']);
   });
 
   it('backs off 5 s, 20 s, 60 s, then every 2 min; gives up after 15 min with an alert', async () => {

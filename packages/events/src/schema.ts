@@ -129,6 +129,21 @@ export const outreachMetaSchema = z.strictObject({
       body: z.string(),
       /** Long work: offer it in a short line (what it is, one highlight); give it when they want it. */
       offer: z.boolean().optional(),
+      /** Something she kept to share with them (not work they asked for). */
+      kept: z.boolean().optional(),
+      /**
+       * Pictures she made that go with it: each workspace media path with what it shows (the
+       * words it was made from), so what she writes matches the picture.
+       */
+      media: z
+        .array(
+          z.strictObject({
+            path: z.string().min(1).max(200),
+            shows: z.string().max(500).nullable(),
+          }),
+        )
+        .max(4)
+        .optional(),
     })
     .optional(),
   /** ask: a question only they can answer, and why she asks. */

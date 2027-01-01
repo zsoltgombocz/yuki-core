@@ -110,6 +110,13 @@ describe('image_generate', () => {
     // Private: not visible to a public reader, visible to Taylor.
     expect(s.mediaRepo.get(r.media_id, PUBLIC)).toBeUndefined();
     expect(s.mediaRepo.get(r.media_id, privateTo(TAYLOR.id))).toBeDefined();
+    // What it shows is kept with it (the words it was made from), found by path and by run.
+    expect(s.mediaRepo.byPath(r.path, privateTo(TAYLOR.id))?.description).toBe(
+      'a cat on a rooftop at night',
+    );
+    expect(s.mediaRepo.byPath(r.path, PUBLIC)).toBeUndefined();
+    expect(s.mediaRepo.ofRun('run-img', privateTo(TAYLOR.id)).map((m) => m.path)).toEqual([r.path]);
+    expect(s.mediaRepo.ofRun('run-img', PUBLIC)).toEqual([]);
   });
 
   it('a picture made in a public run is public', async () => {

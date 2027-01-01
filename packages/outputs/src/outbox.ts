@@ -34,6 +34,7 @@ const payloadSchema = z.object({
   mood: z.enum(MOODS).optional(),
   expression: z.string().optional(),
   replyToEventId: z.string().optional(),
+  attachments: z.array(z.string()).max(4).optional(),
   record: z
     .object({
       sessionId: z.string(),
@@ -103,6 +104,7 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       ...(d.mood !== undefined ? { mood: d.mood } : {}),
       ...(d.expression !== undefined ? { expression: d.expression } : {}),
       ...(d.replyToEventId !== undefined ? { replyToEventId: d.replyToEventId } : {}),
+      ...(d.attachments !== undefined ? { attachments: d.attachments } : {}),
       ...(d.record !== undefined
         ? {
             record: {
@@ -167,7 +169,10 @@ export function createOutbox(deps: OutboxDeps): Outbox {
           runId: out.runId,
           attempts: row.attempts + 1,
         });
-      deps.onDelivered(out, { platformMessageIds: ids });
+      deps.onDelivered(out, {
+        platformMessageIds: ids,
+        ...(r.value.attached !== undefined ? { attached: r.value.attached } : {}),
+      });
       return true;
     }
     const e: OutputError = r.error;

@@ -75,6 +75,7 @@ import {
   createCognitiveLoop,
   createMindStep,
   createTurnDigest,
+  keptToShare,
   reachOutRequest,
   relativeTime,
   type ActExecutor,
@@ -161,6 +162,13 @@ export type SlowLoopDeps = {
     conversationUntil: (person: PersonId, nowMs: number) => number | undefined;
     /** The budget guard stopped background spending. */
     budgetStopped: () => boolean;
+    /**
+     * A picture of her media folder by path as an audience may see it, with what it shows
+     * (absent: no picture goes with a delivery).
+     */
+    media?: (path: string, audience: Audience) => { shows: string | null } | undefined;
+    /** The pictures a run made, as an audience may see them (path and what each shows). */
+    picturesOfRun?: (runId: string, audience: Audience) => { path: string; shows: string | null }[];
     /** A lane's conversation since an instant, for the turn digest. */
     material: (
       lane: string,
@@ -998,16 +1006,30 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
       if (nodes.length === 0) return fail('unknown_node');
       // The message carries the finished work (as the recipient may see it): in full when it
       // is short; long work is offered in a short line and given when they want it.
+      // Something she kept to share (not work they asked for) is said as what it is.
+      const kept = nodes.every(keptToShare);
       const body = nodes
-        .map((n) => n.body)
+        .map((n) =>
+          kept && typeof n.data.why === 'string' && n.data.why !== ''
+            ? `${n.body}\nWhy them: ${n.data.why}${typeof n.data.url === 'string' && n.data.url !== '' ? `\n${n.data.url}` : ''}`
+            : n.body,
+        )
         .join('\n\n')
         .slice(0, 4000);
-      const offer = body.length > config.loop.deliver_full_max_chars;
+      const offer = !kept && body.length > config.loop.deliver_full_max_chars;
+      // Her pictures go with it, each with what it shows (checked by the gate).
+      const recipient = privateTo(a.personId);
+      const media = (a.media ?? []).flatMap((path) => {
+        const m = loopDeps.media?.(path, recipient);
+        return m ? [{ path, shows: m.shows }] : [];
+      });
       const eventId = publishOutreach(
         a.personId,
-        offer
-          ? 'you finished something they asked for: tell them it is ready'
-          : 'you finished something they asked for: hand it over',
+        kept
+          ? 'something you kept for them: share it'
+          : offer
+            ? 'you finished something they asked for: tell them it is ready'
+            : 'you finished something they asked for: hand it over',
         {
           outreach: {
             kind: 'deliver',
@@ -1020,6 +1042,8 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
                   .slice(0, 300) || 'what you promised them',
               body,
               ...(offer ? { offer: true } : {}),
+              ...(kept ? { kept: true } : {}),
+              ...(media.length > 0 ? { media } : {}),
             },
           },
         },
@@ -1193,18 +1217,27 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
         },
         audience: s.audience,
         ...(a.nodeId !== undefined ? { nodeId: a.nodeId } : {}),
-        run: async () =>
-          (
-            await run({
-              job: kind,
-              audience: s.audience,
-              origin: 'mind',
-              instruction:
-                kind === 'draw'
-                  ? `Make an image of your own, if a tool for it is offered to you: ${a.brief}`
-                  : `Write this in your notes (notes_write): ${a.brief}`,
-            })
-          ).outcome,
+        run: async () => {
+          const r = await run({
+            job: kind,
+            audience: s.audience,
+            origin: 'mind',
+            instruction:
+              kind === 'draw'
+                ? `Make an image of your own, if a tool for it is offered to you: ${a.brief}`
+                : `Write this in your notes (notes_write): ${a.brief}`,
+          });
+          // The step that reads this result learns which picture was made, so it can be
+          // handed over with something (the path) and said truthfully (what it shows).
+          const pictures =
+            kind === 'draw' ? (loopDeps.picturesOfRun?.(r.runId, s.audience) ?? []) : [];
+          return pictures.length > 0
+            ? `${r.outcome}; ${pictures
+                .slice(0, 2)
+                .map((p) => `picture ${p.path} shows: ${(p.shows ?? 'unknown').slice(0, 60)}`)
+                .join('; ')}`
+            : r.outcome;
+        },
       });
       return ok ? Promise.resolve({ ok: true as const, code: 'queued' }) : fail('already_queued');
     };
@@ -1255,6 +1288,7 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
                 config.owner.person_id,
               ) !== 'disabled',
             budgetStopped: loopDeps.budgetStopped,
+            ...(loopDeps.media !== undefined ? { media: loopDeps.media } : {}),
             webNextMs: () => {
               if (!mindLoop) return undefined;
               const st = webSlot.status();

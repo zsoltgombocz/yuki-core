@@ -280,6 +280,10 @@ export function createDeliveryRecorder(
       ...(out.runId !== '' ? { runId: out.runId } : {}),
       ...(out.mood !== undefined ? { mood: out.mood } : {}),
       ...(out.expression !== undefined ? { expression: out.expression } : {}),
+      // Only what actually went: a front that cannot send pictures leaves them out.
+      ...(delivered.attached !== undefined && delivered.attached.length > 0
+        ? { attachments: delivered.attached }
+        : {}),
     });
     const first = delivered.platformMessageIds[0];
     if (first !== undefined) deps.messages.setPlatformMessageId(id, first);
@@ -526,11 +530,18 @@ export function createTurnRunner(deps: TurnRunnerDeps): TurnRunner {
     expression?: string,
   ): Promise<boolean> => {
     const lastEvent = turn.events.at(-1);
+    // Pictures she hands over with finished work (a delivery request names them).
+    const pictures = turn.events.flatMap((e) =>
+      e.kind === 'proactive_request'
+        ? (e.meta.outreach?.deliver?.media ?? []).map((m) => m.path)
+        : [],
+    );
     const out: YukiOutput = {
       runId,
       channel: turn.lane,
       audience,
       text,
+      ...(pictures.length > 0 ? { attachments: pictures.slice(0, 4) } : {}),
       ...(mood !== undefined ? { mood } : {}),
       ...(expression !== undefined ? { expression } : {}),
       // In a group channel a reply reference only answers a direct mention.

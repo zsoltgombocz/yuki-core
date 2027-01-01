@@ -70,6 +70,14 @@ const GONE = new Set([
   'resolved',
   'wontfix',
 ]);
+/** How something went to them: the words only, or with pictures (never more than went). */
+function howGiven(n: { data: Record<string, unknown> }): string {
+  const pictures = typeof n.data.pictures === 'number' ? n.data.pictures : 0;
+  return pictures > 0
+    ? `with ${String(pictures)} ${pictures === 1 ? 'picture' : 'pictures'}`
+    : 'as text only (no picture or file went with it)';
+}
+
 /** A finished commitment stays visible (short line) this long after it was handed over. */
 const RECENT_DONE_MS = 24 * 3_600_000;
 /** A situation that ended stays visible ("you can ask how it went") this long. */
@@ -267,7 +275,7 @@ export function renderState(input: RenderStateInput): StateBlock {
           base: 0.4,
           order: 3,
           visibility: c.visibility,
-          text: `- [${c.id}] you promised: ${title}. State: done and given ${when(given)}.`,
+          text: `- [${c.id}] you promised: ${title}. State: done and given ${when(given)}, ${howGiven(work ?? c)}.`,
         });
         continue;
       }
@@ -311,8 +319,20 @@ export function renderState(input: RenderStateInput): StateBlock {
       });
     }
     for (const d of r.deliverables) {
-      if ((d.deliveredAt ?? null) !== null || GONE.has(d.status) || d.status === 'delivered')
+      const givenAt = d.deliveredAt ?? null;
+      if (givenAt !== null && nowMs - Date.parse(givenAt) <= RECENT_DONE_MS) {
+        // What she handed over lately, and how: so asked about it she says what really went.
+        add({
+          id: d.id,
+          section: 'with_you',
+          base: 0.4,
+          order: 3,
+          visibility: d.visibility,
+          text: `- [${d.id}] you handed over ${when(givenAt)}, ${howGiven(d)}: ${clip(d.title, 100)}`,
+        });
         continue;
+      }
+      if (givenAt !== null || GONE.has(d.status) || d.status === 'delivered') continue;
       add({
         id: d.id,
         section: 'with_you',

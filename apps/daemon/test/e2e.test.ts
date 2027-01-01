@@ -69,7 +69,7 @@ function fakeGateway() {
   let onMessage: ((m: IncomingMessage) => void) | undefined;
   let onReaction: ((r: IncomingReaction) => void) | undefined;
   let onTyping: ((t: IncomingTyping) => void) | undefined;
-  const sent: { target: SendTarget; content: string; id: string }[] = [];
+  const sent: { target: SendTarget; content: string; id: string; files?: string[] }[] = [];
   /** Sends to fail with a connect timeout before succeeding again. */
   const failures = { count: 0 };
   const files = new Map<string, Buffer>();
@@ -80,7 +80,7 @@ function fakeGateway() {
     onMessage: (h) => (onMessage = h),
     onReaction: (h) => (onReaction = h),
     onTyping: (h) => (onTyping = h),
-    send: (target, content) => {
+    send: (target, content, _replyTo, attached) => {
       if (failures.count > 0) {
         failures.count--;
         return Promise.reject(
@@ -88,7 +88,14 @@ function fakeGateway() {
         );
       }
       const id = `7000000000000${String(++n).padStart(5, '0')}`;
-      sent.push({ target, content, id });
+      sent.push({
+        target,
+        content,
+        id,
+        ...(attached !== undefined && attached.length > 0
+          ? { files: attached.map((f) => f.name) }
+          : {}),
+      });
       return Promise.resolve(id);
     },
     typing: () => Promise.resolve(),
@@ -1739,6 +1746,99 @@ describe('drawing and downloading in the daemon', () => {
     const [saved] = media();
     expect(saved?.source).toBe('generated');
     expect(readFileSync(join(s.config.paths.workspace_dir, saved?.path ?? 'missing'))).toEqual(PNG);
+    await s.daemon.stop();
+  });
+
+  it('work that is only a title is not handed over; with the picture she drew it goes, said as what the picture shows', async () => {
+    let drew = 0;
+    const steps: string[] = [];
+    let workId = '';
+    const s = setup({
+      slowLoop: true,
+      image: true,
+      utility: (req, model) => {
+        const text = JSON.stringify(req.messages);
+        if (model === 'fake/background' && text.includes('Make an image of your own')) {
+          if (req.messages.some((m) => m.role === 'tool')) return '{"today": "drew a window"}';
+          drew++;
+          return {
+            toolCalls: [
+              {
+                name: 'image_generate',
+                arguments: JSON.stringify({ prompt: 'a lamp-lit window at night' }),
+              },
+            ],
+          };
+        }
+        if (model === 'fake/utility' && text.includes('deciding part of')) {
+          steps.push(text);
+          const picture = /picture (media\/[A-Za-z0-9._-]+) shows/.exec(text)?.[1];
+          if (picture !== undefined)
+            return JSON.stringify({
+              thought: 'the picture is done; give it with the sketch',
+              actions: [{ kind: 'deliver', personId: OWNER, nodeIds: [workId], media: [picture] }],
+            });
+          return JSON.stringify(
+            drew === 0
+              ? {
+                  thought: 'hand over the sketch, and draw',
+                  actions: [
+                    { kind: 'deliver', personId: OWNER, nodeIds: [workId] },
+                    { kind: 'draw', brief: 'a window at night' },
+                  ],
+                }
+              : { thought: 'done', actions: [{ kind: 'rest' }] },
+          );
+        }
+        return undefined;
+      },
+    });
+    s.fake.enqueueFor('fake/image', {
+      content: '',
+      costUsd: 0.039,
+      images: [{ mime: 'image/png', dataBase64: PNG.toString('base64') }],
+    });
+    s.fake.enqueueFor('fake/chat', 'here, a lamp-lit window i drew for you');
+    await s.daemon.start();
+    const mind = createMindStore(s.daemon.db, {
+      clock: s.clock,
+      ids: createIdGenerator({ clock: s.clock }),
+    });
+    const owner = privateTo(OWNER);
+    const t = createTaint(owner);
+    const c = unwrap(mind.commit({ personId: OWNER, what: 'a small sketch about countdowns' }, t));
+    const title = 'A small sketch about countdowns as a shared moment.';
+    workId = unwrap(mind.fulfil(c.id, { title, body: title }, t)).deliverableId;
+    const sentWithFile = () => s.discord.sent.find((m) => m.files !== undefined);
+    for (let i = 0; i < 30 && sentWithFile() === undefined; i++) await s.settle(10 * 60_000);
+    // The first try, a title and nothing else, was refused as no content.
+    const refused = s.daemon.db
+      .prepare<[], { n: number }>(
+        `SELECT count(*) AS n FROM mind_steps WHERE actions_json LIKE '%no_content%'`,
+      )
+      .get();
+    expect(refused?.n).toBeGreaterThan(0);
+    // The step saw the picture the draw job made, with what it shows.
+    expect(steps.some((x) => x.includes('shows: a lamp-lit window at night'))).toBe(true);
+    // It went to Discord as a file with her words, and the stored message keeps it.
+    const msg = sentWithFile();
+    expect(msg?.content).toBe('here, a lamp-lit window i drew for you');
+    expect(msg?.files).toHaveLength(1);
+    const chat = s.fake.requests
+      .filter((r) => r.model === 'fake/chat')
+      .map((r) => JSON.stringify(r.request.messages))
+      .at(-1);
+    expect(chat).toContain('never what you meant to make');
+    expect(chat).toContain('a lamp-lit window at night');
+    const stored = s.daemon.db
+      .prepare<[], { a: string | null }>(
+        "SELECT attachments_json AS a FROM messages WHERE role = 'yuki' AND attachments_json IS NOT NULL",
+      )
+      .all();
+    expect(stored).toHaveLength(1);
+    // The work remembers it went with one picture.
+    await s.settle(60_000);
+    expect(mind.get(workId, owner)?.data).toMatchObject({ pictures: 1 });
     await s.daemon.stop();
   });
 

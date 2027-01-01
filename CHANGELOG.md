@@ -4,6 +4,23 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.40.0] - 2027-01-01
+
+### Upgrade notes
+
+- A new migration (0056) adds picture descriptions and which pictures went with her messages; it runs by itself on start.
+
+### Added
+
+- She can send a picture she made with what she hands over, in Discord: the background step names the picture (the draw job's result now says which file it made and what it shows), the picture goes as a file with her message, read only from her workspace `media/` folder (no path outside it, no links, pictures only, at most 8 MB), and only when the person may see what it was made from. A picture keeps the words it was made from, so what she writes about it matches what it shows; she is told to describe the picture, never what she meant to make. Fronts that cannot send files send the words alone.
+- Her messages remember which pictures actually went with them (a new migration, 0056). Her conversation history notes them after her line, and the state says whether something was handed over as text only or with pictures, so asked about it later she says what really went.
+
+### Fixed
+
+- Finished work that is only a title (nothing made, no link, no picture) is no longer handed over: the loop refuses it (`no_content`), so she cannot say she made and sent something she did not. A reach-out no longer turns into handing over such a title.
+- Something she kept to share with someone (a find and why it made her think of them) is no longer presented as work they asked for: the message says it is something she kept for them, with why.
+- When nothing but words go with a handover, she is told plainly that no picture, drawing or file comes with it.
+
 ## [0.39.1] - 2027-01-01
 
 ### Fixed
@@ -1283,7 +1300,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.39.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.40.0...HEAD
+[0.40.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.39.1...v0.40.0
 [0.39.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.39.0...v0.39.1
 [0.39.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.37.0...v0.38.0

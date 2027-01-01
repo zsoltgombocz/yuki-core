@@ -58,6 +58,7 @@ import {
   createProductionRepository,
   createTaint,
   privateTo,
+  type Audience,
   PUBLIC,
   activityUntil,
   createSessionRepository,
@@ -224,6 +225,8 @@ import {
   createCapabilityMindAdapter,
   createCapabilityRegistry,
   createCapabilityStateStore,
+  createMediaRepository,
+  readWorkspacePicture,
   renderToolInstructions,
   type LaneKind,
 } from '@yuki/capabilities';
@@ -701,6 +704,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
     logger: log('capabilities'),
     ownerId: config.owner.person_id,
   });
+  /** Her media folder's records (what a picture shows, who may see it), for deliveries. */
+  const mediaRepo = createMediaRepository(db, { clock, ids });
   // Drawing and downloading into her media folder (drawing only when tools.image is configured).
   const mediaTools = createMediaTools(config, {
     db,
@@ -1054,6 +1059,8 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       },
       config,
       personaName: selfName,
+      // Pictures she made go with what she hands over; read only from her media folder.
+      readPicture: (path: string) => readWorkspacePicture(config.paths.workspace_dir, path),
       gateway,
       persons,
       attachments,
@@ -1817,6 +1824,15 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       },
       budgetStopped: () =>
         budget.status().level === 'exceeded' && config.llm.budget.on_exceeded !== 'downgrade',
+      media: (path: string, audience: Audience) => {
+        const m = mediaRepo.byPath(path, audience);
+        return m?.mime.startsWith('image/') === true ? { shows: m.description } : undefined;
+      },
+      picturesOfRun: (runId: string, audience: Audience) =>
+        mediaRepo
+          .ofRun(runId, audience)
+          .filter((m) => m.mime.startsWith('image/'))
+          .map((m) => ({ path: m.path, shows: m.description })),
       material: (
         lane: string,
         sinceMs: number,
@@ -1953,7 +1969,9 @@ export function createDaemon(opts: DaemonOptions): Daemon {
       loop.turnFinished({
         eventIds: turn.eventIds,
         status: outcome.status,
-        ...(outcome.messageId !== undefined ? { messageId: outcome.messageId } : {}),
+        ...(outcome.messageId !== undefined
+          ? { messageId: outcome.messageId, pictures: messages.picturesSent(outcome.messageId) }
+          : {}),
       });
       // Her reply moved a private conversation: its pause (and digest) counts from now.
       if (
