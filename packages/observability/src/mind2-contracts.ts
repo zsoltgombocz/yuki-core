@@ -281,13 +281,122 @@ export const mindStimuliSchema = z
   .strictObject({
     available: z.boolean().meta({ description: 'False when the loop is not running here.' }),
     pending: z.array(stimulusItemSchema),
-    running: z.strictObject({ key: z.string(), kind: z.string(), startedAt: iso }).nullable(),
+    running: z
+      .strictObject({
+        key: z.string(),
+        kind: z.string(),
+        startedAt: iso,
+        nodeId: z.string().optional().meta({
+          description:
+            'Since 2.45.0: the node the running stimulus is about, when it is about one.',
+        }),
+      })
+      .nullable(),
     nextWake: z.strictObject({ at: iso, why: z.string() }).nullable(),
   })
   .meta({ title: 'MindStimuli' });
 
 /** Query of the reads that take only an audience. */
 export const audienceOnlyQuerySchema = z.strictObject({ audience: audienceQuery });
+
+// ── the Mind page's map ──
+
+/** What a node is on the Mind page's map. */
+export const MIND_MAP_KINDS = ['question', 'finding', 'doing', 'promise', 'opinion'] as const;
+
+/** One topic drawn as an island: the line of questions that grew from one root question. */
+export const mindMapIslandSchema = z.strictObject({
+  id: z.string().meta({ description: 'The root question of the topic.' }),
+  label: z.string().meta({ description: 'The root question, at most 32 characters.' }),
+  nodeIds: z.array(z.string()),
+  from: z
+    .array(z.string())
+    .meta({ description: 'Islands a question of this one grew out of (an arrow each).' }),
+  flags: z.strictObject({
+    now: z.boolean().meta({ description: 'She is on it now, or touched it in the last hour.' }),
+    rewordings: z
+      .number()
+      .int()
+      .nonnegative()
+      .meta({ description: 'The largest number of times a question here was asked (0: none).' }),
+    stuck: z.boolean(),
+    private: z.boolean().meta({ description: 'Something in it is not public.' }),
+  }),
+});
+
+/** One dot of the map. */
+export const mindMapNodeSchema = z.strictObject({
+  id: z.string(),
+  type: z.enum(MIND_NODE_TYPES),
+  kind: z.enum(MIND_MAP_KINDS),
+  label: z.string().meta({ description: 'At most 32 characters; never the body.' }),
+  status: z.string(),
+  open: z.boolean(),
+  today: z.boolean().meta({ description: "Touched today, in the owner's time zone." }),
+  at: iso.meta({ description: 'When it last changed.' }),
+  islandId: z.string().nullable(),
+  computedTopic: z.boolean().meta({
+    description:
+      'The island was chosen by similarity (a finding no question links to): never a "how she got here" step.',
+  }),
+  loop: z
+    .strictObject({
+      id: z.string(),
+      count: z.number().int().min(2),
+      memberIds: z.array(z.string()),
+    })
+    .nullable()
+    .meta({ description: 'The question asked again and again: this node stands for all of them.' }),
+  private: z.boolean(),
+});
+
+/** `GET /api/v1/mind/map` (since 2.45.0): her mind as the owner's Mind page draws it. */
+export const mindMapSchema = z
+  .strictObject({
+    islands: z
+      .array(mindMapIslandSchema)
+      .meta({ description: 'At most 14 topics of 3 nodes or more, the busiest first.' }),
+    aboutYou: z
+      .strictObject({ nodeIds: z.array(z.string()) })
+      .meta({ description: 'What she knows about the owner: never among her findings.' }),
+    loose: z
+      .strictObject({ nodeIds: z.array(z.string()) })
+      .meta({ description: 'Findings that belong to no island.' }),
+    nodes: z.array(mindMapNodeSchema),
+    edges: z
+      .array(z.strictObject({ from: z.string(), to: z.string(), kind: z.enum(MIND_EDGE_KINDS) }))
+      .meta({ description: 'Links inside one island only.' }),
+    foundOut: z
+      .array(
+        z.strictObject({
+          nodeId: z.string(),
+          label: z.string(),
+          said: z.string().nullable().meta({ description: 'Her own words about it, if any.' }),
+          fromNodeId: z.string().nullable().meta({ description: 'The question it came from.' }),
+          at: iso,
+        }),
+      )
+      .meta({
+        description: 'Findings of today and yesterday, newest first; never about the owner.',
+      }),
+    stuck: z
+      .array(
+        z.strictObject({
+          nodeId: z.string(),
+          kind: z.enum(['promise', 'loop']),
+          label: z.string(),
+          reason: z.string().nullable(),
+          moves: z
+            .array(z.string())
+            .meta({ description: 'Statuses `mind_transition` may move it to.' }),
+        }),
+      )
+      .meta({
+        description: 'Open promises she cannot finish, and questions asked 10 times or more.',
+      }),
+    nowNodeId: z.string().nullable().meta({ description: 'What she works on now, when known.' }),
+  })
+  .meta({ title: 'MindMap' });
 
 // ── capabilities ──
 
@@ -627,6 +736,7 @@ export const modeSetParamsSchema = z
   .meta({ title: 'ModeSetParams' });
 
 export type MindNodeItem = z.infer<typeof mindNodeItemSchema>;
+export type MindMap = z.infer<typeof mindMapSchema>;
 export type MindNodeList = z.infer<typeof mindNodeListSchema>;
 export type StateBlockRecord = z.infer<typeof stateBlockRecordSchema>;
 export type PromptRecord = z.infer<typeof promptRecordSchema>;

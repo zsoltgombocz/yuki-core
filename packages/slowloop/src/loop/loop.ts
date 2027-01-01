@@ -247,7 +247,7 @@ export interface CognitiveLoop {
   /** The queue as the monitor reads it. */
   pending(): StimulusMonitorView[];
   /** The stimulus being worked on now. */
-  running(): { key: string; kind: string; startedAt: string } | undefined;
+  running(): { key: string; kind: string; startedAt: string; nodeId?: string } | undefined;
   /** Her next wake. */
   nextWake(): { at: string; why: string } | undefined;
 }
@@ -453,7 +453,7 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
   let timer: TimerHandle | undefined;
   const digestTimers = new Map<string, TimerHandle>();
   let running = false;
-  let current: { key: string; kind: string; startedAt: string } | undefined;
+  let current: { key: string; kind: string; startedAt: string; nodeId?: string } | undefined;
   let stopped = true;
   const isStopped = (): boolean => stopped;
   const iso = (ms: number): string => new Date(ms).toISOString();
@@ -1142,7 +1142,12 @@ export function createCognitiveLoop(deps: CognitiveLoopDeps): CognitiveLoop {
       for (;;) {
         const s = queue.takeDue(clock.nowMs());
         if (!s) break;
-        current = { key: s.key, kind: s.kind, startedAt: iso(clock.nowMs()) };
+        current = {
+          key: s.key,
+          kind: s.kind,
+          startedAt: iso(clock.nowMs()),
+          ...(s.nodeId !== undefined ? { nodeId: s.nodeId } : {}),
+        };
         try {
           await handle(s);
         } catch (e) {

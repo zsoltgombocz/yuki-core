@@ -98,6 +98,7 @@ import {
   mindStepPageSchema,
   mindStepsQuerySchema,
   mindStimuliSchema,
+  mindMapSchema,
   personNowSchema,
 } from './mind2-contracts.js';
 
@@ -616,6 +617,15 @@ export const ROUTES = [
     description: '`available` is false when the loop does not run in this process (empty lists).',
     query: audienceOnlyQuerySchema,
     response: mindStimuliSchema,
+  },
+  {
+    id: 'getMindMap',
+    path: '/api/v1/mind/map',
+    summary: "Her mind as the owner's Mind page draws it: topic islands, about you, loose findings",
+    description:
+      'Since 2.45.0. Topics of 3 nodes or more as islands (at most 14, busiest first); findings no question links to join the nearest topic by similarity, or stay loose; what she knows about the owner apart; a question asked again and again as one node; what she found today and yesterday; what is stuck. People, episodes, situations and her built-in habits are not on it. Labels are at most 32 characters and never the body.',
+    query: audienceOnlyQuerySchema,
+    response: mindMapSchema,
   },
   {
     id: 'getMindCapabilities',

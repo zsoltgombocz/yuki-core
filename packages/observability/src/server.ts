@@ -7,6 +7,7 @@ import {
   mindThoughts,
   mindTimeline,
 } from './mind-queries.js';
+import { mindMap } from './mind-map.js';
 import { listProductions, productionDetail } from './production-queries.js';
 import { contentDetail, contentImage, listContent } from './content-queries.js';
 import { loadFormats } from '@yuki/persona';
@@ -1099,6 +1100,17 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
     getMindStimuli: (_req, _res, url) => {
       const q = parseQuery(url, audienceOnlyQuerySchema);
       return readStimuli(deps.mindApi ?? {}, audienceFor(q.audience));
+    },
+    getMindMap: (_req, _res, url) => {
+      const q = parseQuery(url, audienceOnlyQuerySchema);
+      const running = deps.mindApi?.stimuli?.running();
+      return mindMap(deps.query.db, {
+        nowMs: deps.clock.nowMs(),
+        timezone: deps.query.timezone,
+        ownerId: deps.query.ownerId,
+        audience: audienceFor(q.audience),
+        nowNodeId: running?.nodeId ?? null,
+      });
     },
     getMindCapabilities: (_req, _res, url) => {
       const q = parseQuery(url, audienceOnlyQuerySchema);

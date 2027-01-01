@@ -25,6 +25,7 @@ import {
   mindStateSchema,
   mindStepPageSchema,
   mindStepSchema,
+  mindMapSchema,
   mindStimuliSchema,
   mindTransitionParamsSchema,
   modeSetParamsSchema,
@@ -36,7 +37,7 @@ import {
  * (a field removed, renamed or retyped, a value set narrowed) bumps the major
  * version and is listed in CHANGELOG.md; additions bump the minor version.
  */
-export const CONTRACT_VERSION = '2.44.0';
+export const CONTRACT_VERSION = '2.45.0';
 
 const iso = z.iso.datetime({ offset: true });
 const levelEnum = z.enum(
@@ -3686,6 +3687,7 @@ export const CONTRACTS = {
   'mind-step': mindStepSchema,
   'mind-step-page': mindStepPageSchema,
   'mind-stimuli': mindStimuliSchema,
+  'mind-map': mindMapSchema,
   'mind-capabilities': mindCapabilitiesSchema,
   'person-now': personNowSchema,
   fronts: frontsSchema,

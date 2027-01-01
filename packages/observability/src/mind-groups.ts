@@ -9,7 +9,13 @@ import { toNode, type NodeRow } from './mind-rows.js';
  */
 
 type Node = MindGraph['nodes'][number];
-type Edge = MindGraph['edges'][number];
+/** What the groupings read of a node (a graph node or a monitor item). */
+export type GroupNode = Pick<
+  Node,
+  'id' | 'type' | 'title' | 'status' | 'data' | 'createdAt' | 'visibility'
+>;
+/** What the groupings read of a link. */
+export type GroupEdge = { from: string; to: string };
 type Loop = NonNullable<MindGraph['loops']>[number];
 type Topic = NonNullable<MindGraph['topics']>[number];
 type StepNode = NonNullable<MindNodeDetail['path']>[number];
@@ -27,10 +33,11 @@ const str = (v: unknown): string | undefined =>
   typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
 
 /** The question a curiosity asks (its stored question, else its title). */
-const questionOf = (n: Node): string => str(n.data.question) ?? n.title;
+export const questionOf = (n: Pick<Node, 'data' | 'title'>): string =>
+  str(n.data.question) ?? n.title;
 
 /** Text cut to `max` characters at a word end, with an ellipsis when cut. */
-function cut(text: string, max: number): string {
+export function cut(text: string, max: number): string {
   const t = text.replace(/\s+/g, ' ').trim();
   if (t.length <= max) return t;
   const head = t.slice(0, max);
@@ -62,7 +69,7 @@ export function stepNode(n: Node): StepNode {
  * The loops among the curiosities: rewordings of one question asked within a week of each
  * other, grouped only inside one privacy label.
  */
-export function mindLoops(nodes: readonly Node[]): Loop[] {
+export function mindLoops(nodes: readonly GroupNode[]): Loop[] {
   const curiosities = nodes.filter((n) => n.type === 'curiosity');
   const byId = new Map(curiosities.map((n) => [n.id, n]));
   return questionLoops(
@@ -97,7 +104,10 @@ export function mindLoops(nodes: readonly Node[]): Loop[] {
  * itself); any other node to the topic most of its linked curiosities belong to. Topics of two or
  * more nodes come back, labelled with that first question.
  */
-export function mindTopics(nodes: readonly Node[], edges: readonly Edge[]): Topic[] {
+export function topicAssignments(
+  nodes: readonly Pick<GroupNode, 'id' | 'type' | 'data'>[],
+  edges: readonly GroupEdge[],
+): Map<string, string> {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const topicOf = new Map<string, string>();
   for (const n of nodes) if (n.type === 'curiosity') topicOf.set(n.id, str(n.data.topic) ?? n.id);
@@ -120,8 +130,21 @@ export function mindTopics(nodes: readonly Node[], edges: readonly Edge[]): Topi
     const best = [...v.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0];
     if (best) topicOf.set(nodeId, best[0]);
   }
+  return topicOf;
+}
+
+/**
+ * The topics: a curiosity belongs to the question its line started from (`data.topic`, else
+ * itself); any other node to the topic most of its linked curiosities belong to. Topics of two or
+ * more nodes come back, labelled with that first question.
+ */
+export function mindTopics(
+  nodes: readonly Pick<GroupNode, 'id' | 'type' | 'data' | 'title'>[],
+  edges: readonly GroupEdge[],
+): Topic[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
   const members = new Map<string, string[]>();
-  for (const [nodeId, topic] of topicOf) {
+  for (const [nodeId, topic] of topicAssignments(nodes, edges)) {
     const list = members.get(topic) ?? [];
     list.push(nodeId);
     members.set(topic, list);

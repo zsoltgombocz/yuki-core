@@ -1,0 +1,374 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuki-core.local/contracts/v1/mind-map.schema.json",
+  "x-contract-version": "2.45.0",
+  "type": "object",
+  "properties": {
+    "islands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The root question of the topic."
+          },
+          "label": {
+            "type": "string",
+            "description": "The root question, at most 32 characters."
+          },
+          "nodeIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "from": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Islands a question of this one grew out of (an arrow each)."
+          },
+          "flags": {
+            "type": "object",
+            "properties": {
+              "now": {
+                "type": "boolean",
+                "description": "She is on it now, or touched it in the last hour."
+              },
+              "rewordings": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "The largest number of times a question here was asked (0: none)."
+              },
+              "stuck": {
+                "type": "boolean"
+              },
+              "private": {
+                "type": "boolean",
+                "description": "Something in it is not public."
+              }
+            },
+            "required": [
+              "now",
+              "rewordings",
+              "stuck",
+              "private"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "nodeIds",
+          "from",
+          "flags"
+        ],
+        "additionalProperties": false
+      },
+      "description": "At most 14 topics of 3 nodes or more, the busiest first."
+    },
+    "aboutYou": {
+      "type": "object",
+      "properties": {
+        "nodeIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "nodeIds"
+      ],
+      "additionalProperties": false,
+      "description": "What she knows about the owner: never among her findings."
+    },
+    "loose": {
+      "type": "object",
+      "properties": {
+        "nodeIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "nodeIds"
+      ],
+      "additionalProperties": false,
+      "description": "Findings that belong to no island."
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "curiosity",
+              "opinion",
+              "project",
+              "habit",
+              "spark",
+              "note",
+              "content",
+              "commitment",
+              "deliverable",
+              "situation",
+              "fact",
+              "impression",
+              "ask",
+              "result",
+              "capability",
+              "gap",
+              "episode",
+              "person"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "question",
+              "finding",
+              "doing",
+              "promise",
+              "opinion"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "description": "At most 32 characters; never the body."
+          },
+          "status": {
+            "type": "string"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "today": {
+            "type": "boolean",
+            "description": "Touched today, in the owner's time zone."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "When it last changed."
+          },
+          "islandId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "computedTopic": {
+            "type": "boolean",
+            "description": "The island was chosen by similarity (a finding no question links to): never a \"how she got here\" step."
+          },
+          "loop": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 9007199254740991
+                  },
+                  "memberIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "count",
+                  "memberIds"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The question asked again and again: this node stands for all of them."
+          },
+          "private": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "kind",
+          "label",
+          "status",
+          "open",
+          "today",
+          "at",
+          "islandId",
+          "computedTopic",
+          "loop",
+          "private"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "spawned_from",
+              "related_to",
+              "revised_by",
+              "triggered_by",
+              "answered_by",
+              "about_person",
+              "fulfils",
+              "produced",
+              "supersedes",
+              "blocked_by",
+              "concerns",
+              "derived_from"
+            ]
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Links inside one island only."
+    },
+    "foundOut": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "said": {
+            "description": "Her own words about it, if any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fromNodeId": {
+            "description": "The question it came from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "nodeId",
+          "label",
+          "said",
+          "fromNodeId",
+          "at"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Findings of today and yesterday, newest first; never about the owner."
+    },
+    "stuck": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "promise",
+              "loop"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "moves": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Statuses `mind_transition` may move it to."
+          }
+        },
+        "required": [
+          "nodeId",
+          "kind",
+          "label",
+          "reason",
+          "moves"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Open promises she cannot finish, and questions asked 10 times or more."
+    },
+    "nowNodeId": {
+      "description": "What she works on now, when known.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "islands",
+    "aboutYou",
+    "loose",
+    "nodes",
+    "edges",
+    "foundOut",
+    "stuck",
+    "nowNodeId"
+  ],
+  "additionalProperties": false,
+  "title": "MindMap"
+}

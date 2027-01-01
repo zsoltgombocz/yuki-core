@@ -28,7 +28,7 @@ export interface StimulusQueueView {
   /** Stimuli waiting, in the order the loop will take them. */
   pending(): readonly StimulusView[];
   /** The stimulus being worked on now, if any. */
-  running(): { key: string; kind: string; startedAt: string } | undefined;
+  running(): { key: string; kind: string; startedAt: string; nodeId?: string } | undefined;
   /** Her next self-scheduled wake, if any. */
   nextWake(): { at: string; why: string } | undefined;
 }

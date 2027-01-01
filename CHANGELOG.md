@@ -4,6 +4,23 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.42.0] - 2027-01-01
+
+### Upgrade notes
+
+- A new migration (0057) adds room for short labels of her mind's nodes; it runs by itself on start and fills nothing.
+
+### Added
+
+- `GET /mind/map` for the owner's new Mind page: her topics as islands (the line of questions that grew from one root question, 3 nodes or more, at most 14, the busiest first, with arrows to the topic a question grew out of and the flags now, rewordings, stuck and private), what she knows about the owner kept apart from her findings, findings no question links to placed in the nearest topic only when clearly similar (by the stored vectors) or left loose, a question asked 5 times or more shown as one node, what she found today and yesterday with her own words, and what is stuck (promises without progress, questions asked 10 times or more) with the moves allowed. Labels are at most 32 characters and never the body: a short label stored with the node when there is one, else the title without fixed openings, cut at a word. No model call is made. People, episodes, situations and her built-in habits are not on the map.
+- A short label can be stored with a mind node (migration 0057); nothing fills it yet.
+- `GET /mind/stimuli`: `running.nodeId`, the node the running stimulus is about.
+- Contract 2.45.0 (additive).
+
+### Changed
+
+- Pins yuki-web 0.31.0: Mind shows her topics as islands (at most 14, with now, rewordings, stuck and private flags), facts about the owner apart in About you, a topic's tree inside, and Found out and Stuck lists with their actions in place.
+
 ## [0.41.1] - 2027-01-01
 
 ### Changed
@@ -1327,7 +1344,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.41.1...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.41.1...v0.42.0
 [0.41.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.41.0...v0.41.1
 [0.41.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.40.1...v0.41.0
 [0.40.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.40.0...v0.40.1
