@@ -308,6 +308,54 @@ const JSON_ROUTES: [string, z.ZodType][] = [
   ['/api/v1/health/activity', healthActivitySchema],
 ];
 
+describe('attention: backups', () => {
+  const target = (
+    backup: { at: string; ok: boolean; error?: string },
+    check: { at: string; ok: boolean; error?: string } | null = null,
+  ) => ({
+    lastRunAt: backup.at,
+    local: null,
+    jobs: [],
+    targets: [
+      {
+        name: 'offsite',
+        backup,
+        check,
+        restoreTest: null,
+        lastProblem: {
+          at: '2026-12-12T09:00:00.000Z',
+          step: 'backup' as const,
+          code: 'exit',
+          message: 'restic exited with null',
+        },
+      },
+    ],
+  });
+
+  it('a later success of the failed step clears it, a failing check still shows, by name', async () => {
+    const fixed = await start({
+      backup: () => target({ at: '2026-12-12T10:00:00.000Z', ok: true }),
+    });
+    const a = (await (await fixed.get('/api/v1/attention')).json()) as z.infer<
+      typeof attentionSchema
+    >;
+    expect(a.items.filter((i) => i.kind === 'backup')).toEqual([]);
+    const check = await start({
+      backup: () =>
+        target(
+          { at: '2026-12-12T10:00:00.000Z', ok: true },
+          { at: '2026-12-12T11:00:00.000Z', ok: false, error: 'locked' },
+        ),
+    });
+    const b = (await (await check.get('/api/v1/attention')).json()) as z.infer<
+      typeof attentionSchema
+    >;
+    expect(b.items.find((i) => i.kind === 'backup')?.detail).toBe(
+      'check to offsite failed: locked',
+    );
+  });
+});
+
 describe('monitor endpoints', () => {
   it('answer schema-valid, empty documents without providers', async () => {
     const s = await start({ traces: { read: () => undefined } });

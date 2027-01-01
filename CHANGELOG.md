@@ -4,6 +4,13 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.39.1] - 2027-01-01
+
+### Fixed
+
+- `GET /attention` no longer keeps "backup failed" after the failed step succeeded again (for example a manual backup after one a restart stopped): a target is failing only while the newest result of a step is a failure, and the line names the step and target. The analysis's warnings are no longer attention items: there is nothing in them to decide, and they stay in the analysis.
+- Pins yuki-web 0.29.0: the same rule in the web's "Needs you", which also says what to press on the Backup page.
+
 ## [0.39.0] - 2026-12-31
 
 ### Upgrade notes
@@ -1276,7 +1283,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.39.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.39.1...HEAD
+[0.39.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.39.0...v0.39.1
 [0.39.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.36.0...v0.37.0

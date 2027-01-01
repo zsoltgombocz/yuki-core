@@ -17,7 +17,7 @@ import { gzip } from 'node:zlib';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Clock, Config, Logger, Result } from '@yuki/kernel';
-import { isAllowedApiHost, localDayKey, toError } from '@yuki/kernel';
+import { isAllowedApiHost, toError } from '@yuki/kernel';
 import { ACTIVITY_LOG_CATEGORIES } from '@yuki/memory';
 import type {
   ActivityLogCategory,
@@ -116,7 +116,6 @@ import {
   mindNodesQuerySchema,
   mindStateQuerySchema,
   mindStepsQuerySchema,
-  type AttentionItem,
   type LiveEvent,
 } from './mind2-contracts.js';
 import {
@@ -1165,7 +1164,20 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
       const audience = audienceFor(q.audience);
       const st = deps.status();
       const backup = deps.backup?.();
-      const problem = backup?.targets.find((t) => t.lastProblem);
+      // A target still failing: the newest result of some step is a failure. A later success of
+      // that same step (a manual backup, check or restore test) clears it at once.
+      const failing = backup?.targets.flatMap((t) =>
+        (
+          [
+            ['backup', t.backup],
+            ['check', t.check],
+            ['restore test', t.restoreTest],
+          ] as const
+        ).flatMap(([step, r]) =>
+          r !== null && !r.ok ? [{ target: t.name, step, at: r.at, error: r.error ?? null }] : [],
+        ),
+      );
+      const first = failing?.[0];
       const stale = deps.promises?.().filter((p) => p.stale);
       const result = readAttention(
         deps.query.db,
@@ -1175,12 +1187,12 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
           ...(backup !== undefined
             ? {
                 backup: {
-                  failed:
-                    problem?.lastProblem !== undefined &&
-                    problem.lastProblem !== null &&
-                    (problem.backup === null || problem.backup.at < problem.lastProblem.at),
-                  detail: problem?.lastProblem?.message ?? null,
-                  at: problem?.lastProblem?.at ?? null,
+                  failed: first !== undefined,
+                  detail:
+                    first !== undefined
+                      ? `${first.step} to ${first.target} failed${first.error !== null ? `: ${first.error}` : ''}`
+                      : null,
+                  at: first?.at ?? null,
                 },
               }
             : {}),
@@ -1198,30 +1210,7 @@ export function createObservabilityApi(deps: ObservabilityApiDeps): Observabilit
         deps.clock.nowMs(),
         deps.query.ownerId,
       );
-      // The warnings of the analysis of today (the owner's own: never for another audience).
-      if (deps.analysis !== undefined && audience === undefined) {
-        const today = localDayKey(deps.clock.now(), deps.query.timezone);
-        const a = buildAnalysis(
-          { query: deps.query, settings: deps.analysis },
-          { from: today, to: today },
-          deps.clock.now(),
-        );
-        if (a.ok)
-          for (const w of a.value.warnings) {
-            const item: AttentionItem = {
-              id: `analysis_warning:${w.code}`,
-              kind: 'analysis_warning',
-              severity: 'info',
-              title: w.text,
-              detail: w.code,
-              at: null,
-              ref: null,
-              visibility: deps.query.ownerId !== undefined ? privateTo(deps.query.ownerId) : PUBLIC,
-            };
-            result.items.push(item);
-            result.counts.analysis_warning = (result.counts.analysis_warning ?? 0) + 1;
-          }
-      }
+      // The analysis's warnings are read on the Analysis page: nothing in them to decide here.
       return result;
     },
     getHealthActivity: (_req, _res, url) => {
