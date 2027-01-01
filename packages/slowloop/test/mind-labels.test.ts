@@ -54,16 +54,6 @@ const labelOf = (db: Db, id: string): string | null =>
     .prepare<[string], { l: string | null }>('SELECT short_label AS l FROM mind_nodes WHERE id = ?')
     .get(id)?.l ?? null;
 
-/** The model's answer: a label per id of the last request, from `name`. */
-function answerFor(
-  req: { messages: { content: unknown }[] },
-  name: (id: string) => string,
-): string {
-  const text = textOf(req.messages.at(-1));
-  const ids = [...text.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1] ?? '');
-  return JSON.stringify({ labels: ids.map((id) => ({ id, label: name(id) })) });
-}
-
 describe('mind labels: the store', () => {
   it('lists only map types without a label, built-in habits and people left out', () => {
     const db = setup();
@@ -128,16 +118,19 @@ describe('mind labels: the labeller', () => {
     const a = node(db, { title: 'Why is ice slippery?' });
     const b = node(db, { title: 'Pressure melting and skating' });
     const llm = scriptedLlm();
+    const store = createMindLabelStore(db);
+    // The model sees each item by its place in the batch ("1", "2", …), not by its node id.
+    const order = store.pending(10).map((n) => n.id);
+    const place = (id: string): string => String(order.indexOf(id) + 1);
     llm.enqueue(
       JSON.stringify({
         labels: [
-          { id: a, label: 'Why is ice slippery?' },
-          { id: b, label: 'Pressure melting explains skating on ice rinks' },
-          { id: 'X-unknown', label: 'Nope' },
+          { id: place(a), label: 'Why is ice slippery?' },
+          { id: place(b), label: 'Pressure melting explains skating on ice rinks' },
+          { id: '99', label: 'Nope' },
         ],
       }),
     );
-    const store = createMindLabelStore(db);
     const r = await createMindLabeller({ llm: llm.provider, store }).run(10);
     expect(r).toMatchObject({ labelled: 1, skipped: 1, calls: 1 });
     expect(labelOf(db, a)).toBe('Why is ice slippery?');
@@ -151,7 +144,7 @@ describe('mind labels: the labeller', () => {
     const a = node(db, { title: 'Sleep in two halves' });
     const llm = scriptedLlm();
     llm.enqueue('not json at all');
-    llm.enqueue(JSON.stringify({ labels: [{ id: a, label: 'Segmented sleep' }] }));
+    llm.enqueue(JSON.stringify({ labels: [{ id: 1, label: 'Segmented sleep', note: 'extra' }] }));
     const r = await createMindLabeller({ llm: llm.provider, store: createMindLabelStore(db) }).run(
       5,
     );
@@ -181,14 +174,28 @@ describe('mind labels: the labeller', () => {
     const pending = store.pending(4);
     expect(pending.map((n) => n.id)).toEqual([ids[5], ids[4], ids[3], ids[2]]);
     llm.enqueue(
-      answerFor(
-        { messages: [{ content: JSON.stringify(pending.map((n) => ({ id: n.id }))) }] },
-        (id) => `Label ${id}`,
-      ),
+      JSON.stringify({
+        labels: pending.map((_, i) => ({ id: String(i + 1), label: `Label ${String(i + 1)}` })),
+      }),
     );
     const r = await labeller.run(4);
     expect(r.labelled).toBe(4);
     expect(store.counts()).toEqual({ shown: 6, labelled: 4, pending: 2 });
+  });
+
+  it('names items by their place in the batch and leaves room for every answer line', async () => {
+    const db = setup();
+    for (let i = 0; i < 40; i++) node(db, { title: `Question number ${String(i)}` });
+    const llm = scriptedLlm();
+    llm.enqueue('{"labels":[]}');
+    await createMindLabeller({ llm: llm.provider, store: createMindLabelStore(db) }).run(40);
+    const req = llm.lastRequest();
+    if (!req) throw new Error('no request');
+    const text = textOf(req.messages.at(-1));
+    expect(text).toContain('"id":"1"');
+    expect(text).toContain('"id":"40"');
+    expect(text).not.toMatch(/"id":"[0-9A-Z]{26}"/);
+    expect(req.maxTokens ?? 0).toBeGreaterThanOrEqual(40 * 35);
   });
 
   it('wraps node text as data', async () => {

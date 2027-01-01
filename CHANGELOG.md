@@ -4,6 +4,12 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.42.3] - 2027-01-01
+
+### Fixed
+
+- The mind label fill no longer stops with `invalid_response`: the model names each item by its place in the batch instead of the long node id, gets room for every answer line, and an extra field or a number as the key no longer fails the whole answer.
+
 ## [0.42.2] - 2027-01-01
 
 ### Fixed
@@ -1360,7 +1366,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.2...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.3...HEAD
+[0.42.3]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.2...v0.42.3
 [0.42.2]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.1...v0.42.2
 [0.42.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.42.0...v0.42.1
 [0.42.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.41.1...v0.42.0

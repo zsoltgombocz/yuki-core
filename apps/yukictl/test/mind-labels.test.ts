@@ -33,7 +33,7 @@ function setup(nodes: number) {
   return { cfg, clock, dir, lines, out: (l: string) => lines.push(l) };
 }
 
-/** A backend that names every node of a request "Topic <id>". */
+/** A backend that names every item of a request "Topic <its place in the batch>". */
 function namingBackend() {
   return createFakeLlm().respond((req) => {
     const text = textOf(req.messages.at(-1));
@@ -84,7 +84,7 @@ describe('yukictl mind labels', () => {
     expect(
       db.prepare<[], { l: string }>("SELECT short_label AS l FROM mind_nodes WHERE id = 'N0'").get()
         ?.l,
-    ).toBe('Topic N0');
+    ).toMatch(/^Topic \d+$/);
     db.close();
     expect(await mindLabelsCommand(s.cfg, 'fill', { dryRun: false, json: false }, deps)).toBe(0);
     expect(s.lines.at(-1)).toBe('nothing to label');
