@@ -52,6 +52,7 @@ import {
   type WebFetcher,
   type WebSearchProvider,
   type HabitPort,
+  type BuiltinDeps,
 } from '../src/index.js';
 
 export const TZ = 'Europe/Budapest';
@@ -134,6 +135,8 @@ export function setup(
     queryCheck?: (query: string) => Promise<boolean>;
     /** Capture log lines (parsed JSON) instead of discarding them. */
     captureLogs?: boolean;
+    /** Her recent curiosities, for the repeat check of `remember` kind curiosity. */
+    recentCuriosities?: BuiltinDeps['recentCuriosities'];
   } = {},
 ) {
   const clock = createFakeClock(opts.start ?? '2026-12-11T09:00:00Z');
@@ -200,6 +203,7 @@ export function setup(
   const mind = createMindStore(db, { clock, ids });
   const committed: { id: string; personId: string }[] = [];
   const tools = createBuiltinTools({
+    ...(opts.recentCuriosities ? { recentCuriosities: opts.recentCuriosities } : {}),
     commitments: mind,
     onCommitted: (c) => committed.push({ id: c.id, personId: c.personId }),
     config: {

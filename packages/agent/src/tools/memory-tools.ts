@@ -8,6 +8,8 @@ import {
   PAGE_MAX_CHARS,
   activityEnd,
   checkPageUpdate,
+  curiosityRepeat,
+  pageLossText,
   pageIn,
   parsePage,
   privateTo,
@@ -172,6 +174,18 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
           if (!p.ok) return p;
           personId = p.value.id;
         }
+        if (args.kind === 'curiosity' && deps.recentCuriosities) {
+          const label = ctx.taint.current();
+          if (label.ok) {
+            const repeat = curiosityRepeat(
+              args.content,
+              deps.recentCuriosities(label.value),
+              ctx.clock.nowMs(),
+            );
+            if (repeat.refused)
+              return err(toolError('repeated_question', repeat.reason ?? 'asked too often'));
+          }
+        }
         const stricterTo = personId ?? ctx.turnAuthor?.id ?? deps.config.owner.person_id;
         const r = deps.memories.write(
           {
@@ -201,6 +215,8 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
       description:
         'Write your page about a person (one per person in this compartment): who they are to you, shared topics, running jokes, ongoing stories in their life, things you want to ask, how they like to talk. Send the whole page. Running jokes, stories and things to ask never disappear by a rewrite: an item leaves only when it is resolved or has faded, listed in `removed` with the reason.',
       runKinds: ['slow'],
+      argumentHelp:
+        'Each list item is one plain string, not an object (topics up to 80 characters, jokes 160, stories and curious 200): for example {"person": "Morgan", "who": "a friend from the book club", "stories": ["Moving flats in March; wants help choosing a sofa"], "removed": [{"item": "Job interview on Friday", "reason": "resolved"}]}. In removed, item is the old text as it was on the page.',
       schema: z.strictObject({
         person: z.string().min(1).describe('Name of the person.'),
         who: z.string().max(400).describe('Who they are to you, in your own words.'),
@@ -249,16 +265,7 @@ export function memoryTools(deps: BuiltinDeps): AnyTool[] {
           args.removed,
         );
         if (check.missing.length > 0)
-          return Promise.resolve(
-            err(
-              toolError(
-                'page_loses_items',
-                `these items are missing: keep them, or list them in removed as resolved or faded: ${check.missing
-                  .map((m) => `${m.list}: "${m.item}"`)
-                  .join('; ')}`,
-              ),
-            ),
-          );
+          return Promise.resolve(err(toolError('page_loses_items', pageLossText(check.missing))));
         const reason = removalReason(args.removed);
         if (existing) {
           const r = deps.memories.update(existing.id, { content: text }, ctx.audience, ctx.taint, {

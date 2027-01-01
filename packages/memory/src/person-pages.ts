@@ -137,6 +137,24 @@ export function checkPageUpdate(
   return { missing };
 }
 
+/**
+ * The refusal of a page update that would lose items, written to teach the fix: how many
+ * items of which list are missing, what to do with them, and the items themselves (clipped).
+ */
+export function pageLossText(missing: PageCheck['missing']): string {
+  const counts = new Map<string, number>();
+  for (const m of missing) counts.set(m.list, (counts.get(m.list) ?? 0) + 1);
+  const summary = [...counts].map(([list, n]) => `${list} ${String(n)}`).join(', ');
+  const clip = (t: string): string => (t.length > 60 ? `${t.slice(0, 60)}…` : t);
+  return [
+    `${String(missing.length)} item(s) of your page would be lost (${summary}).`,
+    'Send the whole page back with each of them kept in its list (the same text is fine),',
+    'or list it in removed with reason resolved or faded.',
+    `If the page would get too long or a list is full (at most ${String(PAGE_LIST_MAX)} items each), put the oldest in removed as faded.`,
+    `Missing: ${missing.map((m) => `${m.list}: "${clip(m.item)}"`).join('; ')}`,
+  ].join(' ');
+}
+
 /** The revision reason of an update: what left the page and why (no other content). */
 export function removalReason(removed: readonly RemovedItem[]): string {
   if (removed.length === 0) return 'person page updated';

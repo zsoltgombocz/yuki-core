@@ -25,6 +25,13 @@ import { createReplyStreamParser, type ReplyDelta } from './reply-stream.js';
  * Limits of one run: steps, wall time, and the cumulative token
  * ceiling of the model input (context + tool schemas + tool results).
  */
+
+/** What a refused tool's answer says, when there is something better to do instead. */
+const EXCLUDED_HINT: Readonly<Record<string, string>> = {
+  notes_write:
+    'notes are public and this run is private, so notes_write is not offered here: keep it with journal_write, or in the result of what you are doing',
+};
+
 export type RunLimits = { maxSteps: number; maxWallMs: number; maxRunTokens: number };
 
 /** Default limits per run kind. */
@@ -608,7 +615,8 @@ export function createAgent(deps: AgentDeps): Agent {
                     content: JSON.stringify({
                       error: {
                         code: 'not_available',
-                        message: 'this tool is not available in this run',
+                        message:
+                          EXCLUDED_HINT[call.name] ?? 'this tool is not available in this run',
                       },
                     }),
                   }

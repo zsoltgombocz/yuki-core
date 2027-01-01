@@ -678,6 +678,23 @@ describe('the X tools', () => {
     expect(toTaylor).toMatchObject({ ok: false, code: 'not_allowed' });
   });
 
+  it('brings a max outside the allowed range into it instead of refusing, and says so', async () => {
+    const s = setup();
+    const c = capSetup({ db: s.db });
+    const module = createXModule({ service: s.service, ownerId: OWNER.id });
+    c.registry.install(module);
+    const tools = createToolRegistry({ tools: module.tools, toolCalls: { record: () => 'x' } });
+    const bg = c.ctx(PUBLIC, { runKind: 'slow', runId: 'run-x' });
+    const low = await tools.call('x_search', JSON.stringify({ query: 'tide pools', max: 5 }), bg);
+    expect(low.ok).toBe(true);
+    expect(low.content).toContain('(max 5 is outside 10 to 50: used 10)');
+    const high = await tools.call('x_my_posts', JSON.stringify({ max: 500 }), bg);
+    expect(high.ok).toBe(true);
+    expect(high.content).toContain('used 50');
+    const fine = await tools.call('x_search', JSON.stringify({ query: 'tide pools', max: 20 }), bg);
+    expect(fine.content).not.toContain('outside');
+  });
+
   it('is missing without a token, and introduced once', () => {
     const s = setup();
     const c = capSetup({ db: s.db });

@@ -42,6 +42,7 @@ export * from './mind.js';
 export * from './mind-v2.js';
 export * from './mind-store.js';
 export * from './person-pages.js';
+export * from './curiosity-repeats.js';
 export * from './productions.js';
 export * from './embeddings.js';
 export * from './mind-exposure.js';

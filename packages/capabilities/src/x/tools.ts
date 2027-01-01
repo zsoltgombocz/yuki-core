@@ -32,6 +32,24 @@ export function xDataBlock(kind: string, posts: readonly XPost[]): string {
   );
 }
 
+/**
+ * A `max` as asked, brought into the allowed range instead of refusing the call (asking for 5
+ * posts where at least 10 come back is not worth a failed call); the note says what was used.
+ */
+export function clampMax(
+  asked: number | undefined,
+  range: { min: number; max: number; fallback: number },
+): { value: number; note: string } {
+  if (asked === undefined) return { value: range.fallback, note: '' };
+  const value = Math.min(range.max, Math.max(range.min, Math.round(asked)));
+  return value === asked
+    ? { value, note: '' }
+    : {
+        value,
+        note: `(max ${String(asked)} is outside ${String(range.min)} to ${String(range.max)}: used ${String(value)})\n`,
+      };
+}
+
 /** A failure as the model sees it: the code and a short message written by code. */
 const failure = (e: { code: string; message: string }) => err(toolError(e.code, e.message));
 
@@ -51,16 +69,17 @@ export function xTools(deps: { service: XService; ownerId: PersonId }): AnyTool[
       runKinds: ['chat', 'proactive', 'slow'],
       schema: z.strictObject({
         query: z.string().trim().min(2).max(400),
-        max: z.number().int().min(10).max(50).optional(),
+        max: z.number().optional().describe('How many posts, 10 to 50 (default 10).'),
       }),
       timeoutMs: 20_000,
       resultCap: 8000,
       async execute(args, ctx) {
         const allowed = ownerTurnOnly(ctx, deps.ownerId);
         if (!allowed.ok) return allowed;
-        const r = await s.search(args.query, args.max ?? 10, ctx.runId, ctx.signal);
+        const max = clampMax(args.max, { min: 10, max: 50, fallback: 10 });
+        const r = await s.search(args.query, max.value, ctx.runId, ctx.signal);
         if (!r.ok) return failure(r.error);
-        return ok(xDataBlock('search', r.value));
+        return ok(`${max.note}${xDataBlock('search', r.value)}`);
       },
     }),
     defineTool({
@@ -87,15 +106,18 @@ export function xTools(deps: { service: XService; ownerId: PersonId }): AnyTool[
       description:
         'Your own recent posts on X with their public numbers (likes, reposts, replies, views): audience data to see what lands, nothing more.',
       runKinds: ['chat', 'proactive', 'slow'],
-      schema: z.strictObject({ max: z.number().int().min(5).max(50).optional() }),
+      schema: z.strictObject({
+        max: z.number().optional().describe('How many posts, 5 to 50 (default 10).'),
+      }),
       timeoutMs: 20_000,
       resultCap: 8000,
       async execute(args, ctx) {
         const allowed = ownerTurnOnly(ctx, deps.ownerId);
         if (!allowed.ok) return allowed;
-        const r = await s.myPosts(args.max ?? 10, ctx.runId, ctx.signal);
+        const max = clampMax(args.max, { min: 5, max: 50, fallback: 10 });
+        const r = await s.myPosts(max.value, ctx.runId, ctx.signal);
         if (!r.ok) return failure(r.error);
-        return ok(xDataBlock('my_posts', r.value));
+        return ok(`${max.note}${xDataBlock('my_posts', r.value)}`);
       },
     }),
   ];

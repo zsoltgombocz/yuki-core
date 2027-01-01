@@ -10,6 +10,7 @@ import {
 } from '@yuki/kernel';
 import { completeStructured, type LlmProvider } from '@yuki/llm';
 import {
+  curiosityRepeat,
   PUBLIC,
   createTaint,
   privateTo,
@@ -241,6 +242,18 @@ export const RESEARCH_TOOLS = [
   'notes_write',
 ] as const;
 
+/**
+ * What a private run is told about notes: they are public, so such a run is not offered
+ * `notes_write`, and no task may ask it for one.
+ */
+export const PRIVATE_NO_NOTES =
+  'This run is private: your notes are public, so notes_write is not offered here; do not try it.';
+
+/** Whether a follow-up is a question (a remark about the run itself is not). */
+export function isQuestion(text: string): boolean {
+  return text.includes('?');
+}
+
 /** Tools a heartbeat hour of research never gets (the shell and what runs code). */
 export const RESEARCH_NO_SHELL = ['shell', 'run_user_tool', 'tools_reload'] as const;
 const KEEP_WORK = 20;
@@ -468,12 +481,27 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
    * always allowed). A new curiosity is linked to the node it is most related
    * to, so the graph grows as a network.
    */
+  /** Questions not added because they repeated recent ones (since start; for the log). */
+  let repeatsSkipped = 0;
   const addCuriosity = (
     question: string,
     origin: 'own_thought' | 'conversation' | 'reading',
     audience: Audience,
     extra: { topic?: string; spawnedFrom?: string; runId?: string } = {},
   ): string | undefined => {
+    // The same question asked again and again (reworded each time) is being stuck, not curious.
+    const recent = deps.mind
+      .list(audience, { types: ['curiosity'], order: 'created', limit: 300 })
+      .map((n) => ({ text: n.body || n.title, createdAt: n.createdAt }));
+    const repeat = curiosityRepeat(question, recent, deps.clock.nowMs());
+    if (repeat.refused) {
+      repeatsSkipped++;
+      deps.logger.info(
+        { tries: repeat.tries, skipped: repeatsSkipped, origin },
+        'curiosity not added: the same question again',
+      );
+      return undefined;
+    }
     const about = isAboutSelf(question) ? 'self' : 'world';
     const open = deps.mind.list(audience, {
       types: ['curiosity'],
@@ -574,13 +602,15 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
   };
 
   /** The research task for a curiosity, with what is known about it. */
-  const researchTask = (node: MindNode): string => {
+  const researchTask = (node: MindNode, audience: Audience): string => {
     const d = curiosityData(node);
-    const notes = topicNotes(node);
+    const notes = audience.kind === 'public' ? topicNotes(node) : [];
     return [
       `Research one of your own open questions (id ${node.id}): "${d.question ?? node.body}".`,
       `It itches (${(node.score ?? 0).toFixed(2)}); you have researched it ${String(d.researchRuns)} time(s) before${d.answer ? `, and found: ${d.answer.slice(0, 300)}` : ''}.`,
-      'Search and read at least one full source with web_fetch, think about it, and write a note in your own words if it is worth keeping. If answering it would need a script or a command, say so in a note or a follow-up question instead: this run has no shell.',
+      audience.kind === 'public'
+        ? 'Search and read at least one full source with web_fetch, think about it, and write a note in your own words if it is worth keeping. If answering it would need a script or a command, say so in a note or a follow-up question instead: this run has no shell.'
+        : `Search and read at least one full source with web_fetch and think about it. ${PRIVATE_NO_NOTES} Put what you found in the answer: it stays with this question. If answering it would need a script or a command, say so in a follow-up question: this run has no shell.`,
       ...(notes.length > 0
         ? [
             `You already have notes on this topic (${notes.join(', ')}): add to one of them (notes_write with mode append) instead of starting a new file, unless this is really a different subject.`,
@@ -666,7 +696,9 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
       },
       bored ? `bored: ${String(noProgress)} runs without progress` : o.outcome,
     );
-    for (const q of o.follow_ups)
+    // Only real questions become curiosities: a remark about the run itself ("note not
+    // saved", "try again later") is not something to wonder about.
+    for (const q of o.follow_ups.filter(isQuestion))
       addCuriosity(q, 'reading', result.taint, {
         topic,
         spawnedFrom: node.id,
@@ -737,6 +769,8 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
   /** The discovery task: read something new, then name what it left her wondering. */
   const DISCOVERY_TASK =
     'Roam: pick a topic from your interests, open questions or recent notes, ideally something new to you. Read at least one full article with web_fetch (not only headlines), then write a note in your own words: what it was about, what caught your attention, your opinion. If it would interest someone in particular, keep it for them with share_later.';
+  /** The same roaming in a private run, where notes are not offered. */
+  const DISCOVERY_TASK_PRIVATE = `Roam: pick a topic from your interests or open questions, ideally something new to you. Read at least one full article with web_fetch (not only headlines) and think about what caught your attention. ${PRIVATE_NO_NOTES} Say what you found in your today line.`;
 
   /** Record a web-using run of the mind's in the work log (the discovery share counts it). */
   const logWork = (kind: 'research' | 'discovery'): void => {
@@ -785,7 +819,7 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         result = await deps.run({
           job: 'project',
           origin: 'mind',
-          instruction: `${projects.stepTask(work.node)}\nFinish with one JSON object on the last line: {"today": "<one sentence: what you did>", ${PROJECT_STEP_JSON}}`,
+          instruction: `${projects.stepTask(work.node, { notes: audience.kind === 'public' })}\nFinish with one JSON object on the last line: {"today": "<one sentence: what you did>", ${PROJECT_STEP_JSON}}`,
           audience,
           onlyTools: RESEARCH_TOOLS,
           excludeTools: audience.kind === 'public' ? [] : ['notes_write'],
@@ -823,8 +857,8 @@ export function createMindLoop(deps: MindLoopDeps): MindLoop {
         job: work.kind,
         origin: 'mind',
         instruction: node
-          ? `${researchTask(node)}\nFinish with one JSON object on the last line: {"today": "<one sentence: what you did and thought>", ${RESEARCH_JSON}}`
-          : `${DISCOVERY_TASK}\nFinish with one JSON object on the last line: {"today": "<one sentence: what you did and thought>", ${DISCOVERY_JSON}}`,
+          ? `${researchTask(node, audience)}\nFinish with one JSON object on the last line: {"today": "<one sentence: what you did and thought>", ${RESEARCH_JSON}}`
+          : `${audience.kind === 'public' ? DISCOVERY_TASK : DISCOVERY_TASK_PRIVATE}\nFinish with one JSON object on the last line: {"today": "<one sentence: what you did and thought>", ${DISCOVERY_JSON}}`,
         audience,
         ...(person ? { person } : {}),
         // It reads arbitrary pages on its own: search, fetch and notes only, never the shell.

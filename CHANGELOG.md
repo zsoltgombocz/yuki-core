@@ -4,6 +4,15 @@ All notable changes to Yuki-core. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.40.1] - 2027-01-01
+
+### Fixed
+
+- A private background run is no longer asked to write a note it cannot write (notes are public, so such runs are not offered `notes_write`): research, roaming, project steps and heartbeat runs that are private say so and point to the answer, the progress line or the journal instead, a private `write` goes to her journal, and a refused `notes_write` answers what to use. A remark about the run itself (such as "note not saved") no longer becomes a new curiosity: only real questions do.
+- The same question reworded again and again no longer keeps coming back: a new curiosity that repeats her questions of the last 7 days is allowed twice as a new angle, then refused with a plain reason (from her `remember` tool), or skipped (after a research run). Researching one topic a lot is still fine.
+- `person_page_update` explains a refusal so the next call can be right: how many items of which list would be lost and what to do with them (keep them, list them in `removed`, or put the oldest in `removed` as faded when the page is full), and for arguments that do not fit, the expected shape with a short example (each list item is one plain string).
+- `x_search` and `x_my_posts` bring a `max` outside the allowed range into it instead of refusing the call, and say which number they used.
+
 ## [0.40.0] - 2027-01-01
 
 ### Upgrade notes
@@ -1300,7 +1309,8 @@ First release.
   - `yukictl doctor`, `update` and `uninstall`.
 - **Voicelab:** blind comparison of voice variants on scripted situations, rankings, and fine-tune export.
 
-[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.40.0...HEAD
+[unreleased]: https://github.com/zsoltgombocz/yuki-core/compare/v0.40.1...HEAD
+[0.40.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.39.1...v0.40.0
 [0.39.1]: https://github.com/zsoltgombocz/yuki-core/compare/v0.39.0...v0.39.1
 [0.39.0]: https://github.com/zsoltgombocz/yuki-core/compare/v0.38.0...v0.39.0

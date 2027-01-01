@@ -581,6 +581,11 @@ export function createDaemon(opts: DaemonOptions): Daemon {
   const attendRef: { current?: CognitiveLoop['attend'] } = {};
   const tools = createBuiltinTools({
     commitments: mindV2,
+    // A new curiosity that keeps rewording a recent question is refused (being stuck, not curious).
+    recentCuriosities: (audience) =>
+      mindV2
+        .list(audience, { types: ['curiosity'], order: 'created', limit: 300 })
+        .map((n) => ({ text: n.body || n.title, createdAt: n.createdAt })),
     // A promise made in a conversation: the loop works on it soon, not only at its due time.
     onCommitted: (c) => {
       const node = mindV2.byLegacyRef(`memories:${c.id}`, c.visibility);

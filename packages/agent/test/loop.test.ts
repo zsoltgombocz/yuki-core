@@ -161,6 +161,20 @@ describe('agent loop', () => {
     expect(s.memories.list(privateTo(MORGAN.id), { kinds: ['today'] })).toEqual([]);
   });
 
+  it('a private run refused notes_write is told what to use instead', async () => {
+    const s = setup();
+    s.fake.enqueue(
+      { toolCalls: [{ name: 'notes_write', arguments: '{"path":"a.md","content":"x"}' }] },
+      'ok',
+    );
+    await s.agent.run(chatInput({ excludeTools: ['notes_write'] }));
+    const toolMsg = s.fake.requests[1]?.request.messages.at(-1);
+    expect(toolMsg?.role).toBe('tool');
+    const body = toolMsg?.role === 'tool' ? JSON.parse(toolMsg.content) : {};
+    expect(body.error.code).toBe('not_available');
+    expect(body.error.message).toContain('journal_write');
+  });
+
   it('onlyTools: only those are offered, and a call to any other is refused', async () => {
     const s = setup();
     s.fake.enqueue(

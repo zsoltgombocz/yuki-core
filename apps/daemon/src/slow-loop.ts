@@ -1225,7 +1225,10 @@ export function createSlowLoop(deps: SlowLoopDeps): Scheduler & {
             instruction:
               kind === 'draw'
                 ? `Make an image of your own, if a tool for it is offered to you: ${a.brief}`
-                : `Write this in your notes (notes_write): ${a.brief}`,
+                : s.audience.kind === 'public'
+                  ? `Write this in your notes (notes_write): ${a.brief}`
+                  : // Notes are public: a private moment keeps its writing in the journal.
+                    `Write this in your journal (journal_write): ${a.brief}`,
           });
           // The step that reads this result learns which picture was made, so it can be
           // handed over with something (the path) and said truthfully (what it shows).

@@ -26,6 +26,7 @@ import {
   createMindLoop,
   createWebSlot,
   isAboutSelf,
+  isQuestion,
   isMetaThought,
   offerResearch,
   pickResearch,
@@ -441,6 +442,17 @@ describe('research', () => {
       onlyTools: ['web_search', 'web_fetch', 'notes_list', 'notes_read', 'notes_write'],
       excludeTools: ['notes_write'],
     });
+    // Nothing in a private run's task asks for a note it cannot write.
+    const task = q.runs[0]?.instruction ?? '';
+    expect(task).toContain('notes_write is not offered here');
+    expect(task).not.toContain('write a note');
+  });
+
+  it('only real questions among follow-ups become curiosities', () => {
+    expect(isQuestion('Does a retry button help on a 500 page?')).toBe(true);
+    expect(
+      isQuestion('Note not saved: this run cannot write notes, so it needs a later run.'),
+    ).toBe(false);
   });
 
   it('no topic takes more than 40 % of the research of 48 hours; discovery keeps one in five', () => {

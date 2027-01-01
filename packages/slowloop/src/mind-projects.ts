@@ -57,7 +57,7 @@ export interface Projects {
     ctx: { audience: Audience; taint: Taint; runId?: string },
   ): boolean;
   /** The task of a step on a project (a background run with search, fetch and notes). */
-  stepTask(node: MindNode): string;
+  stepTask(node: MindNode, opts?: { notes?: boolean }): string;
 }
 
 const MAX_NOTES = 30;
@@ -186,7 +186,8 @@ export function createProjects(deps: ProjectDeps): Projects {
       deps.notify({ type: 'mind_video_idea', node: id, ...meta(ctx) });
       return true;
     },
-    stepTask(node) {
+    stepTask(node, opts = {}) {
+      const canNote = opts.notes !== false;
       const notes = projectNotes(node).slice(-5);
       return [
         `Work on one of your own projects (id ${node.id}): "${node.title}".`,
@@ -194,7 +195,9 @@ export function createProjects(deps: ProjectDeps): Projects {
         notes.length > 0
           ? `Your last progress notes:\n${notes.map((x) => `- ${x.at.slice(0, 10)}: ${x.text}`).join('\n')}`
           : 'You have not worked on it yet.',
-        'Take one real step: read something with web_fetch, write or extend a note in your own words. If it is done, say so. If it would make a good post, thread or short video for your audience, pitch it in one or two sentences (nothing is posted or produced without the owner).',
+        canNote
+          ? 'Take one real step: read something with web_fetch, write or extend a note in your own words. If it is done, say so. If it would make a good post, thread or short video for your audience, pitch it in one or two sentences (nothing is posted or produced without the owner).'
+          : 'Take one real step: read something with web_fetch and put what you did in the progress line (this run is private: notes are public, so notes_write is not offered here). If it is done, say so. If it would make a good post, thread or short video for your audience, pitch it in one or two sentences (nothing is posted or produced without the owner).',
       ].join('\n');
     },
   };

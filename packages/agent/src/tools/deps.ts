@@ -93,6 +93,12 @@ export type BuiltinDeps = {
    * her loop is told, so the work starts soon and not only at its due time.
    */
   onCommitted?: (c: { id: string; personId: PersonId; visibility: Visibility }) => void;
+  /**
+   * Her curiosities as this run's compartment may see them (any status, newest first): a new
+   * one (`remember` kind curiosity) that keeps rewording a recent question is refused. Absent:
+   * no check.
+   */
+  recentCuriosities?: (audience: Audience) => { text: string; createdAt: string }[];
   /** Enables `share_later`: the per-person share pool and its expiry in days. */
   sharePool?: Pick<SharePoolRepository, 'add'> & { days: number };
   /** `{workspace_dir}/notes`. */

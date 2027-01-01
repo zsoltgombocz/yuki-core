@@ -56,6 +56,11 @@ export type ToolSpec<S extends z.ZodType = z.ZodType> = {
   resultCap: number;
   /** Runs allowed to use this tool (default: all). */
   runKinds?: readonly RunKind[];
+  /**
+   * What the arguments must look like, with a tiny valid example: added to the answer when a
+   * call does not fit the schema, so the next call can be right.
+   */
+  argumentHelp?: string;
   /** Run the tool. Arguments are already validated. */
   execute(args: z.infer<S>, ctx: ToolContext): Promise<Result<string, ToolFailure>>;
 };

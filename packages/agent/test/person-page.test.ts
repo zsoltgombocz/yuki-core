@@ -28,6 +28,9 @@ describe('person_page_update', () => {
     const lossy = await s.call('person_page_update', { ...page, stories: [] }, priv);
     expect(JSON.parse(lossy.content).error.code).toBe('page_loses_items');
     expect(lossy.content).toContain('Morgan is moving flats in January');
+    // The refusal teaches the fix: how many of which list, and what to do with them.
+    expect(lossy.content).toContain('1 item(s) of your page would be lost (stories 1)');
+    expect(lossy.content).toContain('list it in removed with reason resolved or faded');
     // With the reason it goes through; the revision keeps why.
     const ok = await s.call(
       'person_page_update',
@@ -77,5 +80,43 @@ describe('person_page_update', () => {
       s.dmCtx(MORGAN),
     );
     expect(JSON.parse(bad.content).error.code).toBe('invalid_arguments');
+  });
+
+  it('a list item sent as an object is refused with the expected shape and an example', async () => {
+    const s = setup();
+    const bad = await s.call(
+      'person_page_update',
+      { ...page, stories: [{ title: 'moving', text: 'Morgan is moving flats' }] },
+      s.dmCtx(MORGAN, { runKind: 'slow' }),
+    );
+    const e = JSON.parse(bad.content).error;
+    expect(e.code).toBe('invalid_arguments');
+    expect(e.message).toContain('Each list item is one plain string');
+    expect(e.message).toContain('"stories": [');
+  });
+
+  it('remember: a question reworded again and again is refused after two rewordings', async () => {
+    const recent: { text: string; createdAt: string }[] = [];
+    const s = setup({ recentCuriosities: () => recent });
+    const ctx = s.dmCtx(MORGAN);
+    const asks = [
+      'Has anyone tested a friendly error page against a raw 500 page on user ratings or return visits?',
+      'Is there any controlled test comparing raw 500 pages with friendly ones on user return or trust?',
+      'Does a friendly 500 page help users who are already stuck, measured with a real test on a webshop?',
+      'Do users rate a site higher after a clear error page than after a raw 500 page, in a controlled test?',
+    ];
+    const results: string[] = [];
+    for (const q of asks) {
+      const r = await s.call('remember', { kind: 'curiosity', person: 'Morgan', content: q }, ctx);
+      results.push(r.ok ? 'ok' : (JSON.parse(r.content) as { error: { code: string } }).error.code);
+      recent.push({ text: q, createdAt: new Date(s.clock.nowMs()).toISOString() });
+    }
+    expect(results).toEqual(['ok', 'ok', 'ok', 'repeated_question']);
+    const other = await s.call(
+      'remember',
+      { kind: 'curiosity', person: 'Morgan', content: 'Why do tide pools stay warm after sunset?' },
+      ctx,
+    );
+    expect(other.ok).toBe(true);
   });
 });

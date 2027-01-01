@@ -99,7 +99,15 @@ export function createToolRegistry(deps: {
         message: i.message,
       }));
       return {
-        result: err(toolError('invalid_arguments', 'arguments do not match the schema', issues)),
+        result: err(
+          toolError(
+            'invalid_arguments',
+            tool.argumentHelp !== undefined
+              ? `arguments do not match the schema. ${tool.argumentHelp}`
+              : 'arguments do not match the schema',
+            issues,
+          ),
+        ),
         args: parsedJson,
       };
     }

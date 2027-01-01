@@ -571,6 +571,12 @@ export function createHeartbeat(deps: HeartbeatDeps): {
     const instruction = [
       `Heartbeat ${formatHhMm(now, deps.config.timezone)}.`,
       task,
+      // Notes are public: a private run keeps what it wants in the journal instead.
+      ...(audience.kind === 'public'
+        ? []
+        : [
+            'This run is private: your notes are public, so notes_write is not offered here. Keep anything you want to keep with journal_write (it stays private to them).',
+          ]),
       '',
       'Mandatory, every time:',
       SHARE_STEP,
